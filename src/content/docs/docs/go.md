@@ -326,6 +326,254 @@ pprof is Go's profiler, a tool that shows where a program spends CPU time and me
 Never expose `net/http/pprof` on a public listener. Importing it registers handlers on `http.DefaultServeMux`. Serve your API on its own mux and bind pprof to localhost or a debug-only port.
 :::
 
+## Everyday Commands for a Go Project
+
+The sections above explain what the tools do. This section is the working set: the commands you run many times a day on a real module, grouped by job, from formatting a change to shipping a binary for another machine. Run them from the module root, the directory that holds `go.mod`. The pattern `./...` means "this directory and every package below it".
+
+### Format and Vet Before Every Commit
+
+Go has one formatting style, and `gofmt` enforces it. Review tools and CI treat unformatted code as a failure, so format before you commit.
+
+List the files whose formatting differs from `gofmt`'s. No output means every file is formatted, which makes this the usual CI check:
+
+```console
+$ gofmt -l .
+```
+
+Show the change `gofmt` would make to one file as a diff, without writing it:
+
+```console
+$ gofmt -d main.go
+```
+
+Rewrite every Go file under the current directory in place. Commit or stash first if you want to review the result as a diff:
+
+```console
+$ gofmt -w .
+```
+
+`go fmt` runs `gofmt -l -w` on whole packages instead of files. Format every package in the module:
+
+```console
+$ go fmt ./...
+```
+
+Then run `go vet`, which reports code that compiles but is probably wrong, such as a `Printf` format that does not match its arguments or a mutex copied by value. It exits non-zero when it finds something:
+
+```console
+$ go vet ./...
+```
+
+### Run the Tests You Need
+
+`go test` caches the result of a package whose code and inputs have not changed, and prints `(cached)` instead of running it again. That saves time, but it also hides a flaky test or one that depends on a file or service outside the module.
+
+Run every test in the module:
+
+```console
+$ go test ./...
+```
+
+Hide the `no test files` lines that packages without tests print, so failures stand out:
+
+```console
+$ go test ./... 2>&1 | grep -v 'no test files'
+```
+
+Run every test again, ignoring the cache. `-count=1` is the documented way to turn off test caching for one run:
+
+```console
+$ go test -count=1 ./...
+```
+
+Run the full suite with the race detector and no cache. This is the strongest check before you push, and the one CI should run:
+
+```console
+$ go test -race -count=1 ./...
+```
+
+Run only the tests whose names match a regular expression, with verbose output so you see each test start and pass. The `|` matches either name:
+
+```console
+$ go test -run 'TestParse|TestValidate' -v ./internal/<package>
+```
+
+Show what share of each package's statements the tests run:
+
+```console
+$ go test -cover ./...
+```
+
+Write a coverage profile for the whole module:
+
+```console
+$ go test -coverprofile=cover.out ./...
+```
+
+Print coverage per function from that profile, with a total on the last line:
+
+```console
+$ go tool cover -func=cover.out
+```
+
+Profile one slow test instead of a benchmark. `-count=5` repeats it so the profile has enough samples, and `-cpuprofile` works on one package at a time:
+
+```console
+$ go test -run '^TestSlowPath$' -count=5 -cpuprofile cpu.out ./internal/<package>
+```
+
+Read the profile with `go tool pprof -top cpu.out`, as in [Step 7](#step-7-benchmark-and-profile).
+
+Expire every cached test result, for example after a change outside Go code that the tests read:
+
+```console
+$ go clean -testcache
+```
+
+### Build and Run
+
+Compile every package in the module without writing any binary. It is the fastest way to confirm that the whole module builds after a change:
+
+```console
+$ go build ./...
+```
+
+Build the main package in the current directory into a named binary:
+
+```console
+$ go build -o bin/<name> .
+```
+
+Compile and run the main package in the current directory in one step. Arguments after the package go to your program:
+
+```console
+$ go run . --help
+```
+
+Run a main package that lives under `cmd/`:
+
+```console
+$ go run ./cmd/<name>
+```
+
+### Cross-Compile for Other Machines
+
+Go cross-compiles without extra tools: set `GOOS` and `GOARCH` and build. With `CGO_ENABLED=0`, the result has no C library dependency, as [Step 6](#step-6-stamp-a-version-and-cross-compile) shows for one target.
+
+List every operating system and CPU pair the toolchain can target:
+
+```console
+$ go tool dist list
+```
+
+Build a Windows binary on a Linux or macOS machine. Windows needs the `.exe` suffix:
+
+```console
+$ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o bin/<name>.exe ./cmd/<name>
+```
+
+Build one binary for each target in a list. The loop splits each `os/arch` pair into its two halves and works in Bash and zsh:
+
+```console
+$ for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath -o bin/<name>-${target%/*}-${target#*/} ./cmd/<name>; done
+```
+
+Vet the code as it builds for Linux, from any machine. Files with a build constraint for one operating system, such as `_linux.go` files, are checked only when `GOOS` selects them, so a mistake in them never shows up on a Mac:
+
+```console
+$ GOOS=linux CGO_ENABLED=0 go vet ./...
+```
+
+List every package that a target build pulls in, for example to confirm that a Windows build of a command does not link the `net` package:
+
+```console
+$ GOOS=windows CGO_ENABLED=0 go list -deps -f '{{.ImportPath}}' ./cmd/<name>
+```
+
+### Inspect and Update Dependencies
+
+Minimal Version Selection, described in [How Go Chooses Dependency Versions](#how-go-chooses-dependency-versions), never upgrades a dependency on its own. These commands show you what you have, why you have it, and what is newer.
+
+List every module in the build, with the version selected:
+
+```console
+$ go list -m all
+```
+
+List the same modules with any newer version shown in brackets after the current one:
+
+```console
+$ go list -m -u all
+```
+
+List every published version of one module, oldest first:
+
+```console
+$ go list -m -versions <module>
+```
+
+Explain why the build needs a module. The output is the shortest import chain from your code to it, or a note that your code does not need it:
+
+```console
+$ go mod why -m <module>
+```
+
+Show which modules require a given module. Each line of `go mod graph` is one requirement, the requiring module first:
+
+```console
+$ go mod graph | grep <module>
+```
+
+Confirm that the modules in your local cache still match the hashes recorded when they were downloaded:
+
+```console
+$ go mod verify
+```
+
+The next command upgrades every dependency of the module's packages, direct and indirect, to its newest minor or patch release, and rewrites `go.mod` and `go.sum`. Run the tests and review the diff before you commit:
+
+```console
+$ go get -u ./...
+```
+
+Take only patch releases, the more cautious upgrade:
+
+```console
+$ go get -u=patch ./...
+```
+
+Read a package's documentation, or one symbol's, in the terminal without a browser or network. This works for the standard library and any module in your build:
+
+```console
+$ go doc net/http.Client
+```
+
+The next command deletes the whole module download cache. The next build downloads every module again, which fails on a machine with no route to the module proxy:
+
+```console
+$ go clean -modcache
+```
+
+### Lint and Scan Without Changing `go.mod`
+
+[Step 8](#step-8-pin-tools-and-scan-for-vulnerabilities) records `govulncheck` as a tool in `go.mod`, the right choice for a team. To run it once, for example on a module you are reviewing, run it by version. The `go` command downloads and builds it in its cache and leaves `go.mod` alone:
+
+```console
+$ go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+```
+
+`govulncheck` can also scan a binary that is already built, using the build information embedded in it. Use it on a binary you ship, or one you received, when the source is not at hand:
+
+```console
+$ go tool govulncheck -mode=binary ./bin/<name>
+```
+
+`golangci-lint` runs many third-party linters in one pass and reads its settings from a `.golangci.yml` file in the module. Install it from its project's release binaries as its documentation describes, then lint the module:
+
+```console
+$ golangci-lint run ./...
+```
+
 ## Patterns for a Long-Running Service
 
 The earlier sections explain the parts. This section lists how they fit together in a long-running service, and the lab that follows builds each pattern.
@@ -1332,6 +1580,17 @@ Direct fetches use `git`, so the build machine also needs credentials for the re
 | `go env -w GOPRIVATE=git.example.test` | Fetch internal modules directly, skip the public checksum database |
 | `GOTOOLCHAIN=auto` or `local` | Download a newer toolchain when needed, or use only the installed one |
 | `go vet ./...` | Static checks (printf, copylocks, waitgroup, hostport) |
+| `gofmt -l .`, `gofmt -w .` | List unformatted files (CI check), format them in place |
+| `go test -race -count=1 ./...` | Every test, race-checked, ignoring the test cache |
+| `go test -run 'TestA\|TestB' -v ./<dir>` | Only the tests whose names match, verbose |
+| `go test -coverprofile=cover.out ./...`, `go tool cover -func=cover.out` | Coverage profile, coverage per function |
+| `go build ./...` | Confirm every package compiles, write no binary |
+| `go tool dist list` | Every `GOOS/GOARCH` pair the toolchain supports |
+| `go list -m -u all` | Modules in the build, with newer versions in brackets |
+| `go mod why -m <module>`, `go mod graph` | Why a module is in the build, who requires it |
+| `go get -u=patch ./...` | Take patch releases of every dependency |
+| `go run golang.org/x/vuln/cmd/govulncheck@latest ./...` | One-off vulnerability scan without changing `go.mod` |
+| `golangci-lint run ./...` | Many linters in one pass, configured by `.golangci.yml` |
 | `go test -race -run 'TestX/case' ./...` | Race-checked tests, one subtest |
 | `go test -run '^$' -bench . -benchmem -cpuprofile cpu.out` | Benchmarks only, with allocations and a CPU profile |
 | `go tool pprof -top cpu.out`, `go tool pprof -http=:8081 <url>` | Read a profile as text or in the browser |
@@ -1364,6 +1623,9 @@ Direct fetches use `git`, so the build machine also needs credentials for the re
 - [Table-driven tests](https://go.dev/wiki/TableDrivenTests): the table-test idiom with examples.
 - [Diagnostics](https://go.dev/doc/diagnostics): profiling, tracing, and debugging tools in one place.
 - [Go Vulnerability Management](https://go.dev/doc/security/vuln/): `govulncheck` and the Go vulnerability database.
+- [The go command](https://pkg.go.dev/cmd/go): `go test` caching and `-count=1`, `go list -m -u` and `-versions`, `go mod why` and `graph`, `go get -u=patch`, `go clean -testcache` and `-modcache`.
+- [gofmt](https://pkg.go.dev/cmd/gofmt): the `-l`, `-d` and `-w` flags.
+- [golangci-lint](https://golangci-lint.run/): installation, `golangci-lint run` and the `.golangci.yml` configuration file.
 - [Official Go Docker image](https://hub.docker.com/_/golang): base image variants and tags, including the Alpine builder tag used in the deploy section.
 - [Compose file services reference](https://docs.docker.com/reference/compose-file/services/): the `healthcheck` and `restart` fields, and when a restart policy applies.
 - [Kubernetes liveness, readiness, and startup probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/): probe semantics and configuration fields.

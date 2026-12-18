@@ -12,7 +12,7 @@ Download the [Pepr PDF](/field-manuals/pepr.pdf) for offline use, the [EPUB](/fi
 
 This manual covers Pepr, the open source TypeScript framework maintained by Defense Unicorns for writing Kubernetes admission webhooks and operators. It covers scaffolding a module, choosing its failure policy and timeout, building and deploying it, writing mutate, validate, watch, and reconcile actions, testing against a lab cluster, and operating, upgrading, removing, and debugging modules in production. It explains how the runtime works without walking through its source code, and it leaves out WebAssembly helpers and publishing capabilities as npm libraries. Read [the Kubernetes manual](/docs/kubernetes/) and [the Kubernetes Security manual](/docs/kubernetes_security/) first; the second explains the admission chain that Pepr runs in. You need Node.js, npm, Docker, k3d (a tool that runs a small k3s Kubernetes cluster inside Docker), and `kubectl`. You do not need to be a TypeScript expert. To ship your first policy, read [What It Is](#what-it-is), then [Deploy Pepr](#deploy-pepr) and [Write Actions](#write-actions). If writes are failing or a policy stopped enforcing, go straight to [When It Breaks](#when-it-breaks).
 
-Every command, flag, and default was checked on 2026-12-12 against the official documentation at [docs.pepr.dev](https://docs.pepr.dev/), the v2.0.9 repository tag, the npm registry, and a module scaffolded, built, and rendered with Pepr 2.0.9. The manual was written against **Pepr 2.0.9** (released 2026-12-03), which ships the controller image `ghcr.io/defenseunicorns/pepr/controller:v2.0.9` and declares **Node.js 22.19.0 or newer** in its npm package metadata. Pepr is licensed Apache-2.0. It is not a CNCF project: it does not appear on the CNCF landscape. The Store write interval was updated 2026-12-14 against the Pepr 2.0.9 source. The `$` is the shell prompt; do not type it.
+Every command, flag, and default was checked on 2026-12-12 against the official documentation at [docs.pepr.dev](https://docs.pepr.dev/), the v2.0.9 repository tag, the npm registry, and a module scaffolded, built, and rendered with Pepr 2.0.9. The manual was written against **Pepr 2.0.9** (released 2026-12-03), which ships the controller image `ghcr.io/defenseunicorns/pepr/controller:v2.0.9` and declares **Node.js 22.19.0 or newer** in its npm package metadata. Pepr is licensed Apache-2.0. It is not a CNCF project: it does not appear on the CNCF landscape. The Store write interval was updated 2026-12-14 against the Pepr 2.0.9 source. The command additions for building, deploying, and operating modules were checked 2026-12-18 against the v2.0.9 tag, and the UDS commands against UDS CLI 0.43.0 and UDS Core 1.19.0. The `$` is the shell prompt; do not type it.
 
 ## What It Is
 
@@ -62,6 +62,24 @@ Check the Node.js version:
 $ node --version
 ```
 
+Check which Pepr version `npx` runs. Inside a module directory, `npx` runs the version pinned in that module's `package.json`. Outside one, it fetches the latest release from npm, which is why the `init` command below pins `pepr@2.0.9`:
+
+```console
+$ npx pepr --version
+```
+
+List the Pepr commands. Every command also accepts `--help`, which prints its flags and defaults:
+
+```console
+$ npx pepr --help
+```
+
+Print the flags of one command, here `init`, before you use it:
+
+```console
+$ npx pepr init --help
+```
+
 Run `npx pepr init` with no flags to answer four prompts (name, description, a unique identifier, and the error behavior), or pass the answers as flags. This command creates a module named `owner-policy` that rejects writes when its actions fail. It also skips the editor launch and `git init`:
 
 ```console
@@ -69,6 +87,20 @@ $ npx pepr@2.0.9 init --name owner-policy --description "Require owner labels" -
 ```
 
 The `--uuid` value is the module's identity in the cluster, up to 36 characters. Resource names derive from it, such as the Deployment `pepr-owner-policy`. `--skip-post-init` also skips `npm install`, so you install the dependencies yourself.
+
+To answer the questions interactively instead, run `init` with no flags. It asks for the name, the description, the uuid, and the error behavior, prints the `package.json` it will write, and asks you to confirm:
+
+```console
+$ npx pepr@2.0.9 init
+```
+
+Without `--skip-post-init`, `init` runs `npm install`, runs `git init` with a `main` branch, and opens the folder in VS Code when the `code` command exists. This command creates a module named `label-defaults` that fails open and runs all three steps:
+
+```console
+$ npx pepr@2.0.9 init --name label-defaults --description "Add default labels" --uuid label-defaults --error-behavior audit --yes
+```
+
+Pepr lowercases the uuid, then accepts only letters, digits, `-`, and `.`, starting and ending with a letter or digit, because the uuid becomes part of Kubernetes object names. The rest of this manual uses the `owner-policy` module.
 
 Change into the module directory:
 
@@ -129,6 +161,12 @@ The top-level `alwaysIgnore` list applies to both the webhook and the watcher. `
 
 ### Build the Module
 
+Lint the code before you build. The scaffold ships an ESLint configuration (`eslint.config.mjs`) and ESLint as a development dependency, so this runs the project's own rules over every file except `node_modules` and `dist`. Pepr 2.0.0 removed the old `pepr format` command, and this replaces it:
+
+```console
+$ npx eslint .
+```
+
 Building checks the TypeScript types, bundles the code into one minified JavaScript file with esbuild (a JavaScript bundler), and generates the deployment assets. Build with least-privilege RBAC:
 
 ```console
@@ -152,7 +190,83 @@ $ sed -n '/kind: ValidatingWebhookConfiguration/,$p' dist/pepr-module-owner-poli
 
 Look for `failurePolicy: Fail`, the `operations` and `resources` under `rules`, and `timeoutSeconds: 10`.
 
+For a faster check, print only the failure policy and timeout lines of every webhook in the file, with their line numbers:
+
+```console
+$ grep -nE 'failurePolicy|timeoutSeconds' dist/pepr-module-owner-policy.yaml
+```
+
 Other useful build flags: `-o` sets the output directory, `-z chart` makes the Zarf package wrap the Helm chart instead of the manifest, `-i <image>` points the Deployments at a mirrored controller image, and `-P <secret>` adds an image pull secret.
+
+The rest of this section shows each build flag on its own. Each one changes only the generated files, so rebuild and read the result before you apply it.
+
+Override the webhook timeout for this build only, here to 5 seconds. The value must be from 1 to 30, and `package.json` keeps its own value:
+
+```console
+$ npx pepr build --rbac-mode scoped --timeout 5
+```
+
+Write the output to a different directory, for example when you keep builds for two environments side by side:
+
+```console
+$ npx pepr build --rbac-mode scoped --output build/owner-policy
+```
+
+Make the generated `zarf.yaml` deploy the Helm chart instead of the plain manifest. The Zarf component then installs a Helm release named `pepr-owner-policy`:
+
+```console
+$ npx pepr build --rbac-mode scoped --zarf chart
+```
+
+Name the Zarf component, the chart release, and the ServiceMonitors yourself instead of using the defaults (`module` for the component and `pepr-<uuid>` for the release):
+
+```console
+$ npx pepr build --rbac-mode scoped --zarf chart --custom-name owner-policy
+```
+
+Point the Deployments at a controller image in your own registry. Use the full reference, including the tag that matches your Pepr version:
+
+```console
+$ npx pepr build --rbac-mode scoped --custom-image registry.example.test/pepr/controller:v2.0.9
+```
+
+Use the controller image published in Iron Bank, the hardened container registry of the US Department of Defense, instead of the GitHub Container Registry. The manifests then reference `registry1.dso.mil/ironbank/opensource/defenseunicorns/pepr/controller:v2.0.9`:
+
+```console
+$ npx pepr build --rbac-mode scoped --registry "Iron Bank"
+```
+
+`--custom-image`, `--registry`, and `--registry-info` conflict with one another, so pass only one of them.
+
+Add an image pull secret to the controller Deployments when the registry needs credentials. The name must be a valid Kubernetes name, and the Secret must exist in `pepr-system` before the pods start; [With `pepr deploy`](#with-pepr-deploy) shows one way to create it:
+
+```console
+$ npx pepr build --rbac-mode scoped --custom-image registry.example.test/pepr/controller:v2.0.9 --with-pull-secret registry-credentials
+```
+
+Build from a different entry point than `pepr.ts`, for example a second file that loads a smaller set of capabilities. The file must exist:
+
+```console
+$ npx pepr build --rbac-mode scoped --entry-point pepr-strict.ts
+```
+
+Bake a log level into the generated Deployments. The build reads `LOG_LEVEL` from your shell, and a `LOG_LEVEL` under `env` in `package.json` takes precedence over it:
+
+```console
+$ LOG_LEVEL=debug npx pepr build --rbac-mode scoped
+```
+
+Build only the bundled JavaScript, with no manifests, chart, or `zarf.yaml`. Use this for a library of capabilities that you publish to npm for other modules to import, not for a module you deploy:
+
+```console
+$ npx pepr build --no-embed
+```
+
+When a module ships extra files under `includedFiles`, such as WebAssembly, the controller image must contain them. `--registry-info` points the manifests at `<registry>/custom-pepr-controller:<version>`, and when `includedFiles` lists files, it also builds that image with `docker build` and pushes it. It needs Docker and a registry login:
+
+```console
+$ npx pepr build --rbac-mode scoped --registry-info registry.example.test/platform
+```
 
 ### On Kubernetes With Manifests
 
@@ -182,7 +296,25 @@ Confirm that the two admission replicas are ready:
 $ kubectl get pods -n pepr-system -l pepr.dev/controller=admission
 ```
 
+If the module has watch-path actions, wait for its watcher Deployment as well:
+
+```console
+$ kubectl -n pepr-system rollout status deployment/pepr-owner-policy-watcher
+```
+
+List this module's Deployments by the uuid label that Pepr puts on them:
+
+```console
+$ kubectl get deployments -n pepr-system -l pepr.dev/uuid=owner-policy
+```
+
 Each build creates a new self-signed CA (certificate authority, the key that signs the serving certificate), a new serving certificate, and a new webhook path token. Always apply the manifest as a whole, and never mix files from two builds.
+
+Before you apply a new build over a running module, preview the changes. Expect the Secrets, the `caBundle` in each webhook configuration, and the `buildTimestamp` annotation to change on every build; any other change is one you made, so read it:
+
+```console
+$ kubectl diff -f dist/pepr-module-owner-policy.yaml
+```
 
 ### On Kubernetes With Helm
 
@@ -225,6 +357,42 @@ $ helm status owner-policy
 
 Set `admission.antiAffinity: true` for fail-closed modules on clusters with more than one node, so a single node failure cannot stop both replicas. Leave it `false` on single-node and edge clusters, where it leaves the second replica unschedulable. The chart also exposes `admission.serviceMonitor.enabled` and the matching `watcher.*` values. [The Helm manual](/docs/helm/) covers values files.
 
+Print every value the generated chart accepts, with the defaults your build wrote, before you decide what to override:
+
+```console
+$ helm show values ./dist/owner-policy-chart
+```
+
+Check the chart for template and schema errors:
+
+```console
+$ helm lint ./dist/owner-policy-chart -f values.yaml
+```
+
+After a rebuild or a change to `values.yaml`, upgrade the release. The new chart carries the new certificate and path token, so the whole module moves to the new build in one step:
+
+```console
+$ helm upgrade owner-policy ./dist/owner-policy-chart -f values.yaml
+```
+
+Read the values the running release uses:
+
+```console
+$ helm get values owner-policy
+```
+
+List the release's revisions, so you know which one to return to:
+
+```console
+$ helm history owner-policy
+```
+
+Roll back to an earlier revision when an upgrade breaks admission. Each revision holds a complete build, so the certificate, path token, and webhook configurations stay consistent:
+
+```console
+$ helm rollback owner-policy <revision>
+```
+
 ### With `pepr deploy`
 
 `npx pepr deploy` builds the module, applies it to the cluster in your kubeconfig, and waits for the `pepr-system` Deployments, all in one step. The project documents it for CI and development, not production. It rebuilds from `package.json` with default build options, so build flags such as `--rbac-mode` do not carry over. This is another reason to keep `rbacMode` in `package.json`.
@@ -234,6 +402,26 @@ Deploy to a lab cluster:
 ```console
 $ npx pepr deploy --yes
 ```
+
+Without `--yes`, `deploy` asks you to confirm that it removes and redeploys the module. Deploy with a controller image from your own registry; `--image` takes the full image reference:
+
+```console
+$ npx pepr deploy --image registry.example.test/pepr/controller:v2.0.9 --yes
+```
+
+`deploy` writes objects with server-side apply. When another tool changed a field that Pepr manages, the apply stops with a conflict. `--force` takes ownership of those fields and overwrites the other tool's values, so use it only when you know which change you are discarding:
+
+```console
+$ npx pepr deploy --force --yes
+```
+
+When the controller image sits in a private registry, `deploy` can create the image pull secret in `pepr-system` for you. With `--pull-secret`, it creates only that Secret and then stops; it does not deploy the module. All four registry flags are required. Read the password from an environment variable so it stays out of your shell history:
+
+```console
+$ npx pepr deploy --pull-secret registry-credentials --docker-server registry.example.test --docker-username <username> --docker-password "$REGISTRY_PASSWORD" --docker-email <email>
+```
+
+Then build with `--with-pull-secret registry-credentials`, as [Build the Module](#build-the-module) shows, and apply the manifest or chart. `pepr deploy` itself rebuilds without that flag, so the Deployments it creates do not reference the Secret.
 
 ### With Zarf for Disconnected Clusters
 
@@ -246,6 +434,18 @@ $ uds zarf package create dist --confirm
 ```
 
 Use the standalone `zarf` CLI instead of `uds zarf` if you have it. Deploy the resulting package with Zarf or include it in a UDS bundle; [the Zarf manual](/docs/zarf/) and [the UDS manual](/docs/uds/) cover both.
+
+The package is named after the module, `pepr-owner-policy`, and takes its version from the `version` field of `package.json` (`0.0.1` in a new scaffold). Zarf writes it to your current directory with the architecture of your machine in its file name. Deploy it to a cluster where Zarf is initialized:
+
+```console
+$ uds zarf package deploy zarf-package-pepr-owner-policy-amd64-0.0.1.tar.zst --confirm
+```
+
+List the Zarf packages deployed in the cluster to confirm it:
+
+```console
+$ uds zarf package list
+```
 
 The lab module is a starting point. For production, keep `onError: reject` and `rbacMode: scoped` for any security control, run the admission replicas on separate nodes, monitor the serving certificate's expiry date, mirror the controller image into your own registry, and test enforcement independently, as [Operate Pepr](#operate-pepr) describes.
 
@@ -317,7 +517,7 @@ Mutate actions on `v1` Secrets see `data` already base64-decoded, and Pepr encod
 
 ### Test the Module in a Lab Cluster
 
-The scaffold includes a script that creates a k3d cluster named `pepr-dev`. Create the lab cluster:
+The scaffold includes a script that creates a k3d cluster named `pepr-dev`. The script deletes any existing cluster with that name first, so each run starts clean and loses whatever the old cluster held. Create the lab cluster:
 
 ```console
 $ npm run k3d-setup
@@ -363,6 +563,44 @@ $ kubectl apply -f owned-configmap.yaml
 ```
 
 With a cluster other than k3d, pass a host name that the API server can use to reach your machine, for example `--host host.docker.internal` for kind (Kubernetes in Docker). When the session ends, `pepr dev` removes the webhooks and Store objects it created. It leaves the `pepr-system` namespace and the `PeprStore` custom resource definition (CRD, the object that adds a new resource type to the API), because other modules can use them.
+
+Run the development session against kind:
+
+```console
+$ npx pepr dev --host host.docker.internal --yes
+```
+
+`pepr dev` writes a throwaway certificate and key, `insecure-tls.crt` and `insecure-tls.key`, into the module directory, and registers its webhooks with a 30-second timeout so you can pause in a debugger. The scaffold's `.gitignore` already excludes them, along with `dist` and `node_modules`.
+
+Confirm that the mutation ran on the stored ConfigMap. Pepr records each capability's result in an annotation named `<uuid>.pepr.dev/<capability>`, so this prints `owner-policy.pepr.dev/ownership` with the value `succeeded`:
+
+```console
+$ kubectl get configmap has-owner -n pepr-demo -o jsonpath='{.metadata.annotations}{"\n"}'
+```
+
+Show the label the mutation set or kept:
+
+```console
+$ kubectl get configmap has-owner -n pepr-demo --show-labels
+```
+
+Test a write against the webhooks without storing anything. A server-side dry run sends the request through every admission webhook that declares no side effects, which Pepr's webhooks do, so the denial comes back while nothing is created:
+
+```console
+$ kubectl create configmap dry-run-check -n pepr-demo --from-literal=k=v --dry-run=server
+```
+
+If you kept the sample capability in `pepr.ts`, apply the sample objects the scaffold provides to watch it act on them:
+
+```console
+$ kubectl apply -f capabilities/hello-pepr.samples.yaml
+```
+
+When you finish, delete the lab cluster. This destroys the cluster and everything in it:
+
+```console
+$ k3d cluster delete pepr-dev
+```
 
 ## Build Operators With Watch and Reconcile
 
@@ -426,7 +664,49 @@ Render the TypeScript definitions to CRD YAML in `crds/`:
 $ npx pepr crd generate
 ```
 
+Scaffold a cluster-scoped resource instead of a namespaced one with `--scope Cluster`. This example creates the kind `Tenant` in the group `platform.pepr.dev`, with the file `api/v1alpha1/tenant_types.ts`:
+
+```console
+$ npx pepr crd create --group platform --version v1alpha1 --kind Tenant --plural tenants --short-name tn --scope Cluster
+```
+
+Write the generated CRD YAML to another directory, for example one your deployment pipeline applies:
+
+```console
+$ npx pepr crd generate --output deploy/crds
+```
+
+Each kind becomes one file named after it in lowercase. Install the `Memcached` CRD in your lab cluster:
+
+```console
+$ kubectl apply -f crds/memcached.yaml
+```
+
+Confirm that the API server serves the new type:
+
+```console
+$ kubectl get crd memcacheds.cache.pepr.dev
+```
+
 To use an existing CRD instead, generate TypeScript types from it with `npx pepr kfc crd <source> <directory>`. Inside actions, the Kubernetes Fluent Client reads and writes other objects, for example `K8s(kind.ConfigMap).Apply({...})`, which uses server-side apply (the API server merges your fields into the stored object). Every object your callbacks touch needs RBAC; see [Secure a Module](#secure-a-module).
+
+`pepr kfc` passes its arguments to the Kubernetes Fluent Client command line tool (KFC). The source can be a YAML file, a URL, or the name of a CRD installed in your current cluster. Without `--yes`, it asks first, because it can overwrite files it generated earlier. Generate types from a CRD in the cluster into `generated/`:
+
+```console
+$ npx pepr kfc --yes crd certificates.cert-manager.io generated
+```
+
+Generate types from a CRD file instead:
+
+```console
+$ npx pepr kfc --yes crd ./upstream/widget-crd.yaml generated
+```
+
+List the KFC commands and their options:
+
+```console
+$ npx pepr kfc --yes
+```
 
 ### Recover From Dropped Watch Connections
 
@@ -444,6 +724,24 @@ A relist re-reads objects so the watcher eventually sees a missed event. It does
 ### Share State With the Store
 
 Each capability has a `Store`: a key-value API like the browser's `localStorage` (`getItem`, `setItem`, `setItemAndWait`, `removeItem`, `clear`, `subscribe`). All of a module's pods share it, and a `PeprStore` custom resource in `pepr-system` holds the data. Pepr batches writes and patches them every 4 seconds (4000 ms), and the last write in an interval wins. The Store is eventually consistent, not transactional. Use it for small shared values, not as a database. Set `PEPR_STORE_REDACT_VALUES` to `true` to keep stored values out of the logs.
+
+Confirm that the `PeprStore` CRD is installed. Each module's controller applies it when it starts, and it stays when modules are removed:
+
+```console
+$ kubectl get crd peprstores.pepr.dev
+```
+
+List the Store objects of every module. Each module has a `pepr-<uuid>-store` object, and a module that uses `OnSchedule` also has a `pepr-<uuid>-schedule` object:
+
+```console
+$ kubectl get peprstores -n pepr-system
+```
+
+Read one module's stored keys and values. Anyone who can read this object reads the values in plain text, because redaction applies only to logs, so keep secrets out of the Store:
+
+```console
+$ kubectl get peprstore pepr-owner-policy-store -n pepr-system -o yaml
+```
 
 ## How the Runtime Works
 
@@ -474,6 +772,12 @@ To narrow the stream to one module, you need its uuid. List the deployed modules
 $ npx pepr uuid
 ```
 
+Show a single module's uuid and description, which `pepr uuid` reads from the labels and annotations on its Deployments:
+
+```console
+$ npx pepr uuid owner-policy
+```
+
 Monitor one module:
 
 ```console
@@ -488,9 +792,57 @@ Read the last 100 lines of the admission logs:
 $ kubectl logs -n pepr-system -l pepr.dev/controller=admission --tail=100
 ```
 
+Read one module's admission logs from the last 10 minutes. The admission container is named `server`, and `--prefix` puts the pod name in front of each line, so you can tell the two replicas apart:
+
+```console
+$ kubectl logs -n pepr-system -l app=pepr-owner-policy -c server --prefix --since=10m
+```
+
+Follow the same logs live while you reproduce a problem:
+
+```console
+$ kubectl logs -n pepr-system -l app=pepr-owner-policy -c server -f
+```
+
+Read the watcher's logs. Its container is named `watcher`:
+
+```console
+$ kubectl logs -n pepr-system deployment/pepr-owner-policy-watcher -c watcher --tail=100
+```
+
+The controllers log one JSON object per line. `pepr monitor` keeps only the lines whose message is `Check response`, the admission answer for each request. Filter them yourself with `jq` when you want the raw fields; `fromjson?` skips any line that is not JSON:
+
+```console
+$ kubectl logs -n pepr-system -l app=pepr-owner-policy -c server --tail=500 | jq -R -c 'fromjson? | select(.msg == "Check response")'
+```
+
 Set `LOG_LEVEL` to `debug` in `package.json` under `env` (or in the chart values) to see the matching engine's skip reasons.
 
 The controller exposes Prometheus metrics at `/metrics`. They include `pepr_mutate` and `pepr_validate` (duration summaries), `pepr_mutate_timeouts` and `pepr_validate_timeouts`, `pepr_errors`, `pepr_alerts` (calls with a wrong path token), and the watcher's `pepr_cache_miss` and `pepr_resync_failure_count`. Enable `admission.serviceMonitor.enabled` in the chart when your cluster runs the Prometheus Operator; [the Prometheus manual](/docs/prometheus/) covers scraping and alerting.
+
+To read the metrics by hand, forward a local port to the admission Deployment. The command keeps running, so use a second terminal for the next step:
+
+```console
+$ kubectl -n pepr-system port-forward deployment/pepr-owner-policy 3000:3000
+```
+
+Fetch the metrics. The server uses the module's self-signed certificate, so `-k` skips verification for this local check, and `/metrics` needs no token:
+
+```console
+$ curl -sk https://localhost:3000/metrics | grep '^pepr_'
+```
+
+The watcher serves `/metrics` on the same port. Forward a different local port to it so both forwards can run at once:
+
+```console
+$ kubectl -n pepr-system port-forward deployment/pepr-owner-policy-watcher 3001:3000
+```
+
+Fetch the watcher's metrics, including `pepr_cache_miss` and `pepr_resync_failure_count`:
+
+```console
+$ curl -sk https://localhost:3001/metrics | grep '^pepr_'
+```
 
 The metrics do not show three things, so track them yourself:
 
@@ -498,9 +850,175 @@ The metrics do not show three things, so track them yourself:
 - **Real enforcement.** The readiness probe calls `/healthz`, which always returns `OK`. A pod that is "Ready" proves the process is running, not that your policy works. On a schedule, apply a known-bad object in a test namespace and confirm that it is denied.
 - **Each module's failure policy.** Know which of your modules fail open and which fail closed.
 
+A server-side dry run makes the enforcement check safe to schedule: the request goes through the webhooks, but nothing is stored even when the policy is broken and admits it. Save an object that your policy must deny as `known-bad-configmap.yaml`, then check that the API server refuses it:
+
+```console
+$ kubectl apply -f known-bad-configmap.yaml --dry-run=server
+```
+
+A denial is the healthy result. If the command reports the object as created (server dry run), the policy is not enforcing.
+
+### Inspect a Running Module
+
+Logs and metrics tell you what a module decided. The objects in `pepr-system` and the webhook configurations tell you what is deployed, which is where most investigations start.
+
+List every pod in `pepr-system` with the node it runs on. For a fail-closed module, check that its two admission pods sit on different nodes:
+
+```console
+$ kubectl get pods -n pepr-system -o wide
+```
+
+List one module's admission pods by their `app` label:
+
+```console
+$ kubectl get pods -n pepr-system -l app=pepr-owner-policy
+```
+
+List the Deployments of every module, with each module's uuid as an extra column:
+
+```console
+$ kubectl get deployments -n pepr-system -L pepr.dev/uuid
+```
+
+Show which controller image each Deployment runs, which tells you the Pepr version of each module:
+
+```console
+$ kubectl get deployments -n pepr-system -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image
+```
+
+Read a Deployment's replicas, rollout conditions, and recent events in one view:
+
+```console
+$ kubectl describe deployment pepr-owner-policy -n pepr-system
+```
+
+List recent events in the namespace, oldest first, to catch failed scheduling, image pulls, and probe failures:
+
+```console
+$ kubectl get events -n pepr-system --sort-by=.lastTimestamp
+```
+
+List the Secrets. Each module has three, named `pepr-<uuid>-tls`, `pepr-<uuid>-api-path`, and `pepr-<uuid>-module`:
+
+```console
+$ kubectl get secrets -n pepr-system
+```
+
+Pepr modules and other admission tools each register their own webhook configurations. List all of them; Pepr's are named `pepr-<uuid>`:
+
+```console
+$ kubectl get mutatingwebhookconfigurations,validatingwebhookconfigurations
+```
+
+Read the failure policy and timeout of every validating webhook in the cluster in one table. A configuration can hold more than one webhook, so a column can show several values:
+
+```console
+$ kubectl get validatingwebhookconfigurations -o custom-columns=NAME:.metadata.name,POLICY:.webhooks[*].failurePolicy,TIMEOUT:.webhooks[*].timeoutSeconds
+```
+
+Read the same columns for the mutating webhooks:
+
+```console
+$ kubectl get mutatingwebhookconfigurations -o custom-columns=NAME:.metadata.name,POLICY:.webhooks[*].failurePolicy,TIMEOUT:.webhooks[*].timeoutSeconds
+```
+
+Print each webhook of one module on its own line, with its name, failure policy, and timeout:
+
+```console
+$ kubectl get validatingwebhookconfiguration pepr-owner-policy -o jsonpath='{range .webhooks[*]}{.name}{"\t"}{.failurePolicy}{"\t"}{.timeoutSeconds}{"\n"}{end}'
+```
+
+Print the rules of the module's validating webhook: the API groups, versions, resources, and operations the API server sends to it:
+
+```console
+$ kubectl get validatingwebhookconfiguration pepr-owner-policy -o jsonpath='{.webhooks[0].rules}{"\n"}'
+```
+
+Print the namespace selector, which lists `kube-system`, `pepr-system`, and your `alwaysIgnore` namespaces as the namespaces the webhook never sees:
+
+```console
+$ kubectl get mutatingwebhookconfiguration pepr-owner-policy -o jsonpath='{.webhooks[0].namespaceSelector}{"\n"}'
+```
+
+Check the Service endpoints behind the webhook. If no ready address appears, the API server has nowhere to send admission calls:
+
+```console
+$ kubectl get endpointslices -n pepr-system -l kubernetes.io/service-name=pepr-owner-policy
+```
+
+### Restart Controllers and Change the Log Level
+
+A restart reloads the controller process and rereads the mounted Secrets. It does not renew the certificate, which only a rebuild does. The admission Deployment uses the default rolling update, so with two replicas one pod keeps serving while the other restarts. The watcher Deployment uses the `Recreate` strategy, so its one pod stops before the new one starts; writes are not blocked, but watch reactions pause for that time.
+
+Restart the admission controller:
+
+```console
+$ kubectl rollout restart deployment/pepr-owner-policy -n pepr-system
+```
+
+Wait for the restart to finish:
+
+```console
+$ kubectl rollout status deployment/pepr-owner-policy -n pepr-system
+```
+
+Restart the watcher:
+
+```console
+$ kubectl rollout restart deployment/pepr-owner-policy-watcher -n pepr-system
+```
+
+Wait for the watcher to come back:
+
+```console
+$ kubectl rollout status deployment/pepr-owner-policy-watcher -n pepr-system
+```
+
+List the environment variables the admission controller runs with, including `LOG_LEVEL` and `PEPR_WATCH_MODE`:
+
+```console
+$ kubectl set env deployment/pepr-owner-policy -n pepr-system --list
+```
+
+Turn on debug logging for a running module while you investigate. This changes the live Deployment and starts a rollout. The next apply of the manifest, chart, or package sets the value back, so make a lasting change in `package.json` under `env` or in the chart values:
+
+```console
+$ kubectl set env deployment/pepr-owner-policy -n pepr-system LOG_LEVEL=debug
+```
+
+Return to the default level when you finish:
+
+```console
+$ kubectl set env deployment/pepr-owner-policy -n pepr-system LOG_LEVEL=info
+```
+
 ### Upgrade
 
 A module pins its Pepr version in `package.json`, and the build writes the matching controller image into the manifests. To upgrade, change the `pepr` dependency version, run `npm install`, rebuild, read the diff of the generated files, and apply it like any other change. `npx pepr update` changes the version and refreshes template files, but the project does not recommend it for production modules. Use pull requests from a dependency-update bot such as Renovate or Dependabot instead, so someone reviews every version change. Read the release notes first: 2.0.0, for example, removed the `pepr format` command. Each rebuild also renews the one-year certificate.
+
+Pin the new version exactly, as the scaffold does, so every build of the module uses the same Pepr release:
+
+```console
+$ npm install --save-exact pepr@<version>
+```
+
+Confirm which Pepr version the module now resolves:
+
+```console
+$ npm ls pepr
+```
+
+`pepr update` installs the latest release with `npm install pepr@latest`, which writes a version range rather than an exact pin. To change only the version and leave your files alone, skip the template refresh:
+
+```console
+$ npx pepr update --skip-template-update --yes
+```
+
+The full update also rewrites the generated template files: `.prettierrc`, `tsconfig.json`, the two files under `.vscode`, and the sample capability and its samples file if they still exist. Commit your work first, because it overwrites any edits to those files. It asks for confirmation:
+
+```console
+$ npx pepr update
+```
 
 Modules are independent. Each has its own webhooks, Deployments, and Store, and can run a different Pepr version from the others in the same cluster.
 
@@ -523,6 +1041,149 @@ Modules are independent. Each has its own webhooks, Deployments, and Store, and 
 ### Run Disconnected
 
 A built module needs no network access at runtime beyond the cluster: the code is in a Secret, and the controller image is the only download. For a disconnected cluster, build on a connected machine, package with Zarf as shown in [With Zarf for Disconnected Clusters](#with-zarf-for-disconnected-clusters), carry the package across, and deploy it. Zarf pushes the controller image to the in-cluster registry and rewrites the image reference. If you mirror images yourself instead, build with `-i registry.example.test/pepr/controller:v2.0.9` so the manifests point at your mirror. Development needs npm access for `npx` and the dependencies, so run `pepr init` and `pepr build` on the connected side.
+
+### Watch Pepr on a UDS Core Cluster
+
+On a cluster that runs UDS Core, the platform's policy engine and the UDS Operator are one Pepr module with the uuid `uds-core`. In UDS Core 1.19.0 that module runs Pepr 2.0.7 with `onError: reject`, so its webhooks fail closed. Everything earlier in this section applies to it: its admission Deployment is `pepr-uds-core`, its watcher is `pepr-uds-core-watcher`, and its webhook configurations are named `pepr-uds-core`. The `uds` commands below need the UDS CLI; the flags shown are those of UDS CLI 0.43.0. [The UDS manual](/docs/uds/) covers the policies, the operator, and exemptions in depth.
+
+List the UDS Core controller pods: two admission pods and one watcher:
+
+```console
+$ kubectl get pods -n pepr-system
+```
+
+UDS Core adds a second webhook to each configuration for the `istio-system` namespace, with failure policy `Ignore`, and excludes that namespace from the main webhook. Print both webhooks with their policies and timeouts:
+
+```console
+$ kubectl get validatingwebhookconfiguration pepr-uds-core -o jsonpath='{range .webhooks[*]}{.name}{"\t"}{.failurePolicy}{"\t"}{.timeoutSeconds}{"\n"}{end}'
+```
+
+`uds monitor pepr` reads the UDS Core controller logs, both admission and watcher, and sorts them into streams. With no stream named, it prints admission decisions and operator events together:
+
+```console
+$ uds monitor pepr
+```
+
+Show the UDS Operator's work: `Package` processing, status updates, and errors. These come from the watcher:
+
+```console
+$ uds monitor pepr operator
+```
+
+Show every policy decision, allowed, denied, and mutated:
+
+```console
+$ uds monitor pepr policies
+```
+
+Show only the requests the policies allowed:
+
+```console
+$ uds monitor pepr allowed
+```
+
+Show only the requests the policies denied, with the reason for each:
+
+```console
+$ uds monitor pepr denied
+```
+
+Show only the mutations, the changes the policies made to objects before they were stored:
+
+```console
+$ uds monitor pepr mutated
+```
+
+Show the denials together with the operator's errors, the view to start from when something is not working:
+
+```console
+$ uds monitor pepr failed
+```
+
+Each stream prints the logs it has and exits. Add `--follow` to keep streaming new events:
+
+```console
+$ uds monitor pepr denied --follow
+```
+
+Limit a stream to recent events and add a timestamp to each line. `--since` takes a duration such as `5m` or `2h`:
+
+```console
+$ uds monitor pepr denied --since 10m --timestamps
+```
+
+Limit a stream to one namespace:
+
+```console
+$ uds monitor pepr policies -n podinfo
+```
+
+Print the raw JSON log lines instead of the formatted view, for example to save them or filter them with `jq`:
+
+```console
+$ uds monitor pepr operator --since 30m --json
+```
+
+UDS Core exempts a workload from named policies only through an `Exemption` resource. List every exemption in the cluster:
+
+```console
+$ kubectl get exemptions -A
+```
+
+Exemptions belong in the `uds-policy-exemptions` namespace by default. Show which policies each one waives and which workloads it matches; `matcher.name` is a regular expression, so a value such as `.*` matches every pod in the namespace:
+
+```console
+$ kubectl get exemptions -n uds-policy-exemptions -o custom-columns=NAME:.metadata.name,POLICIES:.spec.exemptions[*].policies,NAMESPACE:.spec.exemptions[*].matcher.namespace,MATCH:.spec.exemptions[*].matcher.name
+```
+
+Read one exemption in full, including the `title` and `description` that record why it exists:
+
+```console
+$ kubectl get exemption <name> -n uds-policy-exemptions -o yaml
+```
+
+To see the policy engine at work, submit a pod that breaks a policy on purpose. Save this pod, which asks for privileged mode, and set `namespace` to an existing application namespace (here `podinfo`):
+
+```yaml
+# privileged-pod.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: privileged-test
+  namespace: podinfo
+spec:
+  containers:
+    - name: app
+      image: registry.example.test/podinfo:6.9.2
+      securityContext:
+        privileged: true
+```
+
+Test it first with a server-side dry run, which runs the policies and stores nothing:
+
+```console
+$ kubectl apply -f privileged-pod.yaml --dry-run=server
+```
+
+Apply it for real. The API server returns an error naming the webhook `pepr-uds-core.pepr.dev`, and the message says that privilege escalation is disallowed and which setting to change:
+
+```console
+$ kubectl apply -f privileged-pod.yaml
+```
+
+Confirm that the pod was never created. The command reports that it is not found:
+
+```console
+$ kubectl get pod privileged-test -n podinfo
+```
+
+Read the policy engine's record of the denial:
+
+```console
+$ uds monitor pepr denied --since 5m
+```
+
+The fix is to remove `privileged: true` from the workload. An exemption is for a reviewed need, such as a node agent that must run privileged, not for a denial you have not yet understood.
 
 ### Remove a Module
 
@@ -577,6 +1238,24 @@ $ kubectl delete -n pepr-system peprstores pepr-owner-policy-store pepr-owner-po
 ```
 
 Leave the `pepr-system` namespace and the `PeprStore` CRD in place while any other module uses them.
+
+Confirm that none of the module's objects remain. Only other modules' objects should be listed:
+
+```console
+$ kubectl get deployments,services,secrets,peprstores -n pepr-system
+```
+
+When the module is the only one in the cluster, you can replace the by-name steps with one command, after you delete the webhook configurations and finish any finalizer cleanup. This deletes every object in the manifest, including the `pepr-system` namespace:
+
+```console
+$ kubectl delete -f dist/pepr-module-owner-policy.yaml
+```
+
+For a module installed with Helm that is the only one in the cluster, uninstall the release instead. This also deletes the `pepr-system` namespace:
+
+```console
+$ helm uninstall owner-policy
+```
 
 ## When It Breaks
 
@@ -667,11 +1346,25 @@ Read the last 100 lines of the watcher logs:
 $ kubectl logs -n pepr-system -l pepr.dev/controller=watcher --tail=100
 ```
 
+Check the watcher pod's restart count. A count that keeps climbing often means the watcher is giving up on its watch and starting over; the previous container's log says why:
+
+```console
+$ kubectl get pods -n pepr-system -l app=pepr-owner-policy-watcher
+```
+
 Lower `PEPR_RELIST_INTERVAL_SECONDS` if late reactions matter. Use `Reconcile` instead of `Watch` for read-modify-write logic. Add an `OnSchedule` job if the operator must apply the desired state again when no event arrives. A watcher that restarts repeatedly is giving up on a watch that keeps failing; check API server load and the network first.
 
 ### Callbacks Fail With Forbidden
 
 The module runs with scoped RBAC, and a callback touches a resource that its bindings do not need. The log shows an HTTP 403 Forbidden error naming the verb, resource, and namespace. Add the rule under `pepr.rbac` in `package.json`, rebuild, and redeploy.
+
+Ask the API server whether the module's service account, which is named `pepr-<uuid>`, may perform the action from the error. It answers `yes` or `no`:
+
+```console
+$ kubectl auth can-i list secrets -n pepr-demo --as=system:serviceaccount:pepr-system:pepr-owner-policy
+```
+
+Run the same check again after you redeploy to confirm the new rule took effect.
 
 ### Build Fails With "Module Secret Is Over the 1MB Limit"
 
@@ -685,6 +1378,12 @@ Read the log of the previous container:
 
 ```console
 $ kubectl logs -n pepr-system deployment/pepr-owner-policy --previous
+```
+
+Read the pods' state, restart count, last termination reason, and events. A missing Secret shows up here as a volume mount error before the process even starts:
+
+```console
+$ kubectl describe pod -n pepr-system -l app=pepr-owner-policy
 ```
 
 Reapply the complete manifest from a single build.
@@ -728,6 +1427,24 @@ Before you choose any of them, check whether the API server can enforce the rule
 | `npx pepr kfc crd <source> <dir>` | Generate TypeScript types from an existing CRD |
 | `npx pepr update` | Update Pepr and refresh template files (not for production modules) |
 | `kubectl delete validatingwebhookconfiguration,mutatingwebhookconfiguration pepr-<uuid>` | Stop the API server calling a module (emergency, or first step of removal) |
+| `npx pepr --version` and `npx pepr <command> --help` | Print the Pepr version `npx` runs, or one command's flags |
+| `npx eslint .` | Lint the module with the scaffold's ESLint rules |
+| `npx pepr build --custom-name <name>` | Name the Zarf component, chart release, and ServiceMonitors |
+| `npx pepr build --registry "Iron Bank"` | Use the controller image from Iron Bank |
+| `npx pepr build --with-pull-secret <secret>` | Reference an image pull secret in the Deployments |
+| `npx pepr build --entry-point <file>` | Build from an entry point other than `pepr.ts` |
+| `npx pepr build --no-embed` | Bundle the code only, for a capability library |
+| `npx pepr deploy --force --yes` | Take ownership of fields another tool changed |
+| `npx pepr deploy --pull-secret <name>` with the four `--docker-*` flags | Create only an image pull secret in `pepr-system` |
+| `npx pepr update --skip-template-update --yes` | Update Pepr without rewriting template files |
+| `npx pepr crd generate --output <dir>` | Write generated CRD YAML to another directory |
+| `npx pepr kfc --yes crd <source> <dir>` | Generate types from a CRD file, URL, or cluster CRD name |
+| `kubectl rollout restart deployment/pepr-<uuid> -n pepr-system` | Restart a module's admission controller |
+| `kubectl set env deployment/pepr-<uuid> -n pepr-system LOG_LEVEL=debug` | Turn on debug logging until the next apply |
+| `kubectl -n pepr-system port-forward deployment/pepr-<uuid> 3000:3000` | Reach `/metrics` at `https://localhost:3000` |
+| `kubectl apply -f <file> --dry-run=server` | Run a write through admission without storing it |
+| `uds monitor pepr [operator, policies, allowed, denied, mutated, failed]` | UDS Core streams; add `--follow`, `--since`, `--timestamps`, `--json`, or `-n` |
+| `kubectl get exemptions -A` | List UDS Core policy exemptions |
 
 | `package.json` `pepr` key | Meaning |
 |---|---|
@@ -756,6 +1473,11 @@ Before you choose any of them, check whether the API server can enforce the rule
 | `app=pepr-<uuid>-watcher` | One module's watcher pod |
 | `pepr.dev/uuid=<uuid>` | One module's Deployments only (its pods and webhook configurations do not carry it) |
 
+| Container | Runs in |
+|---|---|
+| `server` | Admission pods (`kubectl logs ... -c server`) |
+| `watcher` | Watcher pod (`kubectl logs ... -c watcher`) |
+
 ## Sources
 
 - [Pepr documentation](https://docs.pepr.dev/): prerequisites, actions, and user guide.
@@ -770,3 +1492,10 @@ Before you choose any of them, check whether the API server can enforce the rule
 - [Metrics endpoints](https://docs.pepr.dev/user-guide/metrics-endpoints/): the exported Prometheus metrics.
 - [Kubernetes dynamic admission control](https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/): webhook ordering, `failurePolicy`, and `timeoutSeconds`.
 - [CNCF landscape data](https://github.com/cncf/landscape/blob/master/landscape.yml): Pepr is not listed as a CNCF project.
+- [Pepr CLI source at v2.0.9](https://github.com/defenseunicorns/pepr/tree/v2.0.9/src/cli) and [module templates](https://github.com/defenseunicorns/pepr/tree/v2.0.9/src/templates): every command and flag, the `--timeout` range, the `--registry-info` image build, `--pull-secret` behavior, the files `pepr update` rewrites, the scaffold's ESLint configuration, `.gitignore`, and `k3d-setup` script.
+- [Pepr generated objects at v2.0.9](https://github.com/defenseunicorns/pepr/tree/v2.0.9/src/lib/assets): container names, Deployment strategies, the Service ports, the webhook `sideEffects` setting, additional webhooks, the `LOG_LEVEL` build input, and the generated `zarf.yaml`.
+- [Kubernetes Fluent Client CLI at v3.12.8](https://github.com/defenseunicorns/kubernetes-fluent-client/blob/v3.12.8/src/cli.ts), the version Pepr 2.0.9 depends on: the sources `kfc crd` accepts.
+- [UDS CLI `uds monitor pepr` reference at v0.43.0](https://github.com/defenseunicorns/uds-cli/blob/v0.43.0/docs/reference/commands/uds_monitor_pepr.md): the streams and the `--follow`, `--since`, `--timestamps`, `--json`, and `--namespace` flags.
+- [UDS Core v1.19.0 repository](https://github.com/defenseunicorns/uds-core/tree/v1.19.0): the `uds-core` module uuid, its Pepr version and `onError` setting, the `istio-system` additional webhook, the `Exemption` schema, and the privileged pod policy.
+- [Zarf `package deploy` reference at v1.1.0](https://github.com/zarf-dev/zarf/blob/v1.1.0/site/src/content/docs/commands/zarf_package_deploy.md), the Zarf version UDS CLI 0.43.0 embeds: the package file name and `--confirm`.
+- [kubectl reference](https://kubernetes.io/docs/reference/kubectl/kubectl/): `diff`, `rollout`, `set env`, `port-forward`, `auth can-i`, and `--dry-run=server`.

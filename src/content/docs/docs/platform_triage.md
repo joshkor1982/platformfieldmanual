@@ -39,6 +39,7 @@ Each layer of a typical platform has one first check, a section in this manual, 
 | Layer | First Check | Owning Manual |
 | --- | --- | --- |
 | [Host](#check-the-host) | Load, memory, disk, inodes, failed units | [Linux and systemd](/docs/linux_systemd/) |
+| [Processes and ports](#find-what-is-really-running-and-listening) | Which process listens, since when, on which binary or image | [Linux and systemd](/docs/linux_systemd/), [Docker](/docs/docker/) |
 | [Cluster](#check-cluster-readiness) | Node conditions, API readiness | [Kubernetes](/docs/kubernetes/) |
 | [Workload](#tell-pending-pods-from-crashing-pods) | Pod status, events, previous logs | [Kubernetes](/docs/kubernetes/) |
 | [Service routing](#follow-a-service-to-its-endpoints) | EndpointSlices behind the Service | [Kubernetes](/docs/kubernetes/) |
@@ -149,6 +150,98 @@ $ systemctl --failed --no-pager
 ```
 
 Do not delete logs to recover space until you know what is consuming it and have kept the evidence you need. Database write-ahead logs, container layers, and application data each need their own retention procedure.
+
+## Find What Is Really Running and Listening
+
+Host pressure tells you whether the machine is struggling. The next question is whether the machine runs what you think it runs. A deploy can report success while the old process keeps serving: the binary was replaced on disk but the process never restarted, the container still runs the previous image, a service listens only on the loopback address (`127.0.0.1`, reachable from the host itself and nowhere else), or a forgotten test copy holds the port. Ask the operating system which process owns the port, what it is, and when it started. These checks are read-only, so they are safe during an incident.
+
+List every listening TCP socket with the process that owns it. `ss` is the socket statistics tool on Linux; `-l` shows listening sockets, `-t` TCP, `-n` numbers instead of names, and `-p` the owning process, which needs `sudo` for other users' processes:
+
+```console
+$ sudo ss -ltnp
+```
+
+Read the `Local Address:Port` column. `127.0.0.1:8080` accepts connections only from the host itself; `0.0.0.0:8080`, `*:8080` or `[::]:8080` accepts them on every interface. A service that works when you test it on the host and fails from everywhere else is often bound to loopback.
+
+Show only the socket on one port:
+
+```console
+$ sudo ss -ltnp 'sport = :443'
+```
+
+List listening UDP sockets, for DNS, time, syslog and other UDP services:
+
+```console
+$ sudo ss -lunp
+```
+
+On macOS, and on Linux hosts without `ss`, ask `lsof` which process listens on a port. `-nP` keeps addresses and ports as numbers:
+
+```console
+$ sudo lsof -nP -iTCP:443 -sTCP:LISTEN
+```
+
+With the process ID (PID) from either command, read when the process started and the full command line it runs. A start time before your deploy means the process never restarted:
+
+```console
+$ ps -o pid,ppid,user,lstart,args -p <pid>
+```
+
+On Linux, read which file the process is running. If the file was replaced or deleted after the process started, the link ends in `(deleted)`: the process still runs the old binary from memory, and only a restart loads the new one:
+
+```console
+$ sudo readlink /proc/<pid>/exe
+```
+
+Find processes by a part of their command line, with the full command line shown. This is the procps `pgrep` on Linux; on macOS, `pgrep -fl` shows the same:
+
+```console
+$ pgrep -af <pattern>
+```
+
+For a systemd service, read the PID systemd tracks, when the service last became active, and which unit file and drop-in files define it. A different `MainPID` from the one listening on the port means something other than the service holds that port:
+
+```console
+$ systemctl show -p MainPID,ActiveEnterTimestamp,FragmentPath,DropInPaths <service>
+```
+
+For containers, list what runs, on which image, for how long, and with which published ports:
+
+```console
+$ docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'
+```
+
+The image name in that list can hide a change: a tag such as `:latest` may point at a newer image than the one the container started from. Read the image ID the container actually runs and its start time:
+
+```console
+$ docker inspect -f '{{.Image}} {{.State.StartedAt}}' <container>
+```
+
+Read the ID of the image the tag points at now. If it differs from the container's image ID, the container still runs the old image and needs to be recreated:
+
+```console
+$ docker image inspect -f '{{.Id}}' <image>:<tag>
+```
+
+In Kubernetes, list the image digest each pod's containers actually run, which can differ from the tag in the Deployment when a tag moved between pulls:
+
+```console
+$ kubectl -n <namespace> get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.containerStatuses[*].imageID}{"\n"}{end}'
+```
+
+From the caller's side, test whether the port accepts a TCP connection at all, without speaking the application's protocol. In Bash, opening `/dev/tcp/<host>/<port>` makes a TCP connection, and `timeout` stops the attempt after three seconds so a filtered port cannot hang the test:
+
+```console
+$ timeout 3 bash -c '</dev/tcp/192.0.2.10/5432' && echo open || echo closed
+```
+
+`nc` (netcat) makes the same test where it is installed. `-z` connects without sending data, `-v` reports the result, and `-w 3` sets a three-second limit:
+
+```console
+$ nc -vz -w 3 192.0.2.10 5432
+```
+
+`open` proves a process accepted the connection; it does not prove the right process did, or that it will answer the application's protocol. A refused connection means nothing listens on that address and port, or a firewall rejected the attempt. A timeout usually means a firewall dropped the packets silently. Compare the result from the failing caller with the result from the host itself: the same port open locally and closed remotely points at the bind address or a firewall, not at the application.
 
 ## Check Cluster Readiness
 
@@ -647,6 +740,11 @@ The first command for each question:
 | Is the host under pressure | `uptime`, `free -h`, `df -h`, `df -i` |
 | What failed on the host | `systemctl --failed --no-pager` |
 | Did the kernel log errors | `sudo journalctl -k --since -15min --no-pager` |
+| Which process listens on a port | `sudo ss -ltnp 'sport = :<port>'`, or `sudo lsof -nP -iTCP:<port> -sTCP:LISTEN` |
+| When did that process start | `ps -o pid,ppid,user,lstart,args -p <pid>` |
+| Is it running a binary that was replaced on disk | `sudo readlink /proc/<pid>/exe` (look for `(deleted)`) |
+| Which image does a container really run | `docker inspect -f '{{.Image}} {{.State.StartedAt}}' <container>` |
+| Does a port accept TCP from here | `timeout 3 bash -c '</dev/tcp/<host>/<port>'` |
 | Which boots remain in the journal | `journalctl --list-boots` |
 | Are nodes ready | `kubectl get nodes -o wide` |
 | Is the API server ready | `kubectl get --raw='/readyz?verbose'` |
@@ -678,6 +776,11 @@ The first command for each question:
 - [Kubernetes API health endpoints](https://kubernetes.io/docs/reference/using-api/health-checks/): `/livez`, `/readyz?verbose`, and the deprecated `/healthz`.
 - [kube-apiserver reference](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/): `--event-ttl` default of one hour.
 - [Persistent Volumes](https://kubernetes.io/docs/concepts/storage/persistent-volumes/): claims, binding, and reclaim policy.
+- [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html): listening sockets, owning processes and the `sport` filter.
+- [proc_pid_exe(5)](https://man7.org/linux/man-pages/man5/proc_pid_exe.5.html): the `/proc/<pid>/exe` link and its `(deleted)` suffix.
+- [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html) and [org.freedesktop.systemd1(5)](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.systemd1.html): `systemctl show` and the `MainPID`, `ActiveEnterTimestamp`, `FragmentPath` and `DropInPaths` properties.
+- [docker container inspect](https://docs.docker.com/reference/cli/docker/container/inspect/) and [docker container ls](https://docs.docker.com/reference/cli/docker/container/ls/): the image a container runs and the format templates.
+- [Bash reference manual, redirections](https://www.gnu.org/software/bash/manual/html_node/Redirections.html): `/dev/tcp/<host>/<port>`.
 - [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html): kernel and unit queries with relative times, and `--list-boots`.
 - [journald.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html): `Storage=` and the retention settings that remove old journal files.
 - [chronyc 4.9](https://chrony-project.org/doc/4.9/chronyc.html): `tracking` and `sources` output.

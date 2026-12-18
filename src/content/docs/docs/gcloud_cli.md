@@ -262,6 +262,18 @@ Sign in local code and Terraform separately:
 $ gcloud auth application-default login
 ```
 
+Sign in once and write both credentials at the same time. This replaces any existing ADC file:
+
+```console
+$ gcloud auth login --update-adc
+```
+
+List the accounts `gcloud` holds; the active one carries a `*`:
+
+```console
+$ gcloud auth list
+```
+
 If your identity lives in an outside provider such as Okta, sign in through Workforce Identity Federation with `gcloud auth login --login-config=<file>`, using the login configuration file your administrator creates. Keep that file read-only; whoever can edit it can redirect your sign-in.
 
 Anyone who can read your home directory can use stored credentials. Do not run `gcloud auth login` for automation on shared or long-lived machines.
@@ -335,6 +347,18 @@ Point `gcloud` at the file:
 
 ```console
 $ gcloud auth login --cred-file=gcp-credentials.json
+```
+
+To find the provider name for an existing setup, list the pools in a project:
+
+```console
+$ gcloud iam workload-identity-pools list --location=global --project=example-project --format="table(name, displayName, state)"
+```
+
+Then list the providers in one pool:
+
+```console
+$ gcloud iam workload-identity-pools providers list --workload-identity-pool=ci-pool --location=global --project=example-project --format="table(name, displayName, state)"
 ```
 
 `--cred-file` also accepts a service account key, and older guides use `gcloud auth activate-service-account --key-file`. Use a key only where federation is impossible, keep it in a secret manager, and rotate it.
@@ -412,6 +436,36 @@ Show the properties the next command will use. Run this before anything destruct
 
 ```console
 $ gcloud config list
+```
+
+Print only the active project:
+
+```console
+$ gcloud config get project
+```
+
+Set the default region, so `compute` commands stop asking for it:
+
+```console
+$ gcloud config set compute/region europe-west4
+```
+
+Set the default zone in the same way:
+
+```console
+$ gcloud config set compute/zone europe-west4-a
+```
+
+Switch the active configuration for every terminal that has not set `CLOUDSDK_ACTIVE_CONFIG_NAME`. The next section explains why a per-shell choice is safer:
+
+```console
+$ gcloud config configurations activate prod
+```
+
+List the projects your account can see, with their numbers:
+
+```console
+$ gcloud projects list --format="table(projectId, name, projectNumber)"
 ```
 
 ### Select a Configuration per Shell
@@ -784,6 +838,204 @@ No `gcloud` command prints spend; that lives in Billing Reports and the billing 
 $ gcloud billing projects describe example-project
 ```
 
+## Run a Compute Engine VM From Create to Delete
+
+The everyday tasks above assume a VM already exists. This section walks one through its life: create it without a public address, let SSH in only through IAP, find it, work on it, watch it boot, and delete it. The examples use `example-vm` in `europe-west4-a` and the network named `default`.
+
+### Create a VM With No Public Address
+
+Find the current image in a family. Public images live in their own projects, such as `debian-cloud` and `ubuntu-os-cloud`:
+
+```console
+$ gcloud compute images describe-from-family debian-12 --project=debian-cloud --format="value(name)"
+```
+
+Create a small VM from the newest image in that family. `--no-address` gives it no external IP, and the network tag `ssh-iap` lets a firewall rule target it:
+
+```console
+$ gcloud compute instances create example-vm --zone=europe-west4-a --machine-type=e2-small --image-family=debian-12 --image-project=debian-cloud --no-address --tags=ssh-iap --shielded-secure-boot --project=example-project
+```
+
+A VM with no external address has no route to the internet unless its subnet's region has Cloud NAT. Package installs fail until you add NAT or a proxy.
+
+### Let SSH In Only Through IAP
+
+IAP TCP forwarding connects from Google's range `35.235.240.0/20`, so a firewall rule that allows port 22 from that range, and from nowhere else, lets `gcloud compute ssh` in while the internet sees nothing. Create the rule for VMs that carry the tag:
+
+```console
+$ gcloud compute firewall-rules create allow-iap-ssh --network=default --direction=INGRESS --allow=tcp:22 --source-ranges=35.235.240.0/20 --target-tags=ssh-iap --project=example-project
+```
+
+List the firewall rules in the project:
+
+```console
+$ gcloud compute firewall-rules list --project=example-project
+```
+
+List the VPC networks:
+
+```console
+$ gcloud compute networks list --project=example-project
+```
+
+List the subnets with their region and range:
+
+```console
+$ gcloud compute networks subnets list --project=example-project --format="table(name, region.basename(), ipCidrRange, network.basename())"
+```
+
+### Find a VM and Its Addresses
+
+Find a VM from its external IP address, for example when a log names only the address:
+
+```console
+$ gcloud compute instances list --filter="networkInterfaces.accessConfigs.natIP:203.0.113.10" --format="value(name, zone.basename())" --project=example-project
+```
+
+Print a VM's internal address:
+
+```console
+$ gcloud compute instances describe example-vm --zone=europe-west4-a --format="value(networkInterfaces[0].networkIP)" --project=example-project
+```
+
+Print its status, such as `RUNNING` or `TERMINATED`:
+
+```console
+$ gcloud compute instances describe example-vm --zone=europe-west4-a --format="value(status)" --project=example-project
+```
+
+### Run Commands and Copy Files
+
+Run one command over SSH and return, the way a script needs it. Put a user name in front of the VM name, as in `<user>@example-vm`, to sign in as someone other than your local user:
+
+```console
+$ gcloud compute ssh example-vm --zone=europe-west4-a --tunnel-through-iap --command="sudo systemctl status nginx --no-pager" --project=example-project
+```
+
+Copy a file to your home directory on the VM:
+
+```console
+$ gcloud compute scp ./app.tar.gz example-vm:~/ --zone=europe-west4-a --tunnel-through-iap --project=example-project
+```
+
+Copy a directory back from the VM:
+
+```console
+$ gcloud compute scp --recurse example-vm:/var/log/app ./vm-logs --zone=europe-west4-a --tunnel-through-iap --project=example-project
+```
+
+When SSH fails and the message does not say why, the troubleshooter checks the network path, IAP permissions and the VM, and prints what it found:
+
+```console
+$ gcloud compute ssh example-vm --zone=europe-west4-a --tunnel-through-iap --troubleshoot --project=example-project
+```
+
+### Stop, Start and Reset
+
+Stop a VM. You stop paying for its vCPUs and memory, but still pay for its disks:
+
+```console
+$ gcloud compute instances stop example-vm --zone=europe-west4-a --project=example-project
+```
+
+Start it again. A VM with an ephemeral external address can come back with a different one:
+
+```console
+$ gcloud compute instances start example-vm --zone=europe-west4-a --project=example-project
+```
+
+A reset is a hard power cycle, like pressing a server's reset button: the guest gets no chance to flush its disks or stop services. Reset a VM that no longer responds:
+
+```console
+$ gcloud compute instances reset example-vm --zone=europe-west4-a --project=example-project
+```
+
+### Watch a VM Boot
+
+When a VM is running but never answers, read its serial port output, the text a physical server prints on its console during boot:
+
+```console
+$ gcloud compute instances get-serial-port-output example-vm --zone=europe-west4-a --project=example-project
+```
+
+To log in at the console itself, such as an emergency shell when networking is broken, first allow interactive serial access on the VM. Anyone with the right IAM role can then reach the console, so turn it off again when you finish:
+
+```console
+$ gcloud compute instances add-metadata example-vm --zone=europe-west4-a --metadata=serial-port-enable=TRUE --project=example-project
+```
+
+Connect to the serial console. Logging in needs a local user with a password:
+
+```console
+$ gcloud compute connect-to-serial-port example-vm --zone=europe-west4-a --project=example-project
+```
+
+### Delete the VM
+
+This deletes the VM and, by default, its boot disk with all data on it. Add `--keep-disks=boot` to keep the disk:
+
+```console
+$ gcloud compute instances delete example-vm --zone=europe-west4-a --project=example-project
+```
+
+## Grant Roles and Run Services
+
+Two more jobs come up often from the CLI: giving an identity a role in a project, and deploying a container to Cloud Run.
+
+### Grant a Role in a Project
+
+Create a service account for a workload:
+
+```console
+$ gcloud iam service-accounts create reader --display-name="Read-only reader" --project=example-project
+```
+
+List the service accounts in a project:
+
+```console
+$ gcloud iam service-accounts list --project=example-project --format="table(email, displayName)"
+```
+
+Grant it a role on the project. When the project policy already holds conditional bindings, `gcloud` asks about a condition; `--condition=None` answers that this binding has none, which a script needs:
+
+```console
+$ gcloud projects add-iam-policy-binding example-project --member="serviceAccount:reader@example-project.iam.gserviceaccount.com" --role="roles/pubsub.subscriber" --condition=None
+```
+
+Where the service supports it, grant the role on the one resource, such as a topic or bucket, rather than on the whole project.
+
+### Deploy and Read a Cloud Run Service
+
+**Cloud Run** runs a container image as a service that scales with requests. Deploy an image that only authenticated callers can reach:
+
+```console
+$ gcloud run deploy example-service --image=europe-west4-docker.pkg.dev/example-project/apps/web:1.0.0 --region=europe-west4 --no-allow-unauthenticated --project=example-project
+```
+
+List the services in a region:
+
+```console
+$ gcloud run services list --region=europe-west4 --project=example-project
+```
+
+Print a service's URL:
+
+```console
+$ gcloud run services describe example-service --region=europe-west4 --format="value(status.url)" --project=example-project
+```
+
+Read the service's recent log entries:
+
+```console
+$ gcloud run services logs read example-service --region=europe-west4 --limit=50 --project=example-project
+```
+
+Read only the text of the log lines through Cloud Logging, which accepts any filter:
+
+```console
+$ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="example-service"' --limit=50 --format="value(textPayload)" --project=example-project
+```
+
 ## Call an API That Has No Command
 
 New API features often reach the REST API before `gcloud`. Call any Google API with `curl` and a token from the CLI. The token is your identity for its hour, so treat it like a password.
@@ -888,6 +1140,10 @@ $ gcloud info --run-diagnostics --check-certs=compute.googleapis.com
 
 `docker push` to `<location>-docker.pkg.dev` fails with a `denied:` message naming `artifactregistry.repositories.uploadArtifacts`. In order: Docker has no credential helper for that exact host (run `gcloud auth configure-docker` as the user who runs Docker), the repository does not exist (a push does not create it), the image path skips the repository segment, or the account lacks the Artifact Registry Writer role.
 
+### `gcloud compute ssh` Through IAP Times Out
+
+The command hangs, or fails with IAP error 4003 or 4033. Error 4033 means your account lacks the IAP-secured Tunnel User role or the VM is stopped; error 4003 means IAP reached the project but not port 22 on the VM, usually because no firewall rule allows `35.235.240.0/20` to the VM's network tag. Run the same command with `--troubleshoot`, and read the serial port output to see whether the VM finished booting. [The Google Cloud manual](/docs/gcp/#gcloud-compute-ssh-times-out-or-fails) walks through the fixes.
+
 ### A Command Changed the Wrong Project
 
 No error appears; the work landed elsewhere. A `CLOUDSDK_CORE_PROJECT` or `CLOUDSDK_ACTIVE_CONFIG_NAME` variable, another terminal's `activate`, or a flags file overrode what you expected. Run `gcloud config list` and the `env | grep -o '^CLOUDSDK_[A-Z_]*'` check, clean up where the change landed, and adopt the habits in [Keep Accounts and Projects Apart](#keep-accounts-and-projects-apart).
@@ -916,6 +1172,11 @@ No error appears; the work landed elsewhere. A `CLOUDSDK_CORE_PROJECT` or `CLOUD
 | GKE credentials | `gcloud container clusters get-credentials <cluster> --location=<location>` |
 | Docker helper | `gcloud auth configure-docker <location>-docker.pkg.dev` |
 | SSH through IAP | `gcloud compute ssh <vm> --zone=<zone> --tunnel-through-iap` |
+| Run one command on a VM | `gcloud compute ssh <vm> --zone=<zone> --tunnel-through-iap --command="<command>"` |
+| Copy a file to a VM | `gcloud compute scp <file> <vm>:~/ --zone=<zone> --tunnel-through-iap` |
+| Read a VM's boot output | `gcloud compute instances get-serial-port-output <vm> --zone=<zone>` |
+| Grant a project role | `gcloud projects add-iam-policy-binding <project-id> --member=<principal> --role=<role> --condition=None` |
+| Read Cloud Run logs | `gcloud run services logs read <service> --region=<region>` |
 
 | Variable | Effect |
 | --- | --- |
@@ -944,3 +1205,6 @@ No error appears; the work landed elsewhere. A `CLOUDSDK_CORE_PROJECT` or `CLOUD
 - [Transition from gsutil to gcloud storage](https://docs.cloud.google.com/storage/docs/gsutil-transition-to-gcloud): behavior differences and command mapping.
 - [Artifact Registry Docker authentication](https://docs.cloud.google.com/artifact-registry/docs/docker/authentication), [GKE cluster access for kubectl](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/cluster-access-for-kubectl) and [IAP TCP forwarding](https://docs.cloud.google.com/iap/docs/using-tcp-forwarding): registry, cluster and SSH tasks.
 - [Cloud SDK Docker images](https://github.com/GoogleCloudPlatform/cloud-sdk-docker): image tags and pinning.
+- [gcloud compute instances create](https://docs.cloud.google.com/sdk/gcloud/reference/compute/instances/create), [gcloud compute scp](https://docs.cloud.google.com/sdk/gcloud/reference/compute/scp) and [gcloud compute connect-to-serial-port](https://docs.cloud.google.com/sdk/gcloud/reference/compute/connect-to-serial-port): flags for the VM tasks.
+- [Interacting with the serial console](https://docs.cloud.google.com/compute/docs/troubleshooting/troubleshooting-using-serial-console): the `serial-port-enable` metadata and its risks.
+- [gcloud run deploy](https://docs.cloud.google.com/sdk/gcloud/reference/run/deploy) and [gcloud projects add-iam-policy-binding](https://docs.cloud.google.com/sdk/gcloud/reference/projects/add-iam-policy-binding): Cloud Run and role grants, including `--condition=None`.

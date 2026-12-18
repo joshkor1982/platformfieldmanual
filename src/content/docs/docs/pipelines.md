@@ -10,7 +10,7 @@ Download the [CI/CD Pipelines PDF](/field-manuals/pipelines.pdf) for offline use
 
 ## About This Manual
 
-This manual explains CI/CD pipelines in terms that hold for every system, then covers two systems in depth: GitHub Actions, the CI/CD service built into GitHub, and Tekton, which runs pipelines as Kubernetes objects on your own cluster. To write your first workflow, start at [Actions: Write a First Workflow](#actions-write-a-first-workflow). If a run failed, go to [Actions: Debug a Failed Run](#actions-debug-a-failed-run) or [Tekton: Debug a Failed TaskRun](#tekton-debug-a-failed-taskrun), then to [When It Breaks](#when-it-breaks), which lists failures by the symptom you see.
+This manual explains CI/CD pipelines in terms that hold for every system, then covers two systems in depth: GitHub Actions, the CI/CD service built into GitHub, and Tekton, which runs pipelines as Kubernetes objects on your own cluster. To write your first workflow, start at [Actions: Write a First Workflow](#actions-write-a-first-workflow), and check it before you push with [Actions: Check Workflow Files Before You Push](#actions-check-workflow-files-before-you-push). If a run failed, go to [Actions: Debug a Failed Run](#actions-debug-a-failed-run) or [Tekton: Debug a Failed TaskRun](#tekton-debug-a-failed-taskrun), then to [When It Breaks](#when-it-breaks), which lists failures by the symptom you see.
 
 GitLab CI/CD uses the same concepts and has its own manual, [the GitLab manual](/docs/gitlab/). What tests belong in which stage is in [the Testing manual](/docs/testing/), code review is in [the Reviewing Pull Requests manual](/docs/pr_review/), and deploying from Git with a GitOps controller is in [the Argo CD manual](/docs/argocd/) and [the Flux manual](/docs/flux/). The Tekton sections assume a working cluster and `kubectl` ([the Kubernetes manual](/docs/kubernetes/)). The manual was checked against the official GitHub and Tekton documentation on 2026-12-12. It was written against GitHub Actions as documented on that date, with the action versions listed in [Actions: Use and Pin Common Actions](#actions-use-and-pin-common-actions) and **GitHub CLI (`gh`) 2.106.1**, released 2026-12-04. It covers **Tekton Pipelines v1.19.0**, released 2026-11-30, and the long-term support release **v1.18.0**, released 2026-10-29, both on the stable `tekton.dev/v1` API, with **`tkn` 0.47.1**, released 2026-12-04. [Deploy Self-Hosted Actions Runners](#deploy-self-hosted-actions-runners) pins the two Helm charts of actions-runner-controller at version **0.15.1**. In examples, `<owner>/<repo>` is a GitHub repository and `registry.example.com` is a container registry.
 
@@ -129,6 +129,96 @@ Start a manual run from the CLI:
 $ gh workflow run ci.yml --field environment=staging
 ```
 
+By default the run uses the workflow file on the default branch. Run the version of the workflow on another branch or tag, for example to test a workflow change before it merges. The file on that ref must still declare `workflow_dispatch`:
+
+```console
+$ gh workflow run ci.yml --ref <branch>
+```
+
+Pass all inputs as one JSON object on standard input, which avoids quoting trouble with many inputs:
+
+```console
+$ echo '{"environment":"staging"}' | gh workflow run ci.yml --json
+```
+
+`gh workflow run` prints no run ID. Find the run it started, newest first on that branch, and keep its ID for the commands in [Actions: Debug a Failed Run](#actions-debug-a-failed-run):
+
+```console
+$ gh run list --workflow ci.yml --branch <branch> --limit 1 --json databaseId --jq '.[0].databaseId'
+```
+
+Print the workflow file as GitHub sees it on a branch, to confirm which triggers and inputs that version declares:
+
+```console
+$ gh workflow view ci.yml --ref <branch> --yaml
+```
+
+Stop a workflow from starting at all, for example a schedule that misbehaves, without deleting the file:
+
+```console
+$ gh workflow disable ci.yml
+```
+
+Turn it back on:
+
+```console
+$ gh workflow enable ci.yml
+```
+
+## Actions: Check Workflow Files Before You Push
+
+A broken workflow file costs a push and a wait to discover, and some mistakes only show when a rarely used trigger fires. actionlint is an open source static checker for GitHub Actions workflow files. It catches YAML and syntax errors, unknown keys, type errors in `${{ }}` expressions, wrong `needs` references, unknown runner labels and untrusted input used directly in `run` scripts, and it runs shellcheck (a shell script linter) on every `run:` block when shellcheck is installed. It reads files only and needs no network or GitHub account.
+
+Check every workflow in the repository. Run it from anywhere inside the clone; it finds `.github/workflows/` itself, and prints nothing when all files pass:
+
+```console
+$ actionlint
+```
+
+Check one file:
+
+```console
+$ actionlint .github/workflows/ci.yml
+```
+
+Print one line per problem, which suits grep and editors:
+
+```console
+$ actionlint -oneline
+```
+
+Run actionlint in CI too, so a pull request that breaks a workflow fails before it merges. Workflow changes that run under `pull_request_target` or `workflow_run` do not run from the pull request at all, so a local check is the only test they get before merge ([the Reviewing Pull Requests manual](/docs/pr_review/#check-changes-to-ci-workflows) explains why).
+
+### Reproduce a Code Scanning Result Locally
+
+CodeQL is GitHub's code analysis engine; a code scanning workflow runs it on every pull request and reports each finding as an alert. When a pull request fails code scanning, or you want to know whether a fix clears an alert before you push, run the same analysis on your machine with the CodeQL CLI, a separate download from GitHub. CodeQL first builds a database from the source, then runs a query suite against it. Interpreted languages such as Python, JavaScript and GitHub Actions workflows need no build, so `--build-mode=none` works for them.
+
+Create a database for the Python code in the current checkout:
+
+```console
+$ codeql database create <db-dir> --language=python --build-mode=none --source-root=.
+```
+
+If the repository has a code scanning configuration file that excludes paths or adds queries, pass it so the local run matches CI:
+
+```console
+$ codeql database create <db-dir> --language=python --build-mode=none --source-root=. --codescanning-config=.github/codeql/codeql-config.yml
+```
+
+Run the security-and-quality suite, which is a superset of the default suite that code scanning uses, and write the results as SARIF, the standard JSON format for analysis results. `--download` fetches the query pack the first time:
+
+```console
+$ codeql database analyze <db-dir> codeql/python-queries:codeql-suites/python-security-and-quality.qls --download --format=sarif-latest --output=<file>.sarif
+```
+
+Print one line per finding: rule, file and line:
+
+```console
+$ jq -r '.runs[].results[] | [.ruleId, .locations[0].physicalLocation.artifactLocation.uri, .locations[0].physicalLocation.region.startLine] | @tsv' <file>.sarif
+```
+
+For workflow files, use `--language=actions` and the `codeql/actions-queries:codeql-suites/actions-security-and-quality.qls` suite. [The Open Source Repos manual](/docs/open_source_repos/#turn-on-and-triage-code-scanning) shows how to read and dismiss the alerts on GitHub.
+
 ## Actions: Order, Gate and Fan Out Jobs
 
 A workflow with more than one job needs to say which job waits for which, when a job runs at all, and how one job becomes several. The example below tests on two operating systems and two Node.js versions, which the matrix turns into four jobs (2 x 2). The `deploy` job then runs only after all four pass, and only on `main`.
@@ -205,6 +295,12 @@ List the repository's self-hosted runners, with their labels and whether each is
 
 ```console
 $ gh api repos/<owner>/<repo>/actions/runners
+```
+
+See which runner took a job, the labels the job asked for, and its state. The job ID comes from the jobs list in [Actions: Debug a Failed Run](#actions-debug-a-failed-run):
+
+```console
+$ gh api repos/<owner>/<repo>/actions/jobs/<job-id> --jq '{runner_name, labels, status, conclusion}'
 ```
 
 ## Deploy Self-Hosted Actions Runners
@@ -349,6 +445,58 @@ Pass a build to a later job, which fetches it with `actions/download-artifact` a
 
 [The Cosign manual](/docs/cosign/) explains signing and verifying artifacts outside GitHub.
 
+### Inspect and Clear Caches
+
+A cache that holds bad content, such as a corrupted dependency download, keeps breaking builds until its key changes or it expires. The `gh cache` commands show what is stored and remove it.
+
+List the repository's caches, most recently used first, with their keys and sizes:
+
+```console
+$ gh cache list --limit 50
+```
+
+List only the caches whose key starts with a prefix, such as every Cargo cache:
+
+```console
+$ gh cache list --key cargo-
+```
+
+Find what fills the cache allowance, largest first:
+
+```console
+$ gh cache list --sort size_in_bytes --order desc
+```
+
+:::caution
+Deleting a cache makes the next run download and rebuild everything it held, so that run is slower.
+:::
+
+Delete one cache by its exact key:
+
+```console
+$ gh cache delete <key>
+```
+
+Delete every cache for one branch or pull request:
+
+```console
+$ gh cache delete --all --ref refs/heads/<branch>
+```
+
+### Download Artifacts From a Run
+
+Artifacts outlive the runner that made them, until their retention period ends. Download every artifact of a run into the current directory, one subdirectory per artifact:
+
+```console
+$ gh run download <run-id>
+```
+
+Download only the artifacts whose names match a pattern, into a directory you choose:
+
+```console
+$ gh run download <run-id> --pattern '<glob>' --dir <dir>
+```
+
 ## Actions: Secrets, Environments and OIDC Cloud Logins
 
 Jobs that deploy or publish need credentials. Secrets reach steps only through the `secrets` context, and `GITHUB_TOKEN` gets only what `permissions` grants. GitHub replaces a secret's value with `***` in logs. [The Secrets manual](/docs/secrets/) covers where secrets should live in the first place.
@@ -391,6 +539,54 @@ List the secrets that are already set (names only, never values):
 
 ```console
 $ gh secret list
+```
+
+Set a secret from a file, such as a certificate or a multi-line key. Reading from standard input keeps the value out of your shell history and the process list:
+
+```console
+$ gh secret set <name> < <file>
+```
+
+Set a secret that only jobs in one environment receive:
+
+```console
+$ gh secret set <name> --env production
+```
+
+:::caution
+A deleted secret is gone; GitHub cannot show you its value, and every workflow that reads it gets an empty string.
+:::
+
+Delete a secret:
+
+```console
+$ gh secret delete <name>
+```
+
+Variables hold settings that are not secret, such as a region or a feature flag. Workflows read them from the `vars` context, for example `${{ vars.REGION }}`, and GitHub shows their values. Set one:
+
+```console
+$ gh variable set <name> --body <value>
+```
+
+List variables with their values:
+
+```console
+$ gh variable list
+```
+
+### Approve a Deployment Waiting on an Environment
+
+A job that targets an environment with required reviewers waits until one of them approves. The web interface shows a Review deployments button; from the CLI you need the environment's ID. List what a run is waiting for, with each environment's ID and name:
+
+```console
+$ gh api repos/<owner>/<repo>/actions/runs/<run-id>/pending_deployments --jq '.[] | [.environment.id, .environment.name] | @tsv'
+```
+
+Approve it. The comment is required and is recorded with the approval; use `-f state=rejected` to reject instead:
+
+```console
+$ gh api -X POST repos/<owner>/<repo>/actions/runs/<run-id>/pending_deployments -F 'environment_ids[]=<environment-id>' -f state=approved -f comment='<reason>'
 ```
 
 ## Actions: Share Jobs and Steps Across Repositories
@@ -446,10 +642,70 @@ List recent runs of one workflow. The ID column gives the `<run-id>` the next co
 $ gh run list --workflow ci.yml --limit 10
 ```
 
+List only failed runs:
+
+```console
+$ gh run list --workflow ci.yml --status failure --limit 10
+```
+
+List the runs for one commit, for example the head of a pull request:
+
+```console
+$ gh run list --commit <sha>
+```
+
+List the runs still going, across every workflow:
+
+```console
+$ gh run list --status in_progress
+```
+
+Print runs as tab-separated fields for a script or a quick scan: ID, workflow, event, status, conclusion and branch:
+
+```console
+$ gh run list --limit 20 --json databaseId,workflowName,event,status,conclusion,headBranch --jq '.[] | [.databaseId, .workflowName, .event, .status, .conclusion, .headBranch] | @tsv'
+```
+
 Show a run's jobs and failed steps:
 
 ```console
 $ gh run view <run-id>
+```
+
+Show every step of every job, not only the failed ones:
+
+```console
+$ gh run view <run-id> --verbose
+```
+
+Print what the run tested: the event that started it, the branch and the exact commit:
+
+```console
+$ gh run view <run-id> --json event,headBranch,headSha
+```
+
+A long run has many jobs, and a full log is often thousands of lines. List the jobs with their IDs and results, so you can read one job at a time:
+
+```console
+$ gh api repos/<owner>/<repo>/actions/runs/<run-id>/jobs --jq '.jobs[] | [.id, .name, .conclusion] | @tsv'
+```
+
+Print the full log of one job:
+
+```console
+$ gh run view --job <job-id> --log
+```
+
+Print only the failed steps of one job:
+
+```console
+$ gh run view --job <job-id> --log-failed
+```
+
+A run that fails before any step runs, for example because the workflow file is invalid or an action is not allowed, has no step log. The reason is in the job's annotations. A job's ID is also its check run ID, so read them through the check runs API:
+
+```console
+$ gh api repos/<owner>/<repo>/check-runs/<job-id>/annotations --jq '.[] | [.annotation_level, .message] | @tsv'
 ```
 
 Print only the logs of failed steps:
@@ -462,6 +718,18 @@ Watch a run until it finishes:
 
 ```console
 $ gh run watch <run-id>
+```
+
+In a script, wait for the run and exit with a non-zero status if it fails, refreshing every 30 seconds instead of every 3 to spare your API budget:
+
+```console
+$ gh run watch <run-id> --exit-status --interval 30
+```
+
+Check a finished run by exit status alone, for example as the last step of a release script:
+
+```console
+$ gh run view <run-id> --exit-status
 ```
 
 Download a run's artifacts for local inspection:
@@ -482,6 +750,46 @@ Re-run with debug logging turned on:
 $ gh run rerun <run-id> --debug
 ```
 
+Re-run every job, including the ones that passed:
+
+```console
+$ gh run rerun <run-id>
+```
+
+Re-run one job, together with the jobs it needs:
+
+```console
+$ gh run rerun --job <job-id>
+```
+
+A re-run creates a new attempt of the same run. Read the log of an earlier attempt, for example to compare it with the latest:
+
+```console
+$ gh run view <run-id> --attempt 1 --log
+```
+
+Cancel a run, for example one started by a push you are about to replace:
+
+```console
+$ gh run cancel <run-id>
+```
+
+A cancel lets steps marked `if: always()` finish, so a run can stay in progress for a long time after you cancel it. Force the cancel when a run will not stop:
+
+```console
+$ gh run cancel <run-id> --force
+```
+
+:::caution
+Deleting a run removes its logs and artifacts for good.
+:::
+
+Delete a run you no longer need, for example one that printed something it should not have:
+
+```console
+$ gh run delete <run-id>
+```
+
 To get step debug output on every run, set the repository variable or secret `ACTIONS_STEP_DEBUG` to `true`; if both exist, the secret takes precedence. `ACTIONS_RUNNER_DEBUG` does the same for the runner's own diagnostic logs.
 
 Turn on step debug output for every run:
@@ -491,6 +799,16 @@ $ gh variable set ACTIONS_STEP_DEBUG --body true
 ```
 
 If the failure matches a symptom in [When It Breaks](#when-it-breaks), go there for the cause and fix.
+
+### Measure How Often a Workflow Fails
+
+One red run is an incident; a workflow that fails one run in five is a flaky pipeline, and people learn to ignore it. Count the conclusions of the last 100 finished runs of a workflow on `main`:
+
+```console
+$ gh run list --workflow ci.yml --branch main --status completed --limit 100 --json conclusion --jq 'group_by(.conclusion) | map({(.[0].conclusion): length}) | add'
+```
+
+The output is a count per conclusion, for example `{"cancelled":3,"failure":12,"success":85}`. A failure rate that climbs with no code change points at the environment: runner images, rate limits, or an outside service.
 
 ## Deploy Tekton
 
@@ -761,6 +1079,44 @@ The usual causes, in order:
 
 Fix the filter or the YAML, merge the file to the default branch, or enable the workflow or Actions in the repository settings.
 
+### Run Fails at Once With No Jobs or Logs
+
+Symptom: a run shows as failed within seconds, with no job logs, or its status is `startup_failure`. GitHub rejected the workflow before any job started.
+
+List the runs that failed this way:
+
+```console
+$ gh run list --status startup_failure --limit 10
+```
+
+Open one; the summary shows the error annotation, such as an invalid key, a reusable workflow the repository cannot access, or an action the organization's policy does not allow:
+
+```console
+$ gh run view <run-id>
+```
+
+The causes, in order: a syntax or expression error in the workflow file; a `uses:` reference to an action or reusable workflow that does not exist, is private, or is not allowed by policy; an action that is not pinned by SHA where pinning is required (see [Action Blocked Because It Is Not Pinned](#action-blocked-because-it-is-not-pinned)); or, in a public repository, a `pull_request_target` workflow that the default event policy blocks. Run `actionlint` on the file, as in [Actions: Check Workflow Files Before You Push](#actions-check-workflow-files-before-you-push), fix what it reports, and push again.
+
+### Manual Run Refused: Workflow Has No `workflow_dispatch` Trigger
+
+Symptom: `gh workflow run` fails with `HTTP 422: Workflow does not have 'workflow_dispatch' trigger`, although you added the trigger. The command reads the workflow file from the default branch, or from the ref you pass with `--ref`, and that copy has no `workflow_dispatch`.
+
+Check which copy declares the trigger:
+
+```console
+$ gh workflow view ci.yml --ref <branch> --yaml
+```
+
+Pass `--ref <branch>` for a branch whose copy has the trigger, or merge the change to the default branch first.
+
+### Cancelled Run Stays In Progress
+
+Symptom: you cancel a run, and it keeps running for many minutes. Steps and jobs with `if: always()` still run after a normal cancel, and a hung one holds the run open. Force the cancel, which skips those conditions:
+
+```console
+$ gh run cancel <run-id> --force
+```
+
 ### Job Waits for a Runner and Never Starts
 
 Symptom: the job shows "Waiting for a runner to pick up this job" and stays queued.
@@ -936,7 +1292,29 @@ $ kubectl get pods -l tekton.dev/pipelineRun=<run> -n <namespace>
 | Re-run failed jobs | `gh run rerun <run-id> --failed` |
 | Re-run with debug logging | `gh run rerun <run-id> --debug` |
 | Download artifacts | `gh run download <run-id> --name <name> --dir <dir>` |
+| Run a workflow from another branch | `gh workflow run <file> --ref <branch>` |
+| ID of the newest run on a branch | `gh run list --workflow <file> --branch <branch> --limit 1 --json databaseId --jq '.[0].databaseId'` |
+| Workflow file as GitHub sees it | `gh workflow view <file> --ref <branch> --yaml` |
+| Disable or enable a workflow | `gh workflow disable <file>`, `gh workflow enable <file>` |
+| Lint workflow files | `actionlint` |
+| Failed runs only | `gh run list --workflow <file> --status failure` |
+| Runs for one commit | `gh run list --commit <sha>` |
+| Every step of a run | `gh run view <run-id> --verbose` |
+| Jobs with IDs | `gh api repos/<owner>/<repo>/actions/runs/<run-id>/jobs --jq '.jobs[] \| [.id, .name, .conclusion] \| @tsv'` |
+| One job's log | `gh run view --job <job-id> --log` |
+| Why a run never started | `gh api repos/<owner>/<repo>/check-runs/<job-id>/annotations` |
+| Wait for a run in a script | `gh run watch <run-id> --exit-status --interval 30` |
+| Re-run one job | `gh run rerun --job <job-id>` |
+| Cancel a run | `gh run cancel <run-id>`, add `--force` if it hangs |
+| Failure count per conclusion | `gh run list --workflow <file> --status completed --limit 100 --json conclusion --jq 'group_by(.conclusion) \| map({(.[0].conclusion): length}) \| add'` |
+| List caches | `gh cache list` |
+| Delete a cache | `gh cache delete <key>` |
+| Download all artifacts of a run | `gh run download <run-id>` |
 | Set a secret | `gh secret set <name>` |
+| Set a secret from a file | `gh secret set <name> < <file>` |
+| Set a variable | `gh variable set <name> --body <value>` |
+| Environments a run waits on | `gh api repos/<owner>/<repo>/actions/runs/<run-id>/pending_deployments` |
+| Run CodeQL locally | `codeql database create <db-dir> --language=<language> --build-mode=none`, then `codeql database analyze` |
 | List self-hosted runners | `gh api repos/<owner>/<repo>/actions/runners` |
 | API budget | `gh api rate_limit` |
 | Install the ARC controller | `helm install arc -n arc-systems --create-namespace oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set-controller --version 0.15.1` |
@@ -980,6 +1358,11 @@ $ kubectl get pods -l tekton.dev/pipelineRun=<run> -n <namespace>
 - [Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) and [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions): request limits and what counts against storage.
 - [actions/checkout releases](https://github.com/actions/checkout/releases) and [actions/attest](https://github.com/actions/attest): the v7 fork checkout guard, and attestation usage and permissions.
 - [gh manual](https://cli.github.com/manual/gh_run) and [gh releases](https://github.com/cli/cli/releases): `gh run` and the 2.106.1 release.
+- [gh workflow](https://cli.github.com/manual/gh_workflow), [gh cache](https://cli.github.com/manual/gh_cache), [gh secret](https://cli.github.com/manual/gh_secret) and [gh variable](https://cli.github.com/manual/gh_variable): `--ref`, `--json` inputs, cache filters, and environment secrets.
+- [REST API: workflow jobs](https://docs.github.com/en/rest/actions/workflow-jobs), [workflow runs](https://docs.github.com/en/rest/actions/workflow-runs) and [check runs](https://docs.github.com/en/rest/checks/runs): job lists, pending deployment reviews, force cancel, and annotations.
+- [actionlint](https://github.com/rhysd/actionlint): the checks it runs, its shellcheck integration and `-oneline`.
+- [CodeQL CLI](https://docs.github.com/en/code-security/codeql-cli): `codeql database create`, `--build-mode=none`, `--codescanning-config` and `codeql database analyze`.
+- [SARIF support for code scanning](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/sarif-support-for-code-scanning): the result fields the `jq` filter reads.
 - [Tekton Pipelines documentation](https://tekton.dev/docs/pipelines/) and [installation](https://tekton.dev/docs/installation/pipelines/): objects, workspaces, resolvers and install steps.
 - [Tekton Pipelines releases](https://github.com/tektoncd/pipeline/blob/main/releases.md): v1.19.0, the v1.18 LTS line and the support policy.
 - [PipelineRun status reasons](https://github.com/tektoncd/pipeline/blob/main/pkg/apis/pipeline/v1/pipelinerun_types.go): the `CouldntGetTask` reason.

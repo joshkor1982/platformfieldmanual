@@ -77,7 +77,7 @@ func TestSearchAnswersRealQuestions(t *testing.T) {
 		"pod logs":                      "kubectl logs",
 		"kubctl logs":                   "kubectl logs",
 		"docker logs":                   "docker logs",
-		"ssh tunnel":                    "ssh -L",
+		"ssh tunnel":                    "ssh -L|-L 5432",
 		"terraform state locked":        "Lock",
 		"copy file to s3":               "aws s3 cp",
 		"switch aws account":            "Accounts Apart|--profile|AWS_PROFILE",

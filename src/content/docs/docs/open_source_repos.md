@@ -28,13 +28,61 @@ If any of the three still needs a private conversation with the current team, th
 
 One test settles most licensing and contribution questions: **inbound equals outbound**. The terms that contributions arrive under (inbound) match the terms your code ships under (outbound). For example, if you ship under Apache-2.0, contributions arrive under Apache-2.0. When the two match, the project can accept outside work without a lawyer reading every patch.
 
-The rest of the manual follows the order you set a repository up in: the license, how contributors confirm their rights, versions and releases, release signing, security reports, the standard project files, the rules on `main`, CI hardening, and governance. The figure traces one change through the middle of that order, from a contributor's commit to a user's verified download.
+The rest of the manual follows the order you set a repository up in: creating it, the license, how contributors confirm their rights, versions and releases, release signing, security reports, the standard project files, the rules on `main`, CI hardening, and governance. The figure traces one change through the middle of that order, from a contributor's commit to a user's verified download.
 
 <figure class="pfm-fig">
   <img class="fig-l" src="/diagrams/open_source_repos-light.svg" alt="The chain of proof from an outside contribution to a verified download, in four lanes. 1: a contributor writes a commit that is both signed (identity) and signed off under the DCO (consent to the license) and opens a pull request from a fork. 2: the repository ruleset on main holds the pull request until CI and the DCO check pass and a code owner approves. 3: only then does it merge into main, which accepts signed commits only and blocks force pushes. 4: a maintainer cuts a signed tag from main. 5: the release job, the only job with id-token: write, builds from the tag and 6: signs one SHA256SUMS manifest keyless through Sigstore, then publishes the release. 7: a user verifies the manifest signature against the workflow identity with cosign verify-blob, and 8: checks each downloaded file against the manifest with sha256sum --check." width="760" height="480" loading="lazy" />
   <img class="fig-d" src="/diagrams/open_source_repos-dark.svg" alt="" aria-hidden="true" width="760" height="480" loading="lazy" />
   <figcaption>Each red card is a signature anyone can check: the contributor's commit, the maintainer's tag and the release manifest. A change reaches main only through the ruleset gate, and a user trusts a download only after the manifest signature verifies.</figcaption>
 </figure>
+
+## Create the Repository Private, Then Open It
+
+Create the repository private, set it up with everything in this manual, and make it public only when the checklist in [Before You Make a Repository Public](#before-you-make-a-repository-public) passes. A private repository can be fixed quietly; a public one is copied the moment it opens.
+
+Create a private repository on GitHub from the local repository in the current directory, add it as `origin`, and push:
+
+```console
+$ gh repo create <owner>/<repo> --private --description "<one-line description>" --source . --remote origin --push
+```
+
+Set the description, the project's home page and the topics people search by:
+
+```console
+$ gh repo edit <owner>/<repo> --description "<one-line description>" --homepage https://example.com --add-topic <topic>
+```
+
+Review the settings that matter before you open it: visibility, default branch, detected license and whether GitHub found a security policy:
+
+```console
+$ gh repo view <owner>/<repo> --json visibility,defaultBranchRef,licenseInfo,isSecurityPolicyEnabled
+```
+
+:::caution
+Making a repository public exposes its full history, every branch and tag, to anyone at once, and you cannot recall copies people make. `--accept-visibility-change-consequences` accepts GitHub's list of side effects without showing it, so read that list in the repository's settings first.
+:::
+
+Make the repository public:
+
+```console
+$ gh repo edit <owner>/<repo> --visibility public --accept-visibility-change-consequences
+```
+
+Audit which repositories of an organization are public, with when each last changed and whether it is archived:
+
+```console
+$ gh repo list <org> --visibility public --limit 200 --json name,pushedAt,isArchived --jq '.[] | [.name, .pushedAt, .isArchived] | @tsv'
+```
+
+:::caution
+An archived repository is read-only: nobody can push, open issues or merge until an owner unarchives it.
+:::
+
+Retire a repository you no longer maintain, so users see that it is finished rather than abandoned:
+
+```console
+$ gh repo archive <owner>/<repo> --yes
+```
 
 ## Choose and Apply a License
 
@@ -124,6 +172,36 @@ Check that the commit's signature verifies locally:
 $ git log -1 --show-signature
 ```
 
+GitHub marks a commit **Verified** only when your account holds the public key and the commit's email is an identity on that key. Register an SSH public key as a signing key. An SSH key you added only for authentication does not count:
+
+```console
+$ gh ssh-key add ~/.ssh/id_ed25519.pub --type signing --title "<title>"
+```
+
+For a GPG key, export the public key to a file:
+
+```console
+$ gpg --armor --export <key-id> > <key-id>.asc
+```
+
+Register it with your account:
+
+```console
+$ gh gpg-key add <key-id>.asc
+```
+
+If `gh` reports a missing scope for either command, run the `gh auth refresh -s <scope>` command it prints, then try again. List the GPG keys GitHub holds for you:
+
+```console
+$ gh gpg-key list
+```
+
+Check what GitHub concluded for a pushed commit. `verified` is `true` only for a good signature, and `reason` names the problem otherwise (`unsigned`, `unknown_key`, `bad_email` and others):
+
+```console
+$ gh api repos/<owner>/<repo>/commits/<sha> --jq '.commit.verification | {verified, reason}'
+```
+
 Then turn on the **Require signed commits** rule on `main` (see [Repository Rules and CODEOWNERS](#repository-rules-and-codeowners)), so an unsigned commit cannot land. Keep the author record honest: when you take over someone else's patch, keep them as the author, and add a `Co-authored-by:` trailer only for people who wrote part of the change.
 
 ## Semantic Versioning and Releases
@@ -209,6 +287,62 @@ $ gh release edit v1.4.0 --draft=false
 $ gh release verify v1.4.0 -R <owner>/<repo>
 ```
 
+Check that a file a user downloaded is an asset of that release, through the same attestation:
+
+```console
+$ gh release verify-asset v1.4.0 <file> -R <owner>/<repo>
+```
+
+### Work With Releases From the Command Line
+
+These commands cover the release chores that follow the first publish. List the latest releases with their tags, dates and whether each is a draft, prerelease or the latest:
+
+```console
+$ gh release list -R <owner>/<repo> --limit 5
+```
+
+Show one release's notes and assets:
+
+```console
+$ gh release view v1.4.0 -R <owner>/<repo>
+```
+
+Create a release from a signed tag, attach every file in `dist/`, and take the notes from your changelog file:
+
+```console
+$ gh release create v1.4.0 dist/* --verify-tag --title "v1.4.0" --notes-file <file>
+```
+
+Publish a release candidate as a prerelease, so it does not become the latest release users see first:
+
+```console
+$ gh release create v1.5.0-rc.1 --verify-tag --prerelease --generate-notes
+```
+
+Replace the notes of a published release, for example to add the verification command; with release immutability on, the notes and title stay editable:
+
+```console
+$ gh release edit v1.4.0 --notes-file <file>
+```
+
+Download the assets that match a pattern into a directory, as a user would:
+
+```console
+$ gh release download v1.4.0 -R <owner>/<repo> --pattern '<glob>' --dir <dir>
+```
+
+Download the source archive GitHub generates for the tag:
+
+```console
+$ gh release download v1.4.0 -R <owner>/<repo> --archive tar.gz
+```
+
+Print the tag of the release GitHub marks as latest:
+
+```console
+$ gh api repos/<owner>/<repo>/releases/latest --jq .tag_name
+```
+
 ### Announce Deprecations Before Removal
 
 Before you remove anything, state how much notice you give, how you announce it, and what users must do. A breaking change needs a written proposal, a deprecation window of at least one minor version in which the old and new paths both work, and a migration note in the changelog. No user should learn about a removal from a failed build.
@@ -271,10 +405,22 @@ SLSA (Supply-chain Levels for Software Artifacts) grades how far a user can trus
 | L2: hosted build platform | A hosted platform generates and signs the provenance, so forging it takes a deliberate attack |
 | L3: hardened builds | The platform isolates runs from each other and keeps the signing secrets away from user-defined build steps |
 
-You do not need L3 to start. On GitHub, the `actions/attest-build-provenance` action signs provenance for an artifact your workflow builds, and a user checks it with:
+You do not need L3 to start. On GitHub, the `actions/attest` action (the older `actions/attest-build-provenance` is now a wrapper around it) signs provenance for an artifact your workflow builds, and a user checks it with:
 
 ```console
 $ gh attestation verify <file> --repo <owner>/<repo>
+```
+
+`--repo` accepts an attestation from any workflow in that repository. Require the one release workflow instead, so a file built by some other workflow in the repository fails verification:
+
+```console
+$ gh attestation verify <file> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml
+```
+
+Verify a container image by digest; `gh` looks the attestation up on GitHub:
+
+```console
+$ gh attestation verify oci://<registry>/<image>@sha256:<digest> --repo <owner>/<repo>
 ```
 
 ### Pin by Digest, Never by a Moving Tag
@@ -346,6 +492,28 @@ A private report becomes a security advisory: GitHub's record of the vulnerabili
 
 A GitHub security advisory can request a CVE (Common Vulnerabilities and Exposures) identifier, a public tracking ID, when the issue needs one. Keep the fix commit's message neutral and let the published advisory explain it, so the history does not announce the vulnerability before the advisory does.
 
+The advisory steps also work from the command line, which helps when you track several reports at once. These calls need admin or security manager rights on the repository. List the repository's advisories with their state and severity; drafts and reports in triage are visible only to people with those rights:
+
+```console
+$ gh api repos/<owner>/<repo>/security-advisories --jq '.[] | [.ghsa_id, .state, .severity, .summary] | @tsv'
+```
+
+Request a CVE identifier for an advisory. GitHub reviews the request before it assigns one:
+
+```console
+$ gh api -X POST repos/<owner>/<repo>/security-advisories/<ghsa-id>/cve
+```
+
+:::caution
+Publishing makes the advisory and its details public at once, and it cannot be made private again. Publish only on the agreed date, after the fix is released.
+:::
+
+Publish the advisory on the disclosure date:
+
+```console
+$ gh api -X PATCH repos/<owner>/<repo>/security-advisories/<ghsa-id> -f state=published
+```
+
 State the scope in `SECURITY.md`: a bug in your own code is yours; a bug in a dependency you assemble belongs to that dependency's maintainers. This tells a reporter which team to contact, and it keeps you from owning every transitive dependency (the dependencies of your dependencies).
 
 ## Community Health Files
@@ -368,6 +536,12 @@ State the scope in `SECURITY.md`: a bug in your own code is yours; a bug in a de
 GitHub reads `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md` and `SUPPORT.md` from `.github/`, the root or `docs/`, in that order of precedence. An organization can set defaults for these files (and for issue templates) in a public repository named `.github`; any repository without its own copy uses the default. A license cannot be a default, because it must ship inside every clone and download.
 
 The test for the README and `CONTRIBUTING.md`: a newcomer builds and tests from those two files alone, with no private knowledge. If they cannot, treat the gap as a bug in your documentation.
+
+GitHub scores a public repository against part of this list: the README, license, code of conduct, contributing guide, and issue and pull request templates. Print the health percentage and which of those files it found (`true`) or is missing (`false`):
+
+```console
+$ gh api repos/<owner>/<repo>/community/profile --jq '{health_percentage, files: (.files | map_values(. != null))}'
+```
 
 ## Protect Main With Review and Merge Rules
 
@@ -416,6 +590,80 @@ $ gh api repos/<owner>/<repo>/codeowners/errors --jq '.errors'
 
 An empty list (`[]`) means GitHub found no errors.
 
+### Manage Rulesets and Merge Settings From the Command Line
+
+The web settings are fine for one repository. For several repositories, or to keep a record of what you changed, read and change rulesets from the command line, and keep a copy of each ruleset before you edit it.
+
+List the repository's rulesets, including those set at the organization level that also apply:
+
+```console
+$ gh ruleset list -R <owner>/<repo>
+```
+
+Show one ruleset's rules, targets and bypass list:
+
+```console
+$ gh ruleset view <ruleset-id> -R <owner>/<repo>
+```
+
+Show every rule that applies to a branch, from all rulesets combined. The branch need not exist yet, so you can check what a new release branch will get:
+
+```console
+$ gh ruleset check main -R <owner>/<repo>
+```
+
+List organization-wide rulesets:
+
+```console
+$ gh ruleset list --org <org>
+```
+
+Confirm the bypass list is empty. An empty array (`[]`) means nobody can skip the rules:
+
+```console
+$ gh api repos/<owner>/<repo>/rulesets/<ruleset-id> --jq '.bypass_actors'
+```
+
+To change a ruleset, save the current version first, so you can put it back:
+
+```console
+$ gh api repos/<owner>/<repo>/rulesets/<ruleset-id> > ruleset-before.json
+```
+
+The saved JSON also holds read-only fields such as `id` and `created_at`. Keep only the fields a ruleset update takes, then edit `ruleset-new.json`:
+
+```console
+$ jq '{name, target, enforcement, bypass_actors, conditions, rules}' ruleset-before.json > ruleset-new.json
+```
+
+:::caution
+An update replaces the ruleset's whole rule list. A rule missing from your file is removed, and a wrong bypass entry can lock maintainers out of `main` or let everyone past it.
+:::
+
+Apply the edited ruleset:
+
+```console
+$ gh api -X PUT repos/<owner>/<repo>/rulesets/<ruleset-id> --input ruleset-new.json
+```
+
+Create the same ruleset on another repository from that file:
+
+```console
+$ gh api -X POST repos/<owner>/<repo>/rulesets --input ruleset-new.json
+```
+
+The merge methods a repository allows are a repository setting, not a rule. Allow squash merges only, and delete the head branch after each merge:
+
+```console
+$ gh repo edit <owner>/<repo> --enable-squash-merge --enable-merge-commit=false --enable-rebase-merge=false --delete-branch-on-merge
+```
+
+Check the result:
+
+```console
+$ gh repo view <owner>/<repo> --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed,deleteBranchOnMerge
+```
+
 ### Run CI on Fork Pull Requests Safely
 
 A pull request from a fork runs your workflows, so decide what that code can reach. The setting is under Settings, then Actions, then General, in **Approval for running fork pull request workflows from contributors**. By default on a public repository, every first-time contributor's workflow runs wait for a maintainer to approve them. The stricter option is **Require approval for all external contributors**, and the looser one is **Require approval for first-time contributors who are new to GitHub**. Workflows triggered by `pull_request` from a fork get no secrets and a read-only token. Approve a run only after you read the change: a contributor can send harmless changes first to build trust, and then send a harmful one.
@@ -438,6 +686,54 @@ These habits keep the tracker readable for contributors and for the maintainers 
 * An issue closes in only two ways: the merging pull request closes it by reference, or a maintainer closes it with a comment that says why.
 * A stale pull request gets closed, not ignored. Ask once, wait a stated period, then close it with a short note that thanks the author and explains how to reopen it. [The PR Review manual](/docs/pr_review/) shows how to triage a backlog.
 * Label starter work `good first issue`; GitHub shows those issues to new contributors.
+
+The GitHub CLI handles labels and issues without the web interface. List the repository's labels:
+
+```console
+$ gh label list -R <owner>/<repo>
+```
+
+Create a label with a color (six hexadecimal digits, no `#`) and a description that says when to use it:
+
+```console
+$ gh label create "kind/bug" -R <owner>/<repo> --color d73a4a --description "Something does not work as documented"
+```
+
+Copy the whole label set from another repository, so every repository in a project uses the same labels:
+
+```console
+$ gh label clone <source-owner>/<source-repo> -R <owner>/<repo>
+```
+
+List the starter issues a newcomer would see:
+
+```console
+$ gh issue list -R <owner>/<repo> --label "good first issue"
+```
+
+File an issue with its body from a file, labeled and assigned in one step:
+
+```console
+$ gh issue create -R <owner>/<repo> --title "<title>" --body-file issue.md --label <label> --assignee <login>
+```
+
+Assign an issue and label it after triage:
+
+```console
+$ gh issue edit <n> -R <owner>/<repo> --add-assignee <login> --add-label <label>
+```
+
+Because a closing reference does not copy assignees, assign the same people on the pull request:
+
+```console
+$ gh pr edit <n> -R <owner>/<repo> --add-assignee <login>
+```
+
+Close an issue you will not do, with the reason GitHub records and a comment that explains it:
+
+```console
+$ gh issue close <n> -R <owner>/<repo> --reason "not planned" --comment "<why>"
+```
 
 ## Harden CI Workflows
 
@@ -477,6 +773,140 @@ Run it against the published repository for the checks that read GitHub's own re
 $ GITHUB_AUTH_TOKEN=$(gh auth token) scorecard --repo=github.com/<owner>/<repo> --show-details
 ```
 
+### Make the Default Token Read-Only
+
+The `permissions:` block in each workflow is the first line of defense; the repository's default for `GITHUB_TOKEN` is the second, and it applies to every workflow that declares no block. Show the default and whether workflows may approve pull requests:
+
+```console
+$ gh api repos/<owner>/<repo>/actions/permissions/workflow
+```
+
+Set the default to read-only, and stop workflows from approving pull requests, which would let a workflow satisfy a review rule on its own:
+
+```console
+$ gh api -X PUT repos/<owner>/<repo>/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
+```
+
+Show whether Actions is on and which actions the repository allows to run:
+
+```console
+$ gh api repos/<owner>/<repo>/actions/permissions
+```
+
+### Turn On and Triage Code Scanning
+
+Code scanning runs an analyzer, usually CodeQL, on every push and pull request and records each finding as an alert on the Security tab. Default setup is the simplest way to turn it on: GitHub picks the languages and runs the analysis without a workflow file in your repository. The code scanning API needs the `security_events` scope, or `public_repo` for a public repository; [the PR Review manual](/docs/pr_review/#gh-api-returns-http-403-or-404) covers a 403 from a missing scope.
+
+Show whether default setup is on and which languages it scans:
+
+```console
+$ gh api repos/<owner>/<repo>/code-scanning/default-setup --jq '{state, languages}'
+```
+
+Turn on default setup:
+
+```console
+$ gh api -X PATCH repos/<owner>/<repo>/code-scanning/default-setup -f state=configured
+```
+
+List the open alerts with number, rule, severity, file and line. Security rules carry a `security_severity_level`; quality rules fall back to `severity`:
+
+```console
+$ gh api --paginate "repos/<owner>/<repo>/code-scanning/alerts?state=open&per_page=100" --jq '.[] | [.number, .rule.id, (.rule.security_severity_level // .rule.severity), .most_recent_instance.location.path, .most_recent_instance.location.start_line] | @tsv'
+```
+
+List the open alerts on a pull request's merge commit, which is what a reviewer needs before approving:
+
+```console
+$ gh api --paginate "repos/<owner>/<repo>/code-scanning/alerts?ref=refs/pull/<n>/merge&state=open&per_page=100" --jq '.[] | [.number, .rule.id, .most_recent_instance.location.path] | @tsv'
+```
+
+Read one alert: the rule's description, the message, and where it points:
+
+```console
+$ gh api repos/<owner>/<repo>/code-scanning/alerts/<number> --jq '{rule: .rule.id, description: .rule.description, message: .most_recent_instance.message.text, location: .most_recent_instance.location}'
+```
+
+Fix what is real. When an alert is wrong, dismiss it with one of the reasons GitHub accepts (`false positive`, `won't fix` or `used in tests`) and a comment that a later reader can check, such as the line that makes the code safe:
+
+```console
+$ gh api -X PATCH repos/<owner>/<repo>/code-scanning/alerts/<number> -f state=dismissed -f dismissed_reason="false positive" -f dismissed_comment="<why it is safe>"
+```
+
+When alerts appear or vanish unexpectedly, look at the recent analyses: when each ran, for which ref and language category, how many results it found, and any error:
+
+```console
+$ gh api "repos/<owner>/<repo>/code-scanning/analyses?per_page=10" --jq '.[] | [.created_at, .category, .ref, .results_count, .error] | @tsv'
+```
+
+[The CI/CD Pipelines manual](/docs/pipelines/#reproduce-a-code-scanning-result-locally) shows how to run the same analysis on your machine before you push a fix.
+
+### Turn On Secret Scanning and Triage Its Alerts
+
+Secret scanning searches every push, and the full history, for credentials from known providers. Push protection goes further and refuses a push that contains one. Both are free for public repositories. Turn on secret scanning:
+
+```console
+$ gh repo edit <owner>/<repo> --enable-secret-scanning
+```
+
+Turn on push protection, which needs secret scanning on first:
+
+```console
+$ gh repo edit <owner>/<repo> --enable-secret-scanning-push-protection
+```
+
+List open secret scanning alerts with their type and date:
+
+```console
+$ gh api --paginate "repos/<owner>/<repo>/secret-scanning/alerts?state=open" --jq '.[] | [.number, .secret_type_display_name, .created_at] | @tsv'
+```
+
+Show where an alert's secret appears: the file, the line and the commit:
+
+```console
+$ gh api repos/<owner>/<repo>/secret-scanning/alerts/<number>/locations --jq '.[] | .details | [.path, .start_line, .commit_sha] | @tsv'
+```
+
+Rotate the credential first ([the Secrets manual](/docs/secrets/#rotate-a-credential-without-an-outage) shows how). Then close the alert with the reason that matches what you did: `revoked`, `false_positive`, `wont_fix` or `used_in_tests`:
+
+```console
+$ gh api -X PATCH repos/<owner>/<repo>/secret-scanning/alerts/<number> -f state=resolved -f resolution=revoked -f resolution_comment="<what you rotated>"
+```
+
+### Turn On Dependabot and Triage Its Alerts
+
+Dependabot alerts tell you when a dependency in your lockfiles has a published vulnerability, and Dependabot security updates open pull requests that move to a fixed version. Turn on the alerts:
+
+```console
+$ gh api -X PUT repos/<owner>/<repo>/vulnerability-alerts
+```
+
+Check that they are on. The call prints nothing and succeeds when they are; it fails with HTTP 404 when they are off:
+
+```console
+$ gh api repos/<owner>/<repo>/vulnerability-alerts
+```
+
+Turn on security updates, so Dependabot opens the fix pull requests:
+
+```console
+$ gh api -X PUT repos/<owner>/<repo>/automated-security-fixes
+```
+
+List open alerts with severity, package, manifest and the first fixed version:
+
+```console
+$ gh api --paginate "repos/<owner>/<repo>/dependabot/alerts?state=open&per_page=100" --jq '.[] | [.number, .security_advisory.severity, .dependency.package.name, .dependency.manifest_path, (.security_vulnerability.first_patched_version.identifier // "no fix")] | @tsv'
+```
+
+Dismiss an alert that does not apply, with one of GitHub's reasons (`fix_started`, `inaccurate`, `no_bandwidth`, `not_used` or `tolerable_risk`) and a comment:
+
+```console
+$ gh api -X PATCH repos/<owner>/<repo>/dependabot/alerts/<number> -f state=dismissed -f dismissed_reason=not_used -f dismissed_comment="<why>"
+```
+
+[The PR Review manual](/docs/pr_review/#trace-a-dependency-to-its-importer) shows how to judge whether a vulnerable dependency is really used.
+
 ## Governance: Who Decides
 
 Rules and CI control what merges; governance controls who writes the rules. Write down who decides, how they decide, and how someone becomes a decider. That document tells an outside contributor their work can matter, and it costs little to write on day one.
@@ -512,6 +942,36 @@ A contributor ladder is a written path from first contact to maintainer. It show
 | Maintainer | Approves changes anywhere, sets direction, mentors others |
 
 Also write down how someone leaves a role: what counts as inactive, how a person steps down, and an emeritus list (former maintainers, kept on the record by name).
+
+### Remove Access When Someone Leaves
+
+Offboarding fails quietly: a former maintainer keeps write access for years because nobody looked. Review access whenever someone leaves a role, and on a schedule. List the people added to the repository directly, with their role:
+
+```console
+$ gh api --paginate "repos/<owner>/<repo>/collaborators?affiliation=direct" --jq '.[] | [.login, .role_name] | @tsv'
+```
+
+List outside collaborators, people with access who are not members of the organization:
+
+```console
+$ gh api --paginate "repos/<owner>/<repo>/collaborators?affiliation=outside" --jq '.[].login'
+```
+
+List the teams with access and their permission:
+
+```console
+$ gh api repos/<owner>/<repo>/teams --jq '.[] | [.slug, .permission] | @tsv'
+```
+
+:::caution
+Removing a collaborator takes away their access at once. For a private repository, it can also delete their forks of it.
+:::
+
+Remove a collaborator who has left the role, then add them to the emeritus list:
+
+```console
+$ gh api -X DELETE repos/<owner>/<repo>/collaborators/<login>
+```
 
 ### Make Decisions in Public
 
@@ -677,6 +1137,36 @@ Fix: first ask whether the workflow needs `pull_request_target` at all; most can
 
 Symptom: a fix is merged but no release ships for weeks. Likely cause: only one person can cut a release, holds the signing identity, or knows the steps. Fix: write the release process down, move signing into CI with keyless signing so no person holds the key, and name and train a second maintainer for every release-critical role.
 
+### Push Protection Rejects a Push
+
+Symptom: `git push` fails, and the remote's message says the push cannot contain secrets, naming the secret type, the commit and the path. Push protection found a credential in one of the commits you are pushing, not only in the last one. Nothing reached the remote, so the secret is not public, but it is in your local history.
+
+List the commits you are trying to push, to find the one the message names:
+
+```console
+$ git log --oneline @{upstream}..HEAD
+```
+
+Fix: remove the secret from that commit before you push again; amending a later commit does not help, because the earlier commit still holds it. [I Committed a Secret](/docs/git/#i-committed-a-secret) in the Git manual shows how for a local-only commit. If the value is real, rotate it anyway: it has been on your disk and possibly in other clones. Use the bypass link in the message only for a confirmed false positive or test value, because it records your reason with your name.
+
+### A Ruleset Change Locks Maintainers Out
+
+Symptom: after a ruleset edit, maintainers cannot merge, every push to `main` is refused, or a required check that no workflow produces blocks every pull request. Likely causes: a rule list that lost a rule or gained one by mistake; a required status check whose name does not match any job; or a bypass list that no longer holds the admins who fix such mistakes.
+
+Show the rules that now apply to `main`:
+
+```console
+$ gh ruleset check main -R <owner>/<repo>
+```
+
+Fix: put back the copy you saved before the edit, keeping only the fields an update takes. Repository and organization admins can still edit rulesets while the rules block their pushes:
+
+```console
+$ jq '{name, target, enforcement, bypass_actors, conditions, rules}' ruleset-before.json | gh api -X PUT repos/<owner>/<repo>/rulesets/<ruleset-id> --input -
+```
+
+To test a ruleset change before you enforce it, set `"enforcement": "evaluate"` in the file. Evaluate mode, available only with GitHub Enterprise, records what the rules would have blocked on the rule insights page without blocking anything.
+
 ### Other Failures Covered Elsewhere
 
 A signed commit that shows `unknown_key` or `bad_email` and a merge blocked by required checks on an out-of-date branch are review problems; [the PR Review manual's When It Breaks section](/docs/pr_review/#when-it-breaks) owns their fixes. To judge a dependency bot's major version bump, see [Size a Major Version Bump](/docs/pr_review/#size-a-major-version-bump) in the same manual.
@@ -735,6 +1225,36 @@ Run this checklist before the first public push. People can read, clone and mirr
 | Find commits that contain a value | `git log --all --oneline -S '<value>'` |
 | Scan your checkout with Scorecard | `scorecard --local=. --show-details` |
 | Scan the published repo with Scorecard | `GITHUB_AUTH_TOKEN=$(gh auth token) scorecard --repo=github.com/<owner>/<repo>` |
+| Create a private repo from a local one | `gh repo create <owner>/<repo> --private --source . --remote origin --push` |
+| Make a repository public | `gh repo edit <owner>/<repo> --visibility public --accept-visibility-change-consequences` |
+| Public repos of an organization | `gh repo list <org> --visibility public --limit 200` |
+| Register an SSH signing key | `gh ssh-key add <file>.pub --type signing` |
+| Register a GPG key | `gh gpg-key add <key-id>.asc` |
+| GitHub's verdict on a commit signature | `gh api repos/<owner>/<repo>/commits/<sha> --jq '.commit.verification'` |
+| List releases | `gh release list -R <owner>/<repo>` |
+| Download release assets | `gh release download <tag> -R <owner>/<repo> --pattern '<glob>'` |
+| Verify a downloaded asset | `gh release verify-asset <tag> <file> -R <owner>/<repo>` |
+| Require the release workflow | `gh attestation verify <file> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml` |
+| List security advisories | `gh api repos/<owner>/<repo>/security-advisories` |
+| Request a CVE | `gh api -X POST repos/<owner>/<repo>/security-advisories/<ghsa-id>/cve` |
+| Community health score | `gh api repos/<owner>/<repo>/community/profile` |
+| Rulesets on a repo | `gh ruleset list -R <owner>/<repo>` |
+| All rules on a branch | `gh ruleset check main -R <owner>/<repo>` |
+| Save a ruleset | `gh api repos/<owner>/<repo>/rulesets/<ruleset-id> > ruleset-before.json` |
+| Replace a ruleset | `gh api -X PUT repos/<owner>/<repo>/rulesets/<ruleset-id> --input ruleset-new.json` |
+| Squash merges only | `gh repo edit <owner>/<repo> --enable-squash-merge --enable-merge-commit=false --enable-rebase-merge=false` |
+| Labels | `gh label list`, `gh label create <name> --color <hex>`, `gh label clone <owner>/<repo>` |
+| Starter issues | `gh issue list --label "good first issue"` |
+| Close an issue as not planned | `gh issue close <n> --reason "not planned" --comment "<why>"` |
+| Default token permissions | `gh api repos/<owner>/<repo>/actions/permissions/workflow` |
+| Turn on code scanning default setup | `gh api -X PATCH repos/<owner>/<repo>/code-scanning/default-setup -f state=configured` |
+| Open code scanning alerts | `gh api --paginate "repos/<owner>/<repo>/code-scanning/alerts?state=open&per_page=100"` |
+| Dismiss a code scanning alert | `gh api -X PATCH repos/<owner>/<repo>/code-scanning/alerts/<number> -f state=dismissed -f dismissed_reason="false positive"` |
+| Turn on secret scanning and push protection | `gh repo edit <owner>/<repo> --enable-secret-scanning`, then `--enable-secret-scanning-push-protection` |
+| Open secret scanning alerts | `gh api --paginate "repos/<owner>/<repo>/secret-scanning/alerts?state=open"` |
+| Turn on Dependabot alerts and updates | `gh api -X PUT repos/<owner>/<repo>/vulnerability-alerts`, `gh api -X PUT repos/<owner>/<repo>/automated-security-fixes` |
+| Open Dependabot alerts | `gh api --paginate "repos/<owner>/<repo>/dependabot/alerts?state=open&per_page=100"` |
+| Direct collaborators and roles | `gh api --paginate "repos/<owner>/<repo>/collaborators?affiliation=direct"` |
 
 ## Sources
 
@@ -762,5 +1282,17 @@ Run this checklist before the first public push. People can read, clone and mirr
 - [OpenSSF Best Practices badge](https://www.bestpractices.dev): self-certification criteria and levels.
 - [CNCF sandbox](https://github.com/cncf/sandbox), [CNCF incubation application](https://github.com/cncf/toc/blob/main/.github/ISSUE_TEMPLATE/template-incubation-application.md) and [graduation application](https://github.com/cncf/toc/blob/main/.github/ISSUE_TEMPLATE/template-graduation-application.md): maturity criteria.
 - [GitHub CLI manual](https://cli.github.com/manual/): `gh release`, `gh repo license`, `gh attestation` and `gh api`.
+- [gh repo](https://cli.github.com/manual/gh_repo), [gh ruleset](https://cli.github.com/manual/gh_ruleset), [gh label](https://cli.github.com/manual/gh_label), [gh issue](https://cli.github.com/manual/gh_issue), [gh ssh-key](https://cli.github.com/manual/gh_ssh-key) and [gh gpg-key](https://cli.github.com/manual/gh_gpg-key): repository settings, ruleset inspection, labels, issues and signing keys.
+- [GitHub REST API: repository rulesets](https://docs.github.com/en/rest/repos/rules): reading, creating and replacing rulesets.
+- [GitHub: about rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets): enforcement statuses, including evaluate mode.
+- [GitHub REST API: repository security advisories](https://docs.github.com/en/rest/security-advisories/repository-advisories): listing, publishing and requesting a CVE.
+- [GitHub REST API: community profile](https://docs.github.com/en/rest/metrics/community): the health percentage and the files it checks.
+- [GitHub REST API: GitHub Actions permissions](https://docs.github.com/en/rest/actions/permissions): the default `GITHUB_TOKEN` permissions and pull request approval setting.
+- [GitHub REST API: code scanning](https://docs.github.com/en/rest/code-scanning/code-scanning): default setup, alerts, dismissal reasons, analyses and token scopes.
+- [GitHub REST API: secret scanning](https://docs.github.com/en/rest/secret-scanning/secret-scanning): alerts, locations and resolutions.
+- [GitHub: about push protection](https://docs.github.com/en/code-security/secret-scanning/introduction/about-push-protection): what a blocked push means and the bypass record.
+- [GitHub REST API: Dependabot alerts](https://docs.github.com/en/rest/dependabot/alerts) and [repositories](https://docs.github.com/en/rest/repos/repos#enable-vulnerability-alerts): alerts, dismissal reasons, and turning on alerts and security updates.
+- [GitHub REST API: collaborators](https://docs.github.com/en/rest/collaborators/collaborators): listing by affiliation and removing access.
+- [GitHub REST API: commits](https://docs.github.com/en/rest/commits/commits): the `verification` object on each commit.
 
 Checked and current as of 9 December 2026.

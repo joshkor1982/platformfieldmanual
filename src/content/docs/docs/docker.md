@@ -79,6 +79,18 @@ Show the daemon's configuration, including the storage driver, the cgroup versio
 $ docker info
 ```
 
+`version` and `info` both take a Go template with `--format`, which prints one line a script can test instead of a full report. Print only the daemon's version:
+
+```console
+$ docker version --format '{{.Server.Version}}'
+```
+
+Print the daemon's version, operating system and CPU architecture on one line, which tells you at a glance which host the CLI is talking to:
+
+```console
+$ docker info --format '{{.ServerVersion}} {{.OperatingSystem}} {{.Architecture}}'
+```
+
 Run a test container that prints a message and exits:
 
 ```console
@@ -172,6 +184,24 @@ Build without the layer cache, when you suspect a cached layer is stale:
 $ docker build --no-cache -t <name>:<tag> .
 ```
 
+Check the registry for a newer base image before building. Without `--pull`, Docker reuses whatever copy of the `FROM` image it already has, even when the tag has moved to a patched release:
+
+```console
+$ docker build --pull -t <name>:<tag> .
+```
+
+Build only one stage of a multi-stage Dockerfile, for example a `test` stage that runs the test suite, by naming it with `--target`:
+
+```console
+$ docker build --target test -t <name>:test .
+```
+
+Show the full output of every `RUN` step instead of the collapsed progress view. Use it when a step fails and the short view hides the error:
+
+```console
+$ docker build --progress=plain -t <name>:<tag> .
+```
+
 Build for another CPU architecture, for example an ARM image on an x86 machine:
 
 ```console
@@ -182,6 +212,64 @@ Add a second tag to an existing image:
 
 ```console
 $ docker tag <name>:<tag> registry.example.test/<name>:<tag>
+```
+
+### Build Multi-Architecture Images With Buildx
+
+A fleet that mixes x86 servers and ARM boards, such as Raspberry Pis, needs one image reference that works on both. A **multi-architecture image** is an **image index**: a small manifest that lists one image per platform, so each host pulls the variant for its own CPU. **Buildx** is Docker's build front end (the `docker build` command already runs through it), and it builds every variant in one command. On an x86 machine it builds the ARM variant under **QEMU**, a CPU emulator that the kernel calls through its `binfmt_misc` feature; emulated builds are much slower than native ones.
+
+List your builders and the platforms each can build. The default builder that uses the Docker Engine is marked with `*` when it is in use:
+
+```console
+$ docker buildx ls
+```
+
+If `linux/arm64` or `linux/amd64` is missing from the list on a Linux host, register the QEMU emulators with the kernel. Docker Desktop ships them already.
+
+:::caution
+This runs a privileged container that registers emulators for every user and process on the host until the next reboot. Run it only on a build machine you control.
+:::
+
+Register the emulators:
+
+```console
+$ docker run --privileged --rm tonistiigi/binfmt --install all
+```
+
+Create a builder that runs BuildKit in its own container, which can build several platforms at once and push an image index, and make it the current builder:
+
+```console
+$ docker buildx create --name multiarch --driver docker-container --use --bootstrap
+```
+
+Build for x86 and ARM in one command and push the image index straight to a registry. A multi-platform result goes to a registry with `--push`, because the classic image store holds one platform per tag:
+
+```console
+$ docker buildx build --platform linux/amd64,linux/arm64 -t registry.example.test/<name>:<tag> --push .
+```
+
+Build one foreign platform and load it into the local image store, for example to test an ARM image under emulation:
+
+```console
+$ docker buildx build --platform linux/arm64 -t <name>:<tag> --load .
+```
+
+Check what the registry now holds. The output lists each platform with its own digest:
+
+```console
+$ docker buildx imagetools inspect registry.example.test/<name>:<tag>
+```
+
+Run the foreign variant locally to prove it starts. The command prints `aarch64` when emulation works:
+
+```console
+$ docker run --rm --platform linux/arm64 <name>:<tag> uname -m
+```
+
+On a host that uses the containerd image store, the Engine 29 default described in [Image Names, Tags and Digests](#image-names-tags-and-digests), the local store can also hold a multi-platform image, so `docker build --platform linux/amd64,linux/arm64` works without a separate builder. Switch back to the default builder when you are done:
+
+```console
+$ docker buildx use default
 ```
 
 ### Inspect Images
@@ -206,6 +294,58 @@ Show the layers and the commands that made them:
 $ docker history <name>:<tag>
 ```
 
+Show how an image starts before you run it: the entrypoint, the default command and the user. The `json` function prints each value with its quotes and brackets, so an empty value shows as `null` instead of nothing:
+
+```console
+$ docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}} {{json .Config.User}}' <name>:<tag>
+```
+
+Print images one per line in a form a script can read. The fields you use most are `.Repository`, `.Tag`, `.ID`, `.Size` and `.CreatedSince`:
+
+```console
+$ docker images --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}'
+```
+
+List **dangling** images, the untagged leftovers of rebuilds that a newer image with the same tag replaced:
+
+```console
+$ docker images --filter dangling=true
+```
+
+Pull the variant for another CPU architecture, for example to carry an ARM image to a board from an x86 laptop:
+
+```console
+$ docker pull --platform linux/arm64 <image>
+```
+
+Remove one image you no longer need. Docker refuses while a container, even a stopped one, still uses it:
+
+```console
+$ docker rmi <name>:<tag>
+```
+
+### Copy Files Out of an Image
+
+Sometimes you need one file from an image, such as a compiled binary or a default configuration, without running the image's program. Create a container that never starts, copy from it, then remove it.
+
+Create the stopped container:
+
+```console
+$ docker create --name extract <image>
+```
+
+Copy the path you need to the current directory:
+
+```console
+$ docker cp extract:<path> ./
+```
+
+Remove the temporary container:
+
+```console
+$ docker rm extract
+```
+
 Before you ship an image, scan it for known vulnerabilities with Trivy (see the [Trivy Field Manual](/docs/trivy/)) and sign it with Cosign (see the [Cosign Field Manual](/docs/cosign/)).
 
 ### Save and Load for Disconnected Hosts
@@ -228,6 +368,24 @@ Load the archive on the target host. `load` accepts the plain tar or one compres
 
 ```console
 $ docker load -i images.tar
+```
+
+Record a checksum before you carry the file, and compare it on the far side, so a damaged copy fails loudly instead of loading half an image:
+
+```console
+$ sha256sum images.tar
+```
+
+When the target host is reachable over SSH but has no registry access, stream the image straight into its daemon with no file in between. Your SSH user on the target must be able to run `docker`:
+
+```console
+$ docker save <name>:<tag> | ssh <user>@<host> docker load
+```
+
+Confirm the image arrived on the target:
+
+```console
+$ ssh <user>@<host> "docker image inspect --format '{{.Id}}' <name>:<tag>"
 ```
 
 `save` keeps the repository and tag names inside the archive, so the loaded image appears under the same name. Use `save` and `load` for images. `export` and `import` are different commands: they flatten a container's filesystem and lose history and metadata. For whole application bundles carried into a disconnected cluster, see the [Zarf Field Manual](/docs/zarf/).
@@ -293,6 +451,38 @@ List all containers, including exited ones:
 $ docker ps -a
 ```
 
+The default table truncates and wraps on a narrow terminal. `--format` takes a Go template that names the columns you want; the word `table` at the start keeps the column headers, and `\t` separates columns. The placeholders you use most are `.ID`, `.Names`, `.Image`, `.Status`, `.Ports`, `.RunningFor` and `.Labels`.
+
+Show only name, image, status and published ports:
+
+```console
+$ docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'
+```
+
+Print bare names, one per line, to feed `grep` or a loop:
+
+```console
+$ docker ps --format '{{.Names}}'
+```
+
+Print one JSON object per container, for `jq`:
+
+```console
+$ docker ps --format json
+```
+
+`--filter` narrows the list on the daemon side. List the IDs of containers that have exited, the usual leftovers of failed runs:
+
+```console
+$ docker ps -aq --filter status=exited
+```
+
+List every container, running or not, that was created from one image:
+
+```console
+$ docker ps -a --filter ancestor=<image>
+```
+
 Stop a container gracefully. Docker sends SIGTERM, then sends SIGKILL (an immediate kill) after 10 seconds by default:
 
 ```console
@@ -303,6 +493,34 @@ Start a stopped container again:
 
 ```console
 $ docker start <name>
+```
+
+Restart a container, which is a stop followed by a start:
+
+```console
+$ docker restart <name>
+```
+
+Many daemons reload their configuration on the hang-up signal (SIGHUP) without a restart, Prometheus and nginx among them. Send it instead of restarting, so connections and in-memory state survive:
+
+```console
+$ docker kill -s HUP <name>
+```
+
+Change the restart policy of an existing container without recreating it:
+
+```console
+$ docker update --restart unless-stopped <name>
+```
+
+:::caution
+This stops every running container on the host.
+:::
+
+Stop all running containers, for example before host maintenance:
+
+```console
+$ docker stop $(docker ps -q)
 ```
 
 :::caution
@@ -316,6 +534,54 @@ $ docker rm -f <name>
 ```
 
 A container never changes its image. To move a container to a new image version, pull the new image, remove the old container, and run a new one with the same flags. Data in volumes carries over to the new container. Compose does these steps for a whole stack (see [Deploy Docker](#deploy-docker)).
+
+### Run a One-Off Tool Against Your Files
+
+A container is a handy way to run a tool you do not want to install, such as a linter, a scanner or another language's toolchain. Mount the current directory, make it the working directory with `-w`, and remove the container when the tool exits:
+
+```console
+$ docker run --rm -v "$PWD":/work -w /work <image> <command>
+```
+
+Files the tool writes into `/work` belong to the container's user, often root. Run as your own UID and GID so the output stays yours:
+
+```console
+$ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/work -w /work <image> <command>
+```
+
+Run a different program from the image than its entrypoint, for example to read a bundled tool's help:
+
+```console
+$ docker run --rm --entrypoint <command> <image> --help
+```
+
+Run with no network at all, to prove a tool works offline or to keep an untrusted input from calling out:
+
+```console
+$ docker run --rm --network none <image> <command>
+```
+
+On Linux, a container cannot reach services on the host by the name `host.docker.internal` unless you add it. The special value `host-gateway` maps the name to the host's address on the container's network:
+
+```console
+$ docker run -d --add-host host.docker.internal:host-gateway <image>
+```
+
+Label containers you start for one job, so you can find and remove exactly those later:
+
+```console
+$ docker run -d --label <key>=<value> <image>
+```
+
+:::caution
+This force-removes every container, running or stopped, that carries the label.
+:::
+
+Remove every container with that label:
+
+```console
+$ docker rm -f $(docker ps -aq --filter label=<key>=<value>)
+```
 
 ## Look Inside a Running Container
 
@@ -331,6 +597,24 @@ Run one command as root inside a container that runs as another user:
 
 ```console
 $ docker exec -u 0 <name> <command>
+```
+
+Feed a local file to a command inside the container through standard input. `-i` keeps standard input open, and `-t` is left off because a terminal would mangle the file:
+
+```console
+$ docker exec -i <name> sh -c 'cat > /tmp/config.yaml' < config.yaml
+```
+
+Start a command inside the container in the background and return at once:
+
+```console
+$ docker exec -d <name> <command>
+```
+
+List the processes running inside a container, as the host sees them:
+
+```console
+$ docker top <name>
 ```
 
 Follow the log:
@@ -349,6 +633,12 @@ Show only what was logged in the last ten minutes:
 
 ```console
 $ docker logs --since 10m <name>
+```
+
+`docker logs` replays the container's standard error on your standard error, so a plain pipe to `grep` misses half the lines. Merge the two streams first:
+
+```console
+$ docker logs <name> 2>&1 | grep -i error
 ```
 
 Copy a file out of a container:
@@ -397,6 +687,56 @@ Print its restart count and whether the kernel's OOM killer stopped it:
 
 ```console
 $ docker inspect --format '{{.RestartCount}} {{.State.OOMKilled}}' <name>
+```
+
+### Read Any Field With Inspect Templates
+
+`docker inspect` prints a large JSON document, and `--format` (or its short form `-f`) pulls out the part you need with a Go template. A few pieces cover most needs:
+
+| Template | Prints |
+| --- | --- |
+| `{{.State.Status}}` | One field, here `running` or `exited`. |
+| `{{json .Mounts}}` | A whole object or list as JSON, ready for `jq`. |
+| `{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}` | Each item of a list or map. |
+| `{{index .RepoDigests 0}}` | One element of a list by position. |
+| `{{index .Config.Labels "<key>"}}` | One map entry whose key has dots or dashes in it. |
+
+Show what a container has mounted and from where:
+
+```console
+$ docker inspect --format '{{json .Mounts}}' <name>
+```
+
+Show its network mode and restart policy:
+
+```console
+$ docker inspect --format '{{.HostConfig.NetworkMode}} {{.HostConfig.RestartPolicy.Name}}' <name>
+```
+
+When a template gets long, hand the JSON to `jq` instead, which the [jq and yq manual](/docs/jq_yq/) covers. Print a container's labels:
+
+```console
+$ docker inspect <name> | jq '.[0].Config.Labels'
+```
+
+### Debug a Container With the Host's Tools
+
+Minimal images often lack `ss`, `ip` or `tcpdump`. Every container's network lives in a namespace attached to its main process, so you can run the host's own tools inside that namespace with `nsenter`, a util-linux command. Print the main process's host process ID (PID):
+
+```console
+$ docker inspect --format '{{.State.Pid}}' <name>
+```
+
+List the container's listening sockets with the host's `ss`. `-t` names the target PID and `-n` enters only its network namespace:
+
+```console
+$ sudo nsenter -t <pid> -n ss -ltn
+```
+
+Without root on the host, join a throwaway tool container to the other container's network namespace instead. The tool container sees the same interfaces and `localhost`:
+
+```console
+$ docker run --rm -it --network container:<name> busybox sh
 ```
 
 ## Networks and Published Ports
@@ -475,6 +815,58 @@ Print a container's address on each network:
 $ docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' <name>
 ```
 
+### Shape, Isolate and Tidy Networks
+
+The defaults suit most stacks. These options cover the cases that come up in test rigs and on hosts that share address space with other networks.
+
+List networks with their drivers, one per line:
+
+```console
+$ docker network ls --format '{{.Name}} {{.Driver}}'
+```
+
+Create an **internal** network, which has no route out of the host. Containers on it reach each other but nothing outside, which suits a test that must prove a service works without internet access:
+
+```console
+$ docker network create --internal <net>
+```
+
+Choose the subnet yourself when Docker's automatic choice collides with a network the host already routes to, such as a VPN or a site LAN:
+
+```console
+$ docker network create --subnet 172.30.0.0/24 <net>
+```
+
+Give a container an extra DNS name on one network, for example the host name a client expects in its configuration or certificate:
+
+```console
+$ docker network connect --alias <alias> <net> <name>
+```
+
+List the containers attached to a network by name:
+
+```console
+$ docker network inspect <net> --format '{{range .Containers}}{{.Name}} {{end}}'
+```
+
+Detach a container from a network without stopping it:
+
+```console
+$ docker network disconnect <net> <name>
+```
+
+Remove a network. Docker refuses while any container is still attached:
+
+```console
+$ docker network rm <net>
+```
+
+Remove every network that no container uses. The built-in `bridge`, `host` and `none` networks are never removed:
+
+```console
+$ docker network prune
+```
+
 ## Keep Data in Volumes and Bind Mounts
 
 Because a container's writable layer is deleted with the container, data that must survive goes in a mount. A named **volume** is storage Docker creates and manages, and it outlives any container that uses it. A **bind mount** maps a host path into the container; the container sees exactly what the host has, permissions included.
@@ -526,6 +918,29 @@ A file-copy backup is consistent only when nothing is writing to the volume, so 
 ```console
 $ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine \
     tar czf /backup/<vol>.tar.gz -C /data .
+```
+
+:::caution
+A restore overwrites files of the same name in the volume. Restore into a new, empty volume unless you mean to replace the data.
+:::
+
+Restore the archive into a volume, again with every writer stopped:
+
+```console
+$ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine \
+    tar xzf /backup/<vol>.tar.gz -C /data
+```
+
+Print volume names only, one per line, for a script:
+
+```console
+$ docker volume ls -q
+```
+
+List volumes that no container uses, the candidates for cleanup:
+
+```console
+$ docker volume ls --filter dangling=true
 ```
 
 :::caution
@@ -643,7 +1058,71 @@ Print the final merged configuration, which also validates it:
 $ docker compose config
 ```
 
+Print the Compose version, which tells you whether a feature named in the release notes is available:
+
+```console
+$ docker compose version
+```
+
+Start the stack and wait until every service with a health check reports healthy. The command fails if one does not, which makes it a deploy step a script can trust:
+
+```console
+$ docker compose up -d --wait
+```
+
+List the service names in the file, one per line:
+
+```console
+$ docker compose config --services
+```
+
+List every Compose project running on this host, with the file each came from:
+
+```console
+$ docker compose ls
+```
+
+Show the last 100 lines of one service's log, then exit:
+
+```console
+$ docker compose logs --tail 100 <service>
+```
+
 This stack is a lab starting point. For production, put TLS (Transport Layer Security, the encryption behind HTTPS) in front of the service instead of publishing it in plain HTTP (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), pass credentials through an environment file or a secrets manager rather than inline values (see the [Secrets Management Field Manual](/docs/secrets/)), and decide how the named volume's data is backed up (see the [Backup and Recovery Field Manual](/docs/backup_recovery/)).
+
+### Run One-Off Commands in a Service
+
+`docker compose run` starts a fresh container from a service's definition, with its image, networks, volumes and environment, runs one command and stops. Use it for database migrations, an administration client or a quick check against the stack. It starts the services that one depends on unless you add `--no-deps`.
+
+Run one command and remove the container afterward:
+
+```console
+$ docker compose run --rm <service> <command>
+```
+
+In a script or CI job, add `-T` so Compose does not ask for a terminal, which otherwise hangs or garbles the output:
+
+```console
+$ docker compose run --rm -T <service> <command>
+```
+
+Override the service's entrypoint and user for one run, for example to read a file as root with the service's own tools:
+
+```console
+$ docker compose run --rm -T -u 0 --entrypoint <command> <service> <args>
+```
+
+Stop the stack's containers without removing them:
+
+```console
+$ docker compose stop
+```
+
+When you rename or remove a service in the file, its old container keeps running as an **orphan**. Remove orphans as you take the stack down:
+
+```console
+$ docker compose down --remove-orphans
+```
 
 ### Profiles
 
@@ -681,6 +1160,12 @@ Log in to a registry:
 
 ```console
 $ docker login registry.example.test
+```
+
+In a script, pass the token on standard input so it never appears in the process list or your shell history. Here it comes from a file only your user can read:
+
+```console
+$ docker login registry.example.test --username <user> --password-stdin < token.txt
 ```
 
 Tag an image for it:
@@ -738,6 +1223,100 @@ Inspect a remote image without pulling it:
 $ skopeo inspect docker://nginx:1.27
 ```
 
+Print only the digest, the value you pin a deployment to:
+
+```console
+$ skopeo inspect --format '{{.Digest}}' docker://nginx:1.27
+```
+
+Print the raw manifest. For a multi-architecture image this is the index, which lists each platform's digest:
+
+```console
+$ skopeo inspect --raw docker://nginx:1.27
+```
+
+Copy one foreign architecture into an archive, for example the ARM variant for a board, from an x86 machine. `--override-arch` is a global option, so it goes before `copy`:
+
+```console
+$ skopeo --override-arch arm64 copy docker://nginx:1.27 docker-archive:nginx-arm64.tar:nginx:1.27
+```
+
+Copy every tag of a repository into a folder on removable media. `--scoped` keeps the full source path in the folder names, so repositories from different registries do not collide:
+
+```console
+$ skopeo sync --src docker --dest dir --scoped registry.example.test/<repo> /media/usb
+```
+
+Skopeo signs in with the same credential file as Docker. Sign in with Skopeo itself on a host without Docker:
+
+```console
+$ skopeo login registry.example.test
+```
+
+### Registry-to-Registry Copies With Crane
+
+**crane** is a small command-line tool from Google's `go-containerregistry` project that works directly against registries, with no daemon and no local image store. It reads the credentials that `docker login` saved. Its copy keeps every platform and the exact digest by default, which makes it a quick way to mirror an image.
+
+Sign in on a host without Docker, reading the token from a file:
+
+```console
+$ crane auth login registry.example.test --username <user> --password-stdin < token.txt
+```
+
+Copy an image, every platform included, from one registry to another:
+
+```console
+$ crane copy <src-image> registry.example.test/<image>
+```
+
+Copy every tag of a repository:
+
+```console
+$ crane copy --all-tags <src-repo> registry.example.test/<repo>
+```
+
+List a repository's tags:
+
+```console
+$ crane ls <repo>
+```
+
+Print an image's digest:
+
+```console
+$ crane digest <image>
+```
+
+Print the manifest, piped through `jq` for reading:
+
+```console
+$ crane manifest <image> | jq .
+```
+
+Print the image configuration, which holds the entrypoint, environment and user:
+
+```console
+$ crane config <image> | jq .config
+```
+
+Pull one platform into a tar that `docker load` accepts:
+
+```console
+$ crane pull --platform linux/amd64 <image> image.tar
+```
+
+Push a tar to a registry:
+
+```console
+$ crane push image.tar registry.example.test/<image>
+```
+
+Write the image's flattened filesystem to a tar, to search its files without running it:
+
+```console
+$ crane export <image> rootfs.tar
+```
+
 ## Reclaim Disk Space
 
 Images, stopped containers, build cache and logs accumulate until the disk fills. Measure first, then remove data, starting with the least destructive command.
@@ -775,6 +1354,32 @@ Remove build cache older than two days:
 
 ```console
 $ docker builder prune --filter until=48h
+```
+
+Remove stopped containers created more than a day ago and keep the newer ones, which may still hold evidence of a recent failure:
+
+```console
+$ docker container prune --filter until=24h
+```
+
+:::caution
+This removes every image that no container uses and that was created more than a week ago. Hosts without registry access cannot pull them back.
+:::
+
+Remove unused images older than a week:
+
+```console
+$ docker image prune -a --filter until=168h
+```
+
+:::caution
+`--all` removes unused named volumes too, and with them any data they hold.
+:::
+
+Remove every volume that no container uses, named ones included:
+
+```console
+$ docker volume prune --all
 ```
 
 :::caution
@@ -815,6 +1420,48 @@ Find a container's log file on the host:
 ```console
 $ docker inspect --format '{{.LogPath}}' <name>
 ```
+
+## Drive a Remote Engine Over SSH
+
+You often need to check containers on a server or a small board without logging in to it. The `docker` CLI can send its requests over SSH to the daemon on another machine, so your local `ps`, `logs` and `compose` commands act there. The remote user must be able to run `docker` without a password prompt, and the remote host needs only the Engine.
+
+Run one command against a remote host:
+
+```console
+$ docker -H ssh://<user>@<host> ps
+```
+
+A **context** saves an endpoint under a name, so you can switch between hosts without retyping it. Create one for the remote host:
+
+```console
+$ docker context create <context> --docker host=ssh://<user>@<host>
+```
+
+Run one command in that context without changing the default:
+
+```console
+$ docker --context <context> ps
+```
+
+Make it the current context for every later command in every terminal:
+
+```console
+$ docker context use <context>
+```
+
+List contexts. The current one is marked with `*`:
+
+```console
+$ docker context ls
+```
+
+Switch back to the local daemon:
+
+```console
+$ docker context use default
+```
+
+Because `docker context use` changes every terminal, a forgotten remote context sends your next `rm` or `prune` to the wrong host. Prefer `--context` on single commands, and check with `docker context show` before anything destructive.
 
 ## Harden a Container
 
@@ -1243,6 +1890,13 @@ $ docker compose -f /path/to/compose.yaml up -d
 | Push | `docker login <registry>` then `docker push <registry>/<repo>:<tag>` |
 | Disk use | `docker system df -v` |
 | Rootless setup | `dockerd-rootless-setuptool.sh install` |
+| Containers as a short table | `docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'` |
+| Multi-architecture build and push | `docker buildx build --platform linux/amd64,linux/arm64 -t <ref> --push .` |
+| Image to a host over SSH | `docker save <image> \| ssh <user>@<host> docker load` |
+| Mirror an image between registries | `crane copy <src-image> <dst-image>` |
+| One-off command in a service | `docker compose run --rm -T <service> <command>` |
+| Command on a remote engine | `docker --context <context> ps` |
+| Sockets inside a container | `sudo nsenter -t <pid> -n ss -ltn` |
 
 | File or Setting | Purpose |
 | --- | --- |
@@ -1272,3 +1926,8 @@ $ docker compose -f /path/to/compose.yaml up -d
 - [Docker Hub pull usage and limits](https://docs.docker.com/docker-hub/usage/pulls/): the pull rate limits.
 - [OCI Image Format](https://github.com/opencontainers/image-spec) and [OCI Distribution](https://github.com/opencontainers/distribution-spec) specifications: images, digests and the registry API.
 - [skopeo copy](https://github.com/containers/skopeo/blob/main/docs/skopeo-copy.1.md): transports and flags.
+- [skopeo sync](https://github.com/containers/skopeo/blob/main/docs/skopeo-sync.1.md) and [skopeo(1)](https://github.com/containers/skopeo/blob/main/docs/skopeo.1.md): copying whole repositories and the global `--override-arch` option.
+- [crane command reference](https://github.com/google/go-containerregistry/blob/main/cmd/crane/doc/crane.md): `copy`, `ls`, `digest`, `manifest`, `config`, `pull`, `push` and `export`.
+- [Multi-platform builds](https://docs.docker.com/build/building/multi-platform/) and [docker buildx build](https://docs.docker.com/reference/cli/docker/buildx/build/): builders, QEMU emulation, `--push` and `--load`.
+- [Format command and log output](https://docs.docker.com/go/formatting/): Go templates for `--format`.
+- [Docker contexts](https://docs.docker.com/engine/manage-resources/contexts/): remote engines over SSH.

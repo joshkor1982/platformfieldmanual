@@ -186,6 +186,30 @@ $ vcgencmd get_throttled
 
 Add the values to read a result. For example, `0x50000` is `0x40000` plus `0x10000`: the board saw undervoltage and throttled since boot, even if it looks healthy now. Any undervoltage bit means the supply or cable is too weak; replace it before you look for software causes.
 
+The kernel also logs each undervoltage event with a timestamp, which tells you whether it happens at boot, under load or at random:
+
+```console
+$ sudo dmesg | grep -i undervoltage
+```
+
+On a Raspberry Pi 5, read the supply voltage arriving at the board. A healthy USB-C supply reads close to 5 V; readings well below it under load point at the supply or the cable:
+
+```console
+$ vcgencmd pmic_read_adc EXT5V_V
+```
+
+Read the current Arm CPU clock in hertz. A clock far below the board's rated speed while it is busy means it is throttling now:
+
+```console
+$ vcgencmd measure_clock arm
+```
+
+Watch temperature and the throttle flags together while you run the real workload; `watch` reruns the commands every two seconds:
+
+```console
+$ watch -n 2 'vcgencmd measure_temp; vcgencmd get_throttled'
+```
+
 ### Power On After an Outage
 
 A box that waits for its power button after an outage stays off until someone visits. On x86-64 machines, set the firmware option named something like "Restore on AC Power Loss" to Power On before the box ships. On a server, set the power restore policy in the BMC, the separate management chip that controls power and console even when the OS is down. With IPMI (Intelligent Platform Management Interface), `-E` reads the password from `IPMI_PASSWORD` so it stays out of shell history:
@@ -290,6 +314,249 @@ For a Raspberry Pi 5 that boots from NVMe, set the bootloader order. `BOOT_ORDER
 $ sudo rpi-eeprom-config --edit
 ```
 
+### Confirm the Target Disk Before You Write
+
+One wrong letter in a device name overwrites the wrong disk. Two checks make the target certain on Linux. Watch the kernel log, then insert the card or drive; the new lines name the device the kernel has created, such as `sdb` or `mmcblk0`:
+
+```console
+$ sudo dmesg --follow
+```
+
+List the stable device names. Each link in `/dev/disk/by-id/` carries the bus, model and serial number and points at the current `/dev` name, and writing to the link instead of `/dev/sdb` keeps the command aimed at that exact device even if names shift:
+
+```console
+$ ls -l /dev/disk/by-id/
+```
+
+Desktop systems mount a card's partitions as soon as you insert it. List what is mounted from the target:
+
+```console
+$ lsblk -o NAME,SIZE,MODEL,MOUNTPOINTS /dev/<device>
+```
+
+Unmount each mounted partition before you write, or the desktop can write to the card at the same time as `dd`:
+
+```console
+$ sudo umount /dev/<partition>
+```
+
+### Write and Verify an Image From Linux
+
+`rpi-imager` verifies its own writes. With `dd`, verify by reading the device back and comparing it with the image, which needs the image uncompressed. Decompress it and keep the original; `-k` keeps the `.xz` file:
+
+```console
+$ xz -dk <image-name>.img.xz
+```
+
+:::caution
+The next command overwrites the whole target device. Confirm the device name with `lsblk` first.
+:::
+
+Write the image; `status=progress` prints the bytes written as it goes:
+
+```console
+$ sudo dd if=<image-name>.img of=/dev/<device> bs=4M conv=fsync status=progress
+```
+
+Compare the device with the image, byte for byte, over the image's length. No output and an exit status of 0 mean the write is good; `differ: byte` means the card returned different data, which points at a failing or counterfeit card:
+
+```console
+$ sudo cmp -n "$(stat -c %s <image-name>.img)" <image-name>.img /dev/<device>
+```
+
+Some images ship compressed with zstd instead of xz. Stream one onto the device without an uncompressed copy:
+
+```console
+$ zstd -dc <image-name>.img.zst | sudo dd of=/dev/<device> bs=4M conv=fsync status=progress
+```
+
+### Write and Verify an Image From macOS
+
+macOS names disks `/dev/disk<N>` and gives each a second, raw node, `/dev/rdisk<N>`, that bypasses the buffer cache and writes faster. List the external physical disks only, so the internal disk and disk images stay out of the list:
+
+```console
+$ diskutil list external physical
+```
+
+Confirm the size, the media name and the protocol (such as `USB` or `Secure Digital`) of the one you mean:
+
+```console
+$ diskutil info /dev/disk<N>
+```
+
+Check the download against its published checksum:
+
+```console
+$ shasum -a 256 -c <image-name>.img.xz.sha256
+```
+
+Unmount every volume on the disk. `unmountDisk` works on the whole disk, which `umount` does not:
+
+```console
+$ diskutil unmountDisk /dev/disk<N>
+```
+
+:::caution
+The next command overwrites the whole target disk. Confirm the disk number with `diskutil list external physical` first.
+:::
+
+Decompress and write in one pipeline. macOS `dd` takes a lowercase `m` for megabytes, and recent macOS releases support `status=progress`:
+
+```console
+$ xz -dc <image-name>.img.xz | sudo dd of=/dev/rdisk<N> bs=4m status=progress
+```
+
+If `dd` stops with `Resource busy`, macOS mounted a volume again; run `diskutil unmountDisk` and write again. To verify, decompress the image with `xz -dk` as on Linux and compare the raw disk with it. macOS `stat` takes `-f %z` for the size:
+
+```console
+$ sudo cmp -n "$(stat -f %z <image-name>.img)" <image-name>.img /dev/rdisk<N>
+```
+
+Eject the disk so macOS finishes every write and releases it:
+
+```console
+$ diskutil eject /dev/disk<N>
+```
+
+### Capture a Working Card as an Image
+
+When a hand-built unit works and you need copies quickly, capture its card. Strip its identity first, as [Build a Golden Image](#build-a-golden-image) shows, or every copy starts with the same machine ID and SSH host keys. Read the whole device and compress it; `-T0` uses every CPU core:
+
+```console
+$ sudo dd if=/dev/<device> bs=4M status=progress | xz -T0 > <image-name>.img.xz
+```
+
+The image is the size of the whole card, so write it only to cards at least as large.
+
+### Set First-Boot Settings Before the First Power-On
+
+A board on a remote shelf has no keyboard or screen. Put its first-boot settings on the boot partition before it leaves your desk, so it boots with its name, your SSH key and its network already set. Images that use cloud-init, such as Ubuntu Server for Raspberry Pi, read two files from the boot partition (named `system-boot` on Ubuntu): `user-data` and `network-config`. Raspberry Pi Imager writes the same files with its `--cloudinit-userdata` and `--cloudinit-networkconfig` options. After you write the image, mount the card again, or reinsert it, and edit them there.
+
+`user-data` creates the account and sets the hostname. Save this as `user-data` on the boot partition, with your public key in place of the placeholder:
+
+```yaml
+#cloud-config
+hostname: edge-01
+users:
+  - name: ops
+    groups: [sudo]
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys:
+      - ssh-ed25519 AAAA... ops@example.test
+ssh_pwauth: false
+timezone: Etc/UTC
+```
+
+`lock_passwd: true` and `ssh_pwauth: false` mean the account has no password and SSH accepts only the key, so keep the matching private key and a serial cable at hand. `network-config` uses the netplan format. Save this as `network-config` on the same partition:
+
+```yaml
+network:
+  version: 2
+  ethernets:
+    eth0:
+      dhcp4: true
+      optional: true
+  wifis:
+    wlan0:
+      dhcp4: true
+      optional: true
+      access-points:
+        "<ssid>":
+          password: "<passphrase>"
+```
+
+`optional: true` stops boot from waiting for an interface that has no cable or no signal. Check `user-data` before you put it on the card, on any machine with cloud-init installed:
+
+```console
+$ cloud-init schema --config-file user-data
+```
+
+On Raspberry Pi OS, the Wi-Fi radio stays blocked until you set the country whose radio rules apply. Set it (a two-letter ISO code such as `GB` or `US`) after first boot:
+
+```console
+$ sudo raspi-config nonint do_wifi_country <country-code>
+```
+
+Read the country the kernel's wireless stack uses:
+
+```console
+$ iw reg get
+```
+
+Confirm the radio is not blocked; `Soft blocked: yes` on the Wi-Fi line means no country was set or someone turned it off:
+
+```console
+$ rfkill list
+```
+
+On Raspberry Pi OS, an empty file named `ssh` on the boot partition turns the SSH server on at boot, whatever else is configured. Create it from the machine that holds the card:
+
+```console
+$ touch <boot-partition-mountpoint>/ssh
+```
+
+[The Linux and systemd manual](/docs/linux_systemd/#check-and-rerun-first-boot-setup-with-cloud-init) shows how to confirm on the board that cloud-init applied these files.
+
+### Check a New Board After First Boot
+
+Before a board leaves the bench, confirm it booted the way you meant and record what identifies it. Wait for first-boot setup to finish and print its result:
+
+```console
+$ cloud-init status --wait --long
+```
+
+Print the board model:
+
+```console
+$ cat /proc/device-tree/model
+```
+
+Print the board's serial number, for your inventory. The file ends in a null byte, which `tr` removes:
+
+```console
+$ tr -d '\0' < /proc/device-tree/serial-number
+```
+
+Print the Ethernet MAC address, for DHCP reservations and switch port records:
+
+```console
+$ cat /sys/class/net/eth0/address
+```
+
+Confirm the root filesystem fills the card or drive. Raspberry Pi OS and Ubuntu grow it at first boot; an image captured from a used board and written to a larger drive does not:
+
+```console
+$ df -h /
+```
+
+On Raspberry Pi OS, grow it with `sudo raspi-config nonint do_expand_rootfs` and reboot; elsewhere, follow [Grow a Partition and Its Filesystem](/docs/linux_systemd/#grow-a-partition-and-its-filesystem). Finish with `vcgencmd get_throttled` under load, as [Read a Raspberry Pi's Power and Heat History](#read-a-raspberry-pis-power-and-heat-history) shows, before the board ships.
+
+### Update and Check the Raspberry Pi Bootloader
+
+The Raspberry Pi 4 and 5 keep their bootloader in an EEPROM on the board, separate from the card. It decides which devices the board tries to boot from, so a wrong setting leaves a board that ignores a good card. Check its version and whether a newer release is available; without options, `rpi-eeprom-update` only reports:
+
+```console
+$ sudo rpi-eeprom-update
+```
+
+Stage the latest bootloader release; the board installs it at the next reboot:
+
+```console
+$ sudo rpi-eeprom-update -a
+```
+
+Read the running bootloader's version and build date:
+
+```console
+$ vcgencmd bootloader_version
+```
+
+For a fleet, or for a board that no longer boots, change the boot order with the bootloader images that Raspberry Pi Imager offers under its utility images (for example SD card boot, or NVMe and USB boot), rather than editing the configuration on a running board. Write the image to a spare card, boot the board from it, and wait until the green activity LED flashes in a steady pattern and an attached display turns green; the board has then rewritten its EEPROM with that boot order. Power it off and remove the card. A ready-made image avoids a typing mistake in `BOOT_ORDER` that only shows at the next power cycle. Afterward, boot the board normally and read the result with `rpi-eeprom-config`.
+
+To boot a Raspberry Pi 5 from NVMe, write the image to the NVMe drive from the board itself while it runs from an SD card: the drive appears as `/dev/nvme0n1`, and the `rpi-imager` or `dd` commands above work unchanged. Then set an NVMe-first boot order and remove the card.
+
 ### Flash GPU Edge Boards From Native Linux
 
 This section uses the Linux-host flashing procedure for Jetson Linux 39.2.2: a Linux host writes the board's storage over USB while the board waits in Force Recovery mode, a USB boot mode built into the module. To enter it on a developer kit: hold Force Recovery, press and release Power, release Force Recovery. Confirm the host sees it; NVIDIA uses USB vendor ID `0955`:
@@ -373,6 +640,32 @@ On a Raspberry Pi, set `enable_uart=1` in `config.txt` and keep `console=serial0
 $ picocom -b 115200 /dev/ttyUSB0
 ```
 
+Use a USB serial adapter with 3.3 V logic levels for a Raspberry Pi's GPIO pins; a 5 V adapter or an RS-232 port can damage the board. On Debian and Ubuntu, serial devices belong to the `dialout` group, so add yourself once and log in again rather than running the terminal program as root:
+
+```console
+$ sudo usermod -aG dialout <user>
+```
+
+minicom is another common serial terminal. It can also save everything the board prints to a file, which you want when a boot fails once in twenty tries; `-C` names the capture file:
+
+```console
+$ minicom -D /dev/ttyUSB0 -b 115200 -C console.log
+```
+
+On macOS, USB serial adapters appear as `/dev/cu.*` devices, named after the adapter's driver or serial number. List them before and after you plug the adapter in:
+
+```console
+$ ls /dev/cu.*
+```
+
+Connect with `screen`, which macOS includes. To leave, press Ctrl-a, then k, then y:
+
+```console
+$ screen /dev/cu.usbserial-<id> 115200
+```
+
+If nothing appears, press Enter to get a fresh login prompt. Garbled characters mean the speed is wrong, and no output at all usually means the transmit and receive wires are swapped or the console is not enabled on the board.
+
 ### Add a Secondary Link
 
 A cellular modem gives a site an uplink that does not depend on the primary link's cable, switch or provider. A modem plugged into the target host still fails with that host's OS or power, so put it in a separately powered gateway when it must also serve as the recovery path. ModemManager drives it; show a modem's state, signal and registration:
@@ -418,7 +711,63 @@ $ ethtool eth0
 
 **MTU.** The MTU (maximum transmission unit) is the largest packet an interface sends; Ethernet's default is 1500 bytes. Jumbo frames (9000 bytes or more) work only when every interface, switch port and router on the path is set at least that high. One hop at 1500 drops the large packets, and if a firewall also filters the ICMP messages that would report it, large transfers hang while small requests succeed. Keep edge devices at 1500 unless you have configured every hop between the endpoints; [the Network Switches manual](/docs/network_switches/#set-mtu-end-to-end) shows how. Tunnels need less; see the [WireGuard manual's MTU section](/docs/wireguard/#mtu).
 
-**Time.** A Raspberry Pi 4 has no real-time clock, and the Raspberry Pi 5's keeps time through a power cut only with a battery on its J5 connector. Until NTP corrects the clock, TLS certificate checks fail, including the K3s join. Make NTP reachable on the device's first network path; [the Linux Hardening manual](/docs/linux_hardening/#time-sync-as-a-security-control) covers time sync.
+**Time.** A Raspberry Pi 4 has no real-time clock, and the Raspberry Pi 5's keeps time through a power cut only with a battery on its J5 connector. Until NTP corrects the clock, TLS certificate checks fail, including the K3s join. Make NTP reachable on the device's first network path; [the Linux Hardening manual](/docs/linux_hardening/#time-sync-as-a-security-control) covers time sync. Check that the clock has synchronized before anything joins a cluster; it prints `yes` or `no`:
+
+```console
+$ timedatectl show -p NTPSynchronized --value
+```
+
+### Check the Wired Link Without Extra Tools
+
+Minimal images often lack `ethtool`. The kernel reports the negotiated speed in megabits per second through sysfs; `1000` is gigabit, and `10` or `100` on a gigabit port points at the cable:
+
+```console
+$ cat /sys/class/net/eth0/speed
+```
+
+The kernel logs every link negotiation. A link that renegotiates every few minutes, or comes up at a lower speed each time, shows a failing cable or connector:
+
+```console
+$ sudo dmesg | grep -i 'link is up'
+```
+
+Where `ethtool` is installed, read the driver's own error counters. On a board with a bad cable, receive and CRC error counters climb while traffic flows:
+
+```console
+$ ethtool -S eth0
+```
+
+### Keep Wi-Fi Links Stable
+
+Wi-Fi is often the only uplink at a temporary site, and two settings cause most of its trouble: a missing country setting, covered in [Set First-Boot Settings Before the First Power-On](#set-first-boot-settings-before-the-first-power-on), and power saving. Show the network the interface joined, its signal strength in dBm and its bit rate. Signal values are negative, and values closer to zero are stronger:
+
+```console
+$ iw dev wlan0 link
+```
+
+Check whether the radio's power saving is on. Power saving lets the radio sleep between beacons, which can add latency and delay or drop incoming connections such as SSH:
+
+```console
+$ iw dev wlan0 get power_save
+```
+
+Turn it off until the next reboot:
+
+```console
+$ sudo iw dev wlan0 set power_save off
+```
+
+On a system that manages Wi-Fi with NetworkManager, such as current Raspberry Pi OS, make it permanent for one connection. The value `2` means disable:
+
+```console
+$ sudo nmcli connection modify <connection-name> 802-11-wireless.powersave 2
+```
+
+Join a network from the command line with NetworkManager. `--ask` prompts for the passphrase, so it stays out of your shell history:
+
+```console
+$ sudo nmcli --ask device wifi connect <ssid>
+```
 
 ## Deploy to Edge Nodes
 
@@ -896,6 +1245,30 @@ $ sudo dmesg --follow
 
 Flash from a native Linux host on a listed Ubuntu release, with a short cable into a port on the host. Re-extract the BSP from a download whose checksum you verified. If the board was left half-flashed, put it back in Force Recovery and flash again with `--erase-all`.
 
+### A Freshly Flashed Board Never Accepts SSH
+
+Symptom: a board written from a new image boots (its LEDs settle and it may answer ping), but SSH refuses the connection, rejects your key or never answers.
+
+Causes, most likely first: cloud-init did not apply the first-boot files (a YAML error, a file saved with the wrong name or into the wrong partition); the account or key in `user-data` is not the one you use; the SSH server is not enabled on an image without cloud-init; the board took a different address than you expected. Connect the serial console as [Plan an Out-of-Band Path](#plan-an-out-of-band-path) shows and log in, or put the card back in your workstation and read the files. On the board, read what cloud-init did:
+
+```console
+$ cloud-init status --long
+```
+
+Check the user data it received against the schema:
+
+```console
+$ sudo cloud-init schema --system --annotate
+```
+
+`status: error` or schema errors name the line to fix. If cloud-init reports `done` but SSH still fails, read the SSH server's log for the rejected key or user with `sudo journalctl -u ssh -b`. Fix the files on the card, and write the image again rather than patching a half-configured board, so the unit matches the rest of the fleet.
+
+### The Card Writes but Fails Verification
+
+Symptom: `cmp` after a `dd` write reports `differ: byte`, or a board boots from a fresh card and then reports filesystem errors within hours.
+
+Causes, most likely first: a counterfeit card that reports more capacity than it has, so writes past the real size wrap around or vanish; a failing card or reader; a write interrupted by removing the card before the system finished. Rewrite once in a different reader and compare again. A second failure in a known-good reader condemns the card: replace it with an endurance-rated card from a trusted supplier, and do not ship it.
+
 ### Link Comes Up at 10 or 100 Mbps
 
 Symptom: a gigabit device is reachable but slow, and its switch port light differs from its neighbors.
@@ -925,6 +1298,24 @@ $ ping -c 3 -M do -s 1472 <peer-address>
 ```
 
 If 1472 fails and smaller sizes pass, a hop has a smaller MTU; compare `ip link show` on each interface on the path. Set every edge interface back to 1500 unless every hop is configured for jumbo frames. For tunnels, subtract the overhead as the [Networking manual](/docs/networking/#large-transfers-hang-small-ones-work) shows.
+
+### Wi-Fi Drops Every Few Minutes
+
+Symptom: a device on Wi-Fi answers for a while, then stops answering ping and SSH for seconds or minutes, then comes back; outbound connections from the device often keep working.
+
+Causes, most likely first: radio power saving, which delays or drops traffic arriving at a sleeping radio; a weak signal; no Wi-Fi country set, which restricts the channels the radio may use; the network's own client timeouts. Check the signal and the power-saving state:
+
+```console
+$ iw dev wlan0 link
+```
+
+Then check power saving:
+
+```console
+$ iw dev wlan0 get power_save
+```
+
+Turn power saving off and make it permanent as [Keep Wi-Fi Links Stable](#keep-wi-fi-links-stable) shows. If the signal is weak, move the device or add an external antenna before you tune software. Confirm the country with `iw reg get`. For a link the site depends on, prefer a cable or a cellular path with its own antenna.
 
 ### The Agent Never Joins the Cluster
 
@@ -1017,6 +1408,18 @@ The commands and values below are the ones explained in the sections above, grou
 | Apply the edge DaemonSet | `kubectl apply -f edge-node-exporter.yaml` |
 | Start and check the single-box stack | `docker compose up -d`, `docker compose ps` |
 | Remove a failed node before its replacement joins | `kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data`, `kubectl delete node <node-name>` |
+| Stable names for the flashing target | `ls -l /dev/disk/by-id/` |
+| Write an image from Linux | `sudo dd if=<image>.img of=/dev/<device> bs=4M conv=fsync status=progress` |
+| Verify a write against the image | `sudo cmp -n "$(stat -c %s <image>.img)" <image>.img /dev/<device>` (macOS: `stat -f %z`, `/dev/rdisk<N>`) |
+| Find and free an SD card on macOS | `diskutil list external physical`, `diskutil unmountDisk /dev/disk<N>` |
+| Write an image from macOS | `xz -dc <image>.img.xz \| sudo dd of=/dev/rdisk<N> bs=4m status=progress`, then `diskutil eject /dev/disk<N>` |
+| Validate first-boot user data | `cloud-init schema --config-file user-data` |
+| Board model and serial number | `cat /proc/device-tree/model`, `tr -d '\0' < /proc/device-tree/serial-number` |
+| Bootloader version and pending update | `sudo rpi-eeprom-update` |
+| Raspberry Pi 5 supply voltage | `vcgencmd pmic_read_adc EXT5V_V` |
+| Serial console from macOS | `screen /dev/cu.usbserial-<id> 115200` (leave with Ctrl-a, k, y) |
+| Wi-Fi signal and power saving | `iw dev wlan0 link`, `iw dev wlan0 get power_save` |
+| Negotiated wired speed | `cat /sys/class/net/eth0/speed` |
 
 | Setting | Value or Default |
 | --- | --- |
@@ -1056,4 +1459,8 @@ The commands and values below are the ones explained in the sections above, grou
 - [NVIDIA device plugin](https://github.com/NVIDIA/k8s-device-plugin): Container Toolkit version for Tegra GPUs.
 - [systemd-system.conf](https://www.freedesktop.org/software/systemd/man/latest/systemd-system.conf.html) and [Automatic Boot Assessment](https://systemd.io/AUTOMATIC_BOOT_ASSESSMENT/): watchdog defaults, boot counting.
 - [mmc-utils](https://git.kernel.org/pub/scm/utils/mmc/mmc-utils.git/): eMMC life-time fields; SD cards report no health data.
+- [Raspberry Pi bootloader EEPROM documentation](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html) and [rpi-eeprom repository](https://github.com/raspberrypi/rpi-eeprom): `rpi-eeprom-update`, `BOOT_ORDER` and bootloader recovery images.
+- [cloud-init NoCloud data source](https://docs.cloud-init.io/en/latest/reference/datasources/nocloud.html) and [network configuration version 2](https://docs.cloud-init.io/en/latest/reference/network-config-format-v2.html): `user-data` and `network-config` on a boot partition.
+- [iw documentation](https://wireless.docs.kernel.org/en/latest/en/users/documentation/iw.html) and [NetworkManager settings](https://networkmanager.dev/docs/api/latest/settings-802-11-wireless.html): link status, regulatory domain, `powersave` values.
+- [minicom](https://salsa.debian.org/minicom-team/minicom) and [GNU coreutils `dd`](https://www.gnu.org/software/coreutils/manual/html_node/dd-invocation.html): serial capture and `dd` options.
 - [node_exporter](https://github.com/prometheus/node_exporter), [Docker `local` logging driver](https://docs.docker.com/engine/logging/drivers/local/) and [ipmitool manual](https://github.com/ipmitool/ipmitool/blob/master/doc/ipmitool.1.in): exporter flags, log rotation, `IPMI_PASSWORD`.

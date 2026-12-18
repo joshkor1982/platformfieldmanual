@@ -152,6 +152,30 @@ Check whether a unit is enabled, without the rest of the status output:
 $ systemctl is-enabled <unit>
 ```
 
+Check whether a unit is running now. It prints `active`, `inactive` or `failed`, and exits 0 only when the unit is active, so scripts and health checks can test it without parsing `status` output:
+
+```console
+$ systemctl is-active <unit>
+```
+
+List every unit that starts at boot. On a new or inherited host, this is the fastest inventory of what the machine runs:
+
+```console
+$ systemctl list-unit-files --state=enabled
+```
+
+Print selected properties of a unit, one per line. `NRestarts` counts how often systemd restarted the service since it was last started by hand, and `Result` names why it last stopped, such as `exit-code`, `signal` or `start-limit-hit`:
+
+```console
+$ systemctl show <unit> -p ActiveState -p SubState -p Result -p NRestarts
+```
+
+Show the units this unit pulls in, as a tree. Read it when a service starts something you did not expect, or waits on a unit that never comes up:
+
+```console
+$ systemctl list-dependencies <unit>
+```
+
 List every unit in the failed state:
 
 ```console
@@ -176,6 +200,22 @@ When you change unit files by any other means (a configuration management tool, 
 
 ```console
 $ sudo systemctl daemon-reload
+```
+
+List the systemd unit and configuration files that override, extend or mask packaged ones. On a host someone else built, this shows the local systemd changes in one list:
+
+```console
+$ systemd-delta
+```
+
+:::caution
+`revert` deletes the drop-ins and full copies of the unit that you or `systemctl edit` created, and unmasks it. Save any override you still need before you run it.
+:::
+
+Return a unit to its packaged definition, removing your drop-ins and overrides. Run `sudo systemctl daemon-reload` and restart the unit afterward:
+
+```console
+$ sudo systemctl revert <unit>
 ```
 
 **Masking** a unit links it to `/dev/null`, so systemd cannot load it. Use it to keep a unit from starting even when another unit depends on it.
@@ -289,6 +329,18 @@ Limit by time. `--since` and `--until` take timestamps, the words `yesterday`, `
 $ journalctl -u <unit> --since "2026-12-08 06:00" --until "2026-12-08 09:00"
 ```
 
+Read several units interleaved in time order, over the last hour. Repeat `-u` once per unit; this is how you see a client and the service it talks to side by side:
+
+```console
+$ journalctl -u <unit> -u <other-unit> --since "-1h"
+```
+
+Print only the message text, without the timestamp, host and process columns. Use it when you pipe the log into `grep` or save it for a bug report; `--no-pager` stops `journalctl` from opening a pager:
+
+```console
+$ journalctl -u <unit> -o cat --no-pager
+```
+
 Show warnings and anything more severe, across every unit:
 
 ```console
@@ -307,6 +359,12 @@ Read the previous boot, which is where evidence of a crash or unexpected reboot 
 
 ```console
 $ journalctl -b -1
+```
+
+Read the previous boot's kernel warnings and errors. After an unexpected reboot, this shows storage errors, out-of-memory kills and hung tasks from the minutes before the machine went down:
+
+```console
+$ journalctl -b -1 -k -p warning
 ```
 
 List the boots the journal holds:
@@ -469,6 +527,134 @@ Read the job's output later through the service unit:
 $ journalctl -u refresh-cache.service
 ```
 
+## Run One-Off Jobs as Transient Units
+
+Not every job deserves a unit file. `systemd-run` starts a command as a **transient unit**: a service or timer that systemd creates on the spot and forgets once it stops. The job still gets its own control group, its output goes to the journal, and it keeps running after you log out, which a command started with `&` or `nohup` in an SSH session does not reliably do.
+
+Run a long job, such as a packet capture, as a named service that systemd stops after 12 hours. `-p` sets any service property, and `RuntimeMaxSec=` is the time limit:
+
+```console
+$ sudo systemd-run --unit=<name> -p RuntimeMaxSec=12h <command>
+```
+
+Check that it runs, and read its output, through the name you gave it:
+
+```console
+$ systemctl status <name>
+```
+
+Stop it early:
+
+```console
+$ sudo systemctl stop <name>
+```
+
+A transient unit that failed stays loaded, so its name stays taken and a second `systemd-run --unit=<name>` fails. Clear it before you reuse the name:
+
+```console
+$ sudo systemctl reset-failed <name>
+```
+
+### Arm an Automatic Rollback Before a Risky Change
+
+A change to the network, the firewall or the SSH server can cut off the session you make it through. Before you apply it, start a timer that undoes the change unless you cancel it. If you lock yourself out, you wait five minutes instead of driving to the machine.
+
+First save the files you are about to change, and write a small script, here `/usr/local/sbin/rollback.sh`, that copies the saved versions back and reapplies them. Then arm the timer. `--on-active=5min` creates a transient timer, `rollback.timer`, that runs the script once as `rollback.service` five minutes from now:
+
+```console
+$ sudo systemd-run --on-active=5min --unit=rollback /usr/local/sbin/rollback.sh
+```
+
+Confirm the timer is waiting and when it fires:
+
+```console
+$ systemctl list-timers rollback.timer
+```
+
+Make your change. If you can still connect and the change works, cancel the rollback by stopping the timer:
+
+```console
+$ sudo systemctl stop rollback.timer
+```
+
+If you lose the session, the timer runs the script and the old configuration returns. Reconnect, then read what the rollback did with `journalctl -u rollback.service`. On hosts configured with netplan, `sudo netplan try` gives you the same protection for network changes: it applies the new configuration and reverts it unless you confirm within 120 seconds.
+
+## Remove a Service and Everything It Left Behind
+
+Uninstalling a product rarely removes every trace. Unit files copied by hand, masked units, failed units and leftover configuration all survive, and they confuse the next person who reads `systemctl list-units --failed`. Work through the removal in this order.
+
+List every unit file whose name matches the product, enabled or not:
+
+```console
+$ systemctl list-unit-files '<pattern>*'
+```
+
+Stop each one and remove its boot links:
+
+```console
+$ sudo systemctl disable --now <unit>
+```
+
+Find which file defines the unit; the first line of `systemctl cat <unit>` prints its path. Ask the package manager which package owns that file on Debian and Ubuntu:
+
+```console
+$ dpkg -S /usr/lib/systemd/system/<unit>
+```
+
+On older Debian and Ubuntu releases, packages installed unit files under `/lib/systemd/system/`; if `dpkg -S` finds no owner, try that path. On RHEL and Fedora, ask rpm instead:
+
+```console
+$ rpm -qf /usr/lib/systemd/system/<unit>
+```
+
+Remove a package together with its configuration files on Debian and Ubuntu. `purge` deletes the configuration that `remove` keeps:
+
+```console
+$ sudo apt purge <package>
+```
+
+On RHEL and Fedora, remove the package with dnf; rpm keeps changed configuration files as `.rpmsave` copies:
+
+```console
+$ sudo dnf remove <package>
+```
+
+A unit that no package owns was copied in by hand or by a script, usually into `/etc/systemd/system/`.
+
+:::caution
+The next command deletes the unit file. Confirm with `systemctl cat` that the file belongs to the product you are removing.
+:::
+
+Delete a hand-installed unit file:
+
+```console
+$ sudo rm /etc/systemd/system/<unit>
+```
+
+Tell systemd the files are gone:
+
+```console
+$ sudo systemctl daemon-reload
+```
+
+Clear the failure records the removed units left:
+
+```console
+$ sudo systemctl reset-failed
+```
+
+Confirm that nothing matching the product is still loaded, active or failed:
+
+```console
+$ systemctl list-units --all '<pattern>*'
+```
+
+On Debian and Ubuntu, packages removed without `purge` stay listed with the state `rc` (removed, configuration files remain). List them:
+
+```console
+$ dpkg -l | grep '^rc'
+```
+
 ## Inspect and Control Processes
 
 A service is one or more processes. When the journal is not enough, look at the processes directly: what is running, who owns it, and what it holds open. Background jobs in your own shell (`&`, `jobs`, `fg`) are covered in the job control section of [the Shell and Coreutils manual](/docs/shell_coreutils/).
@@ -628,6 +814,144 @@ The usual inode consumer is millions of small files in one directory, such as a 
 
 On Debian 13, `/tmp` is a tmpfs, a filesystem held in memory, that may use up to half of RAM. Large files written there consume memory, not disk.
 
+## Add and Mount a New Disk
+
+A new data disk arrives empty, or carrying an old system's partitions. Turning it into a mounted filesystem that survives reboots takes six steps: identify it, clear it, partition it, format it, record it in `/etc/fstab` by UUID, and mount it.
+
+Print every block device with its filesystem type, label, UUID and mountpoint. The new disk is the one with the expected size and no mountpoint:
+
+```console
+$ lsblk -f
+```
+
+List any filesystem, RAID or partition-table signatures already on the disk. With no options, `wipefs` only reads:
+
+```console
+$ sudo wipefs /dev/<device>
+```
+
+:::caution
+The next three commands destroy everything on the device. Confirm the device name, size and model with `lsblk` first, and confirm nothing on it is mounted.
+:::
+
+Erase the old signatures so tools do not detect a stale filesystem or RAID member:
+
+```console
+$ sudo wipefs -a /dev/<device>
+```
+
+Write a new GPT partition table with one partition named `data` that fills the disk. `-s` runs parted without prompts, and the percentages let parted align the partition for performance:
+
+```console
+$ sudo parted -s /dev/<device> mklabel gpt mkpart data ext4 0% 100%
+```
+
+The partition appears as `/dev/sdb1` for a disk named `sdb`, and as `/dev/nvme1n1p1` for an NVMe disk named `nvme1n1`. Format it as ext4 with the label `data`:
+
+```console
+$ sudo mkfs.ext4 -L data /dev/<partition>
+```
+
+For XFS, the default on RHEL, use `sudo mkfs.xfs -L data /dev/<partition>` instead. Create the mountpoint:
+
+```console
+$ sudo mkdir -p /var/lib/data
+```
+
+Print only the new filesystem's UUID, for the fstab line:
+
+```console
+$ sudo blkid -s UUID -o value /dev/<partition>
+```
+
+Add the line to `/etc/fstab` in the form shown in [Disks, Mounts, and Free Space](#disks-mounts-and-free-space), with `nofail` if the host must boot without the disk. Check the file:
+
+```console
+$ sudo findmnt --verify
+```
+
+Let systemd regenerate its mount units from the edited fstab:
+
+```console
+$ sudo systemctl daemon-reload
+```
+
+Mount it by its mountpoint, which makes `mount` read the rest from fstab and proves the line works:
+
+```console
+$ sudo mount /var/lib/data
+```
+
+Confirm the source, type and options:
+
+```console
+$ findmnt /var/lib/data
+```
+
+## Grow a Partition and Its Filesystem
+
+When a virtual disk is enlarged, or an image is written to a card or drive bigger than the image, the disk grows but the partition and filesystem keep their old size. Growing them is two steps: extend the partition into the free space, then extend the filesystem into the partition. Both work while the filesystem is mounted; only shrinking needs it offline.
+
+Compare the disk's size with its partitions' sizes; free space at the end shows as a disk larger than the sum of its partitions:
+
+```console
+$ lsblk
+```
+
+If a virtual disk was enlarged while the VM ran and `lsblk` still shows the old size, ask the kernel to read the SCSI disk's size again:
+
+```console
+$ echo 1 | sudo tee /sys/class/block/<device>/device/rescan
+```
+
+`growpart` extends a partition to the end of the free space. It comes in the `cloud-guest-utils` package on Debian and Ubuntu and `cloud-utils-growpart` on RHEL and Fedora, and cloud images include it. Preview the change; `-N` prints what it would do and writes nothing:
+
+```console
+$ sudo growpart -N /dev/<device> <partition-number>
+```
+
+Grow the partition. The disk and the partition number are separate arguments, so partition 2 of `/dev/sda` is `/dev/sda 2`:
+
+```console
+$ sudo growpart /dev/<device> <partition-number>
+```
+
+Grow an ext4 filesystem to fill its partition:
+
+```console
+$ sudo resize2fs /dev/<partition>
+```
+
+Grow an XFS filesystem; `xfs_growfs` takes the mountpoint, not the device:
+
+```console
+$ sudo xfs_growfs /
+```
+
+When the partition holds an LVM physical volume (the Ubuntu Server installer and RHEL both use LVM by default), grow the volume group's physical volume first:
+
+```console
+$ sudo pvresize /dev/<partition>
+```
+
+Show the free space in each volume group:
+
+```console
+$ sudo vgs
+```
+
+Give all the free space to a logical volume and grow its filesystem in the same step; `-r` runs the right filesystem resize for you:
+
+```console
+$ sudo lvextend -r -l +100%FREE /dev/<volume-group>/<logical-volume>
+```
+
+Confirm the new size:
+
+```console
+$ df -h /
+```
+
 ## Check Addresses, Ports, and DNS
 
 Most host problems eventually need a quick network check. These commands confirm addresses, routes, listeners, and name resolution; [the Networking manual](/docs/networking/) covers full network diagnosis, packet capture, and firewalls.
@@ -702,6 +1026,24 @@ $ last -n 20
 
 On Debian 13, util-linux no longer provides `last` or `lastb`, because the old `wtmp` login record format cannot store dates after 2038. Install the `wtmpdb` package for a replacement `last`, and use `lslogins --failed` for failed logins.
 
+Create a user with a home directory and bash as the login shell. `useradd` exists on every distribution; Debian and Ubuntu also ship `adduser`, which asks for the details interactively:
+
+```console
+$ sudo useradd -m -s /bin/bash <user>
+```
+
+Set or reset the user's password:
+
+```console
+$ sudo passwd <user>
+```
+
+Members of the `sudo` group (Debian and Ubuntu) or the `wheel` group (RHEL and Fedora) may run commands as root through `sudo`; add the user with `usermod` as shown next. Rules for anything narrower live in files under `/etc/sudoers.d/`, which [the Linux Hardening manual](/docs/linux_hardening/) covers. A syntax error in any sudoers file can stop `sudo` working for everyone, so after any change, check every sudoers file. It prints `parsed OK` for each file:
+
+```console
+$ sudo visudo -c
+```
+
 Add a user to a supplementary group. `-a` (append) keeps the user's existing groups; without it, `-G` replaces them:
 
 ```console
@@ -727,6 +1069,189 @@ $ chmod 640 /etc/app/app.conf
 ```
 
 The three octal digits are owner, group, and other. Each digit adds read (4), write (2), and execute (1), so `640` is owner read-write, group read, other nothing. Directories need execute to be entered, which is why `755` and `750` are the directory versions of `644` and `640`.
+
+## Give a Cloned Machine Its Own Identity
+
+Copying a disk image to many machines copies their identity too. Every clone gets the same hostname and the same **machine ID**, a random 128-bit value in `/etc/machine-id` that systemd creates once per installation. Many programs treat it as the machine's name: journald stores its files in a directory named after it, and systemd-networkd (which Ubuntu Server uses through netplan) derives its DHCP client identifier from it, so two clones can ask the DHCP server for the same lease and keep taking the address from each other. Give each clone its own identity before it joins a network that matters.
+
+Show the hostname, machine ID, operating system and hardware in one view:
+
+```console
+$ hostnamectl
+```
+
+Set a new hostname. It changes `/etc/hostname` and takes effect at once:
+
+```console
+$ sudo hostnamectl set-hostname <new-hostname>
+```
+
+On Debian and Ubuntu, also change the `127.0.1.1` line in `/etc/hosts` to the new name, or `sudo` prints `unable to resolve host` on every use. Print the machine ID, and compare it across the clones:
+
+```console
+$ cat /etc/machine-id
+```
+
+:::caution
+A new machine ID makes this machine look like a different system to anything keyed on the old one: journal files, DHCP leases and monitoring agents. Do this on a fresh clone, not on a machine with history you need.
+:::
+
+Delete the copied ID:
+
+```console
+$ sudo rm /etc/machine-id
+```
+
+Generate a new random one:
+
+```console
+$ sudo systemd-machine-id-setup
+```
+
+If `/var/lib/dbus/machine-id` exists as a separate file rather than a link to `/etc/machine-id`, remove it so D-Bus does not keep the old value, then reboot. Golden images avoid all of this by clearing the ID before capture, as [the Edge Hardware manual](/docs/edge_hardware/#build-a-golden-image) shows; SSH host keys need the same treatment, which [the Node and VM Hardening manual](/docs/node_hardening/) covers.
+
+## Check and Rerun First-Boot Setup With `cloud-init`
+
+Cloud images, many VM templates and Raspberry Pi images configure themselves at first boot with **cloud-init**: it reads **user data** (a YAML file that starts with `#cloud-config`, listing users, SSH keys, packages, files and commands) from the cloud, the hypervisor or a file on the boot disk, and applies it once. When a new machine has no user, the wrong hostname or a missing package, check what cloud-init did before you fix anything by hand.
+
+Show whether cloud-init finished and whether it reported errors. `status: done` means it finished; `status: error` and the `errors` list name what failed:
+
+```console
+$ cloud-init status --long
+```
+
+Wait until cloud-init finishes. Automation that logs in to a new machine runs this first, because package installs that start before cloud-init is done can collide with its own:
+
+```console
+$ cloud-init status --wait
+```
+
+Read the output of the commands and package installs that cloud-init ran:
+
+```console
+$ sudo tail -n 50 /var/log/cloud-init-output.log
+```
+
+The detailed log, `/var/log/cloud-init.log`, records each module and data source, and is where a missing user data file shows up. Check the user data the machine received against cloud-init's schema; `--annotate` marks each line that is wrong:
+
+```console
+$ sudo cloud-init schema --system --annotate
+```
+
+Check a user data file before you use it, on any machine with cloud-init installed:
+
+```console
+$ cloud-init schema --config-file user-data
+```
+
+Show which first-boot stages took longest:
+
+```console
+$ sudo cloud-init analyze blame
+```
+
+:::caution
+`clean` makes the next boot run as a first boot again: cloud-init reapplies the user data, which can recreate users, overwrite files it manages and, with the default settings, replace the SSH host keys. Use it on a machine you are rebuilding, not one in service.
+:::
+
+Remove cloud-init's state and logs and reboot, so it runs again from the start:
+
+```console
+$ sudo cloud-init clean --logs --reboot
+```
+
+## Set the Time Zone and Confirm Time Sync
+
+TLS, Kubernetes joins, package signatures and log correlation all assume the clock is right. New hardware without a battery-backed clock, such as most single-board computers, starts with the wrong time until it reaches a time server. Check time sync on every new machine. [The Linux Hardening manual](/docs/linux_hardening/#time-sync-as-a-security-control) covers configuring the time servers.
+
+Print only whether the clock is synchronized, as `yes` or `no`, for scripts and health checks:
+
+```console
+$ timedatectl show -p NTPSynchronized --value
+```
+
+List the time zone names the system knows:
+
+```console
+$ timedatectl list-timezones
+```
+
+Set the time zone. Servers usually run in UTC so logs from every site line up:
+
+```console
+$ sudo timedatectl set-timezone Etc/UTC
+```
+
+On hosts that run chrony, list the time sources it uses and which one it follows; `-v` adds a legend for the columns:
+
+```console
+$ chronyc sources -v
+```
+
+On hosts that run systemd-timesyncd instead, show the server it uses and the last offset:
+
+```console
+$ timedatectl timesync-status
+```
+
+## Load Kernel Modules and Set Kernel Parameters
+
+Some software needs a kernel module loaded or a kernel parameter changed before it starts. Kubernetes nodes are the common case: the container network needs the `overlay` and `br_netfilter` modules and IP forwarding turned on. A **kernel module** is a driver or feature loaded into the running kernel; a **kernel parameter**, set with `sysctl`, is a tunable value under `/proc/sys`. Changes made with `modprobe` and `sysctl -w` last until the next reboot, so each task below also shows the file that makes it permanent.
+
+Check whether a module is loaded:
+
+```console
+$ lsmod | grep br_netfilter
+```
+
+Show a module's description, file and parameters, which also tells you whether it exists for this kernel:
+
+```console
+$ modinfo br_netfilter
+```
+
+Load it now:
+
+```console
+$ sudo modprobe br_netfilter
+```
+
+Load modules at every boot by listing them, one per line, in a file under `/etc/modules-load.d/`; `systemd-modules-load.service` reads it early in boot. Save this as `/etc/modules-load.d/k8s.conf`:
+
+```text
+overlay
+br_netfilter
+```
+
+To stop a module from loading automatically, such as a driver for hardware you do not use, write `blacklist <module>` in a file under `/etc/modprobe.d/`. If the module is in the initramfs, rebuild it afterward with `sudo update-initramfs -u` (Debian and Ubuntu) or `sudo dracut -f` (RHEL and Fedora).
+
+Read a kernel parameter:
+
+```console
+$ sysctl net.ipv4.ip_forward
+```
+
+Change it until the next reboot:
+
+```console
+$ sudo sysctl -w net.ipv4.ip_forward=1
+```
+
+Make parameters permanent in a file under `/etc/sysctl.d/`. Files apply in name order, and a later file overrides an earlier one, so give yours a high number. Save this as `/etc/sysctl.d/90-k8s.conf`:
+
+```ini
+net.ipv4.ip_forward = 1
+net.bridge.bridge-nf-call-iptables = 1
+net.bridge.bridge-nf-call-ip6tables = 1
+```
+
+The `net.bridge` keys exist only while `br_netfilter` is loaded, which is why the module file comes first. Apply every sysctl file now, in the same order as at boot:
+
+```console
+$ sudo sysctl --system
+```
+
+Security-related kernel parameters belong to [the Linux Hardening manual](/docs/linux_hardening/#harden-kernel-settings-with-sysctl).
 
 ## Install, Query, and Roll Back Packages
 
@@ -810,6 +1335,82 @@ Install an exact version on RHEL and Fedora:
 
 ```console
 $ sudo dnf install <package>-<version>
+```
+
+### Hold, Inspect and Repair Packages
+
+A package manager in a bad state blocks every other install, so these commands come up during bring-up and after interrupted upgrades.
+
+List the packages with pending upgrades on Debian and Ubuntu:
+
+```console
+$ apt list --upgradable
+```
+
+Show the installed version, the version apt would install, and every repository and pin that offers the package. This is how you find why apt picks a version you did not expect:
+
+```console
+$ apt-cache policy <package>
+```
+
+**Holding** a package keeps apt from upgrading it, so a known-good version of a kernel, a container runtime or an agent stays in place during routine upgrades. Hold one:
+
+```console
+$ sudo apt-mark hold <package>
+```
+
+List the held packages:
+
+```console
+$ apt-mark showhold
+```
+
+Release the hold when you are ready to upgrade:
+
+```console
+$ sudo apt-mark unhold <package>
+```
+
+On RHEL, the equivalent is the versionlock plugin, from the `python3-dnf-plugin-versionlock` package. Lock a package at its installed version:
+
+```console
+$ sudo dnf versionlock add <package>
+```
+
+Show one package's install state on Debian and Ubuntu. The first two letters of its line are the state: `ii` installed, `rc` removed with configuration files left, `hi` installed and held, and `iU` or `iF` a package whose install was interrupted:
+
+```console
+$ dpkg -l <package>
+```
+
+Reinstall a package to restore files that were deleted or changed by hand, such as a removed unit file:
+
+```console
+$ sudo apt install --reinstall <package>
+```
+
+Finish configuring packages whose install was interrupted, for example by a lost SSH session or a power cut:
+
+```console
+$ sudo dpkg --configure -a
+```
+
+Install whatever missing dependencies left packages broken:
+
+```console
+$ sudo apt --fix-broken install
+```
+
+In scripts and first-boot automation, stop apt from waiting on interactive questions, such as which configuration file to keep:
+
+```console
+$ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y <package>
+```
+
+On RHEL and Fedora, clear dnf's cached metadata when it reports stale or corrupt repository data:
+
+```console
+$ sudo dnf clean all
 ```
 
 ## Find Why the Host Is Slow
@@ -1128,6 +1729,40 @@ $ systemd-analyze critical-chain
 
 The usual causes: a network wait service (`systemd-networkd-wait-online.service` or `NetworkManager-wait-online.service`) waiting for an interface that never comes up, or a mount waiting for a disk that is not there. Remove the absent interface from the network configuration, or add `nofail` and `x-systemd.device-timeout=<seconds>` to the fstab line of a disk that may be missing.
 
+### `apt` Waits for or Fails on the `dpkg` Lock
+
+Symptom: `apt` prints `Waiting for cache lock` or `Could not get lock /var/lib/dpkg/lock-frontend`, often in the first minutes after a new machine boots.
+
+The usual causes, most likely first: the daily automatic update (`apt-daily.service` and `apt-daily-upgrade.service`, which run unattended-upgrades) or cloud-init is installing packages right now; another administrator's session runs apt; or an earlier apt run died and left dpkg half-finished. Name the process that holds the lock:
+
+```console
+$ sudo lsof /var/lib/dpkg/lock-frontend
+```
+
+If a live apt, dpkg or unattended-upgrade process holds it, wait for it to finish; on a new machine, `cloud-init status --wait` covers the first-boot installs. Never delete the lock files: two package operations at once can corrupt the dpkg database. If no process holds the lock but apt reports an interrupted install, finish it:
+
+```console
+$ sudo dpkg --configure -a
+```
+
+### A Disk Shows Its New Size but the Filesystem Does Not
+
+Symptom: after you enlarged a virtual disk or wrote an image to a bigger card or drive, `lsblk` shows the larger disk, but `df -h` still shows the old size.
+
+The partition, and the filesystem inside it, kept the size the image or the old disk had. `lsblk` shows which layer stopped growing: a disk larger than its partitions needs `growpart`; a partition larger than its filesystem needs `resize2fs`, `xfs_growfs` or, on LVM, `pvresize` and `lvextend -r`. Work through [Grow a Partition and Its Filesystem](#grow-a-partition-and-its-filesystem) from the step where the sizes stop matching.
+
+### Clones Fight Over One IP Address
+
+Symptom: two machines built from the same image keep losing their network, the DHCP server shows one lease that moves between them, or the monitoring system shows one host whose metrics jump between two machines.
+
+The clones share a machine ID, so they present the same DHCP client identifier and the same identity to agents. Compare the ID on both machines:
+
+```console
+$ cat /etc/machine-id
+```
+
+If they match, give each clone a new one as [Give a Cloned Machine Its Own Identity](#give-a-cloned-machine-its-own-identity) shows, and fix the image so the next clones start unique.
+
 ## Quick Reference
 
 | Task | Command |
@@ -1157,6 +1792,21 @@ The usual causes: a network wait service (`systemd-networkd-wait-online.service`
 | Check fstab | `sudo findmnt --verify` |
 | Disk latency | `iostat -xz 1` |
 | Slow boot | `systemd-analyze blame` |
+| Is a unit running (for scripts) | `systemctl is-active <unit>` |
+| Restart count and last result | `systemctl show <unit> -p ActiveState -p SubState -p Result -p NRestarts` |
+| What starts at boot | `systemctl list-unit-files --state=enabled` |
+| Run a job with a time limit | `sudo systemd-run --unit=<name> -p RuntimeMaxSec=12h <command>` |
+| Arm an automatic rollback | `sudo systemd-run --on-active=5min --unit=rollback <script>`; cancel with `sudo systemctl stop rollback.timer` |
+| Filesystems, labels, UUIDs | `lsblk -f` |
+| Grow a partition, then ext4 | `sudo growpart /dev/<device> <n>`, `sudo resize2fs /dev/<partition>` |
+| Grow an LVM volume and its filesystem | `sudo lvextend -r -l +100%FREE /dev/<vg>/<lv>` |
+| First boot finished | `cloud-init status --long` |
+| Clock synchronized | `timedatectl show -p NTPSynchronized --value` |
+| Persist a module, a sysctl | `/etc/modules-load.d/<name>.conf`, `/etc/sysctl.d/<nn>-<name>.conf` then `sudo sysctl --system` |
+| Hold a package | `sudo apt-mark hold <package>` |
+| Finish an interrupted install | `sudo dpkg --configure -a` |
+| Check every sudoers file | `sudo visudo -c` |
+| Hostname and machine ID | `hostnamectl` |
 
 | Setting | Where | Default |
 | --- | --- | --- |
@@ -1183,3 +1833,11 @@ The usual causes: a network wait service (`systemd-networkd-wait-online.service`
 - [util-linux, procps, iproute2, and sysstat manual pages](https://man7.org/linux/man-pages/): `lsblk`, `findmnt`, `dmesg`, `ps`, `vmstat`, `free`, `ip`, `ss`, `nstat`, `iostat`.
 - [DNF 5 history command](https://dnf5.readthedocs.io/en/latest/commands/history.8.html): `history list` and `undo`.
 - [The USE method](https://www.brendangregg.com/usemethod.html): utilization, saturation, and errors per resource.
+- [systemd-run(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html): transient services and timers, `--on-active`, `-p` properties.
+- [systemd-delta(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-delta.html): listing overridden and extended configuration files.
+- [machine-id(5)](https://www.freedesktop.org/software/systemd/man/latest/machine-id.html) and [systemd-machine-id-setup(1)](https://www.freedesktop.org/software/systemd/man/latest/systemd-machine-id-setup.html): what the machine ID is and how to generate one.
+- [modules-load.d(5)](https://www.freedesktop.org/software/systemd/man/latest/modules-load.d.html) and [sysctl.d(5)](https://www.freedesktop.org/software/systemd/man/latest/sysctl.d.html): persistent modules and kernel parameters, file ordering.
+- [cloud-init CLI reference](https://docs.cloud-init.io/en/latest/reference/cli.html): `status`, `schema`, `analyze` and `clean`.
+- [cloud-utils `growpart`](https://github.com/canonical/cloud-utils): growing a partition into free space.
+- [GNU Parted manual](https://www.gnu.org/software/parted/manual/): `mklabel`, `mkpart` and script mode.
+- [apt-mark(8)](https://manpages.debian.org/trixie/apt/apt-mark.8.en.html) and [dpkg(1)](https://manpages.debian.org/trixie/dpkg/dpkg.1.en.html): holds, package states and `--configure -a`.

@@ -744,6 +744,648 @@ CLI cost support is thin. `az consumption usage list`, a preview command, return
 $ az consumption usage list --start-date 2026-12-01 --end-date 2026-12-16 --output table
 ```
 
+## Prepare a Resource Group for a Lab
+
+The rest of this manual's task sections build a small lab: a network, a VM, storage and a container, all inside one resource group, so one command removes it at the end. A **resource group** is the folder that holds related resources and sets their default region; deleting the group deletes everything in it. The examples use `rg-lab` in `westeurope`.
+
+List the resource groups you can see, one name per line:
+
+```console
+$ az group list --query "[].name" --output tsv
+```
+
+List them with their region and state, which shows groups still being deleted:
+
+```console
+$ az group list --query "[].{Name:name, Location:location, State:properties.provisioningState}" --output table
+```
+
+Find groups whose name contains a word:
+
+```console
+$ az group list --query "[?contains(name, 'lab')].name" --output tsv
+```
+
+Ask whether a group exists. The command prints `true` or `false`:
+
+```console
+$ az group exists --name rg-lab
+```
+
+Create the group. Rerunning it with the same region changes nothing:
+
+```console
+$ az group create --name rg-lab --location westeurope
+```
+
+List what a group holds, with each resource's type:
+
+```console
+$ az resource list --resource-group rg-lab --query "[].{Name:name, Type:type}" --output table
+```
+
+### Register a Resource Provider
+
+Each Azure service is a **resource provider**, such as `Microsoft.ContainerInstance`, and a subscription must be registered for a provider before it can create that provider's resources. A new subscription has only some registered. When a create fails with `MissingSubscriptionRegistration`, check the provider:
+
+```console
+$ az provider show --namespace Microsoft.ContainerInstance --query registrationState --output tsv
+```
+
+Register it and wait for the registration to finish. This needs a role that can register providers, such as Contributor on the subscription:
+
+```console
+$ az provider register --namespace Microsoft.ContainerInstance --wait
+```
+
+### Check Quota and Size Availability
+
+A VM create also fails when the subscription has no quota left for that VM family in the region, or when the size is not offered to your subscription there. Show core usage against the limits in a region:
+
+```console
+$ az vm list-usage --location westeurope --output table
+```
+
+Show the sizes whose name starts with `Standard_D2s` in a region. A value in the `Restrictions` column, such as `NotAvailableForSubscription`, means you cannot use that size there:
+
+```console
+$ az vm list-skus --location westeurope --size Standard_D2s --resource-type virtualMachines --output table
+```
+
+## Build a Virtual Network
+
+A VM needs a **virtual network** (VNet), a private address space, and a **subnet** inside it. A **network security group** (NSG) is the list of allow and deny rules that filters traffic to a subnet or a network interface. Build these yourself rather than letting `az vm create` invent them, so you choose the addresses and the open ports. [The Networking manual](/docs/networking/) covers addressing and CIDR notation.
+
+### Create the Network and Subnets
+
+Create a VNet with a first subnet for VMs:
+
+```console
+$ az network vnet create --resource-group rg-lab --name vnet-lab --address-prefixes 10.20.0.0/16 --subnet-name snet-vms --subnet-prefixes 10.20.1.0/24
+```
+
+Add a second subnet:
+
+```console
+$ az network vnet subnet create --resource-group rg-lab --vnet-name vnet-lab --name snet-apps --address-prefixes 10.20.2.0/24
+```
+
+List the VNets in a group:
+
+```console
+$ az network vnet list --resource-group rg-lab --query "[].{Name:name, Space:addressSpace.addressPrefixes[0]}" --output table
+```
+
+List the subnets with their prefix and attached NSG and route table:
+
+```console
+$ az network vnet subnet list --resource-group rg-lab --vnet-name vnet-lab --query "[].{Name:name, Prefix:addressPrefix, NSG:networkSecurityGroup.id, Routes:routeTable.id}" --output table
+```
+
+### Allow Only the Traffic You Need
+
+An NSG starts with default rules that allow traffic inside the VNet and from the Azure load balancer, and deny everything else inbound. You add rules with a **priority** from 100 to 4096; Azure checks rules from the lowest number up and stops at the first match. Create an NSG:
+
+```console
+$ az network nsg create --resource-group rg-lab --name nsg-vms
+```
+
+Allow SSH from one administrator address only. Replace `203.0.113.10/32` with your own public address; a rule open to `*` or `Internet` on port 22 is scanned within minutes:
+
+```console
+$ az network nsg rule create --resource-group rg-lab --nsg-name nsg-vms --name allow-ssh-admin --priority 100 --direction Inbound --access Allow --protocol Tcp --source-address-prefixes 203.0.113.10/32 --destination-port-ranges 22
+```
+
+Allow HTTPS from anywhere, at a later priority:
+
+```console
+$ az network nsg rule create --resource-group rg-lab --nsg-name nsg-vms --name allow-https --priority 110 --direction Inbound --access Allow --protocol Tcp --source-address-prefixes Internet --destination-port-ranges 443
+```
+
+Attach the NSG to the subnet, so it filters every VM in it:
+
+```console
+$ az network vnet subnet update --resource-group rg-lab --vnet-name vnet-lab --name snet-vms --network-security-group nsg-vms
+```
+
+List your rules. Add `--include-default` to see the built-in rules too:
+
+```console
+$ az network nsg rule list --resource-group rg-lab --nsg-name nsg-vms --output table
+```
+
+This deletes the rule at once, and any traffic it allowed stops. Delete a rule you no longer need:
+
+```console
+$ az network nsg rule delete --resource-group rg-lab --nsg-name nsg-vms --name allow-https
+```
+
+### Reserve a Public Address
+
+A **public IP** is a separate resource that you attach to a VM's network interface. Use the Standard SKU: its address is static, and it lets traffic in only where an NSG rule allows it. Create one:
+
+```console
+$ az network public-ip create --resource-group rg-lab --name pip-lab-01 --sku Standard --allocation-method Static
+```
+
+Print the address:
+
+```console
+$ az network public-ip show --resource-group rg-lab --name pip-lab-01 --query ipAddress --output tsv
+```
+
+List every public IP in the group and what it is attached to. An empty `Attached` column means you pay for an address nothing uses:
+
+```console
+$ az network public-ip list --resource-group rg-lab --query "[].{Name:name, IP:ipAddress, Attached:ipConfiguration.id}" --output table
+```
+
+### Send Traffic Through a Firewall With a Route Table
+
+A **route table** overrides Azure's default routing for a subnet, for example to send all outbound traffic through a firewall appliance. Create one:
+
+```console
+$ az network route-table create --resource-group rg-lab --name rt-vms
+```
+
+Add a default route that sends internet-bound traffic to an appliance at `10.20.0.4`:
+
+```console
+$ az network route-table route create --resource-group rg-lab --route-table-name rt-vms --name default-via-firewall --address-prefix 0.0.0.0/0 --next-hop-type VirtualAppliance --next-hop-ip-address 10.20.0.4
+```
+
+Attach it to a subnet. From this moment, VMs in the subnet lose internet access if the appliance is not forwarding:
+
+```console
+$ az network vnet subnet update --resource-group rg-lab --vnet-name vnet-lab --name snet-vms --route-table rt-vms
+```
+
+### Connect Two Networks With Peering
+
+**VNet peering** joins two VNets so their VMs reach each other on private addresses, as in a hub and spoke layout. A peering is one-way, so you create it on both sides; it shows `Connected` only when both exist. Create the side in the hub, with the spoke's full resource ID:
+
+```console
+$ az network vnet peering create --resource-group rg-hub --vnet-name vnet-hub --name hub-to-lab --remote-vnet <lab-vnet-id> --allow-vnet-access
+```
+
+Create the matching side in the spoke:
+
+```console
+$ az network vnet peering create --resource-group rg-lab --vnet-name vnet-lab --name lab-to-hub --remote-vnet <hub-vnet-id> --allow-vnet-access
+```
+
+List the peerings on a VNet with their state:
+
+```console
+$ az network vnet peering list --resource-group rg-hub --vnet-name vnet-hub --query "[].{Name:name, State:peeringState}" --output table
+```
+
+This removes the connection between the two networks at once. Delete one side of a peering:
+
+```console
+$ az network vnet peering delete --resource-group rg-hub --vnet-name vnet-hub --name hub-to-lab
+```
+
+## Create and Operate Virtual Machines
+
+With the network in place, a VM create needs an image, a size, an administrator name and an SSH public key. [The SSH manual](/docs/ssh/) covers creating keys.
+
+### Create a Linux VM
+
+List the image aliases the CLI knows, such as `Ubuntu2404` and `Debian11`:
+
+```console
+$ az vm image list --output table
+```
+
+Create a VM in the existing subnet with no public address and no NSG of its own, since the subnet's NSG already applies. The two delete options make `az vm delete` remove the OS disk and network interface with the VM:
+
+```console
+$ az vm create --resource-group rg-lab --name vm-lab-01 --image Ubuntu2404 --size Standard_D2s_v5 --admin-username azureuser --ssh-key-values ~/.ssh/id_ed25519.pub --vnet-name vnet-lab --subnet snet-vms --public-ip-address "" --nsg "" --os-disk-delete-option Delete --nic-delete-option Delete
+```
+
+Without `--nsg ""`, `az vm create` makes an NSG on the network interface that allows SSH from any address. Without `--public-ip-address ""`, it makes a public IP. To use the address you reserved earlier, pass `--public-ip-address pip-lab-01` instead. `--custom-data cloud-init.yaml` passes a cloud-init file that runs on first boot.
+
+### Find a VM's State and Addresses
+
+List the VMs in a group with their power state and addresses. `--show-details` makes extra calls, so it is slower:
+
+```console
+$ az vm list --resource-group rg-lab --show-details --query "[].{Name:name, Power:powerState, Private:privateIps, Public:publicIps}" --output table
+```
+
+Show one VM's private and public addresses:
+
+```console
+$ az vm list-ip-addresses --resource-group rg-lab --name vm-lab-01 --output table
+```
+
+Print only the power state, such as `VM running` or `VM deallocated`:
+
+```console
+$ az vm get-instance-view --resource-group rg-lab --name vm-lab-01 --query "instanceView.statuses[?starts_with(code, 'PowerState/')].displayStatus" --output tsv
+```
+
+Print the VM's full resource ID, which Bastion and `--ids` take:
+
+```console
+$ az vm show --resource-group rg-lab --name vm-lab-01 --query id --output tsv
+```
+
+Show the principal ID of the VM's managed identity, which you grant roles to:
+
+```console
+$ az vm identity show --resource-group rg-lab --name vm-lab-01 --query principalId --output tsv
+```
+
+### Start, Stop, Restart and Resize
+
+Start a VM:
+
+```console
+$ az vm start --resource-group rg-lab --name vm-lab-01
+```
+
+Restart a VM, which reboots the guest without moving it to other hardware:
+
+```console
+$ az vm restart --resource-group rg-lab --name vm-lab-01
+```
+
+Power off the guest but keep the hardware. You keep paying for compute in this state; use `az vm deallocate`, shown earlier, to stop paying:
+
+```console
+$ az vm stop --resource-group rg-lab --name vm-lab-01
+```
+
+List the sizes this VM can move to on its current hardware cluster:
+
+```console
+$ az vm list-vm-resize-options --resource-group rg-lab --name vm-lab-01 --output table
+```
+
+Resize the VM. Azure restarts it to apply the new size:
+
+```console
+$ az vm resize --resource-group rg-lab --name vm-lab-01 --size Standard_D4s_v5
+```
+
+Open a port in the NSG on the VM's network interface. The command creates that NSG if there is none, then adds a rule at the priority you give:
+
+```console
+$ az vm open-port --resource-group rg-lab --name vm-lab-01 --port 443 --priority 1010
+```
+
+## Get Into a Virtual Machine
+
+A VM you cannot reach over SSH is still reachable through Azure itself. These tools work when the network, the SSH daemon or the key is the problem.
+
+### Run Commands Without SSH
+
+**Run Command** sends a script to the VM's guest agent, which runs it as root on Linux and returns the output. It needs no open port and no key, only the guest agent running and a role that allows `Microsoft.Compute/virtualMachines/runCommand/action`, such as Virtual Machine Contributor. Run one command:
+
+```console
+$ az vm run-command invoke --resource-group rg-lab --name vm-lab-01 --command-id RunShellScript --scripts "uptime"
+```
+
+The result is JSON, and the script output sits in one message with `[stdout]` and `[stderr]` sections. Print only that message, here for a service's recent log:
+
+```console
+$ az vm run-command invoke --resource-group rg-lab --name vm-lab-01 --command-id RunShellScript --scripts "journalctl -u nginx -n 50 --no-pager" --query "value[0].message" --output tsv
+```
+
+Run a local script file. `@` reads the file, so no quoting is needed:
+
+```console
+$ az vm run-command invoke --resource-group rg-lab --name vm-lab-01 --command-id RunShellScript --scripts @check.sh
+```
+
+Restart a stuck service:
+
+```console
+$ az vm run-command invoke --resource-group rg-lab --name vm-lab-01 --command-id RunShellScript --scripts "systemctl restart nginx"
+```
+
+On Windows, use `--command-id RunPowerShellScript`. Each call takes at least several seconds, only one runs on a VM at a time, a script times out after 90 minutes, and only the last 4,096 bytes of output come back. Write long output to a file on the VM and read it in pieces.
+
+### Read the Boot Log
+
+**Boot diagnostics** stores the VM's serial console output, the same text a physical server prints on its console, so you can see a boot that never reaches SSH: a kernel panic, a failed mount, a cloud-init error. Turn it on with storage that Azure manages for you:
+
+```console
+$ az vm boot-diagnostics enable --resource-group rg-lab --name vm-lab-01
+```
+
+Read the last 50 lines of the boot log:
+
+```console
+$ az vm boot-diagnostics get-boot-log --resource-group rg-lab --name vm-lab-01 | tail -n 50
+```
+
+### Use the Serial Console
+
+The **serial console** is an interactive text console on the VM's serial port, so you can log in at the boot prompt or the emergency shell when networking is broken. It needs boot diagnostics turned on and a local user with a password; an SSH-key-only user cannot log in at the console. Connect from the CLI; the command comes from the `serial-console` extension:
+
+```console
+$ az serial-console connect --resource-group rg-lab --name vm-lab-01
+```
+
+### Reset an SSH Key
+
+When nobody holds the private key for the VM's user any more, replace the user's public key through the VM access extension. This overwrites the user's authorized key:
+
+```console
+$ az vm user update --resource-group rg-lab --name vm-lab-01 --username azureuser --ssh-key-value ~/.ssh/id_ed25519.pub
+```
+
+### Reach a Private VM Through Azure Bastion
+
+**Azure Bastion** is a managed jump host in its own subnet of a VNet. It reaches VMs on their private addresses, so the VMs need no public IP. Connecting from your own terminal needs the Standard or Premium SKU with native client support turned on:
+
+```console
+$ az network bastion update --resource-group rg-hub --name <bastion-name> --enable-tunneling true
+```
+
+List the Bastion hosts you can see:
+
+```console
+$ az network bastion list --query "[].{Name:name, Group:resourceGroup, Sku:sku.name}" --output table
+```
+
+Open SSH to a VM through Bastion with your key. `<vm-id>` is the full resource ID that `az vm show --query id` prints:
+
+```console
+$ az network bastion ssh --resource-group rg-hub --name <bastion-name> --target-resource-id <vm-id> --auth-type ssh-key --username azureuser --ssh-key ~/.ssh/id_ed25519
+```
+
+For `scp`, `rsync` or Ansible, open a tunnel instead. It forwards local port 50022 to port 22 on the VM and runs until you press Ctrl+C:
+
+```console
+$ az network bastion tunnel --resource-group rg-hub --name <bastion-name> --target-resource-id <vm-id> --resource-port 22 --port 50022
+```
+
+In a second terminal, connect through the tunnel:
+
+```console
+$ ssh -p 50022 azureuser@127.0.0.1
+```
+
+### Check What the Network Does to a VM
+
+When a VM is running but traffic does not arrive or leave, ask Azure which routes and rules really apply to its network interface. Both commands need the VM running. Find the interface name:
+
+```console
+$ az vm nic list --resource-group rg-lab --vm-name vm-lab-01 --query "[].id" --output tsv
+```
+
+Show the effective routes, the merge of system routes, route tables and peerings:
+
+```console
+$ az network nic show-effective-route-table --resource-group rg-lab --name <nic-name> --output table
+```
+
+Show the effective NSG rules from both the subnet and the interface:
+
+```console
+$ az network nic list-effective-nsg --resource-group rg-lab --name <nic-name>
+```
+
+## Work With Disks and Custom Images
+
+Every VM has a managed OS disk, and most leftovers that cost money after a cleanup are disks. You also use disks to boot a VM from an image you built yourself.
+
+List the disks in a group with their state and size:
+
+```console
+$ az disk list --resource-group rg-lab --query "[].{Name:name, State:diskState, SizeGB:diskSizeGb}" --output table
+```
+
+List only disks that no VM uses:
+
+```console
+$ az disk list --resource-group rg-lab --query "[?diskState=='Unattached'].name" --output tsv
+```
+
+This deletes the disk and its data permanently. Delete an unattached disk:
+
+```console
+$ az disk delete --resource-group rg-lab --name <disk-name> --yes
+```
+
+### Boot a VM From Your Own Image
+
+To run an operating system image you built, such as one from a build pipeline, upload it as a VHD and create a managed disk from it. Azure accepts only fixed-size VHD files whose virtual size is a whole number of mebibytes. Convert a raw disk image, already sized to a whole number of MiB, with `qemu-img`:
+
+```console
+$ qemu-img convert -f raw -o subformat=fixed,force_size -O vpc image.raw image.vhd
+```
+
+Create a container for images in a storage account (the next section covers storage accounts):
+
+```console
+$ az storage container create --account-name <account> --name vhds --auth-mode login
+```
+
+Upload the VHD. A file ending in `.vhd` uploads as a page blob, the type a disk needs:
+
+```console
+$ az storage blob upload --account-name <account> --container-name vhds --name image.vhd --file ./image.vhd --auth-mode login
+```
+
+Create a managed disk from the blob. `--hyper-v-generation V2` is for images that boot with UEFI; use `V1` for BIOS boot:
+
+```console
+$ az disk create --resource-group rg-lab --name disk-custom-os --source https://<account>.blob.core.windows.net/vhds/image.vhd --os-type Linux --hyper-v-generation V2 --sku Standard_LRS
+```
+
+Create a VM that boots from that disk. You pass no image or administrator, because the disk already holds the operating system:
+
+```console
+$ az vm create --resource-group rg-lab --name vm-custom-01 --attach-os-disk disk-custom-os --os-type linux --size Standard_D2s_v5 --vnet-name vnet-lab --subnet snet-vms --public-ip-address "" --nsg ""
+```
+
+A disk serves one VM. To create many VMs from the same image, make an image resource from the disk and pass its name to `az vm create --image`:
+
+```console
+$ az image create --resource-group rg-lab --name img-custom --source disk-custom-os --os-type Linux --hyper-v-generation V2
+```
+
+List the images in a group:
+
+```console
+$ az image list --resource-group rg-lab --output table
+```
+
+## Store Files in Blob Storage
+
+A **storage account** is the top-level namespace for Azure Storage, reached at `https://<account>.blob.core.windows.net`. Inside it, a **container** groups **blobs**, which are files. [The Object Storage manual](/docs/object_storage/) explains the model across providers.
+
+### Create an Account and a Container
+
+The account name must be 3 to 24 lowercase letters and digits and unique across Azure. Create an account that refuses anonymous access and old TLS:
+
+```console
+$ az storage account create --resource-group rg-lab --name <account> --location westeurope --sku Standard_LRS --kind StorageV2 --min-tls-version TLS1_2 --allow-blob-public-access false
+```
+
+List the accounts in a group:
+
+```console
+$ az storage account list --resource-group rg-lab --query "[].{Name:name, Kind:kind, Sku:sku.name}" --output table
+```
+
+With `--auth-mode login`, data commands use your Entra identity, which needs a data role on the account even if you own it. Grant yourself Storage Blob Data Contributor on the account; the assignment can take several minutes to apply:
+
+```console
+$ az role assignment create --assignee "$(az ad signed-in-user show --query id --output tsv)" --role "Storage Blob Data Contributor" --scope "$(az storage account show --resource-group rg-lab --name <account> --query id --output tsv)"
+```
+
+Create a container:
+
+```console
+$ az storage container create --account-name <account> --name backups --auth-mode login
+```
+
+List the containers:
+
+```console
+$ az storage container list --account-name <account> --auth-mode login --query "[].name" --output tsv
+```
+
+### Upload, List and Download Blobs
+
+Upload one file. The command refuses to replace an existing blob unless you add `--overwrite`:
+
+```console
+$ az storage blob upload --account-name <account> --container-name backups --name app/app-2026-12-18.tar.gz --file ./app.tar.gz --auth-mode login
+```
+
+List the blobs under a prefix with their sizes:
+
+```console
+$ az storage blob list --account-name <account> --container-name backups --prefix app/ --auth-mode login --query "[].{Name:name, Bytes:properties.contentLength}" --output table
+```
+
+Show when a blob last changed:
+
+```console
+$ az storage blob show --account-name <account> --container-name backups --name app/app-2026-12-18.tar.gz --auth-mode login --query properties.lastModified --output tsv
+```
+
+Download a blob. This overwrites a local file of the same name without asking:
+
+```console
+$ az storage blob download --account-name <account> --container-name backups --name app/app-2026-12-18.tar.gz --file ./restore/app.tar.gz --auth-mode login
+```
+
+This deletes the blob; without soft delete turned on, it cannot be recovered. Delete a blob:
+
+```console
+$ az storage blob delete --account-name <account> --container-name backups --name app/app-2026-12-18.tar.gz --auth-mode login
+```
+
+### Share a Blob or Copy Between Accounts
+
+A **shared access signature** (SAS) is a signed URL that grants limited access for a limited time. A **user delegation SAS** is signed with your Entra sign-in rather than the account key and lasts at most seven days. Create a read-only link to one blob:
+
+```console
+$ az storage blob generate-sas --account-name <account> --container-name backups --name app/app-2026-12-18.tar.gz --permissions r --expiry 2026-12-20T00:00Z --https-only --as-user --auth-mode login --full-uri --output tsv
+```
+
+Anyone holding the URL can use it until it expires, so send it only to the person who needs it. To copy a large blob from another account without downloading it, start a server-side copy from a source URL that carries a SAS:
+
+```console
+$ az storage blob copy start --account-name <account> --destination-container vhds --destination-blob image.vhd --source-uri "<source-url-with-sas>" --auth-mode login
+```
+
+The copy runs in Azure. Check its status until it reads `success`:
+
+```console
+$ az storage blob show --account-name <account> --container-name vhds --name image.vhd --auth-mode login --query properties.copy.status --output tsv
+```
+
+## Run a Container Without a VM
+
+**Azure Container Instances** (ACI) runs a container, or a small group of containers, without a VM or a cluster. It suits a short job, a test endpoint or a build runner. The unit is a **container group**, and its name is what the commands take. Register `Microsoft.ContainerInstance` first if the subscription has never used it.
+
+Run a public web container with a DNS name, reachable at `<label>.westeurope.azurecontainer.io`:
+
+```console
+$ az container create --resource-group rg-lab --name aci-hello --image mcr.microsoft.com/azuredocs/aci-helloworld --os-type Linux --cpu 1 --memory 1.5 --ports 80 --ip-address Public --dns-name-label <label>
+```
+
+List container groups with their state:
+
+```console
+$ az container list --resource-group rg-lab --query "[].{Name:name, State:provisioningState}" --output table
+```
+
+Print the running state of one group, such as `Running` or `Terminated`:
+
+```console
+$ az container show --resource-group rg-lab --name aci-hello --query instanceView.state --output tsv
+```
+
+Read a container's logs. With several containers in the group, name one with `--container-name`:
+
+```console
+$ az container logs --resource-group rg-lab --name aci-hello
+```
+
+Stream the logs as they arrive:
+
+```console
+$ az container logs --resource-group rg-lab --name aci-hello --follow
+```
+
+Open a shell in the running container. ACI runs a single process this way and does not pass arguments, so start a shell and type the commands there:
+
+```console
+$ az container exec --resource-group rg-lab --name aci-hello --exec-command "/bin/sh"
+```
+
+Restart the group, which pulls the image again:
+
+```console
+$ az container restart --resource-group rg-lab --name aci-hello
+```
+
+This removes the container group and anything written inside it. Delete it:
+
+```console
+$ az container delete --resource-group rg-lab --name aci-hello --yes
+```
+
+## Clean Up by Resource Group
+
+A lab that lives in one resource group comes down with one command, which is the reason to keep it in one group. Check what you are about to delete first, because a group can hold resources someone else added.
+
+List everything in the group:
+
+```console
+$ az resource list --resource-group rg-lab --output table
+```
+
+Confirm the subscription the command will act in:
+
+```console
+$ az account show --query "{subscription:name, id:id}" --output table
+```
+
+This deletes the resource group and every resource in it, including disks, storage accounts and their data, and it cannot be undone. A `CanNotDelete` lock stops it. Delete the group without waiting:
+
+```console
+$ az group delete --name rg-lab --yes --no-wait
+```
+
+Block until the deletion finishes, for a script that must not continue early:
+
+```console
+$ az group wait --name rg-lab --deleted
+```
+
+Deleting a group does not reach outside it. A peering that another VNet holds toward the deleted network stays behind in the `Disconnected` state; delete it with `az network vnet peering delete` on the surviving side. Role assignments granted at subscription scope to an identity in the group also stay until you remove them.
+
 ## Call Any API With `az rest`
 
 New features often reach the REST API before they get commands. `az rest` sends any HTTP request with your sign-in. Without an `Authorization` header, it requests a token for the audience that matches the URL. A URL that starts with `/` goes to the active cloud's Resource Manager endpoint, and `{subscriptionId}` becomes the active subscription.
@@ -880,6 +1522,22 @@ $ az extension add --name <extension-name> --version <version>
 
 If it is a new core command, compare `az version` with the release notes.
 
+### A Create Fails With MissingSubscriptionRegistration
+
+The subscription is not registered for the service's resource provider. The message names the namespace, such as `Microsoft.ContainerInstance`. Register it as in [Register a Resource Provider](#register-a-resource-provider), then rerun the create.
+
+### A VM Is Running but SSH Times Out
+
+Work from the inside out. First read the boot log with `az vm boot-diagnostics get-boot-log`: a VM stuck in an emergency shell or a failed cloud-init never starts SSH. Next ask the VM directly with `az vm run-command invoke ... --scripts "systemctl status ssh"`; if that answers, the guest is fine and the network is the problem. Then read the effective NSG rules and routes of its network interface, as in [Check What the Network Does to a VM](#check-what-the-network-does-to-a-vm). A rule that allows only another source address, or a `0.0.0.0/0` route to an appliance that drops traffic, is the usual cause.
+
+### A Storage Command Says the Request Is Not Authorized
+
+`AuthorizationPermissionMismatch` with `--auth-mode login` means your identity has no data role on the account. Owner and Contributor manage the account but cannot read its blobs. Grant Storage Blob Data Reader or Contributor, as in [Create an Account and a Container](#create-an-account-and-a-container), and wait a few minutes for it to apply.
+
+### A Peering Shows Initiated or Disconnected
+
+`Initiated` means only one side exists; create the matching peering on the other VNet. `Disconnected` means the other side was deleted, often with its resource group. Delete this side and create both again.
+
 ### Certificate Verify Failed Behind a Proxy
 
 The error contains `SSLError` and `certificate verify failed`. A TLS-inspecting proxy or private CA signed the certificate. Set `REQUESTS_CA_BUNDLE` as in [Proxies and Private Certificate Authorities](#proxies-and-private-certificate-authorities). If the variable is set but empty, upgrade: releases before 2.94.0 treated an empty value as an invalid file path.
@@ -908,6 +1566,10 @@ $ az config set core.enable_broker_on_windows=false
 | Act on many resources | `... --output tsv \| az <group> <command> --ids @-` |
 | Preview a deployment | `az deployment group what-if --resource-group <rg> --template-file <file>` |
 | Call any API | `az rest --method get --url "<url>"` |
+| Run a command in a VM | `az vm run-command invoke -g <rg> -n <vm> --command-id RunShellScript --scripts "<command>"` |
+| Read a VM's boot log | `az vm boot-diagnostics get-boot-log -g <rg> -n <vm>` |
+| SSH through Bastion | `az network bastion ssh -g <rg> -n <bastion> --target-resource-id <vm-id> --auth-type ssh-key --username <user> --ssh-key <key>` |
+| Delete a lab | `az group delete --name <rg> --yes --no-wait` |
 | Switch cloud | `az cloud set --name AzureUSGovernment` |
 
 | Exit status | Meaning |
@@ -935,5 +1597,8 @@ $ az config set core.enable_broker_on_windows=false
 - [Quoting](https://learn.microsoft.com/cli/azure/use-azure-cli-successfully-quoting) and [Troubleshooting](https://learn.microsoft.com/cli/azure/use-azure-cli-successfully-troubleshooting): shell rules, `--debug`, MFA policy errors, proxies.
 - [What-if](https://learn.microsoft.com/azure/azure-resource-manager/templates/deploy-what-if) and [az deployment group](https://learn.microsoft.com/cli/azure/deployment/group): change types, limits, `--confirm-with-what-if`.
 - [az vm](https://learn.microsoft.com/cli/azure/vm), [az storage blob](https://learn.microsoft.com/cli/azure/storage/blob), [az graph](https://learn.microsoft.com/cli/azure/graph), [az lock](https://learn.microsoft.com/cli/azure/lock) and [az monitor activity-log](https://learn.microsoft.com/cli/azure/monitor/activity-log): flags and defaults in the task sections.
+- [az network vnet](https://learn.microsoft.com/cli/azure/network/vnet), [az network nsg rule](https://learn.microsoft.com/cli/azure/network/nsg/rule) and [az container](https://learn.microsoft.com/cli/azure/container): flags for the network and container tasks.
+- [Run scripts with action Run Command](https://learn.microsoft.com/azure/virtual-machines/linux/run-command), [Azure Serial Console for Linux](https://learn.microsoft.com/troubleshoot/azure/virtual-machines/linux/serial-console-linux) and [Bastion native client](https://learn.microsoft.com/azure/bastion/connect-vm-native-client-linux): Run Command limits, serial console requirements, `az network bastion ssh` and `tunnel`.
+- [Upload a VHD to Azure](https://learn.microsoft.com/azure/virtual-machines/linux/upload-vhd) and [exec in Container Instances](https://learn.microsoft.com/azure/container-instances/container-instances-exec): fixed-size VHDs and the single-process limit of `az container exec`.
 - [Container Registry authentication](https://learn.microsoft.com/azure/container-registry/container-registry-authentication) and [kubelogin with AKS](https://learn.microsoft.com/azure/aks/kubelogin-authentication): `--expose-token` and `convert-kubeconfig -l azurecli`.
 - [Manage clouds](https://learn.microsoft.com/cli/azure/manage-clouds-azure-cli) and [Choose a command-line tool](https://learn.microsoft.com/cli/azure/choose-the-right-azure-command-line-tool): cloud switching; CLI compared with Azure PowerShell.

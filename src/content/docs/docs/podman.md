@@ -293,6 +293,18 @@ List images:
 $ podman images
 ```
 
+Print images one per line in a form a script can read:
+
+```console
+$ podman images --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}'
+```
+
+Print the storage directory this user's images live in, which confirms whether you are looking at rootless or rootful storage:
+
+```console
+$ podman info --format '{{.Store.GraphRoot}}'
+```
+
 Log in to a registry. Podman stores the credentials in `$XDG_RUNTIME_DIR/containers/auth.json`, and it also reads `~/.docker/config.json`:
 
 ```console
@@ -313,6 +325,12 @@ Load it on the disconnected host:
 $ podman load -i image.tar
 ```
 
+Put several images in one archive. `-m` writes a multi-image `docker-archive` that keeps each image's name:
+
+```console
+$ podman save -m -o images.tar <image> <other-image>
+```
+
 Copy an image straight to another host over SSH, with no tar file in between:
 
 ```console
@@ -323,6 +341,56 @@ Because rootful and rootless storage are separate, an image you build with `sudo
 
 ```console
 $ sudo podman image scp root@localhost::<name>:<tag> <user>@localhost::
+```
+
+### Build Multi-Architecture Images
+
+A fleet that mixes x86 servers and ARM boards needs one image reference that serves both CPUs. Podman builds each platform's image and collects them in a **manifest list**, the index a registry serves so each host pulls its own variant. Foreign platforms build under QEMU emulation, which on Fedora and RHEL comes from the `qemu-user-static` package; emulated builds are slow.
+
+Install the emulators on Fedora or RHEL:
+
+```console
+$ sudo dnf install qemu-user-static
+```
+
+Build both platforms into one manifest list:
+
+```console
+$ podman build --platform linux/amd64,linux/arm64 --manifest <name>:<tag> .
+```
+
+List the platforms the manifest list holds:
+
+```console
+$ podman manifest inspect <name>:<tag>
+```
+
+Push the list and every image in it to a registry:
+
+```console
+$ podman manifest push --all <name>:<tag> docker://registry.example.test/<name>:<tag>
+```
+
+### Copy Images With Skopeo
+
+Skopeo shares Podman's storage and credentials, so it can read an image you built with Podman and write it anywhere without loading it into another engine. The [Docker Field Manual](/docs/docker/#registry-to-registry-copies-with-skopeo) has more Skopeo examples; they work the same here.
+
+Push an image from your local Podman storage to a registry. Podman names local builds under `localhost/`:
+
+```console
+$ skopeo copy containers-storage:localhost/<name>:<tag> docker://registry.example.test/<name>:<tag>
+```
+
+Copy every architecture of an image between registries:
+
+```console
+$ skopeo copy --all docker://<src-image> docker://registry.example.test/<image>
+```
+
+Copy a registry image into an OCI archive for a disconnected host, where `podman load -i` reads it:
+
+```console
+$ skopeo copy docker://docker.io/library/nginx:1.27 oci-archive:nginx.tar
 ```
 
 ### Build Step by Step With Buildah
@@ -403,6 +471,100 @@ Remove a stopped container:
 
 ```console
 $ podman rm <name>
+```
+
+### Inspect and Debug Containers
+
+The commands above cover the happy path. When a container misbehaves, or you need a quick inventory of a host, these give exact answers.
+
+Because rootful and rootless containers live in separate stores, a container started by a service as root does not appear in your `podman ps`. List root's containers too:
+
+```console
+$ sudo podman ps -a
+```
+
+`--format` takes a Go template, as in Docker. Print name, image and status for every container:
+
+```console
+$ podman ps -a --format '{{.Names}} {{.Image}} {{.Status}}'
+```
+
+Show which host ports each running container publishes:
+
+```console
+$ podman ps --format '{{.Names}} {{.Status}} {{.Ports}}'
+```
+
+Add a column with the pod each container belongs to:
+
+```console
+$ podman ps --pod
+```
+
+Show the last 100 lines of a log, then exit:
+
+```console
+$ podman logs --tail 100 <name>
+```
+
+List the processes inside a container:
+
+```console
+$ podman top <name>
+```
+
+Take one snapshot of CPU and memory use for every running container:
+
+```console
+$ podman stats --no-stream
+```
+
+Print a container's state and exit code:
+
+```console
+$ podman inspect <name> --format '{{.State.Status}} {{.State.ExitCode}}'
+```
+
+Print its network mode, such as `pasta`, `host` or `bridge`, when two hosts behave differently:
+
+```console
+$ podman inspect <name> --format '{{.HostConfig.NetworkMode}}'
+```
+
+Run the container's health check now and print the result, instead of waiting for the next interval:
+
+```console
+$ podman healthcheck run <name>
+```
+
+Show the events of the last ten minutes, such as starts, deaths and health changes, and exit instead of streaming:
+
+```console
+$ podman events --since 10m --stream=false
+```
+
+Minimal images often lack `ss` or `ip`. Run the host's tools inside the container's network namespace with `nsenter` instead. Print the container's main process ID on the host:
+
+```console
+$ podman inspect <name> --format '{{.State.Pid}}'
+```
+
+List its listening sockets with the host's `ss`. `-t` names the target process and `-n` enters only its network namespace:
+
+```console
+$ sudo nsenter -t <pid> -n ss -ltn
+```
+
+In a script, test whether a container exists before you create it. The command prints nothing and exits 0 when it does and 1 when it does not:
+
+```console
+$ podman container exists <name>
+```
+
+Or replace any container of the same name as you start the new one:
+
+```console
+$ podman run -d --replace --name <name> <image>
 ```
 
 ### Pods
@@ -536,6 +698,30 @@ Show a network's subnet and members:
 
 ```console
 $ podman network inspect <net>
+```
+
+Print network names only, one per line:
+
+```console
+$ podman network ls --format '{{.Name}}'
+```
+
+Create an **internal** network with no route out of the host, for a test that must prove a stack works without internet access:
+
+```console
+$ podman network create --internal <net>
+```
+
+Choose the subnet yourself when the automatic choice collides with a network the host already routes to, such as a VPN or a site LAN:
+
+```console
+$ podman network create --subnet 10.89.20.0/24 <net>
+```
+
+Remove a network that no container uses:
+
+```console
+$ podman network rm <net>
 ```
 
 ### Rootless Networking and pasta
@@ -760,6 +946,24 @@ Read its log, which includes the container's output:
 $ journalctl --user -u web.service
 ```
 
+Follow the log live while you test the service:
+
+```console
+$ journalctl --user -u web.service -f
+```
+
+Show the full unit that Quadlet generated, including the `podman run` command line it builds. This is the quickest way to see what a key in your file turned into:
+
+```console
+$ systemctl --user cat web.service
+```
+
+Restart the service after you change the image or its configuration, and after a `daemon-reload` when you edited the Quadlet file:
+
+```console
+$ systemctl --user restart web.service
+```
+
 A user's services stop when that user's last login session ends. Let your user services run at boot and after you log out:
 
 ```console
@@ -772,6 +976,46 @@ List the Quadlets Podman knows about for your user, with their status:
 
 ```console
 $ podman quadlet list
+```
+
+Print the contents of one installed Quadlet file:
+
+```console
+$ podman quadlet print web.container
+```
+
+### Remove a Quadlet Service
+
+A generated service disappears when its file does. Stop the service first, so the container shuts down cleanly, then remove the file and regenerate.
+
+Stop the service:
+
+```console
+$ systemctl --user stop web.service
+```
+
+Remove its Quadlet file:
+
+```console
+$ rm ~/.config/containers/systemd/web.container
+```
+
+Regenerate units, which drops `web.service`:
+
+```console
+$ systemctl --user daemon-reload
+```
+
+The volume a `.volume` file created stays behind with its data after you remove the file.
+
+:::caution
+Removing the volume deletes the service's data permanently.
+:::
+
+Remove the volume when you no longer need the data:
+
+```console
+$ podman volume rm systemd-web-data
 ```
 
 ### Auto-Update and Rollback
@@ -834,6 +1078,94 @@ Yaml=/path/to/app.yaml
 
 [Install]
 WantedBy=default.target
+```
+
+## Reclaim Space and Start Clean
+
+Images, stopped containers and volumes pile up on a test host until the disk fills, and a host you hand to someone else should start clean. Each user has a separate store, so run these as the user who owns the objects, and again with `sudo` for root's store. Measure first:
+
+```console
+$ podman system df
+```
+
+Remove stopped containers:
+
+```console
+$ podman container prune
+```
+
+:::caution
+This removes every image that no container uses. A host without registry access cannot pull them back.
+:::
+
+Remove unused images, not only untagged ones:
+
+```console
+$ podman image prune -a
+```
+
+:::caution
+`--all` removes unused named volumes too, and the data in them.
+:::
+
+Remove every volume no container uses:
+
+```console
+$ podman volume prune --all
+```
+
+Remove networks no container uses:
+
+```console
+$ podman network prune
+```
+
+### Wipe One User's Containers and Images
+
+To return a host to a clean state without touching its configuration or machines, remove everything explicitly and then check each store. Stop any Quadlet services first, as in [Remove a Quadlet Service](#remove-a-quadlet-service), or systemd starts the containers again.
+
+:::caution
+This force-removes every container for this user, running or not, with its writable layer.
+:::
+
+Remove all containers:
+
+```console
+$ podman rm -af
+```
+
+:::caution
+This removes every image in this user's store.
+:::
+
+Remove all images:
+
+```console
+$ podman rmi -af
+```
+
+Confirm nothing is left. The next three commands print nothing on a clean store. List containers by name:
+
+```console
+$ podman ps -a --format '{{.Names}}'
+```
+
+List image IDs:
+
+```console
+$ podman images -q
+```
+
+List volume names:
+
+```console
+$ podman volume ls -q
+```
+
+List networks. The default `podman` network always remains, so expect that one name:
+
+```console
+$ podman network ls --format '{{.Name}}'
 ```
 
 ## When It Breaks
@@ -1105,6 +1437,12 @@ $ podman system reset
 | Run a manifest | `podman kube play app.yaml` |
 | Start the Mac or Windows VM | `podman machine start` |
 | Storage check | `podman system check` |
+| Root's containers too | `sudo podman ps -a` |
+| Names, images and status | `podman ps -a --format '{{.Names}} {{.Image}} {{.Status}}'` |
+| Multi-architecture build | `podman build --platform linux/amd64,linux/arm64 --manifest <name>:<tag> .` |
+| Push a local image anywhere | `skopeo copy containers-storage:localhost/<name>:<tag> docker://<ref>` |
+| Generated Quadlet unit | `systemctl --user cat <service>` |
+| Space used | `podman system df` |
 
 | File or Directory | Purpose |
 | --- | --- |
@@ -1134,4 +1472,7 @@ $ podman system reset
 - [podman-machine(1)](https://docs.podman.io/en/latest/markdown/podman-machine.1.html) and [podman-machine-init(1)](https://docs.podman.io/en/latest/markdown/podman-machine-init.1.html): the VM and its providers.
 - [podman-system-check(1)](https://docs.podman.io/en/latest/markdown/podman-system-check.1.html): storage checks and repair.
 - [containers.conf(5)](https://github.com/podman-container-tools/container-libs/blob/main/common/docs/containers.conf.5.md) and [containers-registries.conf(5)](https://github.com/podman-container-tools/container-libs/blob/main/image/docs/containers-registries.conf.5.md): the machine provider setting, short-name resolution and `short-name-mode`.
+- [podman-manifest(1)](https://docs.podman.io/en/latest/markdown/podman-manifest.1.html) and [podman-build(1)](https://docs.podman.io/en/latest/markdown/podman-build.1.html): `--manifest`, `--platform` and pushing a manifest list.
+- [podman-system-prune(1)](https://docs.podman.io/en/latest/markdown/podman-system-prune.1.html), [podman-healthcheck-run(1)](https://docs.podman.io/en/latest/markdown/podman-healthcheck-run.1.html) and [podman-events(1)](https://docs.podman.io/en/latest/markdown/podman-events.1.html): cleanup, on-demand health checks and the event log.
+- [skopeo(1)](https://github.com/containers/skopeo/blob/main/docs/skopeo.1.md): the `containers-storage` and `oci-archive` transports.
 - [Rootless tutorial](https://github.com/podman-container-tools/podman/blob/main/docs/tutorials/rootless_tutorial.md): subordinate IDs and rootless setup.

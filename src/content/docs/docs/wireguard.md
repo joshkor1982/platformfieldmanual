@@ -143,6 +143,13 @@ Print the public key so you can give it to the peer:
 $ sudo cat /etc/wireguard/wg0.pub
 ```
 
+When the `.pub` file is lost, or you need to know which public key a private key file
+belongs to, derive the public key again. Only the public key reaches the screen:
+
+```console
+$ sudo cat /etc/wireguard/wg0.key | wg pubkey
+```
+
 A key is 44 characters of base64 ending in `=`. Copy the complete key. A key with an invalid
 length or encoding is rejected with an error when the configuration loads. A validly encoded
 key that belongs to the wrong peer loads without complaint and the handshake never completes.
@@ -355,6 +362,52 @@ change `Address`, `MTU`, `DNS` or the kernel routes that `wg-quick` installed. A
 a peer with a prefix outside the interface's own subnet, add its route yourself or restart
 the interface.
 
+### Change One Peer by Hand
+
+`wg set` changes the running interface directly, one peer at a time. It is the fastest way to
+test a change while you debug, but the change lives only in the kernel: the next
+`wg-quick down`, restart or reboot loads the file again. Write every change you keep into
+`wg0.conf` as well.
+
+Add a peer, or update one that exists, with its overlay address and its endpoint. The
+address sits inside the interface's own subnet, so the subnet route that comes with the
+interface's `Address` already covers it:
+
+```console
+$ sudo wg set wg0 peer <peer-public-key> allowed-ips 100.64.20.9/32 endpoint 203.0.113.40:51820
+```
+
+`allowed-ips` replaces a peer's whole list. To let the same peer also carry a LAN behind it,
+add that prefix and keep the rest by putting `+` in front of it:
+
+```console
+$ sudo wg set wg0 peer <peer-public-key> allowed-ips +198.51.100.0/24
+```
+
+`wg set` changes only WireGuard's own table. A prefix outside the interface's subnet also
+needs a kernel route into the tunnel, which `wg-quick` would add from the file:
+
+```console
+$ sudo ip route add 198.51.100.0/24 dev wg0
+```
+
+Turn on keepalives for a peer behind NAT, as described in
+[PersistentKeepalive and NAT](#persistentkeepalive-and-nat):
+
+```console
+$ sudo wg set wg0 peer <peer-public-key> persistent-keepalive 25
+```
+
+:::caution
+Removing a peer cuts its tunnel at once, including any session you use through it.
+:::
+
+Remove a peer from the running interface:
+
+```console
+$ sudo wg set wg0 peer <peer-public-key> remove
+```
+
 ## Confirm the Tunnel Works
 
 Because WireGuard is silent on failure, an interface that is up proves nothing. These
@@ -384,6 +437,41 @@ traffic:
 
 ```console
 $ sudo wg show wg0 transfer
+```
+
+Read each peer's endpoint: the address and port configured for it, or the one its packets
+last came from. `(none)` means this side has no endpoint for the peer and has not yet
+received a valid packet from it, so it cannot send to that peer:
+
+```console
+$ sudo wg show wg0 endpoints
+```
+
+Watch the interface refresh every two seconds while you start traffic from the other end.
+Press Ctrl+C to stop:
+
+```console
+$ sudo watch -n 2 wg show wg0
+```
+
+List every WireGuard interface on the host, when you do not know the name:
+
+```console
+$ sudo wg show interfaces
+```
+
+Confirm the interface's type and MTU. `-d` adds the detail line that names the link type
+`wireguard`:
+
+```console
+$ ip -d link show wg0
+```
+
+Confirm that the host listens on the WireGuard port. The kernel module owns the socket, so
+`ss` shows no process for it:
+
+```console
+$ ss -lun 'sport = :51820'
 ```
 
 `wg show wg0 dump` and `wg showconf wg0` print the interface's private key and any preshared
@@ -864,6 +952,29 @@ If the peers differ, rerun the command in
 [Apply Peer Changes Without a Restart](#apply-peer-changes-without-a-restart). If a new
 prefix has no route, restart the interface with `sudo systemctl restart wg-quick@wg0`.
 
+### None of These Fit: Read the Module's Debug Messages
+
+The kernel module logs nothing by default, which is why a silent failure stays silent. On a
+kernel built with dynamic debug support, you can turn on its messages: handshake initiations
+sent and received, invalid packets, and keys that do not match. The switch lives in debugfs,
+which root can reach. Turn the messages on:
+
+```console
+$ echo 'module wireguard +p' | sudo tee /sys/kernel/debug/dynamic_debug/control
+```
+
+Follow them in the kernel log while the other side tries to connect. Press Ctrl+C to stop:
+
+```console
+$ sudo dmesg -w | grep wireguard
+```
+
+The messages are verbose on a busy host. Turn them off when you are done:
+
+```console
+$ echo 'module wireguard -p' | sudo tee /sys/kernel/debug/dynamic_debug/control
+```
+
 ## Choosing a Mesh Coordinator
 
 When you pass about a dozen nodes, or sooner when membership changes often, editing peers by
@@ -957,6 +1068,11 @@ These commands read state and change nothing:
 | `sudo wg show wg0 public-key` | This interface's own public key |
 | `sudo wg show wg0 allowed-ips` | Prefixes each peer may use |
 | `sudo wg show wg0 persistent-keepalive` | Keepalive interval per peer |
+| `sudo wg show wg0 endpoints` | Address and port of each peer, `(none)` if unknown |
+| `sudo wg show interfaces` | Names of every WireGuard interface |
+| `sudo cat /etc/wireguard/wg0.key \| wg pubkey` | Public key that belongs to a private key file |
+| `ip -d link show wg0` | Interface type and MTU |
+| `ss -lun 'sport = :51820'` | Whether the host listens on the WireGuard port |
 | `sudo wg show wg0 dump` | Everything, tab separated; includes the private and preshared keys |
 | `sudo wg showconf wg0` | Live configuration in file format; includes the private and preshared keys |
 | `ip route get <address>` | Interface the kernel uses for an address |
@@ -977,6 +1093,10 @@ These commands change live state:
 | `sudo bash -c 'wg syncconf wg0 <(wg-quick strip wg0)'` | Apply peer changes without a restart |
 | `sudo systemctl enable --now wg-quick@wg0` | Start now and at every boot |
 | `sudo systemctl restart wg-quick@wg0` | Restart to apply `Address`, `MTU` or route changes |
+| `sudo wg set wg0 peer <key> allowed-ips <prefix> endpoint <host>:<port>` | Add or change one peer until the next restart |
+| `sudo wg set wg0 peer <key> allowed-ips +<prefix>` | Add one prefix to a peer's list |
+| `sudo wg set wg0 peer <key> remove` | Remove one peer until the next restart |
+| `echo 'module wireguard +p' \| sudo tee /sys/kernel/debug/dynamic_debug/control` | Turn on the module's debug messages |
 | `sudo sh -c '{ echo "flush ruleset"; nft list ruleset; } > /etc/nftables.known-good.conf'` | Save the current firewall rules as the known-good file |
 | `sudo systemd-run --on-active=5min --unit=fw-revert /usr/sbin/nft -f /etc/nftables.known-good.conf` | Schedule a firewall revert before a change |
 | `sudo systemctl stop fw-revert.timer` | Cancel the scheduled revert |
@@ -1001,12 +1121,12 @@ Settings and timers:
   handshake, timestamp replay protection and the cookie mechanism.
 - [WireGuard whitepaper](https://www.wireguard.com/papers/wireguard.pdf): timer constants
   (rekey after 120 seconds, reject after 180 seconds) and passive keepalive.
-- [WireGuard quick start](https://www.wireguard.com/quickstart/): key generation and the
-  25-second keepalive guidance.
+- [WireGuard quick start](https://www.wireguard.com/quickstart/): key generation, the
+  25-second keepalive guidance and dynamic debug messages for the kernel module.
 - [WireGuard installation](https://www.wireguard.com/install/): packages per distribution.
 - [`linuxserver/wireguard` image](https://docs.linuxserver.io/images/docker-wireguard/): the community image used in [Deploy WireGuard](#deploy-wireguard), its environment variables and generated peer configurations.
 - [wg(8) manual page](https://git.zx2c4.com/wireguard-tools/about/src/man/wg.8): `wg`
-  subcommands, configuration keys and defaults.
+  subcommands, configuration keys and defaults, and `wg set` with `remove` and `+` prefixes.
 - [wg-quick(8) manual page](https://git.zx2c4.com/wireguard-tools/about/src/man/wg-quick.8):
   `Address`, `DNS`, `MTU`, `Table`, `SaveConfig`, hooks and `strip`.
 - [wg-quick source](https://git.zx2c4.com/wireguard-tools/tree/src/wg-quick/linux.bash):

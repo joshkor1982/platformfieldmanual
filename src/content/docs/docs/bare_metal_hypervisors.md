@@ -716,6 +716,330 @@ iface vmbr0.10 inet static
 
 Keep the MTU (maximum transmission unit, the largest packet a link carries) the same on the switch, the bridge and the VM, or large transfers stall. Separate Corosync, Ceph and node traffic logically with VLANs. VLANs that share a saturated uplink still compete for its capacity, so protect Corosync latency with a dedicated physical link, or with a bandwidth and QoS (quality of service) policy that you design and test under load.
 
+## Operate LXD and MicroCloud From the Command Line
+
+[Canonical MicroCloud and LXD](#canonical-microcloud-and-lxd) explained what these products are. This section is the hands-on part: forming a MicroCloud, then the `lxc` commands you use every day to create, enter, snapshot and remove instances. LXD calls every guest an **instance**: a system container, which shares the host kernel, or a VM, which runs its own. Incus uses the same subcommands under the `incus` command. Run `lxc` as a member of the `lxd` group, or with `sudo`.
+
+### Form a MicroCloud
+
+MicroCloud installs as four snaps. Install `lxd`, `microceph`, `microovn` and `microcloud` on every machine from the channels the MicroCloud documentation lists for your release, then start the guided setup on one machine. It asks for the address that carries cluster traffic, which machines join, which disks go to local and Ceph storage, and which interface carries the uplink network:
+
+```console
+$ sudo microcloud init
+```
+
+On each other machine, start the join while `init` is waiting, and choose the cluster address the same way. The joining machine finds the initiator on the network, and `init` then lists the machines that reached out so you can pick them:
+
+```console
+$ sudo microcloud join
+```
+
+List the LXD cluster members and their state; every member should read `ONLINE`:
+
+```console
+$ lxc cluster list
+```
+
+Check the Ceph side of the cluster:
+
+```console
+$ sudo microceph status
+```
+
+Show the installed version and channel of each snap:
+
+```console
+$ snap list lxd microcloud microceph microovn
+```
+
+Snaps refresh themselves in the background by default, which the MicroCloud documentation calls undesired for MicroCloud and its components. Hold automatic refreshes right after installation, then upgrade on your own schedule as that documentation describes. Without a duration, the hold lasts until you release it:
+
+```console
+$ sudo snap refresh --hold lxd microcloud microceph microovn
+```
+
+### Create and Enter Instances
+
+Launch an Ubuntu 24.04 VM with 4 vCPUs, 8 GiB of memory and a 100 GiB root disk. Leave out `--vm` to create a system container instead:
+
+```console
+$ lxc launch ubuntu:24.04 <name> --vm -c limits.cpu=4 -c limits.memory=8GiB -d root,size=100GiB
+```
+
+List instances with name, state, IPv4 address, type, snapshot count and the cluster member that runs each, one line per instance:
+
+```console
+$ lxc list -c ns4tSL -f compact
+```
+
+Wait for cloud-init inside the instance to finish before you install anything. On a VM, `lxc exec` works only once the LXD agent inside the guest has started, so a VM takes longer than a container to answer:
+
+```console
+$ lxc exec <name> -- cloud-init status --wait
+```
+
+Open a root shell inside the instance:
+
+```console
+$ lxc exec <name> -- bash
+```
+
+Copy a file into the instance; the destination is the instance name followed by the absolute path:
+
+```console
+$ lxc file push <local-file> <name>/root/<local-file>
+```
+
+Copy a file out of it:
+
+```console
+$ lxc file pull <name>/var/log/cloud-init-output.log .
+```
+
+When `lxc exec` cannot reach a VM, because its agent never started or its network is broken, attach to its serial console instead. Press Ctrl-a, then q, to detach:
+
+```console
+$ lxc console <name>
+```
+
+Show an instance's state, resources and the last lines of its log:
+
+```console
+$ lxc info <name> --show-log
+```
+
+### Change, Protect and Back Up Instances
+
+Change a limit on an existing instance. Memory and CPU limits apply to a running container at once; a VM may need a restart:
+
+```console
+$ lxc config set <name> limits.memory=16GiB
+```
+
+Protect an instance that holds data from deletion; `lxc delete` then refuses until you set the key back to `false`:
+
+```console
+$ lxc config set <name> security.protection.delete=true
+```
+
+Take a snapshot before a risky change:
+
+```console
+$ lxc snapshot <name> <snapshot-name>
+```
+
+:::caution
+Restoring a snapshot discards every change made to the instance since the snapshot was taken.
+:::
+
+Roll the instance back to the snapshot:
+
+```console
+$ lxc restore <name> <snapshot-name>
+```
+
+Export an instance and its snapshots to a file you can store elsewhere and import on another LXD server:
+
+```console
+$ lxc export <name> <name>-backup.tar.gz
+```
+
+:::caution
+Deleting an instance destroys its root disk and snapshots. `--force` stops a running instance first.
+:::
+
+Delete an instance you no longer need:
+
+```console
+$ lxc delete --force <name>
+```
+
+### Inspect the Platform
+
+List the storage pools:
+
+```console
+$ lxc storage list
+```
+
+Show one pool's used and total space:
+
+```console
+$ lxc storage info <pool>
+```
+
+List the networks:
+
+```console
+$ lxc network list
+```
+
+Show one network's configuration, such as its address range, NAT setting and, on MicroCloud, the uplink:
+
+```console
+$ lxc network show <network>
+```
+
+Show the default profile, which every new instance inherits unless you name another; it holds the root disk pool and the network interface:
+
+```console
+$ lxc profile show default
+```
+
+### Give Another Machine Access to LXD
+
+To manage LXD from your workstation, the server must trust the workstation's client certificate. On a cluster member, create a one-time trust token for a named client:
+
+```console
+$ lxc config trust add --name <client-name>
+```
+
+On the workstation, add the server as a remote with that token:
+
+```console
+$ lxc remote add <remote-name> <token>
+```
+
+List instances on that remote; a remote name followed by a colon targets it in any `lxc` command:
+
+```console
+$ lxc list <remote-name>:
+```
+
+Remove access by deleting the client's entry from `lxc config trust list` when the person or machine no longer needs it.
+
+## Run Lab VMs With `libvirt` and Multipass
+
+Labs, CI runners and image tests need VMs on one machine, not a cluster. libvirt on a Linux host, introduced in [Plain KVM With `libvirt`](#plain-kvm-with-libvirt), and Canonical's Multipass on a laptop both boot a cloud image with your cloud-init user data in about a minute, which makes them the fastest way to test a node build before it reaches hardware.
+
+### Manage VMs With `virsh`
+
+Create a VM from a cloud image with `virt-install`. `backing_store` makes a new 20 GB disk that starts as a copy-on-write layer over the downloaded image, so the image stays untouched; `--cloud-init` hands the guest your user data; `--import` boots the disk instead of an installer:
+
+```console
+$ sudo virt-install --name <vm> --memory 4096 --vcpus 2 --import --disk size=20,backing_store=/var/lib/libvirt/images/<cloud-image>.qcow2 --osinfo linux2022 --cloud-init user-data=user-data --network network=default --noautoconsole
+```
+
+Show the addresses the VM took from libvirt's DHCP server:
+
+```console
+$ sudo virsh domifaddr <vm>
+```
+
+Attach to the VM's serial console. Press Ctrl-] to leave:
+
+```console
+$ sudo virsh console <vm>
+```
+
+Show the VM's state, CPU count and memory:
+
+```console
+$ sudo virsh dominfo <vm>
+```
+
+Ask the guest to shut down cleanly:
+
+```console
+$ sudo virsh shutdown <vm>
+```
+
+:::caution
+`destroy` cuts the VM's power at once, like pulling the plug. It does not delete the VM, but unwritten data in the guest is lost.
+:::
+
+Force off a VM that ignores the shutdown request:
+
+```console
+$ sudo virsh destroy <vm>
+```
+
+Start it again:
+
+```console
+$ sudo virsh start <vm>
+```
+
+Start the VM whenever the host boots:
+
+```console
+$ sudo virsh autostart <vm>
+```
+
+Take a named snapshot before a risky change:
+
+```console
+$ sudo virsh snapshot-create-as <vm> <snapshot-name>
+```
+
+### Test a Node Build With Multipass
+
+Multipass runs Ubuntu VMs on macOS, Windows and Linux with one command each. Launch Ubuntu 24.04 with your user data, the quickest test that a `user-data` file does what you meant before you write it to a card or a template:
+
+```console
+$ multipass launch 24.04 --name <name> --cpus 2 --memory 4G --disk 20G --cloud-init user-data
+```
+
+List the VMs and their addresses:
+
+```console
+$ multipass list
+```
+
+Confirm cloud-init finished cleanly inside the VM:
+
+```console
+$ multipass exec <name> -- cloud-init status --long
+```
+
+Open a shell in it:
+
+```console
+$ multipass shell <name>
+```
+
+:::caution
+`--purge` deletes the VM and its disk permanently; nothing can recover them.
+:::
+
+Delete it and free its disk at once; without `--purge`, a deleted VM stays recoverable and keeps its disk:
+
+```console
+$ multipass delete --purge <name>
+```
+
+### Convert and Resize VM Disk Images
+
+Disk images move between tools in different formats: raw images written to physical disks, QCOW2 (QEMU copy-on-write) for KVM, and others for other hypervisors. `qemu-img`, from the QEMU tools package, converts and resizes them. Show an image's format, virtual size and the space it uses on disk:
+
+```console
+$ qemu-img info <image>.qcow2
+```
+
+Convert a raw image into a QCOW2 image, which stores only the blocks in use; `-p` shows progress:
+
+```console
+$ qemu-img convert -p -f raw -O qcow2 <image>.raw <image>.qcow2
+```
+
+Convert a QCOW2 image back to raw, the form `dd` writes to a physical disk:
+
+```console
+$ qemu-img convert -p -f qcow2 -O raw <image>.qcow2 <image>.raw
+```
+
+:::caution
+Never resize the image of a running VM, and never shrink an image whose filesystem still uses the space: both corrupt the guest's data.
+:::
+
+Add 20 GB to an image's virtual size, with the VM stopped:
+
+```console
+$ qemu-img resize <image>.qcow2 +20G
+```
+
+The guest sees a larger disk at its next boot, but its partition and filesystem keep their old size until you grow them, as [the Linux and systemd manual](/docs/linux_systemd/#grow-a-partition-and-its-filesystem) shows. Cloud images do that at boot through cloud-init.
+
 ## Run Day 2
 
 Building the first cluster is the smaller job. This section covers the work that repeats: upgrading the layers under running clusters, replacing nodes, firmware, backups and running without internet access.
@@ -945,6 +1269,18 @@ $ kubectl describe pod -n capmox-system -l control-plane=controller-manager --ku
 
 Run the management cluster on AMD64 nodes. On a mixed cluster, add a node selector for `kubernetes.io/arch: amd64` to the provider's Deployment.
 
+### `lxc exec` Fails on a New VM
+
+Symptom: right after `lxc launch --vm`, `lxc exec` fails with `LXD VM agent isn't currently running`, or the VM never shows an IPv4 address in `lxc list`.
+
+Likely causes, in order: the VM is still booting, and the LXD agent inside it starts only late in boot; the image is not a cloud image with the agent support LXD expects; the guest's network or cloud-init configuration failed. Wait a minute and try again, then attach to the serial console to watch the boot:
+
+```console
+$ lxc console <name>
+```
+
+A login prompt with no address points at the instance's network or the profile's network device; compare it with `lxc profile show default`. A boot that stops before the login prompt points at the image or the root disk. Images from the `ubuntu:` and `images:` remotes include agent support; a custom image needs it added.
+
 ### LoadBalancer Services Stay Pending on Bare Metal
 
 Symptom: a Service of type `LoadBalancer` shows `<pending>` in `EXTERNAL-IP`. Cause: nothing assigns addresses; bare metal has no cloud load balancer. List the Services that wait:
@@ -994,6 +1330,15 @@ Whatever you choose, place the voting members of each layer so that losing any o
 | `sudo ceph -s` and `sudo ceph health detail` | Ceph state and the reason for warnings |
 | `sudo virsh list --all` | VMs on a libvirt host |
 | `cat /sys/module/kvm_intel/parameters/nested` | Nested virtualization on an Intel host |
+| `lxc launch ubuntu:24.04 <name> --vm -c limits.cpu=4 -c limits.memory=8GiB -d root,size=100GiB` | Create an LXD VM |
+| `lxc list -c ns4tSL -f compact` | Instances, addresses and cluster members |
+| `lxc exec <name> -- cloud-init status --wait` | Wait for an instance's first boot |
+| `lxc snapshot <name> <snap>`, `lxc restore <name> <snap>` | Snapshot and roll back an instance |
+| `lxc cluster list` | MicroCloud and LXD cluster members |
+| `sudo snap refresh --hold lxd microcloud microceph microovn` | Stop automatic snap refreshes on a cluster |
+| `sudo virsh domifaddr <vm>` | A libvirt VM's addresses |
+| `multipass launch 24.04 --name <name> --cloud-init user-data` | Test user data in a local VM |
+| `qemu-img convert -p -f raw -O qcow2 <in> <out>` | Convert a disk image |
 
 | Fact | Value on 2026-12-12 |
 | --- | --- |
@@ -1038,3 +1383,9 @@ Whatever you choose, place the voting members of each layer so that losing any o
 - [`bpg/proxmox` provider VM resource](https://github.com/bpg/terraform-provider-proxmox/blob/main/docs/resources/virtual_environment_vm.md): clone, network, disk and initialization arguments.
 - [OpenTofu releases](https://github.com/opentofu/opentofu/releases): version 1.13.11.
 - [MetalLB](https://metallb.io/): layer 2 and BGP modes, v0.16.2.
+- [LXD documentation](https://documentation.ubuntu.com/lxd/latest/): instances, snapshots, trust tokens, `lxc` command reference.
+- [MicroCloud documentation](https://documentation.ubuntu.com/microcloud/latest/microcloud/): `microcloud init` and `join`, snap channels and upgrades.
+- [snap refresh holds](https://snapcraft.io/docs/managing-updates): `snap refresh --hold` for named snaps.
+- [virt-install manual page](https://github.com/virt-manager/virt-manager/blob/main/man/virt-install.rst) and [virsh manual page](https://libvirt.org/manpages/virsh.html): `--cloud-init`, `backing_store`, `domifaddr`, `destroy` and snapshots.
+- [Multipass documentation](https://documentation.ubuntu.com/multipass/en/latest/): `launch --cloud-init`, `exec` and `delete --purge`.
+- [qemu-img documentation](https://www.qemu.org/docs/master/tools/qemu-img.html): `info`, `convert` and `resize`.

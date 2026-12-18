@@ -10,7 +10,7 @@ Download the [PR Review PDF](/field-manuals/pr_review.pdf) for offline use, the 
 
 ## About This Manual
 
-This manual shows you how to review pull requests on GitHub by checking every claim yourself, from the first pass over a backlog of dozens to a close read of one change. It covers the commands and the order to run them in; the team habits around review (how fast to respond, how to word a comment, when to pair instead) live in [the Software Teams manual](/docs/software_teams/), and setting up the repository's rules lives in [the Open Source Repos manual](/docs/open_source_repos/). You need everyday Git (see [the Git manual](/docs/git/)), the GitHub CLI signed in to an account that can read the repository, and `jq` (see [the jq and yq manual](/docs/jq_yq/)). To review one pull request now, start at [Review One Pull Request in Ten Minutes](#review-one-pull-request-in-ten-minutes). To clear a pile of open pull requests, start at [Triage a Backlog](#triage-a-backlog). When a command or a merge fails, go to [When It Breaks](#when-it-breaks).
+This manual shows you how to review pull requests on GitHub by checking every claim yourself, from the first pass over a backlog of dozens to a close read of one change. It covers the commands and the order to run them in; the team habits around review (how fast to respond, how to word a comment, when to pair instead) live in [the Software Teams manual](/docs/software_teams/), and setting up the repository's rules lives in [the Open Source Repos manual](/docs/open_source_repos/). You need everyday Git (see [the Git manual](/docs/git/)), the GitHub CLI signed in to an account that can read the repository, and `jq` (see [the jq and yq manual](/docs/jq_yq/)). To review one pull request now, start at [Review One Pull Request in Ten Minutes](#review-one-pull-request-in-ten-minutes). To clear a pile of open pull requests, start at [Triage a Backlog](#triage-a-backlog). To post your review, or to open a pull request of your own, see [Post the Review From the Command Line](#post-the-review-from-the-command-line) and [Open and Update Your Own Pull Requests](#open-and-update-your-own-pull-requests). When a command or a merge fails, go to [When It Breaks](#when-it-breaks).
 
 Commands were checked against **Git 2.56**, **GitHub CLI (`gh`) 2.106.1** (released 4 December 2026), **jq 1.8.2**, **gitleaks v8.30.1**, **Trivy v0.77.0** and **crane v0.22.1**, on 2026-12-09. Placeholders sit in angle brackets: `<owner>/<repo>` is a GitHub repository, `<n>` is a pull request number, `<sha>` is a commit ID, `<file>` is a path, `<base>` is the commit the pull request branched from.
 
@@ -142,6 +142,48 @@ $ gh pr list -R <owner>/<repo> --state open --limit 1000 --json author \
     --jq '.[].author.login' | sort | uniq -c | sort -rn
 ```
 
+`--search` takes GitHub's search syntax, so one flag answers most backlog questions. List the open pull requests that ask for your review:
+
+```console
+$ gh pr list -R <owner>/<repo> --search "review-requested:@me"
+```
+
+List open pull requests nobody has reviewed yet, oldest first:
+
+```console
+$ gh pr list -R <owner>/<repo> --search "review:none sort:created-asc"
+```
+
+List the pull requests a dependency bot opened. `--app` filters by the GitHub App that authored them:
+
+```console
+$ gh pr list -R <owner>/<repo> --app dependabot
+```
+
+List open pull requests with one label:
+
+```console
+$ gh pr list -R <owner>/<repo> --label <label>
+```
+
+List the pull requests that target a branch other than `main`, such as a release branch:
+
+```console
+$ gh pr list -R <owner>/<repo> --base <branch>
+```
+
+Find the pull request for a branch, whatever its state:
+
+```console
+$ gh pr list -R <owner>/<repo> --head <branch> --state all
+```
+
+Search pull requests across every repository of an organization, for example to find a fix that landed somewhere else:
+
+```console
+$ gh search prs "<keywords>" --owner <org> --merged --limit 20
+```
+
 ### Test-Merge Every Pull Request Against Main
 
 `git merge-tree --write-tree` merges two commits in memory and prints the resulting tree. Run it for every open pull request and compare each result with `main`'s tree, as in the ten-minute review. A sweep script that does this for the whole backlog can print:
@@ -186,6 +228,18 @@ Check whether one pull request is stacked on another; a head that contains anoth
 $ git merge-base --is-ancestor refs/pr/<lower> refs/pr/<upper> && echo stacked
 ```
 
+A stacked pull request usually targets the branch of the one below it, so it shows only its own commits. Print each open pull request's base and head branches to see the stack:
+
+```console
+$ gh pr list -R <owner>/<repo> --json number,baseRefName,headRefName --jq '.[] | [.number, .baseRefName, .headRefName] | @tsv'
+```
+
+When the lower pull request merges, point the upper one at `main` so it can merge next. GitHub does this on its own when the lower branch is deleted after it merges; otherwise do it yourself:
+
+```console
+$ gh pr edit <upper> -R <owner>/<repo> --base main
+```
+
 ### Sort Into Verdicts
 
 Give every pull request in the backlog one of these five verdicts. Only the "Valid" rows need the close read in the rest of this manual.
@@ -222,6 +276,40 @@ mergeable CONFLICTING   state DIRTY   review APPROVED
 
 Compare the commit each review was made on with the current head (`5fff52ec81` above). The approval on `3a1c9e07b2` is a stale approval: it says nothing about what was pushed after it, unless the repository dismisses stale approvals on push.
 
+### Read a Pull Request Without Cloning It
+
+Sometimes you need a quick read before you decide whether a pull request deserves a clone, or the repository is too big to clone for one look. `gh` reads everything from the API.
+
+Print the diff:
+
+```console
+$ gh pr diff <n> -R <owner>/<repo>
+```
+
+List only the names of the changed files:
+
+```console
+$ gh pr diff <n> -R <owner>/<repo> --name-only
+```
+
+Print the description followed by the conversation, including earlier reviewers' summaries:
+
+```console
+$ gh pr view <n> -R <owner>/<repo> --comments
+```
+
+Inline review comments, the ones attached to a line of the diff, are not in that output. List them with their file and line:
+
+```console
+$ gh api --paginate repos/<owner>/<repo>/pulls/<n>/comments --jq '.[] | [.path, (.line // .original_line), .user.login, .body[0:80]] | @tsv'
+```
+
+Compare any two branches, tags or commits on GitHub: how far apart they are and which files differ. The file list stops at 300 files:
+
+```console
+$ gh api repos/<owner>/<repo>/compare/<base>...<head> --jq '{ahead_by, behind_by, files: [.files[].filename]}'
+```
+
 ### See Which Checks Are Required
 
 Only required checks block a merge, so a red optional check and a missing required one mean different things. List only the required checks and their state:
@@ -242,6 +330,24 @@ A red check is not always the pull request's fault. Find the run ID in the check
 
 ```console
 $ gh run view <run-id> -R <owner>/<repo> --log-failed | tail -40
+```
+
+List only the failing checks with their links, which hold the run ID. `bucket` groups each check's state into `pass`, `fail`, `pending`, `skipping` or `cancel`:
+
+```console
+$ gh pr checks <n> -R <owner>/<repo> --json name,bucket,link --jq '.[] | select(.bucket == "fail") | [.name, .link] | @tsv'
+```
+
+`gh pr checks` shows the checks on the current head only. To see what ran on an older commit, such as the one a reviewer approved, list that commit's check runs:
+
+```console
+$ gh api repos/<owner>/<repo>/commits/<sha>/check-runs --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'
+```
+
+Some CI systems outside GitHub Actions report commit statuses instead of check runs. List those for the same commit:
+
+```console
+$ gh api repos/<owner>/<repo>/commits/<sha>/status --jq '.statuses[] | [.context, .state] | @tsv'
 ```
 
 If the same check fails on `main` or on unrelated pull requests, the cause is the environment. List `main`'s recent runs:
@@ -394,6 +500,12 @@ Open the file as it is on the pull request's head:
 $ git show refs/pr/<n>:<file> | less
 ```
 
+To browse the whole head in your editor, check it out into its own worktree. This only writes files; it runs none of the pull request's code, but your editor's extensions or a build triggered on open might, so treat the directory as untrusted:
+
+```console
+$ gh pr checkout <n> -R <owner>/<repo> --worktree ../pr-<n>-head
+```
+
 ### Find Every Caller
 
 For each function, flag, setting or field the change touches, find who uses it on `main`:
@@ -409,6 +521,14 @@ $ git grep -nw '<symbol>' origin/main
 ```
 
 A renamed or removed symbol with callers left on `main` is a break. A new field with no reader is harmless, and that is worth stating.
+
+Callers can also live in other repositories, such as a client library or a deployment repository that sets the changed flag. GitHub's code search covers every repository you can read, without cloning any of them. Search one organization for a symbol and print the repository and path of each hit:
+
+```console
+$ gh search code "<symbol>" --owner <org> --json repository,path --jq '.[] | [.repository.nameWithOwner, .path] | @tsv'
+```
+
+Code search indexes the default branch only, and it returns at most 100 results per page and 1,000 in total, so treat an empty result as "not found on default branches", not as proof of no callers.
 
 :::note
 Do not rely on `\b` in `git grep -E` patterns: support depends on the platform's regex library, and with the system Git on macOS it silently matches nothing. Use `-w`, or `-P` for Perl-compatible patterns.
@@ -889,6 +1009,52 @@ Every review comment follows the same shape, so the author always finds the verd
 
 Put the commands in a fenced block the author can copy. Use made-up fixture values such as `example.com` and `192.0.2.10`, never real hostnames, addresses or credentials.
 
+### Post the Review From the Command Line
+
+Write the review in a file, read it once more, then post it. A file keeps Markdown and code blocks intact, where a quoted `--body` string fights the shell. `gh` posts as whichever account is active, so check that first; a review posted from a bot or a second account carries the wrong name and may not count toward the rules.
+
+Print the account `gh` will post as:
+
+```console
+$ gh api user --jq .login
+```
+
+If you are signed in to more than one account, switch to the right one:
+
+```console
+$ gh auth switch --user <login>
+```
+
+Post a review that comments without approving or blocking:
+
+```console
+$ gh pr review <n> -R <owner>/<repo> --comment --body-file review.md
+```
+
+Post a review that requests changes, which blocks the merge where the rules require approval:
+
+```console
+$ gh pr review <n> -R <owner>/<repo> --request-changes --body-file review.md
+```
+
+Approve, with the review text:
+
+```console
+$ gh pr review <n> -R <owner>/<repo> --approve --body-file review.md
+```
+
+Add an ordinary comment to the conversation, for example a follow-up after the author replies:
+
+```console
+$ gh pr comment <n> -R <owner>/<repo> --body-file reply.md
+```
+
+Fix a typo in your last comment instead of posting a second one:
+
+```console
+$ gh pr comment <n> -R <owner>/<repo> --edit-last --body-file reply.md
+```
+
 ### Close a Pull Request Kindly
 
 When a pull request is already on `main` or no longer needed, close it with a short comment. Say why, point at what replaced it, and tell the author how to disagree:
@@ -897,6 +1063,12 @@ When a pull request is already on `main` or no longer needed, close it with a sh
 Closing this: <commit or #pr> landed the same fix on main on <date>, so this
 branch no longer changes anything (a test merge into main is empty). Thanks
 for the work; reopen if I have missed a difference.
+```
+
+Close the pull request with that comment in one step:
+
+```console
+$ gh pr close <n> -R <owner>/<repo> --comment "<reason>"
 ```
 
 ### Merge Only When It Is Yours to Merge
@@ -919,11 +1091,103 @@ Merge with the repository's method, and only if the head is still the commit you
 $ gh pr merge <n> -R <owner>/<repo> --squash --delete-branch --match-head-commit <sha>
 ```
 
+`gh pr merge` also has `--admin`, which merges past unmet rules such as missing approvals or failing required checks. It exists for emergencies the rules did not foresee; using it for routine merges turns the rules into suggestions, so leave it out of your normal workflow.
+
+When the checks are still running, turn on auto-merge instead. GitHub merges with the method you name as soon as every rule is met, and does nothing if a check fails. The repository must allow auto-merge:
+
+```console
+$ gh pr merge <n> -R <owner>/<repo> --auto --squash
+```
+
+Turn auto-merge off again, for example when you find a problem after you enabled it:
+
+```console
+$ gh pr merge <n> -R <owner>/<repo> --disable-auto
+```
+
+Confirm the merge happened, who merged it, and the commit it created on `main`:
+
+```console
+$ gh pr view <n> -R <owner>/<repo> --json state,mergedAt,mergedBy,mergeCommit --jq '[.state, .mergedAt, .mergedBy.login, .mergeCommit.oid] | @tsv'
+```
+
+Before you tell anyone it landed, check it yourself. Fetch `main`:
+
+```console
+$ git fetch origin main
+```
+
+Check that the merge commit is on it; `on main` prints only when it is:
+
+```console
+$ git merge-base --is-ancestor <merge-sha> origin/main && echo "on main"
+```
+
 Check that the alerts or issues it should close did close. For a dependency update, count the open Dependabot alerts (Dependabot is GitHub's dependency scanner; the count stops at 100, one page of results) and compare it with the count before the merge:
 
 ```console
 $ gh api "repos/<owner>/<repo>/dependabot/alerts?state=open&per_page=100" --jq length
 ```
+
+## Open and Update Your Own Pull Requests
+
+The other side of review is the pull request you send. A reviewer who has to ask what the change does, which issue it fixes, or how to test it reviews more slowly and less well. Push the branch first, then open the pull request with a title, a body from a file and the right people attached. [The Git manual](/docs/git/#the-daily-loop) covers the commits and the push.
+
+Open a pull request from a pushed branch into `main`, with the body from a file, assigned to yourself:
+
+```console
+$ gh pr create -R <owner>/<repo> --base main --head <branch> --title "<title>" --body-file pr.md --assignee @me
+```
+
+Open it as a draft, which tells reviewers it is not ready and keeps it from merging:
+
+```console
+$ gh pr create -R <owner>/<repo> --base main --head <branch> --title "<title>" --body-file pr.md --draft
+```
+
+For a one-commit change, take the title and body from the commit message:
+
+```console
+$ gh pr create --fill
+```
+
+Mark a draft ready for review:
+
+```console
+$ gh pr ready <n> -R <owner>/<repo>
+```
+
+Turn it back into a draft, for example when review finds a larger problem:
+
+```console
+$ gh pr ready <n> -R <owner>/<repo> --undo
+```
+
+Replace the title and body after you change the approach:
+
+```console
+$ gh pr edit <n> -R <owner>/<repo> --title "<title>" --body-file pr.md
+```
+
+Ask for a review, add a label and assign someone, in one command:
+
+```console
+$ gh pr edit <n> -R <owner>/<repo> --add-reviewer <login> --add-label <label> --add-assignee <login>
+```
+
+A closing keyword in the body, such as `Closes #123`, closes the issue when the pull request merges. Check which issues GitHub linked:
+
+```console
+$ gh pr view <n> -R <owner>/<repo> --json closingIssuesReferences --jq '.closingIssuesReferences[] | [.number, .title] | @tsv'
+```
+
+Bring your branch up to date with `main` by rebasing it on GitHub, instead of adding a merge commit. GitHub rewrites the branch, so pull or reset your local copy afterwards:
+
+```console
+$ gh pr update-branch <n> -R <owner>/<repo> --rebase
+```
+
+If CI did not start for your latest push, for example after a lost webhook, push an empty commit (`git commit --allow-empty`, see [the Git manual](/docs/git/#the-daily-loop)) rather than closing and reopening the pull request.
 
 ## Install the Review Scripts
 
@@ -1606,6 +1870,36 @@ $ gh auth refresh -s security_events
 
 If the token comes from `GH_TOKEN`, `gh auth refresh` cannot change it; create a new token with the scope and set `GH_TOKEN` to it. If the scopes are right, ask a repository admin for the role the endpoint needs.
 
+### A Review or Comment Posted Under the Wrong Account
+
+Symptom: your review, comment or pull request appears under another name, such as a second personal account or a bot. Causes, most likely first: `gh` has more than one account signed in and the wrong one is active; or a `GH_TOKEN` or `GITHUB_TOKEN` variable in your shell overrides the stored account. `gh auth status` lists every account, marks the active one, and names the variable when a token comes from the environment:
+
+```console
+$ gh auth status
+```
+
+Fix: switch to the right account with `gh auth switch --user <login>`, or unset the variable in that shell. Then edit or delete the wrong post and post it again; GitHub does not move a comment from one account to another.
+
+### `gh pr create` Says There Are No Commits Between the Branches
+
+Symptom: `gh pr create` fails with `No commits between main and <branch>`. Causes: the branch was never pushed, or was pushed before your last commits; or `--base` names a branch that already contains every commit. Show the commits your branch has that `main` on the remote does not:
+
+```console
+$ git log --oneline origin/main..<branch>
+```
+
+Fix: if the list is empty, there is nothing to propose. If it is not, push the branch with `git push -u origin <branch>` and run `gh pr create` again.
+
+### Merge Refused: Head Branch Was Modified
+
+Symptom: `gh pr merge --match-head-commit <sha>` fails with `Head branch was modified. Review and try the merge again.` Someone pushed to the pull request after you reviewed it, so the head is no longer `<sha>`. This is the guard working. Print the head now:
+
+```console
+$ gh pr view <n> -R <owner>/<repo> --json headRefOid --jq .headRefOid
+```
+
+Fix: read what changed since your review with `git range-diff`, as in [See What Changed Since Your Last Review](#see-what-changed-since-your-last-review), then merge with the new head commit.
+
 ### A Loop Over $files Runs Once
 
 Symptom: a `for f in $files` loop in your terminal runs once, with every file name in one long word.
@@ -1674,6 +1968,30 @@ The commands below appear in the sections above, in review order. Replace `<owne
 | List worktrees | `git worktree list` |
 | Remove a worktree | `git worktree remove --force <path>` |
 | Account and token scopes | `gh auth status` |
+| Pull requests waiting on you | `gh pr list --search "review-requested:@me"` |
+| Unreviewed, oldest first | `gh pr list --search "review:none sort:created-asc"` |
+| Dependency bot pull requests | `gh pr list --app dependabot` |
+| Pull request for a branch | `gh pr list --head <branch> --state all` |
+| Search merged PRs across an org | `gh search prs "<keywords>" --owner <org> --merged` |
+| Diff without a clone | `gh pr diff <n>`, add `--name-only` for file names |
+| Conversation | `gh pr view <n> --comments` |
+| Inline review comments | `gh api --paginate repos/<owner>/<repo>/pulls/<n>/comments` |
+| Compare two refs on GitHub | `gh api repos/<owner>/<repo>/compare/<base>...<head>` |
+| Failing checks with links | `gh pr checks <n> --json name,bucket,link --jq '.[] \| select(.bucket == "fail")'` |
+| Checks on an older commit | `gh api repos/<owner>/<repo>/commits/<sha>/check-runs` |
+| Callers in other repositories | `gh search code "<symbol>" --owner <org>` |
+| PR head in its own directory | `gh pr checkout <n> --worktree <path>` |
+| Who you will post as | `gh api user --jq .login` |
+| Switch accounts | `gh auth switch --user <login>` |
+| Post a review from a file | `gh pr review <n> --comment --body-file review.md` (or `--approve`, `--request-changes`) |
+| Comment from a file | `gh pr comment <n> --body-file reply.md` |
+| Close with a reason | `gh pr close <n> --comment "<reason>"` |
+| Merge when the rules are met | `gh pr merge <n> --auto --squash` |
+| Confirm a merge | `gh pr view <n> --json state,mergedAt,mergedBy,mergeCommit` |
+| Open a pull request | `gh pr create --base main --head <branch> --title "<title>" --body-file pr.md` |
+| Draft to ready, and back | `gh pr ready <n>`, `gh pr ready <n> --undo` |
+| Retarget a stacked PR | `gh pr edit <n> --base main` |
+| Request a reviewer | `gh pr edit <n> --add-reviewer <login>` |
 
 ## Sources
 
@@ -1692,5 +2010,11 @@ The commands below appear in the sections above, in review order. Replace `<owne
 - [gitleaks](https://github.com/gitleaks/gitleaks): the `git` scan mode and `--log-opts`.
 - [Trivy documentation](https://trivy.dev): image scanning flags.
 - [crane (go-containerregistry)](https://github.com/google/go-containerregistry/blob/main/cmd/crane/doc/crane.md): `crane digest` and `crane config`.
+- [gh pr](https://cli.github.com/manual/gh_pr), [gh search](https://cli.github.com/manual/gh_search) and [gh auth switch](https://cli.github.com/manual/gh_auth_switch): list filters, `--app`, `checkout --worktree`, review and comment flags, auto-merge, and account switching.
+- [GitHub: searching issues and pull requests](https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests): `review-requested:`, `review:none` and `sort:` qualifiers.
+- [GitHub REST API: pull request review comments](https://docs.github.com/en/rest/pulls/comments), [compare two commits](https://docs.github.com/en/rest/commits/commits#compare-two-commits), [check runs](https://docs.github.com/en/rest/checks/runs) and [commit statuses](https://docs.github.com/en/rest/commits/statuses): inline comments, the 300-file compare limit, and checks per commit.
+- [GitHub REST API: search code](https://docs.github.com/en/rest/search/search#search-code): default-branch indexing and the 1,000-result limit.
+- [GitHub: changing the base branch of a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/changing-the-base-branch-of-a-pull-request): automatic retargeting when a base branch is deleted.
+- [GitHub: automatically merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request): auto-merge and the repository setting it needs.
 
 Checked and current as of 9 December 2026.
