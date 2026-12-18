@@ -12,7 +12,7 @@ Download the [PFM CLI PDF](/field-manuals/pfm_cli.pdf) for offline use, the [EPU
 
 This manual covers `pfm`, the Platform Field Manual as a terminal program: installing it, finding things, reading, copying and running commands, and using it from scripts and coding agents. It does not teach the tools the commands belong to; each has its own manual. You need a terminal and a little shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)). To download it, go to [the PFM CLI page](/cli/). If something is wrong, go to [When It Breaks](#when-it-breaks).
 
-This guide covers the development build checked on 2026-12-18. The language picker and shell pane need that build until the next release.
+This guide covers `pfm` 1.12.0. The language picker and shell pane require that version or later. Run `pfm --version` to check your copy.
 
 ## What It Is
 
