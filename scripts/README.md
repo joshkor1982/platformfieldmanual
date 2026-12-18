@@ -38,13 +38,17 @@ $ python3 scripts/build_complete.py
 
 ## Regenerate the Command Bible
 
-The Command Bible (`command_bible.md`) is generated from the curated list in
+The Command Bible is generated from the curated list in
 `src/data/command_bible.json`, where each tool holds a list of topics and each topic its
-commands. Edit the list, never the page. The PDF adds `print-assets/command_bible.css`,
+commands. Edit the list, never the pages. The script writes the page that introduces the
+book (`command_bible.md`), one page per volume (`command_bible_volume_<n>.md`), and the
+whole book in one file for the PDF and EPUB (`src/editions/command_bible.md`). `VOLUMES`
+in the script says which shelves each volume holds. A new volume is a new manual: add its
+slug to `src/lib/categories.mjs` and render its covers. The PDF adds `print-assets/command_bible.css`,
 which sets the topic headings apart from the command labels; any manual can carry its own
 `print-assets/<slug>.css` the same way. The script checks every
 command against the manual it came from and exits 1, naming the entry, when a manual no
-longer teaches it. CI runs it on every push. Rebuild the page:
+longer teaches it. CI runs it on every push. Rebuild the pages:
 
 ```console
 $ python3 scripts/build_command_bible.py

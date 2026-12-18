@@ -14,6 +14,28 @@ Editions use semantic versioning, applied to a library:
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-18
+
+The Command Bible is five volumes on the site, so each page is small enough
+for a phone.
+
+### Added
+
+- Command Bible Volumes 1 to 5, on the Start Here shelf, each with its own PDF
+  and EPUB: Clusters, Containers and Networks; Machines, Provisioning and
+  Identity; Security, Delivery and Cloud; Data, Messaging and Observability;
+  and Languages, the Shell and Practice.
+
+### Changed
+
+- The Command Bible page keeps its address and is now the way in: how to read
+  an entry, a table of the volumes, every tool by volume, the commands to start
+  with when something breaks, and the quick reference. The commands themselves
+  moved to the volumes. With 3,993 commands on one page it had grown to 3.7 MB,
+  large enough to crash a phone browser.
+- The Command Bible PDF and EPUB still hold the whole book in one file.
+- `pfm` is unchanged: it searches the same list of commands.
+
 ## [1.10.0] - 2026-12-18
 
 The command list more than doubles, from 1,810 to 3,993 commands, each with

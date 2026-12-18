@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 138 field manuals, one page per tool."
+description: "The online edition of all 143 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 138 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 143 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) lists all 138 manuals in reading order, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) lists all 143 manuals in reading order, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Start Here
 
@@ -21,6 +21,11 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) lists
 | ADRs and Design Docs | Record a technical decision so the next engineer knows what was decided, why, and when to decide again: write ADRs and design docs, compare options in a weighted table, supersede old decisions, and check the ADR folder in CI | [Read](/docs/adrs_design_docs/) | [Download](/field-manuals/adrs_design_docs.pdf) | [Download](/field-manuals/epub/adrs_design_docs.epub) |
 | Systems Engineering | Write requirements you can test, define interfaces between teams, choose between options with a weighted trade study, find failures early with FMEA, and verify, baseline and review a platform without drowning in documents | [Read](/docs/systems_engineering/) | [Download](/field-manuals/systems_engineering.pdf) | [Download](/field-manuals/epub/systems_engineering.epub) |
 | Command Bible | The everyday commands from every manual in the library, one line each under a label that says what it does, grouped by shelf and tool | [Read](/docs/command_bible/) | [Download](/field-manuals/command_bible.pdf) | [Download](/field-manuals/epub/command_bible.epub) |
+| Command Bible Volume 1 | Command Bible Volume 1, Clusters, Containers and Networks: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_1/) |  |  |
+| Command Bible Volume 2 | Command Bible Volume 2, Machines, Provisioning and Identity: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_2/) |  |  |
+| Command Bible Volume 3 | Command Bible Volume 3, Security, Delivery and Cloud: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_3/) |  |  |
+| Command Bible Volume 4 | Command Bible Volume 4, Data, Messaging and Observability: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_4/) |  |  |
+| Command Bible Volume 5 | Command Bible Volume 5, Languages, the Shell and Practice: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_5/) |  |  |
 | PFM CLI | Install pfm, the whole library in one offline program, then search it in plain words, read, copy and run commands, and let scripts and coding agents use it | [Read](/docs/pfm_cli/) | [Download](/field-manuals/pfm_cli.pdf) | [Download](/field-manuals/epub/pfm_cli.epub) |
 
 ## Orchestration and Management
