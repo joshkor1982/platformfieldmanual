@@ -9,6 +9,7 @@
     "dev": "astro dev",
     "start": "astro dev",
     "build": "astro build --force",
+    "check:locales": "node scripts/check_locales.mjs",
     "preview": "astro preview",
     "astro": "astro"
   },

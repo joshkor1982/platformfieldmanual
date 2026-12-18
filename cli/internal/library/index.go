@@ -39,7 +39,7 @@ func buildIndex(l *Library) *index {
 		tokens(text, func(w string) { entryWords[w] += per })
 	}
 	finish := func(r Result) {
-		id := int32(len(ix.entries))
+		id := int32(len(ix.entries)) //nolint:gosec // the library holds thousands of entries, far under the limit
 		ix.entries = append(ix.entries, r)
 		for w, v := range entryWords {
 			ix.words[w] = append(ix.words[w], posting{id, float32(v / (saturation + v))})
@@ -88,59 +88,83 @@ type term struct {
 	fixed string // the word used instead when the typed one is a slip
 }
 
-func (ix *index) terms(query string) []term {
+var apostrophes = strings.NewReplacer("'", "", "’", "")
+
+func typedWords(query string) []string {
 	var typed []string
-	query = strings.NewReplacer("'", "", "’", "").Replace(query)
+	query = apostrophes.Replace(query)
+	seen := map[string]bool{}
 	for _, w := range Words(joined.Replace(strings.ToLower(query))) {
 		for _, part := range strings.FieldsFunc(w, func(r rune) bool { return strings.ContainsRune("-_./:=<>|\"`(),?!$", r) }) {
-			if !slices.Contains(typed, part) {
+			if !seen[part] {
+				seen[part] = true
 				typed = append(typed, part)
 			}
 		}
 	}
+	return typed
+}
+
+func (ix *index) terms(query string) []term {
+	typed := typedWords(query)
 	useful := slices.DeleteFunc(slices.Clone(typed), func(w string) bool { return filler[w] || portLike(w) })
 	if len(useful) == 0 {
 		useful = typed
 	}
-	var out []term
+	out := make([]term, 0, len(useful))
 	for i, w := range useful {
-		t := term{typed: w, forms: map[string]float64{}}
-		s := stem(w)
-		if len(ix.words[s]) > 0 {
-			t.forms[s] = 1
-		}
-		for _, other := range alike[s] {
-			if len(ix.words[other]) > 0 {
-				t.forms[other] = 0.55
-			}
-		}
-		// The last word may still be half typed. Elsewhere, complete a word
-		// only when the library does not know it as it stands.
-		if len(w) >= 3 && (i == len(useful)-1 || len(t.forms) == 0) {
-			from, _ := slices.BinarySearch(ix.sorted, w)
-			for _, full := range ix.sorted[from:] {
-				if !strings.HasPrefix(full, w) {
-					break
-				}
-				if t.forms[full] == 0 {
-					t.forms[full] = 0.4
-				}
-			}
-		}
-		if len(t.forms) == 0 && len(w) >= 4 {
-			best := 0
-			for _, known := range ix.sorted {
-				if n := len(ix.words[known]); n > best && (near(s, known) || near(w, known)) {
-					best, t.fixed = n, known
-				}
-			}
-			if t.fixed != "" {
-				t.forms[t.fixed] = 0.9
-			}
-		}
-		out = append(out, t)
+		out = append(out, ix.term(w, i == len(useful)-1))
 	}
 	return out
+}
+
+// term finds the words in the library that one typed word may stand for.
+func (ix *index) term(w string, last bool) term {
+	t := term{typed: w, forms: map[string]float64{}}
+	s := stem(w)
+	if len(ix.words[s]) > 0 {
+		t.forms[s] = 1
+	}
+	for _, other := range alike[s] {
+		if len(ix.words[other]) > 0 {
+			t.forms[other] = 0.55
+		}
+	}
+	// The last word may still be half typed. Elsewhere, complete a word
+	// only when the library does not know it as it stands.
+	if len(w) >= 3 && (last || len(t.forms) == 0) {
+		ix.complete(w, t.forms)
+	}
+	if len(t.forms) == 0 && len(w) >= 4 {
+		if t.fixed = ix.slip(w, s); t.fixed != "" {
+			t.forms[t.fixed] = 0.9
+		}
+	}
+	return t
+}
+
+// complete adds every known word that starts with w.
+func (ix *index) complete(w string, forms map[string]float64) {
+	from, _ := slices.BinarySearch(ix.sorted, w)
+	for _, full := range ix.sorted[from:] {
+		if !strings.HasPrefix(full, w) {
+			break
+		}
+		if forms[full] == 0 {
+			forms[full] = 0.4
+		}
+	}
+}
+
+// slip is the most used known word one typing slip away from w or its stem.
+func (ix *index) slip(w, stemmed string) string {
+	best, fixed := 0, ""
+	for _, known := range ix.sorted {
+		if n := len(ix.words[known]); n > best && (near(stemmed, known) || near(w, known)) {
+			best, fixed = n, known
+		}
+	}
+	return fixed
 }
 
 const mostResults = 200
@@ -184,13 +208,49 @@ func (ix *index) search(query string, keep func(Result) bool) (hits []Result, fi
 	if len(terms) == 0 {
 		return nil, nil
 	}
-	scores, found := map[int32]float64{}, map[int32]int{}
-	total := float64(len(ix.entries))
-	asked, failure := phrase(query), describesFailure(query)
 	for _, t := range terms {
 		if t.fixed != "" {
 			fixed = append(fixed, t.fixed)
 		}
+	}
+	scores, found := ix.tally(terms)
+	boost := booster{asked: phrase(query), failure: describesFailure(query), many: len(terms) > 1}
+	for e, s := range scores {
+		r := ix.entries[e]
+		if keep != nil && !keep(r) {
+			continue
+		}
+		share := float64(found[e]) / float64(len(terms))
+		if share < 0.5 {
+			continue
+		}
+		r.score = boost.raise(s*share, r)
+		hits = append(hits, r)
+	}
+	slices.SortFunc(hits, func(a, b Result) int {
+		switch {
+		case a.score > b.score:
+			return -1
+		case a.score < b.score:
+			return 1
+		}
+		return strings.Compare(a.id(), b.id()) // keep the order steady
+	})
+	for i, h := range hits { // far below the best answer is noise
+		if h.score < hits[0].score*0.35 {
+			hits = hits[:i]
+			break
+		}
+	}
+	return hits, fixed
+}
+
+// tally scores every entry that holds a term, and counts the terms it holds.
+// A term counts once for an entry, by the form that fits it best.
+func (ix *index) tally(terms []term) (scores map[int32]float64, found map[int32]int) {
+	scores, found = map[int32]float64{}, map[int32]int{}
+	total := float64(len(ix.entries))
+	for _, t := range terms {
 		best := map[int32]float64{}
 		for form, strength := range t.forms {
 			list := ix.words[form]
@@ -204,51 +264,35 @@ func (ix *index) search(query string, keep func(Result) bool) (hits []Result, fi
 			found[e]++
 		}
 	}
-	for e, s := range scores {
-		r := ix.entries[e]
-		if keep != nil && !keep(r) {
-			continue
-		}
-		share := float64(found[e]) / float64(len(terms))
-		if share < 0.5 {
-			continue
-		}
-		r.score = s * share
-		if r.Command != nil {
-			r.score *= 1.1 // people mostly want the command
-			if r.Command.Topic != "" {
-				r.score *= 1.25 // and the everyday one
-			}
-		}
-		if s := r.Section; s != nil && s.Problem != "" {
-			if failure {
-				r.score *= 1.6 // what to do about it, not how the thing is done
-			}
-			if len(terms) > 1 && strings.Contains(phrase(s.Title), asked) {
-				r.score *= 1.6 // the problem in the reader's own words
-			}
-		}
-		if m := r.manual(); core[m.Slug] {
-			r.score *= 1.25
-		}
-		hits = append(hits, r)
-	}
-	slices.SortFunc(hits, func(a, b Result) int {
-		switch {
-		case a.score > b.score:
-			return -1
-		case a.score < b.score:
-			return 1
-		}
-		return strings.Compare(a.id(), b.id()) // keep the order steady
-	})
-	for i, h := range hits { // far below the best answer is noise
-		if i == mostResults || h.score < hits[0].score*0.35 {
-			hits = hits[:i]
-			break
+	return scores, found
+}
+
+// booster raises the entries a reader most likely wants.
+type booster struct {
+	asked   string // the query as a phrase
+	failure bool   // it describes something going wrong
+	many    bool   // it has more than one word
+}
+
+func (b booster) raise(by float64, r Result) float64 {
+	if r.Command != nil {
+		by *= 1.1 // people mostly want the command
+		if r.Command.Topic != "" {
+			by *= 1.25 // and the everyday one
 		}
 	}
-	return hits, fixed
+	if s := r.Section; s != nil && s.Problem != "" {
+		if b.failure {
+			by *= 1.6 // what to do about it, not how the thing is done
+		}
+		if b.many && strings.Contains(phrase(s.Title), b.asked) {
+			by *= 1.6 // the problem in the reader's own words
+		}
+	}
+	if core[r.manual().Slug] {
+		by *= 1.25
+	}
+	return by
 }
 
 func (r Result) manual() *Manual {

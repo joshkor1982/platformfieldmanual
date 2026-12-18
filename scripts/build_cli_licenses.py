@@ -18,6 +18,14 @@ def go(*args, **env):
     return subprocess.run(["go", *args], cwd=CLI, env={**os.environ, **env}, check=True, capture_output=True, text=True).stdout
 
 
+def go_standard_library():
+    root = Path(go("env", "GOROOT").strip())
+    # Homebrew puts Go in libexec and moves LICENSE up to the formula root.
+    if root.name == "libexec" and not (root / "LICENSE").is_file() and (root.parent / ".brew").is_dir():
+        return root.parent
+    return root
+
+
 def main():
     modules = {}
     for system in ("darwin", "linux", "windows"):
@@ -26,7 +34,7 @@ def main():
                 path, version, directory = line.split("\t")
                 modules[path] = (version, Path(directory))
     parts = [(ROOT / "NOTICE").read_text(encoding="utf-8")]
-    found = [("The Go standard library", Path(go("env", "GOROOT").strip()))]
+    found = [("The Go standard library", go_standard_library())]
     found += [(f"{path} {version}", directory) for path, (version, directory) in sorted(modules.items())]
     for name, directory in found:
         files = sorted(f for f in directory.iterdir() if f.is_file() and f.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE")))

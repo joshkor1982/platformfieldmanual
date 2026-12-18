@@ -76,25 +76,42 @@ func stem(w string) string {
 	if len(w) < 4 || w[len(w)-1] < 'a' || w[len(w)-1] > 'z' {
 		return w
 	}
-	switch {
-	case strings.HasSuffix(w, "ies") && len(w) > 4:
+	if strings.HasSuffix(w, "ies") && len(w) > 4 {
 		return w[:len(w)-3] + "y"
-	case strings.HasSuffix(w, "sses"), strings.HasSuffix(w, "shes"), strings.HasSuffix(w, "ches"), strings.HasSuffix(w, "xes"):
-		w = w[:len(w)-2]
-	case strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss") && !strings.HasSuffix(w, "us") && !strings.HasSuffix(w, "is"):
-		w = w[:len(w)-1]
 	}
-	for _, end := range []string{"ing", "ed"} {
-		if base, ok := strings.CutSuffix(w, end); ok && len(base) >= 3 && strings.ContainsAny(base, "aeiouy") {
-			w = base
-			if n := len(w); n > 3 && w[n-1] == w[n-2] && !strings.ContainsRune("lsz", rune(w[n-1])) {
-				w = w[:n-1] // running, stopped
-			}
-			break
-		}
-	}
+	w = unverb(singular(w))
 	if len(w) > 4 {
 		w = strings.TrimSuffix(w, "e")
+	}
+	return w
+}
+
+// singular drops a plural ending: boxes is box, pods is pod, and status stays.
+func singular(w string) string {
+	for _, end := range []string{"sses", "shes", "ches", "xes"} {
+		if strings.HasSuffix(w, end) {
+			return w[:len(w)-2]
+		}
+	}
+	for _, end := range []string{"ss", "us", "is"} {
+		if strings.HasSuffix(w, end) {
+			return w
+		}
+	}
+	return strings.TrimSuffix(w, "s")
+}
+
+// unverb drops -ing or -ed, and the letter doubled before it: running is run.
+func unverb(w string) string {
+	for _, end := range []string{"ing", "ed"} {
+		base, ok := strings.CutSuffix(w, end)
+		if !ok || len(base) < 3 || !strings.ContainsAny(base, "aeiouy") {
+			continue
+		}
+		if n := len(base); n > 3 && base[n-1] == base[n-2] && !strings.ContainsRune("lsz", rune(base[n-1])) {
+			return base[:n-1] // running, stopped
+		}
+		return base
 	}
 	return w
 }

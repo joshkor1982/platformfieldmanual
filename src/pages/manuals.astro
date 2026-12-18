@@ -6,6 +6,7 @@ import SiteNav from '../components/SiteNav.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import ThemeBoot from '../components/ThemeBoot.astro';
 import Cover from '../components/Cover.astro';
+import { pageLanguage } from '../lib/i18n.mjs';
 import { loadCatalog } from '../lib/catalog';
 
 const { modules, pdfs, epubs } = await loadCatalog();
@@ -34,15 +35,16 @@ for (const b of shelf) {
 const present = new Set(groups.map((g) => g.letter));
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 let n = 0;
+const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
 ---
 <!doctype html>
-<html lang="en" class="pfm" data-theme="light">
+<html lang={lang} class="pfm" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <ThemeBoot />
-    <title>All Manuals | Platform Field Manual</title>
-    <meta name="description" content="Every field manual in the library, A to Z." />
+    <title>{tr('All Manuals')} | Platform Field Manual</title>
+    <meta name="description" content={tr('Every field manual in the library, A to Z.')} />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -51,14 +53,15 @@ let n = 0;
     <SiteNav />
     <main id="main">
       <div class="page">
-        <nav class="crumb" aria-label="Breadcrumb"><a href="/library/">Library</a> <span>/</span> All Manuals</nav>
+        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/library/')}>{tr('Library')}</a> <span>/</span> {tr('All Manuals')}</nav>
         <section class="band" aria-labelledby="allHeading" style="padding-top: 8px">
           <div class="band-head">
-            <h2 id="allHeading">All Manuals</h2>
+            <h2 id="allHeading">{tr('All Manuals')}</h2>
             <span class="rule" aria-hidden="true"></span>
-            <span class="band-link">{shelf.length} Manuals, A to Z</span>
+            <span class="band-link">{tr('{n} Manuals, A to Z').replace('{n}', String(shelf.length))}</span>
           </div>
-          <nav class="az-jump" aria-label="Jump to a letter">
+          {lang !== 'en' && !core && <p class="band-sub">{tr('Manuals and downloads are in English unless marked otherwise.')}</p>}
+          <nav class="az-jump" aria-label={tr('Jump to a letter')}>
             {alphabet.map((l) => present.has(l)
               ? <a href={`#letter-${l}`}>{l}</a>
               : <span aria-hidden="true">{l}</span>)}
@@ -68,19 +71,19 @@ let n = 0;
               <div class="az-head">
                 <h3>{g.letter}</h3>
                 <span class="rule" aria-hidden="true"></span>
-                <span class="az-count">{g.books.length} {g.books.length === 1 ? 'Manual' : 'Manuals'}</span>
+                <span class="az-count">{count(g.books.length)}</span>
               </div>
               <div class="shelf-grid">
                 {g.books.map((b) => (
                   <article class="vol">
-                    <a class="vol-cover" href={b.url} aria-label={`Read the ${b.short} Field Manual`}>
+                    <a class="vol-cover" href={link(b.url)} aria-label={tr('Read the {name} Field Manual').replace('{name}', b.short)}>
                       <Cover slug={b.cover} loading={n++ < 12 ? 'eager' : 'lazy'} />
                     </a>
                     <h3>{b.short}</h3>
                     <div class="vol-actions">
-                      <a href={b.url} aria-label={`Read the ${b.short} Field Manual`}>Read</a>
-                      {b.pdf && <a href={b.pdf} download aria-label={`Download the ${b.short} Field Manual PDF`}>PDF</a>}
-                      {b.epub && <a href={b.epub} download aria-label={`Download the ${b.short} Field Manual EPUB`}>EPUB</a>}
+                      <a href={link(b.url)} aria-label={tr('Read the {name} Field Manual').replace('{name}', b.short)}>{tr('Read')}</a>
+                      {b.pdf && <a href={b.pdf} download aria-label={tr('Download the {name} Field Manual PDF').replace('{name}', b.short)}>PDF</a>}
+                      {b.epub && <a href={b.epub} download aria-label={tr('Download the {name} Field Manual EPUB').replace('{name}', b.short)}>EPUB</a>}
                     </div>
                   </article>
                 ))}

@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -20,9 +21,13 @@ func begin(t *testing.T, opts Options) *App {
 	return a
 }
 
+// Only the embedded data and its read-only index are shared. Each test
+// starts with a fresh app, screens and settings.
+var testLibrary = sync.OnceValues(library.Load)
+
 func launch(t *testing.T, opts Options) *App {
 	t.Helper()
-	lib, err := library.Load()
+	lib, err := testLibrary()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +41,7 @@ func launch(t *testing.T, opts Options) *App {
 
 var special = map[string]rune{
 	"enter": tea.KeyEnter, "esc": tea.KeyEscape, "tab": tea.KeyTab, "down": tea.KeyDown, "up": tea.KeyUp,
-	"backspace": tea.KeyBackspace, "pgdown": tea.KeyPgDown, "end": tea.KeyEnd,
+	"backspace": tea.KeyBackspace, "pgdown": tea.KeyPgDown, "end": tea.KeyEnd, "home": tea.KeyHome,
 }
 
 func press(a *App, keys ...string) tea.Cmd {
@@ -407,5 +412,62 @@ func TestEmoji(t *testing.T) {
 		if ansi.StringWidth(e) != 2 || len([]rune(e)) != 1 {
 			t.Errorf("%s: %q is not one character, two wide", name, e)
 		}
+	}
+}
+
+func TestPromptCancelRestoresResults(t *testing.T) {
+	a := launch(t, Options{})
+	press(a, "s", "helm", "enter", "/", " rollback", "esc")
+	if a.top().query() != "helm" || a.prompt.active() || crumbs(a) != "Start > Search" {
+		t.Fatalf("lost search on cancel: %s %q", crumbs(a), a.top().query())
+	}
+	press(a, "1", "/", "kube", "enter", "/", "rn", "esc")
+	if a.top().query() != "kube" || a.prompt.active() {
+		t.Fatalf("lost filter: %q", a.top().query())
+	}
+	press(a, "esc")
+	if a.top().query() != "" {
+		t.Fatal("esc outside the prompt should clear the filter")
+	}
+}
+
+func TestPromptHandlesUnicodeAndResizing(t *testing.T) {
+	a := launch(t, Options{})
+	for _, size := range [][2]int{{0, 24}, {80, 0}, {0, 0}} {
+		a.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		if a.render() != "" {
+			t.Error("empty terminal should have no output")
+		}
+	}
+	a.Update(tea.WindowSizeMsg{Width: 40, Height: 11})
+	press(a, ":", "K")
+	if !strings.HasPrefix(a.ghost(), "u") {
+		t.Errorf("completion skipped characters: %q", a.ghost())
+	}
+	a.Update(tea.PasteMsg{Content: "\x1b[2J"})
+	if a.prompt.text != "K" || !a.flash.bad {
+		t.Fatalf("accepted control characters: %q", a.prompt.text)
+	}
+	press(a, "esc", "1", "/", strings.Repeat("界", 24), "enter")
+	for _, line := range strings.Split(ansi.Strip(a.render()), "\n") {
+		if ansi.StringWidth(line) != 40 || strings.HasPrefix(line, "┌") && !strings.HasSuffix(line, "┐") {
+			t.Errorf("broken narrow frame: %q", line)
+		}
+	}
+}
+
+func TestReaderRunFollowsVisibleCommand(t *testing.T) {
+	a := launch(t, Options{})
+	press(a, ":", "kubernetes", "enter", "tab")
+	r := a.top().(*reader)
+	before := r.pick
+	press(a, "pgdown", "pgdown", "pgdown")
+	if r.pickedOnScreen() {
+		t.Fatal("fixture did not scroll away")
+	}
+	press(a, "r")
+	cmd, ok := a.top().(*runner)
+	if !ok || !r.pickedOnScreen() || r.pick == before || cmd.cmd != r.doc.Commands[r.pick].Text {
+		t.Fatal("run used an off-screen selection")
 	}
 }

@@ -3,42 +3,67 @@ package ui
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/joshkor1982/platformfieldmanual/cli/internal/markdown"
+	"github.com/joshkor1982/platformfieldmanual/cli/internal/locale"
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/theme"
 )
 
 // runner fills in a command's blanks, lets the reader edit the result, and runs
 // it only when they say so. The steps are each blank, then the whole line, then
-// a typed yes when the command has a caution.
+// a typed yes for edits or a caution.
 type runner struct {
-	cmd, label, warn string
-	blanks           []string // <pod>, <namespace>
-	values           []string
-	at               int    // the current step
-	line             []rune // the finished command, once the blanks are filled
-	cursor           int    // where typing goes in line
-	yes              string
-	width, height    int
+	lang                  locale.Language
+	cmd, label, warn, dir string
+	blanks                []string // <pod>, <namespace>
+	values                []string
+	at                    int    // the current step
+	line                  []rune // the finished command, once the blanks are filled
+	cursor                int    // where typing goes in line
+	yes                   string
+	manual                bool
+	running               bool // ignore repeated keys until the shell returns
+	width, height         int
+}
+
+func (a *App) manualCommand(line string) tea.Cmd {
+	if !printable(line) {
+		return a.warn("Use plain text without control characters.")
+	}
+	r := newRunner("", a.opts.Language.Text("Manual command"), "")
+	r.manual = true
+	r.typed(line)
+	a.push(r)
+	return nil
 }
 
 func newRunner(cmd, label, warn string) *runner {
 	b := placeholders(cmd)
 	r := &runner{cmd: cmd, label: label, warn: warn, blanks: b, values: make([]string, len(b))}
+	r.dir, _ = os.Getwd() // no directory means review cannot finish
 	r.step(0)
 	return r
 }
 
-func (r *runner) crumb() string                           { return "Run" }
-func (r *runner) title() (string, string, int)            { return "Run", "", -1 }
+func (r *runner) setLanguage(lang locale.Language) { r.lang = lang }
+func (r *runner) crumb() string                    { return r.lang.Text("Run") }
+func (r *runner) title() (string, string, int) {
+	switch {
+	case r.atYes():
+		return r.crumb(), r.lang.Text("Confirm"), -1
+	case r.atLine():
+		return r.crumb(), r.lang.Text("Review"), -1
+	default:
+		return r.crumb(), fmt.Sprintf(r.lang.Text("Value %d of %d"), r.at+1, len(r.blanks)), -1
+	}
+}
 func (r *runner) query() string                           { return "" }
 func (r *runner) setQuery(string)                         {}
 func (r *runner) key(*App, string) tea.Cmd                { return nil }
@@ -46,15 +71,24 @@ func (r *runner) resize(width, height int, _ theme.Theme) { r.width, r.height = 
 
 func (r *runner) hints() []hint {
 	next := "Next"
-	if r.atLine() && r.warn == "" || r.atYes() {
+	if r.atLine() && !r.needsYes() || r.atYes() {
 		next = "Run"
 	}
-	return []hint{{"enter", next}, {"up", "Go Back a Step"}, {"esc", "Leave Without Running"}}
+	keys := []hint{{"enter", next}, {"esc", "Cancel"}}
+	if r.at > 0 {
+		keys = append(keys, hint{"up", "Previous"})
+	}
+	return keys
 }
 
 func (r *runner) ownLogo() bool { return false }
 
-func (r *runner) tip() string   { return "" }
+func (r *runner) tip() string {
+	if r.atLine() {
+		return "← → edit   ctrl+u clear to start"
+	}
+	return ""
+}
 func (r *runner) slash() string { return filterPrompt } // never asked: it takes typed text
 
 func (r *runner) atLine() bool { return r.at == len(r.blanks) }
@@ -79,6 +113,36 @@ func (r *runner) filled() string {
 		}
 	}
 	return out
+}
+
+// An edit can change the meaning of even an unremarkable example.
+func (r *runner) needsYes() bool {
+	return r.manual || r.warn != "" || string(r.line) != r.filled()
+}
+
+// Blanks are simple tokens embedded in shell code, sometimes inside quotes.
+// Keep shell syntax in the full editor, where it gets a separate confirmation.
+func simpleValue(s string) bool {
+	for _, c := range s {
+		if !unicode.IsLetter(c) && !unicode.IsDigit(c) && !strings.ContainsRune("._@/:,+-=", c) {
+			return false
+		}
+	}
+	return s != ""
+}
+
+func (r *runner) paste(a *App, text string) tea.Cmd {
+	if r.running {
+		return nil
+	}
+	if r.atYes() {
+		return a.warn("Type yes yourself to confirm.")
+	}
+	if !printable(text) {
+		return a.warn("Paste one line without control characters.")
+	}
+	r.typed(text)
+	return nil
 }
 
 func (r *runner) typed(text string) {
@@ -141,12 +205,27 @@ func (r *runner) move(dir int, word bool) {
 }
 
 func (r *runner) press(a *App, msg tea.KeyPressMsg) tea.Cmd {
+	if r.running {
+		return nil
+	}
 	switch msg.String() {
 	case "esc":
 		a.back()
 		return a.say("Not run.")
 	case "up", "shift+tab":
-		r.step(r.at - 1)
+		if r.at > 0 {
+			r.step(r.at - 1)
+		}
+	case "enter":
+		return r.enter(a)
+	default:
+		r.edit(msg)
+	}
+	return nil
+}
+
+func (r *runner) edit(msg tea.KeyPressMsg) {
+	switch msg.String() {
 	case "left":
 		r.move(-1, false)
 	case "right":
@@ -163,37 +242,47 @@ func (r *runner) press(a *App, msg tea.KeyPressMsg) tea.Cmd {
 		r.erase(false)
 	case "ctrl+u":
 		r.erase(true)
-	case "enter":
-		return r.enter(a)
 	default:
-		r.typed(msg.Text)
+		if printable(msg.Text) {
+			r.typed(msg.Text)
+		}
 	}
-	return nil
 }
 
 func (r *runner) enter(a *App) tea.Cmd {
 	line := string(r.line)
+	if a.width < minWidth || a.height < minHeight {
+		return a.warn("Enlarge the window before continuing.")
+	}
+	if _, problem := r.review(a.theme); problem != "" {
+		return a.warn("%s", problem)
+	}
 	switch {
 	case r.at < len(r.blanks):
 		if strings.TrimSpace(r.values[r.at]) == "" {
 			return a.warn("Type a value for %s first.", r.blanks[r.at])
 		}
+		if !simpleValue(r.values[r.at]) {
+			return a.warn("Use one value. Add spaces or shell syntax during review.")
+		}
 		r.step(r.at + 1)
 		return nil
 	case strings.TrimSpace(line) == "":
 		return a.warn("The line is empty. Press esc to leave.")
-	case r.atLine() && r.warn != "":
+	case !r.manual && len(placeholders(line)) != 0:
+		return a.warn("Replace the remaining blanks before running.")
+	case r.atLine() && r.needsYes():
 		r.step(r.at + 1)
 		return nil
 	case r.atYes() && !strings.EqualFold(strings.TrimSpace(r.yes), "yes"):
 		return a.warn("Type yes to run it, or press esc to leave.")
 	}
-	return tea.Exec(&session{line: line}, func(err error) tea.Msg { return ran{line, err} })
+	r.running = true
+	return tea.Exec(&session{line: line, dir: r.dir, lang: r.lang}, func(err error) tea.Msg { return ran{err} })
 }
 
 type ran struct {
-	line string
-	err  error
+	err error
 }
 
 func (a *App) afterRun(m ran) tea.Cmd {
@@ -211,92 +300,6 @@ func (a *App) afterRun(m ran) tea.Cmd {
 	return a.warn("Could not run it: %v", m.err)
 }
 
-func (r *runner) view(t theme.Theme) []markdown.Line {
-	var lines []markdown.Line
-	add := func(indent int, spans ...markdown.Span) {
-		for _, l := range markdown.Wrap(spans, r.width-4-indent, t.Body) {
-			l.Spans = append([]markdown.Span{span(strings.Repeat(" ", 2+indent), t.Body)}, l.Spans...)
-			lines = append(lines, l)
-		}
-	}
-	gap := func() { lines = append(lines, markdown.Line{Fill: t.Body}) }
-	gap()
-	if r.label != "" {
-		add(0, span(r.label, t.Heading))
-		gap()
-	}
-	r.commandLines(t, add)
-	gap()
-	if r.warn != "" {
-		add(0, span("Caution: ", t.Caution), span(r.warn, t.Body))
-		gap()
-	}
-	for i, b := range r.blanks {
-		value := span(r.values[i], t.Strong)
-		if i == r.at {
-			add(0, span("▌ ", t.Rule), span(strings.Trim(b, "<>")+": ", t.Heading), value, span("\u00a0", t.Match))
-			continue
-		}
-		add(2, span(strings.Trim(b, "<>")+": ", t.Muted), value)
-	}
-	if len(r.blanks) > 0 && r.at >= len(r.blanks) {
-		gap()
-	}
-	switch {
-	case r.atYes():
-		add(0, span("▌ ", t.Rule), span("Type yes and press enter to run it: ", t.Heading), span(r.yes, t.Strong), span("\u00a0", t.Match))
-	case r.atLine():
-		add(0, span("▌ ", t.Rule), span("Check the line above. Change any example names or addresses in it, then press enter.", t.Heading))
-	}
-	if dir, err := os.Getwd(); err == nil && r.at >= len(r.blanks) {
-		gap()
-		add(0, span("It runs on this computer, in "+dir, t.Muted))
-	}
-	if lost := shellOnly(r.cmd); lost != "" {
-		gap()
-		add(0, span(lost+" changes only the shell it runs in, so it will not last. Press esc and copy it instead.", t.Muted))
-	}
-	if over := len(lines) - r.height; over > 0 { // keep the question on screen
-		lines = lines[over:]
-	}
-	return lines
-}
-
-// commandLines shows the command, with a cursor while it can be edited.
-func (r *runner) commandLines(t theme.Theme, add func(int, ...markdown.Span)) {
-	text, cursor := r.filled(), -1
-	if r.at >= len(r.blanks) {
-		text = string(r.line)
-	}
-	if r.atLine() {
-		cursor = r.cursor
-	}
-	for i, part := range strings.Split(text, "\n") {
-		prompt := "$ "
-		if i > 0 {
-			prompt = "  "
-		}
-		spans := []markdown.Span{span(prompt, t.Accent)}
-		runes := []rune(part)
-		if cursor >= 0 && cursor <= len(runes) {
-			// A space under the cursor would vanish where the line wraps, so
-			// it is drawn as a character that cannot.
-			under, rest := "\u00a0", ""
-			if cursor < len(runes) {
-				if runes[cursor] != ' ' {
-					under = string(runes[cursor])
-				}
-				rest = string(runes[cursor+1:])
-			}
-			spans = append(spans, span(string(runes[:cursor]), t.Strong), span(under, t.Match), span(rest, t.Strong))
-		} else {
-			spans = append(spans, span(part, t.Strong))
-		}
-		cursor -= len(runes) + 1
-		add(0, spans...)
-	}
-}
-
 // shellOnly names a command that is pointless in a shell that then exits.
 func shellOnly(cmd string) string {
 	if strings.ContainsAny(cmd, "\n;&|") {
@@ -308,48 +311,4 @@ func shellOnly(cmd string) string {
 		return first
 	}
 	return ""
-}
-
-// session runs one command with the terminal to itself, then waits, so its
-// output can be read before the manual covers it.
-type session struct {
-	line     string
-	in       io.Reader
-	out, err io.Writer
-}
-
-func (s *session) SetStdin(r io.Reader)  { s.in = r }
-func (s *session) SetStdout(w io.Writer) { s.out = w }
-func (s *session) SetStderr(w io.Writer) { s.err = w }
-
-func (s *session) Run() error {
-	fmt.Fprintf(s.out, "\n$ %s\n\n", s.line) //nolint:errcheck // the terminal
-	sh := shell(os.Getenv, installed)
-	cmd := exec.Command(sh[0], append(sh[1:], s.line)...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = s.in, s.out, s.err
-	err := cmd.Run()
-	end := "Finished."
-	if err != nil {
-		end = "Ended: " + err.Error() + "."
-	}
-	fmt.Fprintf(s.out, "\n%s Press enter to go back to the manual.", end) //nolint:errcheck // the terminal
-	one := make([]byte, 1)
-	for {
-		if n, readErr := s.in.Read(one); readErr != nil || n == 1 && (one[0] == '\n' || one[0] == '\r') {
-			return err
-		}
-	}
-}
-
-// shell prefers Bash, which the manuals are written for.
-func shell(env func(string) string, has func(string) bool) []string {
-	switch {
-	case has("bash"):
-		return []string{"bash", "-c"}
-	case env("SHELL") != "":
-		return []string{env("SHELL"), "-c"}
-	case has("sh"):
-		return []string{"sh", "-c"}
-	}
-	return []string{"cmd", "/C"}
 }

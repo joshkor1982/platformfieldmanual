@@ -1,0 +1,56 @@
+---
+import { languageName, languages, pageLanguage, isCore } from '../lib/i18n.mjs';
+const { lang, t, alternate } = pageLanguage(Astro.url);
+---
+<label class="pfm-language">
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <ellipse cx="12" cy="12" rx="4" ry="9" />
+    <path d="M3 12h18" />
+  </svg>
+  <select aria-label={t('Language')} autocomplete="off">
+    {languages.map((code) => (
+      <option lang={code} value={alternate(code)} selected={lang === code} data-core={isCore(code) || undefined}>{languageName(code)}</option>
+    ))}
+  </select>
+</label>
+<style>
+  .pfm-language {
+    display: inline-flex; align-items: center; gap: .25rem;
+    color: var(--fg-strong); border: 1px solid var(--line-color);
+    border-radius: var(--radius-s); background: var(--bg-surface);
+    padding-inline: .5rem .25rem;
+  }
+  .pfm-language svg { color: var(--accent); }
+  .pfm-language select {
+    margin: 0; border: 0; padding: 0; height: 30px; cursor: pointer;
+    max-width: 8rem; font: 500 14px var(--font-sans); color: inherit; background: var(--bg-surface);
+  }
+  .pfm-language:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+<script>
+  import { switchTarget } from '../lib/language-links.mjs';
+  import { localizeNavigation } from '../lib/localize-navigation.mjs';
+
+  // Load a single small catalog on an English fallback article. A URL may
+  // select only files already bundled with this build.
+  const catalogs = import.meta.glob('../../cli/internal/locale/data/core/*.json', { import: 'default' });
+  const requested = new URL(location.href).searchParams.get('lang');
+  const code = document.documentElement.lang === 'en' ? requested : null;
+  const load = code && catalogs[`../../cli/internal/locale/data/core/${code}.json`];
+  if (load) {
+    load().then((catalog: any) => localizeNavigation(document, location.href, code, catalog.messages));
+  }
+
+  for (const selector of document.querySelectorAll<HTMLSelectElement>('.pfm-language select')) {
+    const selected = Array.from(selector.options).find(option =>
+      load ? option.lang === code : option.defaultSelected
+    );
+    const restore = () => {
+      if (selected) selector.value = selected.value;
+    };
+    restore();
+    window.addEventListener('pageshow', restore);
+    selector.addEventListener('change', () => location.assign(switchTarget(location.href, selector.value)));
+  }
+</script>

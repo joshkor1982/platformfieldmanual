@@ -8,6 +8,7 @@ import SiteFooter from '../components/SiteFooter.astro';
 import CategoryIcon from '../components/CategoryIcon.astro';
 import CliVideo from '../components/CliVideo.astro';
 import CopyLine from '../components/CopyLine.astro';
+import { pageLanguage } from '../lib/i18n.mjs';
 import Cover from '../components/Cover.astro';
 
 // The release workflow attaches these files to every edition, under these names.
@@ -28,11 +29,12 @@ const uses = [
   { icon: 'p-box', title: 'Install', text: 'Press 5 for handy tools, then r to install one. The list works offline; installing needs a connection.' },
 ];
 const get = (file) => `curl -fsSL ${latest}/download/${file} | tar -xz`;
+const { lang, core, t: tr, link } = pageLanguage(Astro.url);
 ---
 <!doctype html>
-<html lang="en" class="pfm" data-theme="light">
+<html lang={lang} class="pfm" data-theme="light">
   <head>
-    <PageHead title="PFM CLI | Platform Field Manual" description="The whole library in one offline program: search, read, copy and run commands in your terminal. For Mac, Linux and Windows." />
+    <PageHead title="PFM CLI | Platform Field Manual" description={tr('The whole library in one offline program: search, read, copy and run commands in your terminal. For Mac, Linux and Windows.')} />
   </head>
   <body class="pfm">
     <SiteNav />
@@ -40,26 +42,26 @@ const get = (file) => `curl -fsSL ${latest}/download/${file} | tar -xz`;
       <div class="page">
         <section class="band" aria-labelledby="cliHeading">
           <div class="band-head">
-            <h1 id="cliHeading">The Library in Your Terminal</h1>
+            <h1 id="cliHeading">{tr('The Library in Your Terminal')}</h1>
             <span class="rule" aria-hidden="true"></span>
-            <a class="btn btn-small" href="#download">Download</a>
+            <a class="btn btn-small" href="#download">{tr('Download')}</a>
           </div>
-          <p class="band-sub">pfm is one file with every manual and command inside. It works offline.</p>
+          <p class="band-sub">{tr('pfm is one file with every manual and command inside. It works offline.')}</p>
           <CliVideo />
         </section>
 
         <section class="band" id="download" aria-labelledby="downloadHeading">
           <div class="band-head">
-            <h2 id="downloadHeading">Download</h2>
+            <h2 id="downloadHeading">{tr('Download')}</h2>
             <span class="rule" aria-hidden="true"></span>
-            <a class="btn btn-small" href={latest} rel="noopener">All Files and Checksums</a>
+            <a class="btn btn-small" href={latest} rel="noopener">{tr('All Files and Checksums')}</a>
           </div>
           <div class="tiles downloads">
             {downloads.map((d) => (
               <a class="tile" href={`${latest}/download/${d.file}`}>
                 <CategoryIcon name="linux" />
-                <h3>{d.title}</h3>
-                <p>{d.text}</p>
+                <h3>{tr(d.title)}</h3>
+                <p>{tr(d.text)}</p>
               </a>
             ))}
           </div>
@@ -67,30 +69,32 @@ const get = (file) => `curl -fsSL ${latest}/download/${file} | tar -xz`;
 
         <section class="band" aria-labelledby="installHeading">
           <div class="band-head">
-            <h2 id="installHeading">Install</h2>
+            <h2 id="installHeading">{tr('Install')}</h2>
             <span class="rule" aria-hidden="true"></span>
           </div>
-          <p>On a Mac with Apple silicon, download and unpack it in one step. A Mac blocks a copy that a browser downloaded until you allow it in System Settings, so this way is easier:</p>
+          <p>{tr('On a Mac with Apple silicon, download and unpack it in one step. A Mac blocks a copy that a browser downloaded until you allow it in System Settings, so this way is easier:')}</p>
           <CopyLine command={get('pfm-macos-arm64.tar.gz')} />
-          <p>On Linux, x86-64:</p>
+          <p>{tr('On Linux, x86-64:')}</p>
           <CopyLine command={get('pfm-linux-amd64.tar.gz')} />
-          <p>Then make it available from any directory:</p>
+          <p>{tr('Then make it available from any directory:')}</p>
           <CopyLine command="sudo mv pfm /usr/local/bin/" />
-          <p>Open it:</p>
-          <CopyLine command="pfm" />
+          <p>{tr('Open it:')}</p>
+          <CopyLine command={lang === 'en' ? 'pfm' : `pfm --lang ${lang}`} />
+          <p>{core ? tr('Press L to save a language. Manuals are in English.') : tr('Press L inside pfm to choose and save a language.')}</p>
+          {lang !== 'en' && !core && <p class="band-sub">{tr('Manuals and downloads are in English unless marked otherwise.')}</p>}
         </section>
 
         <section class="band" aria-labelledby="useHeading">
           <div class="band-head">
-            <h2 id="useHeading">Use It</h2>
+            <h2 id="useHeading">{tr('Use It')}</h2>
             <span class="rule" aria-hidden="true"></span>
           </div>
           <div class="uses">
             {uses.map((u) => (
               <div>
                 <CategoryIcon name={u.icon} />
-                <h3>{u.title}</h3>
-                <p>{u.text}</p>
+                <h3>{tr(u.title)}</h3>
+                <p>{tr(u.text)}</p>
               </div>
             ))}
           </div>
@@ -98,18 +102,18 @@ const get = (file) => `curl -fsSL ${latest}/download/${file} | tar -xz`;
 
         <section class="band" aria-labelledby="docsHeading">
           <div class="band-head">
-            <h2 id="docsHeading">Documentation</h2>
+            <h2 id="docsHeading">{tr('Documentation')}</h2>
             <span class="rule" aria-hidden="true"></span>
           </div>
           <div class="complete">
             <Cover slug="pfm_cli" />
             <div class="complete-text">
-              <h3>PFM CLI Field Manual</h3>
-              <p>The pocket guide to pfm: install it, find anything, run commands safely, and use it from scripts and coding agents.</p>
+              <h3>{tr('PFM CLI Field Manual')}</h3>
+              <p>{tr('The pocket guide to pfm: install it, find anything, run commands safely, and use it from scripts and coding agents.')}</p>
               <div class="complete-actions">
-                <a class="btn btn-small" href="/docs/pfm_cli/" aria-label="Read the PFM CLI Field Manual online">Read Online</a>
-                <a class="btn btn-small" href="/field-manuals/pfm_cli.pdf" aria-label="Download the PFM CLI Field Manual as a PDF" download>Download PDF</a>
-                <a class="btn btn-small" href="/field-manuals/epub/pfm_cli.epub" aria-label="Download the PFM CLI Field Manual as an EPUB" download>Download EPUB</a>
+                <a class="btn btn-small" href={link('/docs/pfm_cli/')} aria-label={tr('Read the PFM CLI Field Manual online')}>{tr('Read Online')}</a>
+                <a class="btn btn-small" href="/field-manuals/pfm_cli.pdf" aria-label={tr('Download the PFM CLI Field Manual as a PDF')} download>{tr('Download PDF')}</a>
+                <a class="btn btn-small" href="/field-manuals/epub/pfm_cli.epub" aria-label={tr('Download the PFM CLI Field Manual as an EPUB')} download>{tr('Download EPUB')}</a>
               </div>
             </div>
           </div>

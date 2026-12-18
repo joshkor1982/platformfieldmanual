@@ -3,8 +3,11 @@
 PREFIX ?= $(HOME)/.local
 PYTHON ?= python3
 DATA := internal/library/data/library.json.gz
+LINT_VERSION := 2.16.0
+LINTER = $(if $(wildcard bin/golangci-lint),bin/golangci-lint,golangci-lint)
+FUZZTIME ?= 10s
 
-.PHONY: build install data test check release clean
+.PHONY: build install data test coverage install-lint lint fuzz check-local check release clean
 
 build: data
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/pfm .
@@ -15,15 +18,47 @@ data:
 
 test: data
 	go vet ./...
-	go test ./...
+	mkdir -p bin
+	go test -coverprofile=bin/coverage.out ./...
 
-# Everything the pipeline checks before it builds. It needs a C compiler, for
-# the race detector, and the network, for the list of known vulnerabilities.
-check: test
-	@test -z "$$(gofmt -l .)" || { echo "Run gofmt -w on:"; gofmt -l .; exit 1; }
+# Weight packages by their number of statements. Fail if no total was read.
+coverage: test
+	@go tool cover -func=bin/coverage.out | awk '/^total:/ {print; pass = $$NF + 0 >= 85} \
+		END {if (!pass) {print "Coverage must reach 85% of all statements."; exit 1}}'
+
+install-lint:
+	GOBIN="$(CURDIR)/bin" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$(LINT_VERSION)
+
+lint: data
+	@version=$$($(LINTER) version --short); \
+		if test "$${version#v}" != "$(LINT_VERSION)"; then \
+			echo "Run make install-lint for golangci-lint v$(LINT_VERSION)." >&2; exit 1; \
+		fi
+	$(LINTER) run ./...
+
+# Seeds always run in go test. Bound the time per target and keep concurrent
+# workers low because each search worker loads a full copy of the library.
+# Check the name first because go test -fuzz succeeds even if nothing matches.
+fuzz: data
+	@set -e; for target in .:FuzzParse ./internal/markdown:FuzzRender ./internal/markdown:FuzzInline \
+			./internal/library:FuzzSearch ./internal/library:FuzzWords; do \
+		pkg=$${target%:*}; name=$${target#*:}; \
+		echo "Fuzzing $$target"; \
+		go test "$$pkg" -list '^Fuzz' | grep -Fxq "$$name" || { echo "Missing $$target" >&2; exit 1; }; \
+		go test "$$pkg" -run '^$$' -fuzz "^$${name}$$" -fuzztime="$(FUZZTIME)" -parallel=2; \
+	done
+
+# With dependencies cached these checks also work offline. The race detector
+# needs a C compiler. Check gofmt itself as well as its list of changed files.
+check-local: coverage
+	@set -e; files=$$(gofmt -l .); \
+		if test -n "$$files"; then echo "Run gofmt -w on:"; echo "$$files"; exit 1; fi
 	go mod tidy -diff
 	go mod verify
 	go test -race -short ./...
+
+# CI and releases also run the pinned linter and live vulnerability scan.
+check: check-local lint
 	go tool govulncheck ./...
 
 install: build

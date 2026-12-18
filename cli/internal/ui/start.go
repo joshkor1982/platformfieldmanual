@@ -1,11 +1,14 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/library"
+	"github.com/joshkor1982/platformfieldmanual/cli/internal/locale"
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/markdown"
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/theme"
 )
@@ -13,46 +16,43 @@ import (
 // start is the first screen: what you can do here, and how it works. Each
 // choice shows the key that does the same thing from any other screen.
 type start struct {
+	lang          locale.Language
 	choices       []choice
 	edition       string
 	cursor        int
 	width, height int
 }
 
-type choice struct{ key, name, about, emoji string }
-
-// steps explain the program in the order a reader meets them.
-var steps = []struct{ name, key, does string }{
-	{"Find", "s", "then type what you need, such as: disk full"},
-	{"Read", "enter", "opens the manual at the right place"},
-	{"Copy", "c", "copies the command"},
-	{"Run", "r", "runs it on this computer, after you check it"},
+type choice struct {
+	key, name, about, emoji string
+	count                   int
 }
 
 func newStart(lib *library.Library) *start {
 	return &start{edition: lib.Edition, choices: []choice{
-		{"s", "Search", "Say what you need in plain words", "🔍"},
-		{"1", "Manuals", "Read any of the " + number(len(lib.Manuals)) + " manuals", "📖"},
-		{"2", "Commands", "Look through " + number(len(lib.Everyday())) + " everyday commands", "💻"},
-		{"3", "Shelves", "Browse the manuals by topic", "📚"},
-		{"4", "Problems", "Fix one of " + number(len(lib.Problems())) + " things that go wrong", "🔧"},
-		{"5", "Tools", "Install one of " + number(len(lib.Tools())) + " handy tools", "🧰"},
-		{"?", "Help", "See every key", "❓"},
+		{"s", "Search", "Try “disk full”", "🔍", -1},
+		{"1", "Manuals", "%s manuals", "📖", len(lib.Manuals)},
+		{"2", "Commands", "%s everyday", "💻", len(lib.Everyday())},
+		{"3", "Shelves", "Browse by topic", "📚", -1},
+		{"4", "Problems", "%s fixes", "🔧", len(lib.Problems())},
+		{"5", "Tools", "%s tools", "🧰", len(lib.Tools())},
+		{"?", "Help", "Keyboard guide", "❓", -1},
 	}}
 }
 
-func (s *start) crumb() string { return "Start" }
+func (s *start) setLanguage(lang locale.Language) { s.lang = lang }
+func (s *start) crumb() string                    { return s.lang.Text("Start") }
 func (s *start) title() (string, string, int) {
-	return "Platform Field Manual", "edition " + s.edition, -1
+	return "Platform Field Manual", "v" + s.edition, -1
 }
 func (s *start) query() string                  { return "" }
 func (s *start) setQuery(string)                {}
 func (s *start) resize(w, h int, _ theme.Theme) { s.width, s.height = w, h }
 func (s *start) slash() string                  { return searchPrompt } // there is no list to filter
 func (s *start) ownLogo() bool                  { return true }
-func (s *start) tip() string                    { return "up and down choose, enter opens, or press the key shown" }
+func (s *start) tip() string                    { return "Press a shortcut or choose with ↑↓" }
 func (s *start) hints() []hint {
-	return []hint{{"enter", "Open"}, {":", "Go To"}, {"t", "Theme"}, {"q", "Quit"}}
+	return []hint{{"↑↓", "Choose"}, {"enter", "Open"}, {"L", "Language"}, {":", "Go To"}, {"t", "Theme"}, {"q", "Quit"}}
 }
 
 func (s *start) key(a *App, key string) tea.Cmd {
@@ -72,67 +72,61 @@ func (s *start) key(a *App, key string) tea.Cmd {
 	return nil
 }
 
-// startWidth is the widest line, the last step.
-const startWidth = 63
-
-// view drops the blank lines, the logo, then the steps as the window shrinks.
-// The choices always show.
+// A single column keeps the choices in the same place in both themes.
+// On small screens, drop the extra space, the logo and finally the guide.
 func (s *start) view(t theme.Theme) []markdown.Line {
+	tr := s.lang.Text
+	w := min(s.width, 42)
+	left := strings.Repeat(" ", (s.width-w)/2)
 	var lines []markdown.Line
-	for _, l := range []look{{true, true, true}, {true, true, false}, {false, true, true}, {false, true, false}, {}} {
-		if l.logo && s.width < startWidth {
-			continue
-		}
-		if lines = s.draw(t, l); len(lines) <= s.height {
-			break
-		}
+	gap := func() { lines = append(lines, markdown.Line{Fill: t.Body}) }
+	center := func(spans ...markdown.Span) {
+		pad := strings.Repeat(" ", max(0, (s.width-width(spans))/2))
+		lines = append(lines, markdown.Line{Spans: append([]markdown.Span{span(pad, t.Body)}, spans...), Fill: t.Body})
 	}
-	for range min(2, (s.height-len(lines))/2) {
-		lines = append([]markdown.Line{{Fill: t.Body}}, lines...)
-	}
-	// Center the block.
-	w := min(startWidth, s.width)
-	for i, l := range lines {
-		spans := append([]markdown.Span{span(strings.Repeat(" ", (s.width-w)/2), t.Body)}, clip(l, w)...)
-		lines[i] = markdown.Line{Spans: spans, Fill: t.Body}
-	}
-	return lines
-}
-
-// look is what there is room for.
-type look struct{ logo, steps, gaps bool }
-
-func (s *start) draw(t theme.Theme, l look) []markdown.Line {
-	var lines []markdown.Line
-	add := func(spans ...markdown.Span) { lines = append(lines, markdown.Line{Spans: spans, Fill: t.Body}) }
-	gap := func() {
-		if l.gaps {
-			add()
-		}
-	}
-	if l.logo {
-		left := strings.Repeat(" ", (startWidth-theme.LogoWidth)/2)
+	extra := s.height - len(s.choices)
+	if extra >= 10 && w >= theme.LogoWidth {
 		for i, line := range theme.Logo {
-			add(span(left+line, t.Logo[i]))
+			center(span(line, t.Logo[i]))
 		}
-		add()
 		gap()
+		if extra >= 12 {
+			gap()
+		}
 	}
 	for i, c := range s.choices {
 		lead, mark, name, about, key, fill := " ", t.Body, t.Strong, t.Muted, t.Key, t.Body
 		if i == s.cursor {
 			lead, mark, name, about, key, fill = "▌", t.SelectedMark, t.Selected, t.SelectedMuted, t.CrumbActive, t.SelectedCode
 		}
-		lines = append(lines, markdown.Line{Spans: []markdown.Span{
-			span(lead, mark), span(c.emoji+"  ", name), span(" "+c.key+" ", key), span("  "+fit(c.name, 11), name), span(c.about, about),
-		}, Fill: fill})
-	}
-	if l.steps {
-		add()
-		gap()
-		for _, step := range steps {
-			add(span(" "+fit(step.name, 6), t.Strong), span(" "+step.key+" ", t.Key), span(" "+step.does, t.Muted))
+		description := tr(c.about)
+		if c.count >= 0 {
+			description = fmt.Sprintf(description, number(c.count))
 		}
+		row := markdown.Line{Spans: []markdown.Span{
+			span(lead, mark), span(" "+c.emoji+"  ", name), span(" "+c.key+" ", key), span("  "+fit(tr(c.name), 11), name), span(ansi.Truncate(description, w-22, "…"), about),
+		}, Fill: fill}
+		lines = append(lines, markdown.Line{Spans: append([]markdown.Span{span(left, t.Body)}, clip(row, w)...), Fill: t.Body})
 	}
-	return lines
+	if s.height-len(lines) >= 3 && w >= 42 {
+		gap()
+		if s.height-len(lines) > 2 {
+			gap()
+		}
+		var keys []markdown.Span
+		for i, h := range []hint{{"s", "Find"}, {"enter", "Read"}, {"c", "Copy"}, {"r", "Run"}} {
+			if i > 0 {
+				keys = append(keys, span("  ", t.Body))
+			}
+			keys = append(keys, span(" "+h.key+" ", t.Key), span(" "+tr(h.does), t.Strong))
+		}
+		center(keys...)
+		center(span(tr("A command runs only after you check it"), t.Muted))
+	}
+	pad := max(0, (s.height-len(lines))/2)
+	top := make([]markdown.Line, pad)
+	for i := range top {
+		top[i].Fill = t.Body
+	}
+	return append(top, lines...)
 }

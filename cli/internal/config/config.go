@@ -9,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/joshkor1982/platformfieldmanual/cli/internal/locale"
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/theme"
 )
 
 // Config is the saved settings.
 type Config struct {
-	Theme theme.Mode `json:"theme"`
+	Theme    theme.Mode      `json:"theme"`
+	Language locale.Language `json:"language,omitempty"`
 }
 
 func path() (string, error) {
@@ -32,7 +34,7 @@ func Load() (Config, error) {
 	if err != nil {
 		return c, err
 	}
-	raw, err := os.ReadFile(file)
+	raw, err := os.ReadFile(filepath.Clean(file))
 	if errors.Is(err, fs.ErrNotExist) {
 		return c, nil
 	}
@@ -43,6 +45,9 @@ func Load() (Config, error) {
 		return c, fmt.Errorf("%s: %w", file, err)
 	}
 	c.Theme, err = theme.ParseMode(string(c.Theme))
+	if err == nil && c.Language != "" {
+		c.Language, err = locale.Parse(string(c.Language))
+	}
 	return c, err
 }
 
@@ -53,7 +58,7 @@ func Save(c Config) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return err
 	}
 	raw, err := json.MarshalIndent(c, "", "  ")
@@ -66,8 +71,7 @@ func Save(c Config) error {
 	}
 	defer os.Remove(tmp.Name()) //nolint:errcheck // gone already after the rename
 	if _, err := tmp.Write(append(raw, '\n')); err != nil {
-		tmp.Close()
-		return err
+		return errors.Join(err, tmp.Close())
 	}
 	if err := tmp.Close(); err != nil {
 		return err

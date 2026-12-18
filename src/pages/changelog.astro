@@ -5,18 +5,21 @@ import '../styles/pro.css';
 import SiteNav from '../components/SiteNav.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import PageHead from '../components/PageHead.astro';
+import { pageLanguage } from '../lib/i18n.mjs';
 import { Content } from '../../CHANGELOG.md';
+const { lang, t: tr } = pageLanguage(Astro.url);
 ---
 <!doctype html>
-<html lang="en" class="pfm" data-theme="light">
+<html lang={lang} class="pfm" data-theme="light">
   <head>
-    <PageHead title="Changelog | Platform Field Manual" description="Every edition of the Platform Field Manual, newest first: new manuals, updates and fixes." />
+    <PageHead title={tr('Changelog') + ' | Platform Field Manual'} description={tr('Every edition of the Platform Field Manual, newest first: new manuals, updates and fixes.')} />
     <link rel="alternate" type="application/rss+xml" title="Platform Field Manual changelog" href="/changelog.xml" />
   </head>
   <body class="pfm">
     <SiteNav />
     <main id="main">
-      <div class="page changelog">
+      <div class="page changelog" lang="en">
+        {lang !== 'en' && <p lang={lang} class="band-sub">{tr('This content is in English.')}</p>}
         <Content />
         <p class="changelog-feed">Follow new editions with the <a href="/changelog.xml">RSS feed</a>, or watch releases on <a href="https://github.com/joshkor1982/platformfieldmanual/releases" rel="noopener">GitHub</a>.</p>
       </div>

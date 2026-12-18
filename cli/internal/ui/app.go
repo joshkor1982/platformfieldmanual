@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/library"
+	"github.com/joshkor1982/platformfieldmanual/cli/internal/locale"
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/markdown"
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/theme"
 )
@@ -25,6 +28,7 @@ type screen interface {
 	query() string
 	setQuery(q string)
 	slash() string // the prompt that "/" opens here: filterPrompt or searchPrompt
+	setLanguage(locale.Language)
 	resize(width, height int, t theme.Theme)
 	key(a *App, key string) tea.Cmd
 	view(t theme.Theme) []markdown.Line
@@ -32,7 +36,7 @@ type screen interface {
 
 // typist is a screen that takes typed text, so letters are not shortcuts.
 type typist interface {
-	typed(text string)
+	paste(a *App, text string) tea.Cmd
 	press(a *App, msg tea.KeyPressMsg) tea.Cmd
 }
 
@@ -40,10 +44,12 @@ type hint struct{ key, does string }
 
 // Options are the startup choices.
 type Options struct {
-	Mode     theme.Mode
-	SaveMode func(theme.Mode) error
-	Manual   *library.Manual // open this manual first
-	Search   string          // or start with this search
+	Mode         theme.Mode
+	SaveMode     func(theme.Mode) error
+	Language     locale.Language
+	SaveLanguage func(locale.Language) error
+	Manual       *library.Manual // open this manual first
+	Search       string          // or start with this search
 }
 
 // App is the Bubble Tea model.
@@ -58,6 +64,7 @@ type App struct {
 	stack         []screen
 	prompt        prompt
 	flash         flash
+	shell         *pane
 }
 
 type flash struct {
@@ -71,14 +78,18 @@ type flashDone int
 // New builds the app on its first screen.
 func New(lib *library.Library, opts Options) *App {
 	a := &App{lib: lib, opts: opts, mode: opts.Mode, dark: true}
-	a.restyle()
 	a.stack = []screen{newStart(lib)}
 	switch {
 	case opts.Manual != nil:
 		a.stack = append(a.stack, manualsTable(lib, nil), newReader(opts.Manual, ""))
 	case opts.Search != "":
-		a.stack = append(a.stack, searchTable(lib, opts.Search))
+		if query := promptText(opts.Search); printable(query) {
+			a.stack = append(a.stack, searchTable(lib, query))
+		} else {
+			a.flash = flash{text: opts.Language.Text("Use plain text without control characters."), bad: true}
+		}
 	}
+	a.restyle()
 	return a
 }
 
@@ -104,6 +115,7 @@ func (a *App) push(s screen) {
 
 func (a *App) back() {
 	if len(a.stack) > 1 {
+		a.stack[len(a.stack)-1] = nil // release the page and any entered values
 		a.stack = a.stack[:len(a.stack)-1]
 		a.relayout()
 	}
@@ -116,8 +128,13 @@ func (a *App) home(s ...screen) {
 }
 
 func (a *App) relayout() {
+	// Hidden screens supply the breadcrumbs and may hold a translated search.
+	for _, s := range a.stack {
+		s.setLanguage(a.opts.Language)
+	}
 	if a.width > 0 && len(a.stack) > 0 {
 		a.top().resize(max(a.width-2, 1), max(a.bodyHeight(), 1), a.theme)
+		a.resizePane()
 	}
 }
 
@@ -125,14 +142,25 @@ func (a *App) say(format string, args ...any) tea.Cmd  { return a.notify(false, 
 func (a *App) warn(format string, args ...any) tea.Cmd { return a.notify(true, format, args...) }
 
 func (a *App) notify(bad bool, format string, args ...any) tea.Cmd {
-	a.flash = flash{fmt.Sprintf(format, args...), bad, a.flash.id + 1}
+	text := fmt.Sprintf(a.opts.Language.Text(format), args...)
+	if !printable(text) {
+		text = fmt.Sprintf("%q", text)
+	}
+	a.flash = flash{text, bad, a.flash.id + 1}
 	id := a.flash.id
 	return tea.Tick(6*time.Second, func(time.Time) tea.Msg { return flashDone(id) })
+}
+
+// A terminal must never interpret pasted text as display instructions.
+func printable(s string) bool {
+	return utf8.ValidString(s) && strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }
 
 // Update handles one event.
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case shellOutput:
+		return a, a.receive(msg)
 	case tea.WindowSizeMsg:
 		a.width, a.height = msg.Width, msg.Height
 		a.relayout()
@@ -152,27 +180,56 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ran:
 		return a, a.afterRun(msg)
 	case tea.PasteMsg:
-		if r, ok := a.top().(typist); ok {
-			r.typed(strings.Join(strings.Fields(msg.Content), " "))
-			return a, nil
-		}
-		if a.prompt.active() {
-			return a, a.typed(a.prompt.text + strings.Join(strings.Fields(msg.Content), " "))
-		}
+		return a, a.paste(msg.Content)
 	case tea.KeyPressMsg:
-		a.flash.text = "" // it was about the key before
-		if msg.String() == "ctrl+c" {
-			return a, tea.Quit
-		}
-		if a.prompt.active() {
-			return a, a.promptKey(msg)
-		}
-		if r, ok := a.top().(typist); ok {
-			return a, r.press(a, msg)
-		}
-		return a, a.key(msg.String())
+		a.flash = flash{id: a.flash.id}
+		return a, a.handleKey(msg)
 	}
 	return a, nil
+}
+
+func (a *App) paste(text string) tea.Cmd {
+	if a.shell != nil && a.shell.focused {
+		if !printable(text) || len(text) > 4096 {
+			return a.warn("Paste one line without control characters.")
+		}
+		return a.paneInput(text)
+	}
+	if r, ok := a.top().(typist); ok {
+		return r.paste(a, text)
+	}
+	if a.prompt.active() {
+		if a.prompt.kind != goPrompt {
+			text = strings.Join(strings.Fields(text), " ")
+		} else if !printable(text) {
+			return a.warn("Paste one line without control characters.")
+		}
+		return a.typed(a.prompt.text + text)
+	}
+	return nil
+}
+
+func (a *App) handleKey(msg tea.KeyPressMsg) tea.Cmd {
+	key := msg.String()
+	if key == "f2" || key == "ctrl+g" {
+		if _, review := a.top().(*runner); !review {
+			return a.togglePane()
+		}
+		return nil
+	}
+	if a.shell != nil && a.shell.focused {
+		return a.paneKey(msg)
+	}
+	if key == "ctrl+c" {
+		return a.quit()
+	}
+	if a.prompt.active() {
+		return a.promptKey(msg)
+	}
+	if r, ok := a.top().(typist); ok {
+		return r.press(a, msg)
+	}
+	return a.key(key)
 }
 
 func (a *App) key(key string) tea.Cmd {
@@ -187,7 +244,7 @@ func (a *App) key(key string) tea.Cmd {
 		a.openPrompt(searchPrompt)
 		return nil
 	case "?":
-		if _, ok := a.top().(*reader); !ok || a.top().crumb() != helpTitle {
+		if r, ok := a.top().(*reader); !ok || r.manual != nil {
 			a.push(newHelp())
 		}
 		return nil
@@ -200,12 +257,22 @@ func (a *App) key(key string) tea.Cmd {
 		return nil
 	case "q":
 		if len(a.stack) == 1 {
-			return tea.Quit
+			return a.quit()
 		}
 		a.back()
 		return nil
 	case "t":
 		return a.setMode(a.mode.Next())
+	case "L":
+		return a.chooseLanguage()
+	}
+	return a.navigation(key)
+}
+
+func (a *App) navigation(key string) tea.Cmd {
+	switch key {
+	case "R":
+		return a.manualCommand("")
 	case "0":
 		a.home()
 		return nil
@@ -228,6 +295,17 @@ func (a *App) key(key string) tea.Cmd {
 	return a.top().key(a, key)
 }
 
+func (a *App) setLanguage(lang locale.Language) tea.Cmd {
+	a.opts.Language = lang
+	a.relayout()
+	if a.opts.SaveLanguage != nil {
+		if err := a.opts.SaveLanguage(lang); err != nil {
+			return a.warn("Language changed for this session. Could not save it: %v", err)
+		}
+	}
+	return a.say("Language set to %s.", lang.Name())
+}
+
 func (a *App) setMode(m theme.Mode) tea.Cmd {
 	a.mode = m
 	a.restyle()
@@ -244,12 +322,14 @@ func (a *App) afterCopy(c copied) tea.Cmd {
 	if c.err != nil {
 		return a.warn("Could not copy: %v", c.err)
 	}
+	tr := a.opts.Language.Text
 	var notes []string
 	if blanks := placeholders(c.text); len(blanks) > 0 {
-		notes = append(notes, "Fill in "+strings.Join(blanks, ", ")+".")
+		notes = append(notes, fmt.Sprintf(tr("Fill in %s."), strings.Join(blanks, ", ")))
 	}
 	if c.warn != "" {
-		return a.warn("%s", strings.Join(append([]string{"Copied. Caution: " + c.warn}, notes...), " "))
+		label, text := a.opts.Language.Caution(c.warn)
+		return a.warn("%s", strings.Join(append([]string{tr("Copied."), label + text}, notes...), " "))
 	}
-	return a.say("%s", strings.Join(append([]string{"Copied."}, notes...), " "))
+	return a.say("%s", strings.Join(append([]string{tr("Copied.")}, notes...), " "))
 }

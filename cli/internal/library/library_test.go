@@ -1,6 +1,7 @@
 package library
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -216,5 +217,28 @@ func TestRate(t *testing.T) {
 	}
 	if rate("get", "pod", 10) != 0 || rate("", "pod", 10) != 0 {
 		t.Error("a missing word must score zero")
+	}
+}
+
+// A strong match from a different category must not hide a matching fix.
+// Use a synthetic corpus so changes to the manuals cannot weaken this test.
+func TestSearchLimitAndCategory(t *testing.T) {
+	m := &Manual{Slug: "sample", Label: "Sample"}
+	for i := range mostResults + 10 {
+		m.Commands = append(m.Commands, &Command{Label: "Logs", Cmd: fmt.Sprintf("logs %d", i), Manual: m})
+	}
+	section := &Section{Title: "Missing output", Text: "Read the logs.", Problem: "Missing output", Manual: m}
+	l := &Library{all: m.Commands, sections: []*Section{section}}
+	if hits, _ := l.Search("logs"); len(hits) != mostResults {
+		t.Fatalf("interactive search returned %d results", len(hits))
+	}
+	shown, _, total := l.Lookup("logs", nil, 20)
+	all, _, n := l.Lookup("logs", nil, 0)
+	if len(shown) != 20 || total != n || len(all) != n || n < mostResults+10 || !slices.Equal(shown, all[:20]) {
+		t.Fatalf("limit changed the matches: %d of %d, all %d of %d", len(shown), total, len(all), n)
+	}
+	fixes, _, count := l.Lookup("logs", func(r Result) bool { return r.Section != nil && r.Section.Problem != "" }, 20)
+	if count != 1 || len(fixes) != 1 || fixes[0].Section != section || fixes[0].Snippet != "Read the logs." {
+		t.Errorf("expected a matching fix, got %+v", fixes)
 	}
 }

@@ -1,20 +1,20 @@
 package ui
 
 import (
-	"fmt"
+	"runtime"
 	"strings"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/markdown"
-	"github.com/joshkor1982/platformfieldmanual/cli/internal/theme"
 )
 
 const (
-	headerRows = 5
-	promptRows = 3
+	headerRows = 2
+	promptRows = 1
 	minWidth   = 40
 	minHeight  = 11
 
@@ -26,7 +26,7 @@ const (
 var sharedHints = []hint{{"s", "Search"}, {":", "Go To"}, {"?", "Help"}, {"esc", "Back"}}
 
 func (a *App) headerHeight() int {
-	if a.height < 22 || a.top().ownLogo() {
+	if a.height < 16 || a.prompt.active() || len(a.top().hints()) <= 4 || a.top().ownLogo() {
 		return 1
 	}
 	return headerRows
@@ -35,6 +35,9 @@ func (a *App) headerHeight() int {
 // bodyHeight is the rows inside the frame.
 func (a *App) bodyHeight() int {
 	h := a.height - a.headerHeight() - 3 // frame top, frame bottom, crumbs
+	if a.paneVisible() {
+		h -= a.paneHeight()
+	}
 	if a.prompt.active() {
 		h -= promptRows
 	}
@@ -51,16 +54,16 @@ func (a *App) View() tea.View {
 }
 
 func (a *App) render() string {
-	if a.width == 0 {
+	if a.width <= 0 || a.height <= 0 {
 		return ""
 	}
 	t := a.theme
-	if a.width < minWidth || a.height < minHeight {
+	if a.width < minWidth || a.height < minHeight || a.shell != nil && a.shell.focused && !a.paneVisible() {
 		lines := make([]string, a.height)
 		for i := range lines {
 			lines[i] = markdown.Line{Fill: t.Body}.Render(a.width)
 		}
-		lines[0] = markdown.Line{Spans: []markdown.Span{{Text: "Make this window bigger.", Style: t.Body}}, Fill: t.Body}.Render(a.width)
+		lines[0] = markdown.Line{Spans: []markdown.Span{{Text: a.opts.Language.Text("Make this window bigger."), Style: t.Body}}, Fill: t.Body}.Render(a.width)
 		return strings.Join(lines, "\n")
 	}
 	rows := a.header()
@@ -69,6 +72,9 @@ func (a *App) render() string {
 	}
 	rows = append(rows, a.frame(a.top().view(t))...)
 	rows = append(rows, a.footer())
+	if a.paneVisible() {
+		rows = append(rows, a.paneView()...)
+	}
 	out := make([]string, len(rows))
 	for i, r := range rows {
 		out[i] = r.Render(a.width)
@@ -78,148 +84,99 @@ func (a *App) render() string {
 
 func span(text string, s lipgloss.Style) markdown.Span { return markdown.Span{Text: text, Style: s} }
 
+// Keep the shortcuts close to the content. While typing, display only the
+// keys the prompt accepts. A short terminal gets the first row.
 func (a *App) header() []markdown.Line {
 	t := a.theme
 	hints := a.top().hints()
-	if a.headerHeight() == 1 {
-		line := markdown.Line{Spans: []markdown.Span{span(" ", t.Body)}, Fill: t.Body}
-		if !a.top().ownLogo() {
-			line.Spans = []markdown.Span{span(" "+wordmark+" ", t.Strong)}
+	if a.prompt.active() {
+		hints = []hint{{"enter", "Apply"}, {"esc", "Cancel"}, {"↑↓", "Select"}, {"ctrl+u", "Clear"}}
+		if a.prompt.kind == goPrompt {
+			hints = []hint{{"enter", "Go"}, {"esc", "Cancel"}, {"tab", "Complete"}, {"ctrl+u", "Clear"}}
 		}
-		for _, h := range hints {
-			next := keycap(h, t, 0)
-			if line.Width()+width(next) > a.width {
+	}
+	rows := make([]markdown.Line, a.headerHeight())
+	perRow := (len(hints) + len(rows) - 1) / len(rows)
+	for i := range rows {
+		line := markdown.Line{Spans: []markdown.Span{span(" ", t.Body)}, Fill: t.Body}
+		group := hints[i*perRow : min((i+1)*perRow, len(hints))]
+		needed := 1
+		for _, h := range group {
+			needed += ansi.StringWidth(h.key) + ansi.StringWidth(a.opts.Language.Text(h.does)) + 4
+		}
+		pad := " "
+		if needed > a.width {
+			pad = ""
+		}
+		for _, h := range group {
+			key := []markdown.Span{span(pad+h.key+pad, t.Key), span(" "+a.opts.Language.Text(h.does)+" ", t.Muted)}
+			if line.Width()+width(key) > a.width {
 				break
 			}
-			line.Spans = append(line.Spans, next...)
+			line.Spans = append(line.Spans, key...)
 		}
-		return []markdown.Line{line}
-	}
-	mode := string(a.mode)
-	if a.mode == theme.Auto {
-		mode = "auto, dark"
-		if !t.Dark {
-			mode = "auto, light"
+		if pad := a.width - line.Width() - len(wordmark) - 1; i == 0 && !a.top().ownLogo() && pad >= 2 {
+			line.Spans = append(line.Spans, span(strings.Repeat(" ", pad), t.Body), span(wordmark, t.Heading))
 		}
-	}
-	info := [][2]string{
-		{"Manuals", number(len(a.lib.Manuals))},
-		{"Commands", number(len(a.lib.Everyday())) + " everyday"},
-		{"Edition", a.lib.Edition},
-		{"Theme", mode},
-	}
-	// The keys matter most, then the logo, then the facts about this copy.
-	infoWidth, logoWidth := 28, len(wordmark)+3
-	if a.width < 120 {
-		infoWidth = 1
-	}
-	if a.width < 100 {
-		logoWidth = 0
-	}
-	rows := make([]markdown.Line, headerRows)
-	for y := range rows {
-		rows[y].Fill = t.Body
-		rows[y].Spans = []markdown.Span{span(" ", t.Body)}
-		if infoWidth == 1 {
-			continue
-		}
-		if y < len(info) {
-			rows[y].Spans = append(rows[y].Spans, span(fit(info[y][0]+":", 11), t.Accent), span(fit(info[y][1], infoWidth-12), t.Strong))
-		} else {
-			rows[y].Spans = append(rows[y].Spans, span(strings.Repeat(" ", infoWidth-1), t.Body))
-		}
-	}
-	// Keys fill columns top to bottom, as many columns as fit. The last row
-	// stays empty to set the header apart from the frame.
-	perColumn, at := headerRows-1, infoWidth
-	for from := 0; from < len(hints); from += perColumn {
-		group := hints[from:min(from+perColumn, len(hints))]
-		keys, names := 0, 0
-		for _, h := range group {
-			keys, names = max(keys, len(h.key)), max(names, len(h.does))
-		}
-		w := keys + names + 5
-		if at+w > a.width-logoWidth {
-			break
-		}
-		for y := range perColumn {
-			if y < len(group) {
-				cap := keycap(group[y], t, keys)
-				rows[y].Spans = append(rows[y].Spans, cap...)
-				rows[y].Spans = append(rows[y].Spans, span(strings.Repeat(" ", max(w-width(cap), 0)), t.Body))
-			} else {
-				rows[y].Spans = append(rows[y].Spans, span(strings.Repeat(" ", w), t.Body))
-			}
-		}
-		at += w
-	}
-	if logoWidth > 0 {
-		rows[0].Spans = append(rows[0].Spans, span(strings.Repeat(" ", a.width-at-logoWidth+1), t.Body), span(wordmark, t.Strong))
+		rows[i] = line
 	}
 	return rows
-}
-
-// keycap draws a key as a small cap with its action beside it.
-func keycap(h hint, t theme.Theme, pad int) []markdown.Span {
-	return []markdown.Span{span(" "+h.key+" ", t.Key), span(strings.Repeat(" ", max(pad-len(h.key), 0))+" "+h.does+" ", t.Muted)}
 }
 
 func width(spans []markdown.Span) int { return markdown.Line{Spans: spans}.Width() }
 
 func (a *App) promptBox() []markdown.Line {
-	t, w := a.theme, a.width
-	lead := map[string]string{goPrompt: " go to > ", filterPrompt: " filter / ", searchPrompt: " search > "}[a.prompt.kind]
+	t := a.theme
+	lead := map[string]string{goPrompt: "Go to", filterPrompt: "Filter", searchPrompt: "Search"}[a.prompt.kind]
+	spans := []markdown.Span{span(" ▌ ", t.Rule), span(a.opts.Language.Text(lead)+"  ", t.Heading)}
 	text := a.prompt.text
-	if room := w - ansi.StringWidth(lead) - 4; ansi.StringWidth(text) > room {
-		text = ansi.TruncateLeft(text, ansi.StringWidth(text)-room, "")
+	room := a.width - width(spans) - 3
+	if n := ansi.StringWidth(text); n > room {
+		text = ansi.TruncateLeft(text, n-room+1, "…")
 	}
-	spans := []markdown.Span{span("│", t.Rule), span(lead, t.Heading), span(text, t.Strong)}
-	ghost := a.ghost()
-	cursor := " "
+	spans = append(spans, span(text, t.Strong))
+	ghost, cursor := a.ghost(), " "
 	if ghost != "" {
-		cursor, ghost = ghost[:1], ghost[1:]
+		_, n := utf8.DecodeRuneInString(ghost)
+		cursor, ghost = ghost[:n], ghost[n:]
 	}
-	spans = append(spans, span(cursor, t.Match), span(ansi.Truncate(ghost, max(w-width(spans)-3, 0), ""), t.Suggest))
-	spans = append(spans, span(strings.Repeat(" ", max(w-width(spans)-1, 0)), t.Body), span("│", t.Rule))
-	edge := strings.Repeat("─", w-2)
-	return []markdown.Line{
-		{Spans: []markdown.Span{span("┌"+edge+"┐", t.Rule)}, Fill: t.Body},
-		{Spans: spans, Fill: t.Body},
-		{Spans: []markdown.Span{span("└"+edge+"┘", t.Rule)}, Fill: t.Body},
-	}
+	spans = append(spans, span(cursor, t.Match), span(ansi.Truncate(ghost, max(a.width-width(spans)-3, 0), "…"), t.Suggest))
+	return []markdown.Line{{Spans: spans, Fill: t.Body}}
 }
 
 // ghost is the faint text after the cursor: a completion, or what to type.
 func (a *App) ghost() string {
 	if a.prompt.text != "" {
 		if s := a.suggestion(); s != "" {
-			return s[len(a.prompt.text):] + "  (tab)"
+			return s[len(strings.ToLower(a.prompt.text)):] + "  (tab)"
 		}
 		return ""
 	}
 	switch a.prompt.kind {
 	case goPrompt:
-		return "a manual such as kubernetes, or commands, shelves, theme light, quit"
+		return a.opts.Language.Text("kubernetes, commands, theme light…")
 	case searchPrompt:
-		return "what do you need? such as restart a deployment"
+		return a.opts.Language.Text("Try “restart a deployment”")
 	default:
-		return "type to narrow this list"
+		return a.opts.Language.Text("Type to narrow the results")
 	}
 }
 
 func (a *App) frame(body []markdown.Line) []markdown.Line {
 	t, inner := a.theme, a.width-2
 	name, scope, count := a.top().title()
-	title := []markdown.Span{span(" "+name, t.Heading)}
-	if scope != "" {
-		room := max(inner-ansi.StringWidth(name)-24, 8)
-		title = append(title, span("(", t.Muted), span(ansi.Truncate(scope, room, "…"), t.Strong), span(")", t.Muted))
+	title := []markdown.Span{span(" "+ansi.Truncate(name, inner-2, "…"), t.Heading)}
+	detail := func(text string, style lipgloss.Style) {
+		if room := inner - width(title) - 4; text != "" && room >= 4 {
+			title = append(title, span(" · ", t.Muted), span(ansi.Truncate(text, room, "…"), style))
+		}
 	}
 	if count >= 0 {
-		title = append(title, span("["+number(count)+"]", t.Accent))
+		detail(number(count), t.Accent)
 	}
-	if q := a.top().query(); q != "" {
-		title = append(title, span(" </"+ansi.Truncate(q, 16, "…")+">", t.Caution))
+	detail(scope, t.Muted)
+	if !a.prompt.active() {
+		detail(a.top().query(), t.Strong)
 	}
 	title = append(title, span(" ", t.Body))
 	side := max(inner-width(title), 0)
@@ -266,22 +223,57 @@ func (a *App) footer() markdown.Line {
 		line.Spans = append(line.Spans, span(" "+ansi.Truncate(a.flash.text, a.width-2, "…"), style))
 		return line
 	}
-	for i, s := range a.stack {
+	// Keep the current screen in view when the path no longer fits.
+	first, used := len(a.stack), 0
+	for first > 0 {
+		used += ansi.StringWidth(a.stack[first-1].crumb()) + 3
+		if used > a.width && first < len(a.stack) {
+			break
+		}
+		first--
+	}
+	for i := first; i < len(a.stack); i++ {
+		s := a.stack[i]
 		style := t.Crumb
 		if i == len(a.stack)-1 {
 			style = t.CrumbActive
 		}
-		line.Spans = append(line.Spans, span(fmt.Sprintf(" %s ", strings.ToLower(s.crumb())), style), span(" ", t.Body))
+		line.Spans = append(line.Spans, span(" "+strings.ToLower(s.crumb())+" ", style), span(" ", t.Body))
 	}
-	tip := a.top().tip()
-	switch a.prompt.kind {
-	case goPrompt:
-		tip = ""
-	case filterPrompt, searchPrompt:
-		tip = "up and down to choose, enter when done typing"
-	}
-	if room := a.width - line.Width() - len(tip) - 1; tip != "" && room > 0 {
+	tip := a.footerTip(a.width - line.Width() - 1)
+	if room := a.width - line.Width() - ansi.StringWidth(tip) - 1; tip != "" && room > 0 {
 		line.Spans = append(line.Spans, span(strings.Repeat(" ", room)+tip+" ", t.Muted))
 	}
 	return line
+}
+
+func (a *App) footerTip(room int) string {
+	tr := a.opts.Language.Text
+	switch a.prompt.kind {
+	case goPrompt:
+		return ""
+	case filterPrompt, searchPrompt:
+		return tr("Results update as you type")
+	}
+	tip := tr(a.top().tip())
+	if _, review := a.top().(*runner); review {
+		return tip
+	}
+	if a.shell != nil {
+		if a.shell.focused {
+			return tr("Runs with your permissions.")
+		}
+		return tip
+	}
+	shortcuts := "R " + tr("Manual command")
+	if runtime.GOOS != "windows" {
+		shortcuts = "F2 " + tr("Shell") + "   " + shortcuts
+	}
+	if ansi.StringWidth(tip+shortcuts)+3 <= room {
+		return strings.TrimSpace(tip + "   " + shortcuts)
+	}
+	if runtime.GOOS != "windows" && ansi.StringWidth(shortcuts) > room {
+		return "F2 " + tr("Shell")
+	}
+	return shortcuts
 }
