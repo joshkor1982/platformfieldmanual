@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -13,7 +14,7 @@ const closest = "closest"
 
 func manualsTable(lib *library.Library, shelf *library.Shelf) *table {
 	t := &table{
-		name: "Manuals", scope: "all",
+		name:    "Manuals",
 		columns: []column{{name: "MANUAL", width: 26}, {name: "ABOUT", weight: 1}, {name: "COMMANDS", width: 8, muted: true, wide: true}, {name: "SHELF", width: 28, muted: true, wide: true}},
 		extra:   []hint{{"x", "Commands"}},
 	}
@@ -49,7 +50,7 @@ func manualsTable(lib *library.Library, shelf *library.Shelf) *table {
 
 func shelvesTable(lib *library.Library) *table {
 	t := &table{
-		name: "Shelves", scope: "all",
+		name:    "Shelves",
 		columns: []column{{name: "SHELF", width: 32}, {name: "ABOUT", weight: 1}, {name: "MANUALS", width: 8, muted: true}},
 	}
 	t.rows = func(q string) []row {
@@ -81,11 +82,15 @@ func shelvesTable(lib *library.Library) *table {
 // key switches between the everyday set and every command in the manuals.
 func commandsTable(lib *library.Library, m *library.Manual, all bool) *table {
 	t := &table{name: "Commands"}
-	t.columns = []column{{name: "TASK", weight: 4}, {name: "COMMAND", weight: 6}}
+	t.columns = []column{
+		{name: "TASK", weight: 4},
+		{name: "COMMAND", weight: 6},
+		{name: "TOPIC", width: 10, weight: 2, muted: true, wide: true},
+	}
 	if m == nil {
 		t.columns = append(t.columns, column{name: "MANUAL", width: 20, muted: true, wide: true})
 	} else {
-		t.name = m.Label + " Commands"
+		t.subject = m.Label
 	}
 	everyday, every := lib.Everyday(), lib.All()
 	if m != nil {
@@ -134,8 +139,11 @@ func commandsTable(lib *library.Library, m *library.Manual, all bool) *table {
 }
 
 func commandRow(c *library.Command) row {
+	// Only the curated commands have a topic. For examples from the
+	// manual, show the section instead. The filter already searches both.
+	topic := cmp.Or(c.Topic, c.Section)
 	return row{
-		cells: []string{c.Label, library.FirstLine(c.Cmd), c.Manual.Label},
+		cells: []string{c.Label, library.FirstLine(c.Cmd), topic, c.Manual.Label},
 		open: func(a *App) tea.Cmd {
 			r := newReader(c.Manual, c.Section)
 			if r.wantCmd = c.From; r.wantCmd == "" {
@@ -155,7 +163,7 @@ func problemsTable(lib *library.Library) *table {
 		columns: []column{{name: "PROBLEM", weight: 5}, {name: "DETAILS", weight: 6, wide: true}, {name: "MANUAL", width: 20, muted: true}},
 	}
 	t.rows = func(q string) []row {
-		t.scope = "all"
+		t.scope = ""
 		found := library.FilterProblems(lib.Problems(), q)
 		if len(found) == 0 {
 			t.scope = closest
@@ -178,7 +186,7 @@ func problemsTable(lib *library.Library) *table {
 // for this computer is the one that c copies and r runs.
 func toolsTable(lib *library.Library) *table {
 	t := &table{
-		name: "Tools", scope: "all",
+		name:    "Tools",
 		advice:  "r installs the selected tool, after you check the command",
 		columns: []column{{name: "TOOL", width: 26}, {name: "WHAT IT DOES", weight: 1}, {name: "AREA", width: 26, muted: true, wide: true}},
 		extra:   []hint{{"c", "Copy"}, {"r", "Run"}},
@@ -204,7 +212,7 @@ func toolRow(m *library.Manual) row {
 
 func sectionsTable(m *library.Manual) *table {
 	t := &table{
-		name: m.Label + " Contents", scope: "all",
+		subject: m.Label, name: "Contents",
 		columns: []column{{name: "SECTION", weight: 1}},
 	}
 	t.rows = func(q string) []row {
@@ -236,7 +244,7 @@ func sectionsTable(m *library.Manual) *table {
 func searchTable(lib *library.Library, q string) *table {
 	t := &table{
 		name: searchName, live: true,
-		columns: []column{{name: "FOUND", weight: 4}, {name: "KIND", width: 7, muted: true, wide: true}, {name: "MANUAL", width: 20, muted: true}, {name: "TEXT", weight: 6, wide: true}},
+		columns: []column{{name: "FOUND", weight: 4}, {name: "KIND", width: 8, muted: true, wide: true}, {name: "MANUAL", width: 20, muted: true}, {name: "TEXT", weight: 6, wide: true}},
 		extra:   []hint{{"c", "Copy"}, {"r", "Run"}},
 	}
 	t.rows = func(q string) []row {
@@ -273,7 +281,7 @@ func searchTable(lib *library.Library, q string) *table {
 // linksTable lists where a manual points: other manuals, and its own sections.
 func linksTable(lib *library.Library, m *library.Manual) *table {
 	t := &table{
-		name: m.Label + " Links", scope: "to other manuals",
+		subject: m.Label, name: "Links", scope: "to other manuals",
 		columns: []column{{name: "LEADS TO", width: 28}, {name: "ABOUT", weight: 1}},
 	}
 	links := lib.Links(m)

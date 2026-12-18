@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package ui
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/joshkor1982/platformfieldmanual/cli/internal/markdown"
+	"github.com/joshkor1982/platformfieldmanual/cli/internal/theme"
+)
+
+// review is used both to draw the screen and to decide whether Enter can
+// proceed. Only decoration may disappear when the window shrinks.
+func (r *runner) review(t theme.Theme) ([]markdown.Line, string) {
+	tr := r.lang.Text
+	text, cursor := r.filled(), -1
+	if r.atLine() || r.atYes() {
+		text = string(r.line)
+		if r.dir == "" || !printable(r.dir) {
+			return nil, tr("Cannot display the working directory. Press esc to leave.")
+		}
+	}
+	if !printable(strings.ReplaceAll(text, "\n", "")) {
+		return nil, tr("Cannot display this command safely. Press esc to leave.")
+	}
+	if r.atLine() {
+		cursor = r.cursor
+	}
+	w := max(1, r.width-4)
+	lines := commandLines(t, text, cursor, w)
+	lines = r.details(t, text, w, lines)
+	if len(lines) > r.height {
+		return lines, tr("Enlarge the window to review the full command, or press esc to cancel.")
+	}
+	return lines, ""
+}
+
+func (r *runner) view(t theme.Theme) []markdown.Line {
+	lines, problem := r.review(t)
+	gap := markdown.Line{Fill: t.Body}
+	if problem != "" {
+		note := markdown.Wrap([]markdown.Span{span(problem, t.Caution)}, max(1, r.width-4), t.Body)
+		lines = append(note, lines[:min(len(lines), max(0, r.height-len(note)))]...)
+	} else {
+		// Keep the command close to its question, even in a tall window.
+		if len(lines)+1 <= r.height {
+			lines = append(lines[:len(lines)-1], gap, lines[len(lines)-1])
+		}
+		if r.label != "" && len(lines)+2 <= r.height {
+			label := markdown.Line{Spans: []markdown.Span{span(ansi.Truncate(r.label, max(1, r.width-4), "…"), t.Heading)}, Fill: t.Body}
+			lines = append([]markdown.Line{label, gap}, lines...)
+		}
+		if len(lines) < r.height {
+			lines = append([]markdown.Line{gap}, lines...)
+		}
+	}
+	for i := range lines {
+		lines[i].Spans = append([]markdown.Span{span("  ", t.Body)}, lines[i].Spans...)
+	}
+	return lines
+}
+
+// Hard wrapping keeps indentation, consecutive spaces and quoted values
+// intact. A new shell line gets its own marker, a soft wrap does not.
+func commandLines(t theme.Theme, text string, cursor, width int) []markdown.Line {
+	var lines []markdown.Line
+	for i, line := range strings.Split(text, "\n") {
+		marker := "$ "
+		if i > 0 {
+			marker = "› "
+		}
+		for _, part := range wrappedCode(t, line, cursor, max(1, width-2)) {
+			part.Spans = append([]markdown.Span{span(marker, t.CodePrompt)}, part.Spans...)
+			lines = append(lines, part)
+			marker = "  "
+		}
+		cursor -= utf8.RuneCountInString(line) + 1
+	}
+	return lines
+}
+
+func wrappedCode(t theme.Theme, line string, cursor, width int) []markdown.Line {
+	var lines []markdown.Line
+	if cursor == utf8.RuneCountInString(line) {
+		line += " "
+	}
+	for _, part := range strings.Split(ansi.Hardwrap(line, width, true), "\n") {
+		var spans []markdown.Span
+		runes := []rune(part)
+		if cursor >= 0 && cursor < len(runes) {
+			spans = append(spans, span(string(runes[:cursor]), t.Code), span(string(runes[cursor]), t.Match), span(string(runes[cursor+1:]), t.Code))
+		} else {
+			spans = append(spans, span(part, t.Code))
+		}
+		lines = append(lines, markdown.Line{Spans: spans, Fill: t.Code})
+		cursor -= len(runes)
+
+	}
+	return lines
+}
+
+func (r *runner) details(t theme.Theme, text string, w int, lines []markdown.Line) []markdown.Line {
+	tr := r.lang.Text
+	add := func(spans ...markdown.Span) {
+		lines = append(lines, markdown.Wrap(spans, w, t.Body)...)
+	}
+	if r.atLine() || r.atYes() {
+		for _, part := range strings.Split(ansi.Hardwrap(tr("Directory  ")+r.dir, w, true), "\n") {
+			lines = append(lines, markdown.Line{Spans: []markdown.Span{span(part, t.Muted)}, Fill: t.Body})
+		}
+	}
+	switch {
+	case r.manual:
+		add(span(tr("Runs with your permissions."), t.Caution))
+	case r.warn != "":
+		label, warning := r.lang.Caution(r.warn)
+		add(span(label, t.Caution), span(warning, t.Body))
+	case (r.atLine() || r.atYes()) && r.needsYes():
+		add(span(tr("Edited command"), t.Caution), span(tr("  Check the changes before running."), t.Body))
+	}
+	if lost := shellOnly(text); lost != "" {
+		add(span(fmt.Sprintf(tr("%s affects only this shell. Copy it to keep the change."), lost), t.Muted))
+	}
+	switch {
+	case r.atYes():
+		add(span(tr("Type yes to run  "), t.Heading), span(r.yes, t.Strong), span("\u00a0", t.Match))
+	case r.atLine():
+		add(span(tr("Check the command and directory before running."), t.Strong))
+	default:
+		add(span(strings.Trim(r.blanks[r.at], "<>")+"  ", t.Heading), span(r.values[r.at], t.Strong), span("\u00a0", t.Match))
+	}
+	return lines
+}

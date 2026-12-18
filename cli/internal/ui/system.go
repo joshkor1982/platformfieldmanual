@@ -80,7 +80,7 @@ func copyText(text, warn string) tea.Cmd {
 		return tea.Batch(tea.SetClipboard(text), func() tea.Msg { return copied{text: text, warn: warn} })
 	}
 	return func() tea.Msg {
-		cmd := exec.Command(tool[0], tool[1:]...)
+		cmd := exec.Command(tool[0], tool[1:]...) //nolint:gosec // Only a fixed platform clipboard tool and fixed arguments.
 		cmd.Stdin = strings.NewReader(text)
 		return copied{text, warn, cmd.Run()}
 	}

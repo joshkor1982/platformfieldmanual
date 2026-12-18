@@ -1,0 +1,12 @@
+---
+import MarkdownContent from '@astrojs/starlight/components/MarkdownContent.astro';
+import { pageLanguage } from '../lib/i18n.mjs';
+
+// A fallback uses the same rendered Markdown as English. Prefix only links
+// to site pages, leaving anchor targets, downloads and code examples intact.
+const { link } = pageLanguage(Astro.url);
+const body = await Astro.slots.render('default');
+const localized = body.replace(/<a href="(\/(?:docs|cli|resources|category|manuals|library|about|changelog)\/)/g,
+  (_, path) => '<a href="' + link(path));
+---
+<MarkdownContent><Fragment set:html={localized} /></MarkdownContent>

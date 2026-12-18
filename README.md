@@ -8,101 +8,185 @@
 &nbsp;
 <a href="https://platformfieldmanual.com/cli/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-cli-dark.svg"/><img src=".github/readme/button-cli-light.svg" alt="Download the CLI"/></picture></a>
 
-<a href="https://platformfieldmanual.com/cli/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/pfm-dark.gif"/><img src=".github/readme/pfm-light.gif" width="820" alt="pfm, the library in a terminal: a stuck Kubernetes rollout is looked up, diagnosed and rolled back"/></picture></a>
+<a href="https://platformfieldmanual.com/cli/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/pfm-dark.gif"/><img src=".github/readme/pfm-light.gif" width="820" alt="pfm finds the cause of a stuck Kubernetes rollout and shows how to roll it back."/></picture></a>
+
+<p>
+  <a href="https://platformfieldmanual.com/manuals/">All Manuals</a> ·
+  <a href="https://platformfieldmanual.com/resources/">Cool Resources</a> ·
+  <a href="https://platformfieldmanual.com/about/">About</a> ·
+  <a href="https://platformfieldmanual.com/changelog/">Changelog</a>
+</p>
 
 </div>
 
-One short, checked field manual per tool, for platform engineers who work where the
-network is slow, closed or gone. Read them at
-[platformfieldmanual.com](https://platformfieldmanual.com), carry them as PDFs and EPUBs,
-or take the whole library offline as one terminal program, `pfm`. New here? Start with the
-[Platform Engineering manual](https://platformfieldmanual.com/docs/platform_engineering/).
+[Platform Field Manual](https://platformfieldmanual.com/) is a free library for platform
+engineers working with a slow connection, a closed network or no network at all.
+Each manual explains when to use a tool, how to get started and what to check when
+it breaks. The opening section names the version and the date it was checked.
 
-This repository holds the manuals, the site and [the source of `pfm`](cli/). To report a
-vulnerability, see [the security policy](SECURITY.md).
+## Find a manual
 
-## How It Builds
+- **New to platform engineering?** Start with [Platform Engineering](https://platformfieldmanual.com/docs/platform_engineering/)
+  or browse the [Start Here shelf](https://platformfieldmanual.com/category/start/).
+- **Looking for a tool?** Browse the [Library](https://platformfieldmanual.com/library/)
+  by category or jump to a letter in [All Manuals](https://platformfieldmanual.com/manuals/).
+  Each manual is available online, as a PDF and as an EPUB.
+- **Need the exact command?** [The Command Bible](https://platformfieldmanual.com/docs/command_bible/)
+  groups everyday commands by tool and topic. The five online volumes fit in one
+  [PDF](https://platformfieldmanual.com/field-manuals/command_bible.pdf) or
+  [EPUB](https://platformfieldmanual.com/field-manuals/epub/command_bible.epub).
+- **Taking the library offline?** [The Complete Field Manual](https://platformfieldmanual.com/docs/complete/)
+  puts every manual in reading order with a single index. Download the
+  [PDF](https://platformfieldmanual.com/field-manuals/complete-field-manual.pdf) or
+  [EPUB](https://platformfieldmanual.com/field-manuals/epub/complete.epub).
+- **Looking for tools or training?** [Cool Resources](https://platformfieldmanual.com/resources/)
+  lists terminal tools, dashboards, hands-on labs and communities.
 
-- The site is [Astro](https://astro.build). `src/lib/categories.mjs` is the single
-  source of truth: every category, every manual slug, checked at build time.
-- Every push builds every book in CI before the site deploys: one PDF per manual plus
-  the complete edition through pandoc and headless Chrome, and the same set of EPUBs
-  through pandoc EPUB3, each with its brand cover. No binary ships from a laptop.
-- Covers come from one pipeline (`scripts/dark_cover.py`), so the site, the PDFs and
-  the EPUBs carry identical art.
+## The library in your terminal
 
-## Editions and Releases
-
-The library is versioned as a whole, with semantic versioning. The version in
-`package.json` is the edition. The site footer, every PDF and every EPUB carry
-it, so a reader can tell whether a downloaded copy is current.
-
-- **Major** (2.0.0): a manual renamed, merged or removed, or its address changed.
-- **Minor** (1.1.0): new manuals or new sections.
-- **Patch** (1.0.1): corrections, version updates inside a manual, figure fixes.
-
-To release an edition:
-
-1. Set the new version in `package.json`.
-2. Add a `## [x.y.z] - YYYY-MM-DD` entry at the top of `CHANGELOG.md`. The site's
-   Changelog page and its RSS feed (`/changelog.xml`) read this file.
-3. Commit and push to `main`. The deploy fails if the version has no changelog entry.
-4. Tag the commit and push the tag. The release workflow builds every PDF and EPUB
-   and publishes a GitHub Release with that edition's notes and the books attached.
-
-Check an edition before you tag it:
+`pfm` packs the manuals and commands into one offline program.
+[Download it for macOS, Linux or Windows](https://platformfieldmanual.com/cli/#download)
+or get the [release files and checksums](https://github.com/joshkor1982/platformfieldmanual/releases/latest).
+After installation, try a search or open a manual directly.
 
 ```sh
-python3 scripts/check_release.py
+pfm search restart a deployment
+pfm kubernetes
 ```
 
-Tag the edition and push the tag:
+Inside `pfm`, press `s` and type a question in plain words. Press `Enter` to finish
+typing, then `Enter` again to open the result in its manual. Press `c` to copy a
+command or `r` to fill in its blanks and review it before running. Press `4` for
+troubleshooting or `5` for tools and installation steps. Installing tools needs
+a connection.
+
+### Work beside the manual
+
+The split shell, custom command editor and language picker are in the
+[development build](cli/README.md#build-it-yourself). To try them from this checkout,
+use Go 1.26 or later, Python 3 and Make.
 
 ```sh
-git tag -s v1.1.0 -m "Edition 1.1.0" && git push origin v1.1.0
+make -C cli build
+./cli/bin/pfm git
 ```
 
-The pictures above are drawn by scripts. After you change the site's look or `pfm`'s
-screens, draw them again with `npm run render:readme` and
-`python3 scripts/build_cli_video.py`.
+- **Keep a shell open.** On macOS and Linux, press `F2` or `Ctrl+G` to open a shell
+  below the manual. Try `git status`. Pressing `Enter` runs commands immediately with your
+  permissions. Use the same shortcut to read or search while a command runs.
+  The shell keeps its directory, variables and output. Type `exit` to close it.
+- **Review one command.** On any platform, press uppercase `R` or enter
+  `:run echo hello`. Check the command and directory, press `Enter`, then type
+  `yes` and press `Enter` to run. Press `Esc` to cancel.
 
-## License
+The [PFM CLI Field Manual](https://platformfieldmanual.com/docs/pfm_cli/) covers
+installation, keyboard shortcuts, scripts and coding agents. The [CLI README](cli/README.md)
+documents this checkout.
 
-The code is under the [Apache License 2.0](LICENSE). The manuals are under [Creative Commons
-Attribution 4.0](LICENSE-MANUALS): share and adapt them for any purpose, with credit.
-Quoted passages, project names and logos belong to their owners. [NOTICE](NOTICE) has the
-details.
+## Choose a language
 
-## Run It Locally
+The site and CLI in this checkout offer **65 languages**. Use the language menu
+on the site or press `L` in `pfm`. Type `/` to filter by name or code, then press
+`Enter` to save. To try Japanese for one session, run `./cli/bin/pfm --lang ja`.
+Run `./cli/bin/pfm languages` to list the codes.
 
-Install the dependencies:
+[English](src/content/docs/docs/pfm_cli.md), [German](src/content/docs/de/docs/pfm_cli.md),
+[Spanish](src/content/docs/es/docs/pfm_cli.md), [French](src/content/docs/fr/docs/pfm_cli.md),
+[Hindi](src/content/docs/hi/docs/pfm_cli.md), [Japanese](src/content/docs/ja/docs/pfm_cli.md)
+and [Portuguese](src/content/docs/pt/docs/pfm_cli.md) have full interfaces, CLI guides
+and separate site search indexes. The other 58 languages cover navigation, common
+actions, quick help and sample searches. Most manuals, downloads and some warnings
+remain in English. Shell commands and JSON retain their original text.
+
+## Run it locally
+
+Use Node.js 22.23.4 or later and npm. From the repository root, install the
+locked dependencies and start the site with live reload.
 
 ```sh
-npm install
-```
-
-Serve the site with live reload:
-
-```sh
+npm ci
 npm run dev
 ```
 
-Build one manual's PDF (needs pandoc, Chrome and pypdf):
+Build the site and check language switches, internal links and search indexes.
 
 ```sh
-python3 scripts/build_pdfs.py kubernetes
+npm run build
+npm run check:locales
+python3 scripts/check_links.py
 ```
 
-## Layout
+Run the CLI tests, coverage check and race detector with a C compiler installed.
+The [CLI build guide](cli/README.md#build-it-yourself) also covers linting,
+fuzzing and the live vulnerability scan.
 
+```sh
+make -C cli check-local
 ```
-src/pages/              front page, library, CLI page, category shelves
-src/content/docs/       the manuals, about
-src/editions/           the complete edition, source of its PDF and EPUB
-src/lib/categories.mjs  categories and slugs, the single source of truth
-src/styles/             design tokens and page styles
-scripts/                book pipeline: covers, PDFs, EPUBs, the pfm demo, this README's pictures
-cli/                    pfm, the library as a terminal program
-public/field-manuals/   cover art; PDFs and EPUBs are CI-built, not tracked
-.github/workflows/      build the books, build the site, deploy Pages
+
+<details>
+<summary>How the site, books and CLI fit together</summary>
+
+The Astro site, books and offline CLI share the Markdown in
+[`src/content/docs/`](src/content/docs/). [The category list](src/lib/categories.mjs)
+sets the shelf order and manual addresses. The CLI shows the Command Bible in its
+Commands view. The Tools list comes from [Cool Resources](src/data/resources.json).
+
+On pushes to `main`, CI builds the PDFs and EPUBs with Pandoc, checks the site
+and publishes it to GitHub Pages. The covers come from
+[`scripts/dark_cover.py`](scripts/dark_cover.py). To build one PDF locally,
+install Pandoc, Chrome and pypdf, then run `python3 scripts/build_pdfs.py kubernetes`.
+
+To refresh the header and buttons, run `npm run render:readme`. The
+[demo recorder](scripts/build_cli_video.py) produces the website videos and
+the light and dark GIFs above.
+
+</details>
+
+<details>
+<summary>How to extend a translation</summary>
+
+Start with a shared catalog such as [Italian](cli/internal/locale/data/core/it.json).
+The site keeps the selected language on shared English articles, for example
+`/docs/helm/?lang=it`. English keeps its original URLs.
+
+For a full interface, move the catalog to `cli/internal/locale/data/`, translate
+the detailed messages and cautions, and add `cli/internal/ui/help.<code>.md`.
+Add the matching site catalog in `src/i18n/`, an English fallback notice under
+`src/content/i18n/` and the CLI guide under `src/content/docs/<code>/docs/`.
+Keep commands, download paths and manual slugs unchanged.
+
+</details>
+
+<details>
+<summary>How to release an edition</summary>
+
+The version in [`package.json`](package.json) applies to the whole library.
+Use a major version for changed addresses or removed or merged manuals, a minor
+version for new manuals or sections, and a patch for corrections and figure fixes.
+
+1. Update the version and add a `## [x.y.z] - YYYY-MM-DD` entry to
+   [`CHANGELOG.md`](CHANGELOG.md). The site and [RSS feed](https://platformfieldmanual.com/changelog.xml)
+   read the same file.
+2. Run `python3 scripts/check_release.py`. Once the reviewed changes are on
+   `main`, verify the site deployment and CLI checks for that commit.
+3. Create and push a signed tag matching the edition. The release workflow
+   publishes the release notes, books, tested CLI downloads and checksums.
+
+```sh
+version=$(node -p "require('./package.json').version")
+python3 scripts/check_release.py --tag "v$version"
+git tag -s "v$version" -m "Edition $version" && git push origin "v$version"
 ```
+
+</details>
+
+## Sources, security and licenses
+
+See the [sources policy](https://platformfieldmanual.com/about/#sources-policy)
+for how the manuals are checked. [Report an error](https://github.com/joshkor1982/platformfieldmanual/issues/new)
+or follow the [security policy](SECURITY.md) to report a vulnerability privately.
+
+The code uses the [Apache License 2.0](LICENSE). The manuals use
+[Creative Commons Attribution 4.0](LICENSE-MANUALS). You can share, translate and
+adapt them with credit. [NOTICE](NOTICE) covers third-party material.

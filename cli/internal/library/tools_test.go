@@ -1,6 +1,7 @@
 package library
 
 import (
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -57,9 +58,35 @@ func TestInstallSuitsTheMachine(t *testing.T) {
 					t.Errorf("%s on %s: %q", tool.Label, os, i.Cmd)
 				}
 			}
-			if strings.Contains(i.Cmd, "| sh") && i.Warn == "" || strings.Contains(i.Cmd, "| bash") && i.Warn == "" {
-				t.Errorf("%s: no caution on %q", tool.Label, i.Cmd)
+		}
+	}
+}
+
+// Downloaded scripts can come from the tool list, search or a manual.
+// Check the packed commands independently of the Python recipe matcher.
+func TestScriptInstallersCarryCautions(t *testing.T) {
+	lib := load(t)
+	for _, m := range slices.Concat(lib.Tools(), lib.Manuals) {
+		for _, c := range slices.Concat(m.Commands, m.More) {
+			if c.Warn == "" && pipesToShell(c.Cmd) {
+				t.Errorf("%s: missing caution on %q", m.Slug, c.Cmd)
 			}
 		}
 	}
+}
+
+func pipesToShell(cmd string) bool {
+	for _, part := range strings.Split(strings.ToLower(cmd), "|")[1:] {
+		for _, word := range strings.Fields(part) {
+			if word == "sudo" || word == "env" || strings.HasPrefix(word, "-") || strings.Contains(word, "=") {
+				continue
+			}
+			switch path.Base(word) {
+			case "sh", "bash", "zsh", "iex", "invoke-expression":
+				return true
+			}
+			break
+		}
+	}
+	return false
 }

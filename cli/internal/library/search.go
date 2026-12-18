@@ -122,18 +122,29 @@ type Result struct {
 // filler words, word endings, common synonyms and typing slips. fixed lists the
 // words it corrected.
 func (l *Library) Search(q string) (hits []Result, fixed []string) {
-	hits, fixed = l.searchable().search(q, nil)
-	words := Useful(Words(q))
+	hits, fixed, _ = l.Lookup(q, nil, mostResults)
+	return hits, fixed
+}
+
+// Lookup ranks matches within the requested set before applying the result
+// limit. A zero limit returns the full set. Only displayed hits need snippets.
+func (l *Library) Lookup(q string, keep func(Result) bool, limit int) (hits []Result, fixed []string, total int) {
+	hits, fixed = l.searchable().search(q, keep)
+	total = len(hits)
+	if limit > 0 && len(hits) > limit {
+		hits = hits[:limit]
+	}
+	words := append(Useful(Words(q)), fixed...)
 	for i := range hits {
 		if c := hits[i].Command; c != nil {
 			hits[i].Snippet = FirstLine(c.Cmd)
 		} else if t := hits[i].Tool; t != nil {
 			hits[i].Snippet = t.About
 		} else {
-			hits[i].Snippet = hits[i].Section.snippet(append(words, fixed...))
+			hits[i].Snippet = hits[i].Section.snippet(words)
 		}
 	}
-	return hits, fixed
+	return hits, fixed, total
 }
 
 // Useful drops the filler words of a query.
@@ -146,6 +157,7 @@ func (l *Library) SearchCommands(q string, m *Manual) []*Command {
 	hits, _ := l.searchable().search(q, func(r Result) bool {
 		return r.Command != nil && (m == nil || r.Command.Manual == m)
 	})
+	hits = hits[:min(len(hits), mostResults)]
 	out := make([]*Command, len(hits))
 	for i, h := range hits {
 		out[i] = h.Command
@@ -156,6 +168,7 @@ func (l *Library) SearchCommands(q string, m *Manual) []*Command {
 // SearchProblems is Search over the troubleshooting entries.
 func (l *Library) SearchProblems(q string) []*Section {
 	hits, _ := l.searchable().search(q, func(r Result) bool { return r.Section != nil && r.Section.Problem != "" })
+	hits = hits[:min(len(hits), mostResults)]
 	out := make([]*Section, len(hits))
 	for i, h := range hits {
 		out[i] = h.Section

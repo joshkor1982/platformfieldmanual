@@ -85,6 +85,10 @@ func New(isDark bool) Theme {
 	on := func(fg, bg string) lipgloss.Style {
 		return lipgloss.NewStyle().Foreground(hex(fg)).Background(hex(bg))
 	}
+	selectedAccent := p.accent
+	if isDark {
+		selectedAccent = p.lit
+	}
 	return Theme{
 		Dark:          isDark,
 		Logo:          logoStyles(p),
@@ -108,7 +112,7 @@ func New(isDark bool) Theme {
 		Match:         on(p.page, p.rule).Bold(true),
 		Selected:      on(p.strong, p.selected).Bold(true),
 		SelectedMuted: on(p.body, p.selected),
-		SelectedMark:  on(p.rule, p.selected).Bold(true),
+		SelectedMark:  on(selectedAccent, p.selected).Bold(true),
 		SelectedCode:  on(p.strong, p.selected),
 		Crumb:         on(p.muted, p.raised),
 		CrumbActive:   on("#ffffff", "#b8453f").Bold(true),

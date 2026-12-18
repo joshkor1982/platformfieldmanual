@@ -1,6 +1,7 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import { fullLanguages, languageName, localizedPages, sidebarLabel } from './src/lib/i18n.mjs';
 import { CATEGORIES } from './src/lib/categories.mjs';
 import { CODE_THEMES } from './src/lib/code_themes.mjs';
 
@@ -11,7 +12,12 @@ export default defineConfig({
   // quotes the field manuals reproduce verbatim.
   markdown: { smartypants: false },
   integrations: [
+    localizedPages(),
     starlight({
+      defaultLocale: 'root',
+      locales: Object.fromEntries(fullLanguages.map((lang) => [
+        lang === 'en' ? 'root' : lang, { label: languageName(lang), lang },
+      ])),
       title: 'Platform Field Manual',
       description:
         'The one stop for platform engineers: technology choices, design guidance, field manuals, and docs, with or without Kubernetes.',
@@ -26,6 +32,8 @@ export default defineConfig({
       },
       components: {
         ThemeSelect: './src/components/DocsThemeSelect.astro',
+        MarkdownContent: './src/components/ManualContent.astro',
+        LanguageSelect: './src/components/LanguageSelect.astro',
         SocialIcons: './src/components/DocsSocialIcons.astro',
       },
       customCss: ['./src/styles/fonts.css', './src/styles/pro.css'],
@@ -51,14 +59,14 @@ export default defineConfig({
       },
       sidebar: [
         {
-          label: 'The Library',
+          ...sidebarLabel('Library'),
           items: [
-            { label: 'Overview', slug: 'docs' },
-            { label: 'The Complete Field Manual', link: '/docs/complete/' },
+            { ...sidebarLabel('Overview'), slug: 'docs' },
+            { ...sidebarLabel('The Complete Field Manual'), link: '/docs/complete/' },
           ],
         },
         ...CATEGORIES.map((c) => ({
-          label: c.title,
+          ...sidebarLabel(c.title),
           collapsed: !c.featured,
           items: c.slugs.map((slug) => ({ slug: `docs/${slug}` })),
         })),

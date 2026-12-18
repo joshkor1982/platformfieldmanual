@@ -14,6 +14,24 @@ Editions use semantic versioning, applied to a library:
 
 ## [Unreleased]
 
+### Added
+
+- On macOS and Linux, use `F2` or `Ctrl+G` to work in a shell while browsing the manual. On all platforms, `R` or `:run echo hello` opens a command for review and typed confirmation.
+- The Commands list shows topics alongside commands on wide screens and in the preview on smaller screens.
+- The website and CLI offer 65 language choices. German, Spanish, French, Hindi, Japanese and Portuguese have translated CLI guides. Additional languages share English articles with localized navigation.
+- Use `pfm --lang ja` for Japanese menus and help. Press `L` to choose a language or run `pfm languages` for the codes. Search examples include `pfm --lang ja search ディスク容量不足`.
+
+### Changed
+
+- `pfm` has a shorter home screen, compact shortcuts and a clearer command review. Press `esc` while editing a search to restore it.
+- Command blanks accept single values. Edits to the final command require typed confirmation. The command, directory and cautions must fit on screen before it can run.
+
+### Fixed
+
+- `pfm commands` and `pfm problems` rank their own matches. `--all` now prints results beyond the interactive limit.
+- Tool installation warnings appear in plain text and in the terminal preview. Script installers in manuals and tool pages share the same caution checks. Scrolling past a selected command in a manual no longer leaves it selected for copying or running.
+- The CLI build finds the Go license in Homebrew installations.
+
 ## [1.11.0] - 2026-12-18
 
 The Command Bible is five volumes on the site, so each page is small enough

@@ -131,10 +131,22 @@ def commands(md):
             para = [line] if para and para[-1] == "" else para + [line]
     for c in out:
         c.pop("heredoc", None)
+    warn_about_scripts(out)
     return out
 
 
-DOWNLOADED_SCRIPT = re.compile(r"\|\s*(?:sudo\s+)?(?:-\S+\s+)*(?:ba|z)?sh\b|\b(?:ba|z)?sh\s+(?:-c\s+\"?\$|<)\(?\(curl")
+# Match the script launchers in the manuals and tool recipes, including
+# environment assignments before sh, absolute shell paths and PowerShell.
+DOWNLOADED_SCRIPT = re.compile(
+    r"\|\s*(?:(?:sudo|env|-\S+|\w+=\S+)\s+)*(?:/(?:usr/)?bin/)?(?:(?:ba|z)?sh|iex|invoke-expression)\b"
+    r"|\b(?:ba|z)?sh\s+(?:-c\s+\"?\$|<)\(?\((?:curl|wget)\b", re.I
+)
+
+
+def warn_about_scripts(entries):
+    for entry in entries:
+        if not entry.get("warn") and DOWNLOADED_SCRIPT.search(entry["cmd"]):
+            entry["warn"] = "This runs a downloaded script. Check its source and contents before running it."
 
 
 def tools():
@@ -158,14 +170,13 @@ def tools():
                 else:
                     md += f"\n{label}:\n\n```console\n$ {cmd}\n```\n"
                     every.append({"label": label, "cmd": cmd, "section": section})
-                    if DOWNLOADED_SCRIPT.search(cmd):
-                        every[-1]["warn"] = "This downloads a script and runs it. Read the script first if you do not know the project."
-                    elif section == "Install" and re.match(r"(?:helm|kubectl (?:apply|create))\b", cmd):
+                    if section == "Install" and re.match(r"(?:helm|kubectl (?:apply|create))\b", cmd):
                         every[-1]["warn"] = "This installs into the cluster that kubectl points at now."
         md += f"\n## Details\n\n- Website: {pick['url']}\n"
         if pick["docs"] and pick["docs"] != pick["url"]:
             md += f"- Docs: {pick['docs']}\n"
         md += f"- License: {pick['license']}\n- Cost: {pick['cost']}\n"
+        warn_about_scripts(every)
         out.append({"slug": re.sub(r"[^a-z0-9]+", "-", pick["name"].lower()).strip("-"), "title": pick["name"], "label": pick["name"],
                     "shelf": pick["area"], "about": pick["what"], "body": md, "more": every})
     return out
@@ -188,6 +199,7 @@ def main():
                     if src and src.get("warn") and not c.get("warn"):
                         c = {**c, "warn": src["warn"]}  # the manual's caution holds here too
                     curated.append({**c, "topic": topic["topic"], "section": src["section"] if src else "", "from": src["cmd"] if src else ""})
+            warn_about_scripts(curated)
             lib["manuals"].append({
                 "slug": slug, "shelf": shelf["key"], "title": front(text, "title"),
                 "label": front(text, "label") or slug, "about": front(text, "description"),

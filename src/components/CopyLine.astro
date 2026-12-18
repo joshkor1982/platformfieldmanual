@@ -1,10 +1,12 @@
 ---
+import { pageLanguage } from '../lib/i18n.mjs';
+const { t } = pageLanguage(Astro.url);
 // One shell command with a copy button, for the site's custom pages.
 const { command } = Astro.props;
 ---
 <div class="copy-line">
   <pre><code><span aria-hidden="true">$ </span>{command}</code></pre>
-  <button type="button" class="btn btn-small" data-copy={command}>Copy</button>
+  <button type="button" class="btn btn-small" data-copy={command} data-copied={t('Copied')} data-select={t('Select it')}>{t('Copy')}</button>
 </div>
 
 <style>
@@ -19,10 +21,11 @@ const { command } = Astro.props;
 
 <script>
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+    const label = button.textContent;
     button.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(button.dataset.copy!); button.textContent = 'Copied'; }
-      catch { button.textContent = 'Select it'; }
-      setTimeout(() => { button.textContent = 'Copy'; }, 1800);
+      try { await navigator.clipboard.writeText(button.dataset.copy!); button.textContent = button.dataset.copied!; }
+      catch { button.textContent = button.dataset.select!; }
+      setTimeout(() => { button.textContent = label; }, 1800);
     });
   }
 </script>

@@ -33,7 +33,10 @@ These are the requirements. A change that breaks one needs a new ADR.
 ### What the Reader Can Trust
 
 8. **It never uses the network.** The program contains no code that can open a connection, and it never opens a browser. Commands the reader runs, such as installing a tool, may use the network; `pfm` does not.
-9. **Nothing runs by surprise.** The reader fills in the blanks, sees the finished line and its directory, and presses `enter`. A command with a caution also needs a typed `yes`. Installing a tool follows the same steps.
+9. **Nothing runs by surprise.** The reader fills in the blanks, sees the finished line and its directory, and presses `enter`. A command with a caution also needs a typed `yes`. Installing a tool follows the same steps. Uppercase `R` opens an empty command for review and always requires a typed `yes`.
+
+   On macOS and Linux, `F2` explicitly opens a separate interactive shell. Only focused shell input reaches its PTY. Enter executes directly there. The manual never forwards search strings or selected commands into the shell. Multiline pastes are refused and child terminal controls are filtered.
+
 10. **Nothing to install with it.** It is one static file for Mac, Linux and Windows.
 11. **Scripts and agents get the same answers.** Whatever can be found on screen can be printed, as text or JSON.
 
@@ -55,7 +58,7 @@ These are the requirements. A change that breaks one needs a new ADR.
 | 9 | `TestBlanksMustBeFilledBeforeRunning`, `TestCautionNeedsYes`, `TestInstallAsksFirst`, `TestWarningsTravelWithCommands` |
 | 2, 10 to 14 | Review |
 
-`make test` runs them all, and the release workflow runs `make test` before it builds the downloads.
+`make test` runs them all, and the release workflow runs `make check` before it builds the downloads.
 
 ## Alternatives Considered
 
