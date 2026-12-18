@@ -10,7 +10,7 @@
 | `5` | Tools worth having. `r` installs one, with the command that fits this computer |
 | `0` | The start screen |
 
-Search shows the closest answers first, so adding a word helps even when not every page has it. A filter is strict: it keeps only what contains every word.
+Search shows the closest answers first. Press `enter` to finish typing, then `enter` to open a result. Press `esc` while editing to restore the previous search. Commands and Problems also show the closest matches when a filter finds nothing.
 
 ## Move Around
 
@@ -34,7 +34,15 @@ Search shows the closest answers first, so adding a word helps even when not eve
 
 A `!` beside a command means it comes with a caution. Read it under the list before you run the command. Words in angle brackets, such as `<namespace>`, are blanks for you to fill in.
 
-A command runs in its own shell, so `cd` and `export` do not last after it ends. Copy those instead.
+Fill each blank with one value. Edit the full line for spaces and shell syntax. Check the directory and the whole command. Cautions and edits require a typed `yes`. Press `esc` to cancel.
+
+Commands reviewed with `r` or `R` run in a separate shell. Use the pane below to keep changes from `cd` and `export`.
+
+## Work Beside the Manual
+
+On macOS and Linux, press `F2` or `Ctrl+G` to open a shell below the manual. Type a command and press `enter` to run it immediately with your permissions. Press the same shortcut to switch back and search while the command runs. The shell keeps its directory, variables and output. Use `pgup` and `pgdn` to scroll, `Ctrl+C` to interrupt a command and `exit` to close the shell.
+
+On any platform, press uppercase `R` or type `:run echo hello` for one command. Check the command and directory, press `enter`, then type `yes` and press `enter` to run. Use `esc` to cancel. Press `enter` after the command finishes to return to the same page.
 
 ## Read a Manual
 
@@ -57,13 +65,15 @@ A command runs in its own shell, so `cd` and `export` do not last after it ends.
 | `:problems pending` | Things that go wrong, that mention pending |
 | `:tools yaml` | Tools that mention yaml |
 | `:theme light` | Light colors. Also `dark` and `auto`, which follows your terminal |
+| `:lang ja` | 日本語. Use `:lang en` for English |
 | `:quit` | Out |
 
-Press `t` to switch between light, dark and auto. The choice is saved.
+Press `t` to switch between light, dark and auto. Press `L` to choose a language, `/` to filter by name or code, then `enter` to save. Both choices are saved. For one session, use `pfm --lang ja` or `pfm --lang en`. Manuals and commands remain in English.
 
 ## From the Shell
 
 ```text
+pfm languages              list the language codes
 pfm kubernetes             open a manual
 pfm search rotate secrets  print matches and exit
 pfm commands helm upgrade  print matching commands and exit

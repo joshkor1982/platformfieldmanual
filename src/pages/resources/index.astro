@@ -6,29 +6,31 @@ import SiteNav from '../../components/SiteNav.astro';
 import SiteFooter from '../../components/SiteFooter.astro';
 import PageHead from '../../components/PageHead.astro';
 import CategoryIcon from '../../components/CategoryIcon.astro';
+import { pageLanguage } from '../../lib/i18n.mjs';
 import { AREAS } from '../../lib/resources.mjs';
+const { lang, t: tr, link, description: blurb } = pageLanguage(Astro.url);
 ---
 <!doctype html>
-<html lang="en" class="pfm" data-theme="light">
+<html lang={lang} class="pfm" data-theme="light">
   <head>
-    <PageHead title="Cool Resources | Platform Field Manual" description="Tools, tricks, dashboards, training and communities that make platform engineering and SRE work faster." />
+    <PageHead title={tr('Cool Resources') + ' | Platform Field Manual'} description={tr('Tools, tricks, dashboards, training and communities that make platform engineering and SRE work faster.')} />
   </head>
   <body class="pfm">
     <SiteNav />
     <main id="main">
       <div class="page">
-        <nav class="crumb" aria-label="Breadcrumb"><a href="/library/">Library</a> <span>/</span> Cool Resources</nav>
+        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/library/')}>{tr('Library')}</a> <span>/</span> {tr('Cool Resources')}</nav>
         <section class="band" aria-labelledby="resHeading" style="padding-top: 8px">
           <div class="band-head">
-            <h2 id="resHeading">Cool Resources</h2>
+            <h2 id="resHeading">{tr('Cool Resources')}</h2>
             <span class="rule" aria-hidden="true"></span>
           </div>
           <div class="tiles">
             {AREAS.map((a) => (
-              <a class="tile" href={`/resources/${a.key}/`}>
+              <a class="tile" href={link(`/resources/${a.key}/`)}>
                 <CategoryIcon name={a.icon} />
-                <h3>{a.title}</h3>
-                <p>{a.blurb}</p>
+                <h3>{tr(a.title)}</h3>
+                <p>{blurb(a)}</p>
               </a>
             ))}
           </div>

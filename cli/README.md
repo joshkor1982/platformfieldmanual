@@ -1,32 +1,50 @@
 # pfm
 
-The Platform Field Manual in your terminal: search every manual and command, read, copy, and run. It is one file, works offline, and uses the site's light and dark colors.
+[Platform Field Manual](https://platformfieldmanual.com/cli/) puts the library in
+your terminal. One file lets you search, read, copy and run commands offline.
+The interface follows your terminal’s light or dark theme.
+
+[Read the CLI manual](https://platformfieldmanual.com/docs/pfm_cli/) ·
+[PDF](https://platformfieldmanual.com/field-manuals/pfm_cli.pdf) ·
+[EPUB](https://platformfieldmanual.com/field-manuals/epub/pfm_cli.epub)
+
+The language picker, split shell and custom command editor are in the
+[development build](#build-it-yourself). The downloads below are from the
+latest published edition.
 
 ## Download
 
-Every manual is inside the program, so there is nothing else to install and nothing to fetch later. It never uses the network itself and never opens a browser. Each edition's [release page](https://github.com/joshkor1982/platformfieldmanual/releases/latest) carries these files:
+Choose your platform on the [download page](https://platformfieldmanual.com/cli/#download) or get the files and checksums from the [latest release](https://github.com/joshkor1982/platformfieldmanual/releases/latest). Browsing and searching work without a connection. Commands you run can use the network.
 
 | Computer | File |
 | --- | --- |
-| Mac with Apple silicon | `pfm-macos-arm64.tar.gz` |
-| Mac with Intel | `pfm-macos-intel.tar.gz` |
-| Linux, x86-64 | `pfm-linux-amd64.tar.gz` |
-| Linux, ARM | `pfm-linux-arm64.tar.gz` |
-| Windows | `pfm-windows-amd64.zip` |
+| Mac with Apple silicon | [`pfm-macos-arm64.tar.gz`](https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-macos-arm64.tar.gz) |
+| Mac with Intel | [`pfm-macos-intel.tar.gz`](https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-macos-intel.tar.gz) |
+| Linux, x86-64 | [`pfm-linux-amd64.tar.gz`](https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-linux-amd64.tar.gz) |
+| Linux, ARM | [`pfm-linux-arm64.tar.gz`](https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-linux-arm64.tar.gz) |
+| Windows | [`pfm-windows-amd64.zip`](https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-windows-amd64.zip) |
 
-Download and unpack it in one step, here for a Mac with Apple silicon:
+## Install
 
-```console
-$ curl -fsSL https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-macos-arm64.tar.gz | tar -xz
+On a Mac with Apple silicon, download and unpack the archive in one step.
+
+```sh
+curl -fsSL https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-macos-arm64.tar.gz | tar -xz
 ```
 
-Run it:
+On Linux x86-64, use the Linux archive.
+
+```sh
+curl -fsSL https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-linux-amd64.tar.gz | tar -xz
+```
+
+On Windows, extract the ZIP file and run `pfm.exe` in Windows Terminal. On macOS and Linux, start the unpacked program with the following command.
 
 ```console
 $ ./pfm
 ```
 
-To type `pfm` from any directory, move it to one on your `PATH`:
+On macOS or Linux, move `pfm` to a directory on your `PATH` to run it from anywhere.
 
 ```console
 $ sudo mv pfm /usr/local/bin/
@@ -38,7 +56,7 @@ On a Mac, download with `curl` as shown. The program is not notarized by Apple, 
 
 ## Build It Yourself
 
-You need Go 1.26 or later and Python 3. From this directory, build it and put it in `~/.local/bin`:
+You need Go 1.26 or later, Python 3 and Make. Run this from the `cli` directory to install `pfm` in `~/.local/bin`.
 
 ```console
 $ make install
@@ -46,7 +64,11 @@ $ make install
 
 To build without installing, run `make build`. The program is then `bin/pfm`.
 
-Before you send a change, run what the pipeline runs: formatting, tests, the race detector and a scan for known vulnerabilities.
+Run `make check-local` for the tests, formatting, vet, module verification and race detector. It works offline with cached dependencies and a C compiler.
+
+The tests enforce 85% total statement coverage. Run `make fuzz FUZZTIME=10s` to exercise the five fuzz targets beyond their saved inputs.
+
+Before submitting a change, run the full CI check. Install the pinned linter once with `make install-lint`. The live Go vulnerability check needs a connection.
 
 ```console
 $ make check
@@ -54,56 +76,71 @@ $ make check
 
 ## Use
 
-Browse everything:
+Run `pfm` to browse the library or `pfm kubernetes` to open a manual.
+Use `pfm search rotate certificates` to print matches and exit.
 
-```console
-$ pfm
-```
+| Action | Keys |
+| --- | --- |
+| Find | Press `s`, type `undo last commit` and press `Enter` to finish typing. |
+| Read | Press `Enter` on a result to open its section. Use `/` to find words on the page. |
+| Copy | Press `c` to copy the selected command. |
+| Run | Press `r` to fill in the blanks and review the command and directory. |
+| Fix | Press `4` to browse the “When It Breaks” entries from every manual. |
+| Install | Press `5` to find a tool and `r` to review its installer. Installation needs a connection. |
 
-Open one manual:
+Press `:` to go somewhere by name, `t` to change the theme or `?` for keyboard help.
+Press `Esc` while editing to restore the previous search.
 
-```console
-$ pfm kubernetes
-```
+### Language
 
-Print matches without opening the browser:
+Run `pfm languages` to list the language codes. Press `L` inside pfm, filter with `/` or move with the arrow keys, then press `enter` to save. Press `esc` to cancel. You can also save a code directly with `:lang hi` or `:lang en`. Use `--lang` for one session. With no saved choice, pfm uses the first nonempty value of `LC_ALL`, `LC_MESSAGES` and `LANG`. Regional settings such as `pt_BR.UTF-8` select their base language. Unsupported settings use English.
 
-```console
-$ pfm search rotate certificates
-```
+English, German, Spanish, French, Hindi, Japanese and Portuguese include the full interface, detailed help and an online CLI guide. The other 58 languages include navigation, common actions, key safety prompts and a quick guide. Embedded manuals and untranslated warnings remain in English. Commands and JSON keep their source text.
 
-It opens on a start screen with seven choices and how it works. Press `s` and say what you need in plain words, such as `undo last commit`. Results appear as you type, and small typing slips are forgiven. Press `/` to filter, `:` to go somewhere by name, `c` to copy a command, `r` to run one, `t` to change the colors, and `?` for every key. Press `4` for every "When It Breaks" entry in the library, and `5` for handy tools, which `r` installs with the command that fits your computer. The lists work offline. Installing a tool needs a connection.
+Try `pfm --lang hi search डिस्क भर गई`, `pfm --lang pt search disco cheio`, or `pfm --lang ja commands デプロイを再起動`. These phrases match known English searches. Use English keywords when no shortcut matches.
+
+### Work Beside the Manual
+
+On macOS and Linux, press `F2` or `Ctrl+G` to open a shell below the manual. Type a command and press `enter` to run it immediately with your permissions. Press the same shortcut to switch back and search while the command runs. The shell keeps its directory, variables and output. Use `pgup` and `pgdn` to scroll, `Ctrl+C` to interrupt a command and `exit` to close the shell.
+
+On any platform, press uppercase `R` or type `:run echo hello` for one command. Check the command and directory, press `enter`, then type `yes` and press `enter` to run. Use `esc` to cancel. Press `enter` after the command finishes to return to the same page.
+
+The pane needs 40 columns and 15 rows. You can also open it with `:shell`. It uses Bash without personal startup files, or `sh` when Bash is unavailable. The text view keeps the last 500 lines in memory and filters terminal control sequences. Use a regular terminal for full-screen editors. Close the shell before quitting, or type `:q!` in the manual to quit both.
 
 ### Run a Command
 
-Press `r` on a command. `pfm` asks for each blank, such as `<namespace>`, then shows the finished command for you to check. Edit it there if you need to: many commands use example names and addresses, such as `10.0.0.1`. Press `enter` to run it, or `esc` to leave. A command with a caution shows it and asks you to type `yes`. The output appears in your terminal, and `enter` brings you back to the manual.
+Press `r` on a command. Fill each blank with a single value such as `web-1` or `repo/app:v2`. For a path with spaces or a shell expression, enter a simple value first, then replace it in the full command editor. Use shell quoting there.
 
-Commands run in Bash when it is installed, because the manuals are written for it, and otherwise in your own shell. Each runs in its own shell, so `cd` and `export` do not last after it ends; copy those instead.
+Read the full command, directory and any caution. Enlarge the window if they cannot fit. Press `enter` to proceed or `esc` to cancel. Cautions and edits to the final command require you to type `yes` and press `enter` again. The command runs with your permissions in the displayed directory. Press `enter` after it finishes to return.
+
+Commands run in Bash when it is installed, because the manuals are written for it, and otherwise in your own shell. Both `r` and `R` start a fresh shell in the original directory. Use the shell pane for changes that should persist between commands.
 
 ## Use It With an Agent or a Script
 
-A coding agent can look things up with the same program, offline, and read one section instead of a whole manual. Add `--json` for structured output. Find commands for a task; each result names its manual and section, and carries its caution if it has one:
+Scripts and coding agents can search offline and read one section at a time. Add `--json` for structured output. Each command result includes its manual, section and any caution.
 
 ```console
 $ pfm commands force delete pod --json
 ```
 
-Read only that section:
+Use the section name to read the relevant part of a manual.
 
 ```console
 $ pfm show kubernetes --section "Pod Stuck Terminating"
 ```
 
-To tell an agent about it, put this in its instructions file, such as `AGENTS.md` or `CLAUDE.md`:
+You can add these instructions to an agent’s `AGENTS.md` or `CLAUDE.md` file.
 
 ```text
 For platform tools (Kubernetes, Helm, Terraform, AWS and others), look up commands
-with `pfm` before relying on memory. It is offline and only prints text.
+with `pfm` before relying on memory. These offline commands only print results.
   pfm search <words> --json                  commands and sections that match
   pfm contents <manual>                      section names
   pfm show <manual> --section "<name>"       read one section
 Tell me about any "caution" before you run that command.
 ```
+
+Search, commands and problems return up to 20 results by default. Use `--all` for the full set of ranked matches.
 
 The exit status is 0 when something matched, 1 when nothing did, and 2 for a mistake in the command.
 
@@ -117,15 +154,16 @@ The exit status is 0 when something matched, 1 when nothing did, and 2 for a mis
 | `internal/markdown` | Markdown to terminal text |
 | `internal/theme` | The site's colors, copied from `src/styles/pro.css` |
 | `internal/ui` | The screens and keys |
-| `internal/config` | The saved theme |
+| `internal/config` | Saved language and theme |
+| `internal/locale` | Languages, translated prompts, search phrases and warnings |
 | `docs/adr` | Why it works this way, and the design requirements a change must meet |
 
-In `internal/ui`, `app.go` handles keys and the stack of screens, and `chrome.go` draws the header, frame and footer. Each kind of screen has its own file: `start.go`, `table.go`, `reader.go` and `runner.go`. The lists themselves are in `tables.go`. Read [the design requirements](docs/adr/0001-one-calm-offline-screen-for-finding-and-running-commands.md) before you change a screen.
+In `internal/ui`, `app.go` handles keys and navigation. `chrome.go` draws the frame, header and footer. The start screen, lists, reader and command editor live in `start.go`, `table.go`, `reader.go` and `runner.go`.
+
+The command editor uses `review.go` to check what fits on screen and `session.go` to run a single command. The interactive shell uses `pane.go` for the process and `transcript.go` for the text view. The text and JSON renderers live in `print.go`.
+
+Read [the design requirements](docs/adr/0001-one-calm-offline-screen-for-finding-and-running-commands.md) before you change a screen.
 
 The logo is five lines of text in `internal/theme/logo.go`. After you add a shelf to the website, give it an emoji in `internal/ui/emoji.go`.
 
-Check a change:
-
-```console
-$ make test
-```
+Run `make test` from the `cli` directory after a change.

@@ -7,25 +7,27 @@ import SiteFooter from '../components/SiteFooter.astro';
 import ThemeBoot from '../components/ThemeBoot.astro';
 import HeroDrift from '../components/HeroDrift.astro';
 import GlassBook from '../components/GlassBook.astro';
+import { pageLanguage } from '../lib/i18n.mjs';
 import CliVideo from '../components/CliVideo.astro';
 
 const title = 'Platform Field Manual';
 const description = 'The field manual library for platform engineers: one manual per tool, organized by CNCF category, readable online or as PDFs.';
+const { lang, t: tr, link } = pageLanguage(Astro.url);
 ---
 <!doctype html>
-<html lang="en" class="pfm" data-theme="light">
+<html lang={lang} class="pfm" data-theme="light">
   <head>
     <meta charset="utf-8" />
-    <script is:inline>
+    <script is:inline define:vars={{ library: link('/library/') }}>
       // The categories used to be on this page. Send old links to their new home.
-      if (location.hash === '#categories') location.replace('/library/');
+      if (location.hash === '#categories') location.replace(library);
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <ThemeBoot />
     <title>{title}</title>
-    <meta name="description" content={description} />
+    <meta name="description" content={tr(description)} />
     <meta property="og:title" content={title} />
-    <meta property="og:description" content={description} />
+    <meta property="og:description" content={tr(description)} />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -37,17 +39,17 @@ const description = 'The field manual library for platform engineers: one manual
       <section class="hero">
         <HeroDrift />
         <GlassBook />
-        <h1>Built first for platform engineers at the edge.</h1>
+        <h1>{tr('Built first for platform engineers at the edge.')}</h1>
         <div class="cta">
-          <a class="btn" href="/library/">Open the Library</a>
-          <a class="btn" href="/docs/complete/">Read the Complete Edition</a>
-          <a class="btn" href="/cli/">Download the CLI</a>
-          <a class="btn" href="https://github.com/joshkor1982/platformfieldmanual" rel="noopener"><svg class="btn-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.5 6 .9-4.35 4.25 1 6L12 17l-5.35 2.85 1-6L3.3 9.6l6-.9z"/></svg>Star on GitHub</a>
+          <a class="btn" href={link('/library/')}>{tr('Open the Library')}</a>
+          <a class="btn" href={link('/docs/complete/')}>{tr('Read the Complete Edition')}</a>
+          <a class="btn" href={link('/cli/')}>{tr('Download the CLI')}</a>
+          <a class="btn" href="https://github.com/joshkor1982/platformfieldmanual" rel="noopener"><svg class="btn-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.5 6 .9-4.35 4.25 1 6L12 17l-5.35 2.85 1-6L3.3 9.6l6-.9z"/></svg>{tr('Star on GitHub')}</a>
         </div>
       </section>
 
       <div class="page">
-        <section class="band" aria-label="The library in your terminal">
+        <section class="band" aria-label={tr('The library in your terminal')}>
           <CliVideo />
         </section>
       </div>

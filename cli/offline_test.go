@@ -1,14 +1,16 @@
 package main
 
 import (
+	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 // pfm must never reach out itself. Without these packages it has no way to open
-// a connection. The only programs it starts are the clipboard tools and the
-// commands the reader chooses to run.
+// a connection. Clipboard tools and user-initiated shells run separately.
 func TestNoNetworkCode(t *testing.T) {
 	for _, goos := range []string{"darwin", "linux", "windows"} {
 		cmd := exec.Command("go", "list", "-deps", ".")
@@ -28,9 +30,29 @@ func TestNoNetworkCode(t *testing.T) {
 			}
 		}
 	}
-	for _, opener := range []string{`"open"`, "xdg-open", "rundll32"} {
-		if out, err := exec.Command("grep", "-rlF", "--include=*.go", "--exclude=*_test.go", opener, ".").Output(); err == nil {
-			t.Errorf("%s is used in %s", opener, out)
+}
+
+// Missing grep on a target system must not silently skip this check.
+func TestNoBrowserLaunchers(t *testing.T) {
+	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, opener := range []string{`"open"`, "xdg-open", "rundll32"} {
+			if strings.Contains(string(src), opener) {
+				t.Errorf("%s is used in %s", opener, path)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

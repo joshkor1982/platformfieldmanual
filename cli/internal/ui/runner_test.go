@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"errors"
 	"os/exec"
 	"slices"
 	"strings"
@@ -62,6 +63,10 @@ func TestRunFromTheReaderKeepsTheCaution(t *testing.T) {
 	press(a, ":", "kubernetes", "enter")
 	rd := a.top().(*reader)
 	rd.pick = slices.IndexFunc(rd.manual.More, func(c *library.Command) bool { return strings.Contains(c.Cmd, "--grace-period=0 --force") })
+	if rd.pick < 0 {
+		t.Fatal("missing example")
+	}
+	rd.first = rd.doc.Commands[rd.pick].First
 	press(a, "r")
 	r, ok := a.top().(*runner)
 	if !ok || r.warn == "" || !strings.Contains(r.cmd, "--force") {
@@ -117,7 +122,8 @@ func TestSessionRunsAndReportsFailure(t *testing.T) {
 		s := &session{line: line, in: strings.NewReader("\n"), out: &out, err: &out}
 		err := s.Run()
 		code := 0
-		if e, ok := err.(*exec.ExitError); ok {
+		var e *exec.ExitError
+		if errors.As(err, &e) {
 			code = e.ExitCode()
 		}
 		if code != want.code || !strings.Contains(out.String(), want.out) {
@@ -130,5 +136,118 @@ func TestPlaceholders(t *testing.T) {
 	got := placeholders("x <pod> <a-b.c> <pod> <<EOF\n<config><name></name></config>")
 	if strings.Join(got, " ") != "<pod> <a-b.c>" {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestReviewMustFitBeforeRunning(t *testing.T) {
+	a, r := runnerFor(t, "printf 'two  spaces'\nprintf 'done'", strings.Repeat("Check the target. ", 24))
+	a.Update(tea.WindowSizeMsg{Width: 40, Height: 11})
+	press(a, "enter")
+	if r.atYes() || !a.flash.bad {
+		t.Fatal("advanced without room to see the command and caution")
+	}
+	a.Update(tea.WindowSizeMsg{Width: 100, Height: 35})
+	for _, want := range []string{"two  spaces", "printf 'done'", "Check the target.", "Directory"} {
+		if !strings.Contains(ansi.Strip(a.render()), want) {
+			t.Errorf("review lost %q", want)
+		}
+	}
+	press(a, "enter", "yes")
+	a.Update(tea.WindowSizeMsg{Width: 36, Height: 8})
+	press(a, "enter")
+	if !a.flash.bad || !r.atYes() {
+		t.Fatal("resizing allowed hidden confirmation")
+	}
+	a.Update(tea.WindowSizeMsg{Width: 100, Height: 35})
+	if cmd := press(a, "enter"); cmd == nil || a.flash.bad {
+		t.Fatal("visible, confirmed command should be ready")
+	}
+}
+
+func TestRunnerInputBoundaries(t *testing.T) {
+	a, r := runnerFor(t, "echo <name>", "")
+	for _, input := range []string{"a;b", "a | b", "$(date)", "<name>", "foo bar", "foo'bar", "a&b"} {
+		press(a, input, "enter")
+		if r.at != 0 || !a.flash.bad {
+			t.Fatalf("treated %q as a simple value", input)
+		}
+		r.erase(true)
+	}
+	press(a, "repo/web:v1.2-rc1", "enter", "up", "enter")
+	if !r.atLine() || string(r.line) != "echo repo/web:v1.2-rc1" {
+		t.Fatal("ordinary image name did not reach review")
+	}
+	for _, s := range []string{"one\ntwo", "bad\rtext", "\x1b[2J", "one\u202etwo", "one\x00two"} {
+		a.Update(tea.PasteMsg{Content: s})
+		if !a.flash.bad || string(r.line) != "echo repo/web:v1.2-rc1" {
+			t.Fatalf("accepted unsafe paste %q", s)
+		}
+	}
+}
+
+func TestConfirmByTypingAndKeepEdits(t *testing.T) {
+	a, r := runnerFor(t, "echo hello", "Read first.")
+	press(a, "!", "up")
+	if string(r.line) != "echo hello!" {
+		t.Fatal("up discarded edits when there was no previous step")
+	}
+	press(a, "enter")
+	a.Update(tea.PasteMsg{Content: "yes"})
+	if !r.atYes() || r.yes != "" || !a.flash.bad {
+		t.Fatal("pasted a confirmation")
+	}
+	press(a, "ye", "up", "enter")
+	if r.yes != "" || string(r.line) != "echo hello!" {
+		t.Fatal("confirmation survived going back or edits were lost")
+	}
+}
+
+func TestEditNeedsReview(t *testing.T) {
+	a, r := runnerFor(t, "echo hello", "")
+	a.Update(tea.PasteMsg{Content: "  world"})
+	press(a, "enter")
+	if !r.atYes() || string(r.line) != "echo hello  world" {
+		t.Fatal("edited shell text must be reviewed as entered")
+	}
+}
+
+func TestRunOnlyOnce(t *testing.T) {
+	a, r := runnerFor(t, "echo hello", "")
+	if cmd := press(a, "enter"); cmd == nil || !r.running {
+		t.Fatal("did not start a reviewed command")
+	}
+	if cmd := press(a, "enter"); cmd != nil {
+		t.Fatal("a repeated enter could start a second shell")
+	}
+	a.Update(ran{})
+	if a.top() == r || a.flash.text != "Finished." {
+		t.Fatal("did not return to the manual")
+	}
+}
+
+func TestRefuseUnreviewableInput(t *testing.T) {
+	for _, cmd := range []string{"echo a\rhidden", "echo a\x1b[2J", "echo a\u202eb"} {
+		a, r := runnerFor(t, cmd, "")
+		press(a, "enter")
+		if r.running || !a.flash.bad || strings.Contains(a.render(), cmd) {
+			t.Fatalf("accepted unsafe command %q", cmd)
+		}
+	}
+	a, r := runnerFor(t, "echo ok", "")
+	r.dir = ""
+	press(a, "enter")
+	if r.running || !a.flash.bad {
+		t.Fatal("ran without a directory")
+	}
+}
+
+func TestLibraryCanBeReviewed(t *testing.T) {
+	a := launch(t, Options{})
+	for _, manual := range slices.Concat(a.lib.Manuals, a.lib.Tools()) {
+		for _, c := range slices.Concat(manual.Commands, manual.More) {
+			if !printable(strings.ReplaceAll(c.Cmd, "\n", "")) || !printable(c.Warn) || !printable(c.Label) {
+				t.Errorf("%s has a command, caution or label with control characters: %q", manual.Slug, c.Label)
+			}
+		}
 	}
 }

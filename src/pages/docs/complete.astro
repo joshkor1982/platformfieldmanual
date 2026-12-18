@@ -11,6 +11,7 @@ import SiteFooter from '../../components/SiteFooter.astro';
 import ThemeBoot from '../../components/ThemeBoot.astro';
 import Cover from '../../components/Cover.astro';
 import { loadCatalog } from '../../lib/catalog';
+import { pageLanguage } from '../../lib/i18n.mjs';
 import { CATEGORIES } from '../../lib/categories.mjs';
 
 const { modules, pdfs, epubs } = await loadCatalog();
@@ -43,15 +44,16 @@ const size = (file: string) => {
 };
 const pdf = '/field-manuals/complete-field-manual.pdf';
 const epub = '/field-manuals/epub/complete.epub';
+const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
 ---
 <!doctype html>
-<html lang="en" class="pfm" data-theme="light">
+<html lang={lang} class="pfm" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <ThemeBoot />
-    <title>The Complete Field Manual | Platform Field Manual</title>
-    <meta name="description" content={`All ${n} field manuals in reading order, online, or in one volume as a PDF or EPUB.`} />
+    <title>{tr('The Complete Field Manual')} | Platform Field Manual</title>
+    <meta name="description" content={tr('All {n} field manuals in reading order, online, or in one volume as a PDF or EPUB.').replace('{n}', String(n))} />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -60,39 +62,40 @@ const epub = '/field-manuals/epub/complete.epub';
     <SiteNav />
     <main id="main">
       <div class="page">
-        <nav class="crumb" aria-label="Breadcrumb"><a href="/library/">Library</a> <span>/</span> The Complete Field Manual</nav>
+        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/library/')}>{tr('Library')}</a> <span>/</span> {tr('The Complete Field Manual')}</nav>
         <section class="band" aria-labelledby="completeHeading" style="padding-top: 8px">
           <div class="band-head">
-            <h1 id="completeHeading">The Complete Field Manual</h1>
+            <h1 id="completeHeading">{tr('The Complete Field Manual')}</h1>
             <span class="rule" aria-hidden="true"></span>
-            <span class="band-link">{n} Manuals</span>
+            <span class="band-link">{count(n)}</span>
           </div>
+          {lang !== 'en' && !core && <p class="band-sub">{tr('Manuals and downloads are in English unless marked otherwise.')}</p>}
           <div class="complete">
             <div class="cover"><Cover slug="complete-field-manual" loading="eager" /></div>
             <div class="complete-text">
-              <h2>Read It Online or Take It With You</h2>
-              <p>Start at the first manual and follow Next at the foot of each page, or pick any manual below. To keep the whole library offline, download the full set in one file. On a phone, the EPUB is the smaller download.</p>
+              <h2>{tr('Read It Online or Take It With You')}</h2>
+              <p>{tr('Start at the first manual and follow Next at the foot of each page, or pick any manual below. To keep the whole library offline, download the full set in one file. On a phone, the EPUB is the smaller download.')}</p>
               <div class="complete-actions">
-                <a class="btn" href={first.url}>Start Reading</a>
-                <a class="btn" href={epub} download>Full Set EPUB{size(epub)}</a>
-                <a class="btn" href={pdf} download>Full Set PDF{size(pdf)}</a>
+                <a class="btn" href={link(first.url)}>{tr('Start Reading')}</a>
+                <a class="btn" href={epub} download>{tr('Full Set EPUB')}{size(epub)}</a>
+                <a class="btn" href={pdf} download>{tr('Full Set PDF')}{size(pdf)}</a>
               </div>
             </div>
           </div>
           {shelves.map((s) => (
             <section class="toc" aria-labelledby={`shelf-${s.key}`}>
               <div class="toc-head">
-                <h2 id={`shelf-${s.key}`}>{s.title}</h2>
+                <h2 id={`shelf-${s.key}`}>{tr(s.title)}</h2>
                 <span class="rule" aria-hidden="true"></span>
               </div>
               <ol start={s.books[0].n}>
                 {s.books.map((b) => (
                   <li id={b.id}>
                     <span class="toc-n" aria-hidden="true">{b.n}</span>
-                    <a class="toc-title" href={b.url}>{b.short}</a>
+                    <a class="toc-title" href={link(b.url)}>{b.short}</a>
                     <span class="vol-actions">
-                      {b.pdf && <a href={b.pdf} download aria-label={`Download the ${b.short} Field Manual PDF`}>PDF</a>}
-                      {b.epub && <a href={b.epub} download aria-label={`Download the ${b.short} Field Manual EPUB`}>EPUB</a>}
+                      {b.pdf && <a href={b.pdf} download aria-label={tr('Download the {name} Field Manual PDF').replace('{name}', b.short)}>PDF</a>}
+                      {b.epub && <a href={b.epub} download aria-label={tr('Download the {name} Field Manual EPUB').replace('{name}', b.short)}>EPUB</a>}
                     </span>
                   </li>
                 ))}
