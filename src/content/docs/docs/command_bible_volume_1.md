@@ -12,7 +12,7 @@ Download the [Command Bible Volume 1 PDF](/field-manuals/command_bible_volume_1.
 
 This is volume 1 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 868 everyday commands from 36 manuals on these shelves: Start Here; Orchestration and Management; Runtime; Networking. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.11.0, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.12.0, verified against its manuals on 2026-12-18.
 
 ## Start Here
 

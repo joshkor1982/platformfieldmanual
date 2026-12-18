@@ -4377,7 +4377,7 @@ $ python3 scripts/fmea.py systems/fmea_backup.csv
 
 This manual is the library with the prose taken out: 3,993 everyday commands from 133 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest. On the site the book is split into 5 volumes, so that each page stays small enough for a phone. The PDF and the EPUB above hold all of them.
 
-Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.11.0, verified against those manuals on 2026-12-18. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
+Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.12.0, verified against those manuals on 2026-12-18. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
 
 #### What Each Entry Gives You
 
@@ -4640,7 +4640,7 @@ Each tool's manual lists the sources for its own commands. These are the officia
 
 This is volume 1 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 868 everyday commands from 36 manuals on these shelves: Start Here; Orchestration and Management; Runtime; Networking. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.11.0, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.12.0, verified against its manuals on 2026-12-18.
 
 #### Start Here
 
@@ -10356,7 +10356,7 @@ $ time grpcurl -plaintext -d '<json>' <host>:50051 <service>/<method>
 
 This is volume 2 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 915 everyday commands from 24 manuals on these shelves: Hardware; Provisioning; Identity and Access. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.11.0, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.12.0, verified against its manuals on 2026-12-18.
 
 #### Hardware
 
@@ -16312,7 +16312,7 @@ $ age -d -i <identity.key> <file.age>
 
 This is volume 3 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 1,007 everyday commands from 30 manuals on these shelves: Policy and Scanning; App Definition and Delivery; Cloud Providers. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.11.0, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.12.0, verified against its manuals on 2026-12-18.
 
 #### Policy and Scanning
 
@@ -22908,7 +22908,7 @@ $ az network vnet peering delete --resource-group rg-hub --vnet-name vnet-hub --
 
 This is volume 4 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 350 everyday commands from 22 manuals on these shelves: Data and Storage; Streaming and Messaging; Observability and Analysis. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.11.0, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.12.0, verified against its manuals on 2026-12-18.
 
 #### Data and Storage
 
@@ -25294,7 +25294,7 @@ $ kubectl logs -n <namespace> <pod-name> --previous
 
 This is volume 5 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 853 everyday commands from 21 manuals on these shelves: Languages and Scripting; Linux and the Shell; Engineering Practice; AI and Agents. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.11.0, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.12.0, verified against its manuals on 2026-12-18.
 
 #### Languages and Scripting
 
@@ -30816,7 +30816,7 @@ $ temporal task-queue describe --task-queue <queue>
 
 This manual covers `pfm`, the Platform Field Manual as a terminal program: installing it, finding things, reading, copying and running commands, and using it from scripts and coding agents. It does not teach the tools the commands belong to; each has its own manual. You need a terminal and a little shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)). To download it, go to [the PFM CLI page](/cli/). If something is wrong, go to [When It Breaks](#when-it-breaks).
 
-It was written against the `pfm` in **edition 1.9.0** of the library, the first edition to include it, and checked against that program and its source on 2026-12-17.
+This guide covers `pfm` 1.12.0. The language picker and shell pane require that version or later. Run `pfm --version` to check your copy.
 
 #### What It Is
 
@@ -30931,7 +30931,7 @@ $ pfm
 
 Press `s` and type what you need, such as `undo last commit` or `disk full`. Results appear as you type, best first, from commands and from the text of every manual. You do not need exact words: the search knows common synonyms and forgives a typing slip. Adding a word narrows the answer.
 
-Use `up` and `down` to choose a result and read it under the list. Press `enter` once when you are done typing and again to open the result in its manual.
+Use `up` and `down` to choose a result and read it under the list. Press `enter` once when you are done typing and again to open the result in its manual. Press `esc` while editing to restore the previous search.
 
 ##### Find Out Why Something Broke
 
@@ -30941,7 +30941,7 @@ Search finds problems too. Words that describe a failure, such as `image will no
 
 ##### Filter a List
 
-Press `/` in a list to keep only the rows that contain every word you type. Press `esc` to clear it. In the command list, `a` switches between the everyday commands and all of them.
+Press `/` in a list to keep only the rows that contain every word you type. Press `esc` while typing to cancel an edit, or after typing to clear the filter. In the command list, `a` switches between the everyday commands and all of them.
 
 ##### Go Straight to a Manual
 
@@ -30970,8 +30970,8 @@ Press `c` to copy it. Over SSH, `pfm` asks your own terminal to set the clipboar
 Press `r` to run it. `pfm` takes you through three steps:
 
 1. **Fill in the blanks.** It asks for each one, such as `<namespace>`.
-2. **Check the line.** You see the finished command and the directory it will run in. Edit it here. Many commands carry example values, such as `registry.example.test`, which you must change to your own.
-3. **Press `enter`.** If the command has a caution, you read it and type `yes` first.
+2. **Check the line.** Use one simple value in each blank. If you need spaces or shell syntax, replace that value in the full command editor and quote it for your shell. Check the command, the directory and any caution. Enlarge the window if they do not fit.
+3. **Press `enter`.** A caution or an edit to the final line adds a confirmation step. Type `yes` and press `enter` again to run it. Press `esc` to cancel.
 
 The output appears in your terminal, and `enter` brings you back to the manual. `ctrl+c` stops the command and not `pfm`.
 
@@ -30984,7 +30984,15 @@ $ kubectl config current-context
 ```
 
 - **The tool must be installed.** `pfm` holds the manuals, not `helm` or `terraform`.
-- **Each command gets its own shell.** `cd` and `export` end with it. Start `pfm` in the directory you want to work in, and copy such commands instead of running them.
+- **Each reviewed command gets its own shell.** The `r` and `R` commands start in the directory where you opened `pfm`. Changes from `cd` and `export` last only until that command ends.
+
+#### Work Beside the Manual
+
+On macOS and Linux, press `F2` or `Ctrl+G` to open a shell below the manual. Type a command and press `enter` to run it immediately with your permissions. Press the same shortcut to switch back and search while the command runs. The shell keeps its directory, variables and output. Use `pgup` and `pgdn` to scroll, `Ctrl+C` to interrupt a command and `exit` to close the shell.
+
+On any platform, press uppercase `R` or type `:run echo hello` for one command. Check the command and directory, press `enter`, then type `yes` and press `enter` to run. Use `esc` to cancel. Press `enter` after the command finishes to return to the same page.
+
+The pane needs at least 40 columns and 15 rows. Open it by typing `:shell` if your keyboard uses the function keys for other tasks. It uses Bash with a plain prompt, falling back to `sh`. Use a separate terminal for full-screen programs. Type `:q!` in the manual to close both panes.
 
 #### Install a Tool
 
@@ -31076,13 +31084,17 @@ These subcommands only print. They never run a command from a manual, so they ar
 
 #### Settings
 
-`pfm` remembers one thing: the colors. Press `t` to go from light to dark to automatic, which follows your terminal. To choose for one run only:
+Press uppercase `L` to choose a language. Use the arrow keys or `/` to filter by name or code, then press `enter` to save. Press `esc` to go back without saving. Run `pfm languages` to list the available codes. You can also type `:lang ja` or `:lang en` and press `enter` to save a choice. Use `pfm --lang ja` or `pfm --lang en` for just one session. Without a saved choice, `pfm` checks `LC_ALL`, `LC_MESSAGES` and `LANG` in order. It uses the first nonempty setting and falls back to English for other languages.
+
+English, German, Spanish, French, Hindi, Japanese and Portuguese have translated menus, detailed help and prompts. Other languages include navigation, key actions and quick help. Embedded manuals and any untranslated messages remain in English. Common search phrases work as shortcuts. For example, `pfm --lang ja search ディスク容量不足` finds the same results as `pfm search disk full`. Commands and JSON stay the same.
+
+Press `t` to go from light to dark to automatic, which follows your terminal. To choose for one run only:
 
 ```console
 $ pfm --theme light
 ```
 
-The choice is saved here:
+The language and color choices are saved in the same file.
 
 | System | File |
 | --- | --- |
@@ -31118,7 +31130,7 @@ $ uname -m
 
 ##### It Says to Make the Window Bigger
 
-The screens need at least 40 columns and 11 rows. Make the window larger or the font smaller. The logo appears from 65 by 24.
+The screens need at least 40 columns and 11 rows. Make the window larger or the font smaller. The start screen shows the logo when there is room.
 
 ##### `browsing needs a terminal`
 
@@ -31154,7 +31166,10 @@ Automatic mode asks the terminal for its background, and a few terminals do not 
 | `tab` | Pick the next command in a manual |
 | `c` | Copy the command |
 | `r` | Run the command, or install the tool |
+| `R` | Write and review one command |
+| `F2` or `Ctrl+G` | Switch between the manual and a live shell on macOS and Linux |
 | `t` | Light, dark or automatic colors |
+| `L` | Switch and save the language |
 | `?` | Every key |
 | `esc` | Back |
 | `q` | Back, or quit from the start screen |
@@ -31172,7 +31187,9 @@ Automatic mode asks the terminal for its background, and a few terminals do not 
 | `pfm show <manual> --section "<name>"` | One section |
 | `pfm list` | Every manual |
 | `--json` | Structured output |
-| `--theme light` | Colors for this run; also `dark` and `auto` |
+| `--theme light` | Colors for this run, also `dark` and `auto` |
+| `pfm languages` | List the language codes |
+| `--lang ja` | Japanese for this session. Use any listed code |
 
 #### Sources
 
