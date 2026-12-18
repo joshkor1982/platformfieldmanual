@@ -581,6 +581,24 @@ $ grep -oE 'status=[0-9]+' app.log | sort | uniq -c
 
 Use `-F` when the search text is data, not a pattern (an IP address, a path, a message copied from a ticket). It turns off every metacharacter, so a dot means a dot. `-w` matches only where the hit is a whole word, and `-x` requires the whole line to match. `-i` ignores case, `-v` prints the lines that do not match, `-c` prints a count instead of the lines, and `-n` adds line numbers.
 
+Extract every link from a page or a log. The negated class `[^"<>[:space:]]+` stops the match at the first quote, angle bracket or space, which a greedy `.*` would run past. Text that ends a sentence, such as a final period, still comes along, so check the edges of the results:
+
+```console
+$ grep -oE 'https?://[^"<>[:space:]]+' page.html | sort -u
+```
+
+Print the lines that match any of several patterns kept in a file, one ERE per line. `-f` reads the patterns, and a line matches when any one of them does:
+
+```console
+$ grep -E -f patterns.txt app.log
+```
+
+Print the lines of a configuration file that are neither comments nor blank. `^[[:space:]]*(#|$)` matches a line that holds only optional whitespace followed by a `#` or by nothing, and `-v` inverts it:
+
+```console
+$ grep -vE '^[[:space:]]*(#|$)' app.conf
+```
+
 ### Rewrite and Extract With sed
 
 `sed` applies `s/pattern/replacement/` to each line. Without the `g` flag it replaces only the first match on each line. This command reorders a date with capture groups:
@@ -604,6 +622,22 @@ $ sed -n -E 's/.*status=([0-9]+).*/\1/p' app.log
 429
 200
 500
+```
+
+Hide secrets in a log before you share it. The group `(password|token)` keeps the key name through `\1`, and `[^&[:space:]]+` takes the value up to the next `&` or space, so the rest of the line survives:
+
+```console
+$ echo 'GET /login?user=bob&token=abc123 password=hunter2 ok' | sed -E 's/(password|token)=[^&[:space:]]+/\1=REDACTED/g'
+```
+
+```text
+GET /login?user=bob&token=REDACTED password=REDACTED ok
+```
+
+Replace every IPv4 address with a placeholder. `([0-9]{1,3}\.){3}` matches three groups of one to three digits, each followed by a dot, and a last group finishes the address. The pattern also accepts impossible addresses such as `999.1.1.1`, which is fine for hiding addresses and wrong for validating them:
+
+```console
+$ sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/<ip>/g' app.log
 ```
 
 In-place editing differs between GNU and BSD `sed`; the attached-suffix form `sed -i.bak` works in both. [The Shell and Coreutils manual](/docs/shell_coreutils/#sed--i-works-on-linux-but-fails-on-macos) owns that trap and its error messages.
@@ -641,6 +675,12 @@ $ echo 'a=1,b=2' | awk -F '[=,]' '{ print $2, $4 }'
 
 ```text
 1 2
+```
+
+A pattern can also switch a flag on and off. This command prints the body of the `[server]` section of an INI file: the first pattern sets `f` and skips the header line, any other `[...]` header clears it, and the bare `f` at the end prints a line whenever `f` is set:
+
+```console
+$ awk '/^\[server\]/ { f = 1; next } /^\[/ { f = 0 } f' app.ini
 ```
 
 `awk` has no `\d`, `\w`, or `\s`. Write POSIX classes for anything meant to be portable, and double every backslash in a regex built from a string rather than written between slashes.
@@ -681,6 +721,103 @@ $ rg -N -o -P '(?<=status=)5\d\d' app.log
 ```
 
 Like `grep`, ripgrep matches one line at a time. `-U` (`--multiline`) lets a pattern match across lines, for example `'status=429.*\n.*ERROR'`, and `--multiline-dotall` also makes `.` match newlines. `-F`, `-w`, `-i` and `-o` mean the same as in `grep`, and `-N` hides line numbers.
+
+Find a rate-limited request followed directly by an error on the next line:
+
+```console
+$ rg -N -U 'status=429.*\n.*ERROR' app.log
+```
+
+```text
+2026-10-28T09:14:05Z WARN  api request id=7f3b path=/orders status=429 ms=41
+2026-10-28T09:14:07Z ERROR db  timeout after 5000ms host=db-1.example.test
+```
+
+In a repository, ripgrep searches recursively by default and skips files that `.gitignore` excludes, hidden files and binary files. These flags choose which files it reads. Search only YAML files, by ripgrep's built-in file type:
+
+```console
+$ rg -t yaml 'image:'
+```
+
+Search only files whose names match a glob:
+
+```console
+$ rg -g '*.tf' 'source\s*='
+```
+
+Leave out a directory with a negated glob:
+
+```console
+$ rg -g '!vendor/' 'image:'
+```
+
+Also search the files that `.gitignore` excludes, and with a second `u` the hidden files too:
+
+```console
+$ rg -uu 'image:'
+```
+
+Print only the names of the files that match:
+
+```console
+$ rg -l 'deprecated'
+```
+
+Print the number of matching lines in each file:
+
+```console
+$ rg -c 'ERROR'
+```
+
+Print one line of context before and after each whole-word match:
+
+```console
+$ rg -w -C 1 'ERROR' app.log
+```
+
+### Find Invisible and Look-Alike Characters
+
+Text copied from documents and chat brings characters that look like ASCII but are not: an en dash (U+2013) or an em dash (U+2014) where a command needs a hyphen, a non-breaking space (U+00A0) where it needs a space. A shell or a YAML parser treats them as different characters, so an option pasted with an en dash in place of `--` reaches the command as an ordinary argument. ripgrep reads UTF-8 text as characters and accepts `\x{...}` for a code point.
+
+List every line that holds an en dash or an em dash, with line numbers:
+
+```console
+$ rg -n '[\x{2013}\x{2014}]' docs/
+```
+
+List every line that holds a non-breaking space:
+
+```console
+$ rg -n '\x{00A0}' docs/
+```
+
+List every line that holds any character outside ASCII:
+
+```console
+$ rg -n '[^\x00-\x7F]' docs/
+```
+
+Make the same search a gate for a script or a continuous integration (CI) job. `-q` prints nothing and exits `0` on a match, and the leading `!` inverts the status, so the command fails when any file holds a dash:
+
+```console
+$ ! rg -q '[\x{2013}\x{2014}]' docs/
+```
+
+GNU `grep -P` can run the same patterns, but the BSD `grep` in macOS has no `-P`. Perl's one-liners need the `-CSD` flag for these patterns; [the Perl manual](/docs/perl/#find-characters-you-cannot-see) explains why and shows how to find and remove a byte-order mark.
+
+### Test a Pattern in Bash
+
+Bash scripts match with `[[ string =~ regex ]]`, which uses POSIX ERE and puts the whole match and each group into the `BASH_REMATCH` array. Keep the pattern in a variable and leave the variable unquoted on the right side. A quoted pattern is compared as a literal string, and a pattern written inline needs backslashes for every space and special character:
+
+```console
+$ v=v1.24.3; re='^v([0-9]+)\.([0-9]+)\.([0-9]+)$'; [[ $v =~ $re ]] && echo "minor=${BASH_REMATCH[2]}"
+```
+
+```text
+minor=24
+```
+
+Run it in Bash. zsh, the default shell on macOS, also has `=~`, but it puts the groups in its own `match` array, so `${match[2]}` gives the same value there and `BASH_REMATCH` stays empty. [The Bash manual](/docs/bash/#test-conditions-and-do-arithmetic) covers `[[ ]]` and the other tests.
 
 ### jq Regex Functions
 
@@ -892,6 +1029,30 @@ Cause: Rust's `regex` crate parses `a*+` as the nested repetition `(a*)+`, not a
 
 Fix: use possessive and atomic syntax only in code that names its engine explicitly.
 
+### ripgrep Finds Nothing in a File You Know Matches
+
+Symptom: `grep -r` finds a match that `rg` does not report, in the same directory.
+
+Cause, most likely first: the file is listed in `.gitignore` (build output, `vendor/`, `.env`), it is hidden (its name or a parent directory starts with a dot), or ripgrep judged it binary. ripgrep skips all three by default when it walks a directory, though it always searches a file you name on the command line. Ask ripgrep to explain what it skipped; each `ignoring` line names the file and the rule, such as `Hidden` or the `.gitignore` glob that matched:
+
+```console
+$ rg --debug 'pattern' . 2>&1 | grep 'ignoring'
+```
+
+Fix: add `-u` to stop honoring `.gitignore`, `-uu` to also search hidden files, or `-uuu` to also search binary files. `--hidden` alone adds hidden files and keeps the `.gitignore` rules.
+
+### A Check for a Unicode Character Never Fails
+
+Symptom: a script or CI step that should reject en dashes or other non-ASCII characters passes files that plainly contain them.
+
+Cause: the tool compared bytes, not characters. A character such as U+2014 is three bytes in UTF-8, and a byte-oriented pattern never equals it. Perl without `-C`, and some `grep` builds in a non-UTF-8 locale, behave this way. Check that the gate fails on a file you know is bad before you trust it:
+
+```console
+$ printf 'a \xe2\x80\x94 b\n' > known-bad.txt && ! rg -q '[\x{2013}\x{2014}]' known-bad.txt; echo "gate status $?"
+```
+
+The gate must print `gate status 1`. Fix: use ripgrep's `\x{...}` escapes, or Perl with `-CSD`, as [Find Invisible and Look-Alike Characters](#find-invisible-and-look-alike-characters) shows.
+
 ## Quick Reference
 
 | Metacharacter | Meaning |
@@ -938,6 +1099,19 @@ Fix: use possessive and atomic syntax only in code that names its engine explici
 | `.*(?:.*=.*)` | `[^=]*=.*` |
 | Any unanchored scan on attacker-controlled length | Anchor it, or bound the input length first |
 
+| Task | Command |
+| --- | --- |
+| Extract links | `grep -oE 'https?://[^"<>[:space:]]+' <file>` |
+| Live config lines | `grep -vE '^[[:space:]]*(#\|$)' <file>` |
+| Redact values | `sed -E 's/(password\|token)=[^&[:space:]]+/\1=REDACTED/g'` |
+| One INI section | `awk '/^\[server\]/ { f = 1; next } /^\[/ { f = 0 } f' <file>` |
+| Match across lines | `rg -U 'a.*\n.*b'` |
+| Limit by type, glob | `rg -t yaml '<re>'`, `rg -g '*.tf' '<re>'`, `rg -g '!vendor/' '<re>'` |
+| Include ignored and hidden files | `rg -uu '<re>'` |
+| Find en and em dashes | `rg -n '[\x{2013}\x{2014}]'` |
+| Find non-ASCII | `rg -n '[^\x00-\x7F]'` |
+| Bash match with groups | `[[ $v =~ $re ]] && echo "${BASH_REMATCH[1]}"` |
+
 ## Sources
 
 Each engine's own reference is authoritative over any summary, including this one.
@@ -953,6 +1127,9 @@ Each engine's own reference is authoritative over any summary, including this on
 - [Rust `regex` crate](https://docs.rs/regex/latest/regex/): syntax, inline flags, Unicode defaults, and the `O(m * n)` search bound (and `O(m * n^2)` for iterating over matches) behind ripgrep.
 - [ripgrep user guide](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md): replacements with `-r`.
 - [ripgrep FAQ](https://github.com/BurntSushi/ripgrep/blob/master/FAQ.md): multiline search with `-U`, and lookarounds and backreferences through `-P`.
+- [ripgrep user guide: automatic filtering and manual filtering](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md#automatic-filtering): `.gitignore`, hidden and binary files, `-u`, `-uu`, `-uuu`, `-t` and `-g`.
+- [GNU Bash Reference Manual: Conditional Constructs](https://www.gnu.org/software/bash/manual/html_node/Conditional-Constructs.html): `[[ =~ ]]`, quoting of the pattern and `BASH_REMATCH`.
+- [zsh conditional expressions](https://zsh.sourceforge.io/Doc/Release/Conditional-Expressions.html): zsh's `=~` and its `match` array.
 - [jq manual](https://jqlang.org/manual/): jq 1.8 regex functions, Oniguruma, and the `m`, `s`, `p` and `l` flags.
 - [Go `regexp`](https://pkg.go.dev/regexp): `CompilePOSIX` and `Longest` for leftmost-longest matching.
 - [.NET regular expression options](https://learn.microsoft.com/en-us/dotnet/standard/base-types/regular-expression-options): the `NonBacktracking` mode.

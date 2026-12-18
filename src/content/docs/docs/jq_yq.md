@@ -298,6 +298,217 @@ $ jq -cn --stream 'fromstream(2 | truncate_stream(inputs | select(.[0][0] == "it
 
 Streaming filters are slower and harder to write. Use `--stream` only when a normal filter runs out of memory.
 
+## Shape Results for People and Scripts
+
+Most API work ends with a line someone reads or a value the next command uses. The examples in this section and the next run on `repos.json`, a small array shaped like the output of a code-hosting API. Create it first:
+
+```console
+$ cat > repos.json <<'EOF'
+[{"name":"web-api","id":101,"state":"open","owner":"team-a","size":120,"created_at":"2026-12-01T10:00:00Z"},
+ {"name":"web-ui","id":102,"state":"closed","owner":"team-b","size":80,"created_at":"2026-12-10T08:30:00Z"},
+ {"name":"db-tools","id":103,"state":"open","owner":"team-a","size":300,"created_at":"2026-11-20T12:00:00Z"}]
+EOF
+```
+
+String interpolation, `"\(expression)"`, puts values inside a string. Print one readable line per record:
+
+```console
+$ jq -r '.[] | "\(.name): \(.id)"' repos.json
+web-api: 101
+web-ui: 102
+db-tools: 103
+```
+
+Count the records that match a condition. Collect the matches into an array with `[...]`, then take its `length`:
+
+```console
+$ jq '[.[] | select(.state == "open")] | length' repos.json
+2
+```
+
+Write CSV for a spreadsheet. `@csv` quotes strings and leaves numbers bare:
+
+```console
+$ jq -r '.[] | [.name, .id, .state] | @csv' repos.json
+"web-api",101,"open"
+"web-ui",102,"closed"
+"db-tools",103,"open"
+```
+
+Join values into one line with a separator of your choice:
+
+```console
+$ jq -r '[.[].name] | join(",")' repos.json
+web-api,web-ui,db-tools
+```
+
+`join` turns numbers and booleans into text, but it turns `null` into an empty string, so a missing field vanishes from the line without a trace. Convert every element with `map(tostring)` first, and a missing field prints as `null`:
+
+```console
+$ jq -r '.[] | [.id, .state, .name] | map(tostring) | join(" ")' repos.json
+101 open web-api
+102 closed web-ui
+103 open db-tools
+```
+
+Select by the start of a string with `startswith`, or by a regular expression with `test`:
+
+```console
+$ jq -r '.[] | select(.name | startswith("web-")) | .name' repos.json
+web-api
+web-ui
+```
+
+Count records per value of a field. `group_by` makes one array per owner, and each group becomes an object with the owner and the size of the group:
+
+```console
+$ jq -c 'group_by(.owner) | map({owner: .[0].owner, count: length})' repos.json
+[{"owner":"team-a","count":2},{"owner":"team-b","count":1}]
+```
+
+Find the largest record by a field:
+
+```console
+$ jq -c 'max_by(.size) | {name, size}' repos.json
+{"name":"db-tools","size":300}
+```
+
+Add up a field across every record. `add` sums an array of numbers:
+
+```console
+$ jq '[.[].size] | add' repos.json
+500
+```
+
+List the distinct values of a field, sorted:
+
+```console
+$ jq -c '[.[].owner] | unique' repos.json
+["team-a","team-b"]
+```
+
+Turn an array into a lookup object keyed by one field. `{(.name): .id}` uses a computed key, and `add` merges the small objects into one:
+
+```console
+$ jq -c 'map({(.name): .id}) | add' repos.json
+{"web-api":101,"web-ui":102,"db-tools":103}
+```
+
+Keep the records created in the last 14 days. `fromdateiso8601` turns a timestamp such as `2026-12-01T10:00:00Z` into seconds since the epoch, and `now` is the current time in the same unit. It accepts timestamps without fractional seconds:
+
+```console
+$ jq -r '.[] | select(.created_at | fromdateiso8601 > (now - 14 * 86400)) | .name' repos.json
+```
+
+Keep only the keys of an object that start with a prefix. `with_entries(f)` runs `f` on the `{key, value}` pairs and rebuilds the object:
+
+```console
+$ echo '{"APP_PORT":"80","HOME":"/root","APP_ENV":"prod"}' | jq -c 'with_entries(select(.key | startswith("APP_")))'
+{"APP_PORT":"80","APP_ENV":"prod"}
+```
+
+Remove a known prefix from a string:
+
+```console
+$ echo '{"ref":"refs/heads/main"}' | jq -r '.ref | ltrimstr("refs/heads/")'
+main
+```
+
+Print every scalar path in a document as a dotted string, which makes an unfamiliar response readable and gives you the exact path to put in a filter:
+
+```console
+$ echo '{"a":{"b":[{"c":1},{"d":"x"}]}}' | jq -r 'paths(scalars) | map(tostring) | join(".")'
+a.b.0.c
+a.b.1.d
+```
+
+`-R` (`--raw-input`) reads lines of text instead of JSON. With `-n`, `[inputs]` collects every line into a JSON array, which turns a plain list of host names into data a tool can read:
+
+```console
+$ printf 'web-1\nweb-2\n' | jq -R -n -c '[inputs]'
+["web-1","web-2"]
+```
+
+## Build, Change and Merge JSON
+
+The other half of API work is writing JSON: a request body, a settings file with one value changed, or two files merged into one. jq builds the JSON for you, so quotes and special characters in your values are escaped correctly.
+
+Build a request body from shell values. `-n` starts from nothing, `--arg` passes a string and `--argjson` passes a number. A value with quotes in it comes out escaped, which hand-written JSON in a shell string gets wrong:
+
+```console
+$ jq -n -c --arg name 'web "blue"' --argjson port 8080 '{name: $name, port: $port}'
+{"name":"web \"blue\"","port":8080}
+```
+
+Send that body with `curl` by piping it in: `jq -n ... | curl --json @- https://api.example.com/v1/items`, where `@-` reads the body from standard input.
+
+Put a whole file into a string field. `--rawfile` reads the file as text, newlines and quotes included:
+
+```console
+$ jq -n --rawfile body notes.md '{title: "Release notes", body: $body}'
+```
+
+Change elements of an array that match a condition and leave the rest as they are. `|=` updates the value on its left with the filter on its right, and `if ... then ... else . end` keeps the elements that do not match unchanged:
+
+```console
+$ jq '.items |= map(if .name == "web" then .replicas = 3 else . end)' config.json
+```
+
+Delete fields you do not want to keep or compare, such as the server-managed fields of a Kubernetes object:
+
+```console
+$ kubectl get deployment <name> -n <ns> -o json | jq 'del(.metadata.managedFields, .metadata.uid, .status)'
+```
+
+Delete a key at every depth of a document. `..` visits every value, and the `?` skips values that are not objects:
+
+```console
+$ echo '{"id":1,"a":{"id":2,"b":[{"id":3,"k":"v"}]}}' | jq -c 'del(.. | .id?)'
+{"a":{"b":[{"k":"v"}]}}
+```
+
+Add or replace top-level keys. `+` merges two objects, and keys from the right side win:
+
+```console
+$ jq '. + {"enabled": true}' settings.json
+```
+
+Deep-merge two files, so nested keys from the second file replace those in the first and the other nested keys stay. `-s` reads both files into one array, and `*` merges objects recursively. Arrays are replaced, not combined:
+
+```console
+$ jq -s '.[0] * .[1]' base.json override.json
+```
+
+jq has no in-place flag, and `jq ... settings.json > settings.json` empties the file before jq reads it, because the shell truncates the output file first. Write to a temporary file and move it over the original only when jq succeeds. Keep a copy first, because `mv` replaces `settings.json`:
+
+```console
+$ cp settings.json settings.json.bak
+```
+
+Then make the edit:
+
+```console
+$ jq '.log_level = "debug"' settings.json > settings.json.tmp && mv settings.json.tmp settings.json
+```
+
+Compare two documents while ignoring a field that always differs, such as a timestamp:
+
+```console
+$ diff <(jq -S 'del(.updated)' old.json) <(jq -S 'del(.updated)' new.json)
+```
+
+Decode a base64 field. Some APIs, such as GitHub's contents endpoint, wrap the encoded text with newlines; remove them first so the decoder sees one unbroken string:
+
+```console
+$ jq -r '.content | gsub("\n"; "") | @base64d' file-response.json
+```
+
+Fail a script when a list is empty. `-e` sets the exit status from the result, so `false` exits 1:
+
+```console
+$ jq -e '.items | length > 0' response.json > /dev/null
+```
+
 ## Twenty Expressions for kubectl Output
 
 The filters above combine into answers to everyday cluster questions. These expressions run against `kubectl get <resource> -o json`, which returns one list object with the results in its `.items` array. Replace `<ns>` with a namespace and `<name>` with an object name. Each expression only reads from the cluster.
@@ -507,6 +718,94 @@ $ TAG=2.4.1 yq -i '.image.tag = strenv(TAG)' values.yaml
 
 The variable must be exported or set on the same command line, as here. Keep the filter in single quotes so the shell passes `strenv(TAG)` to yq unchanged.
 
+### More Everyday yq Edits
+
+These edits come up when you maintain manifests, Helm values and CI files by hand. Each runs on a file that holds one document; for files with several, add the `select` guard from the next section.
+
+Remove a container from a list by name. `|=` updates the list, and `map(select(...))` keeps every element except the one you name:
+
+```console
+$ yq -i '.spec.template.spec.containers |= map(select(.name != "debug"))' deployment.yaml
+```
+
+Remove one environment variable from one container, the same way one level deeper:
+
+```console
+$ yq -i '(.spec.template.spec.containers[] | select(.name == "app") | .env) |= map(select(.name != "DEBUG"))' deployment.yaml
+```
+
+Set an annotation whose key holds dots and a slash. The quoted form creates the key when it is missing:
+
+```console
+$ yq -i '.metadata.annotations["example.com/owner"] = "team-a"' deployment.yaml
+```
+
+Find every image in a file, however deeply it is nested. `..` visits every node, and `select(has("image"))` keeps the maps that have an `image` key:
+
+```console
+$ yq '.. | select(has("image")) | .image' deployment.yaml
+```
+
+Create a new YAML file from nothing. `-n` starts with an empty document:
+
+```console
+$ yq -n '.server.port = 8080 | .server.host = "0.0.0.0"' > server.yaml
+```
+
+Rewrite JSON-style flow syntax, such as `{"a": 1}`, as ordinary block YAML. `-P` (`--prettyPrint`) sets block style everywhere:
+
+```console
+$ yq -P '.' flow.yaml
+```
+
+Sort every map's keys at every depth, which makes two files with the same content but a different key order compare equal:
+
+```console
+$ yq -P 'sort_keys(..)' values.yaml
+```
+
+Print a file without its comments, for example to compare only the settings of two copies:
+
+```console
+$ yq '... comments=""' values.yaml
+```
+
+Expand YAML anchors and aliases (`&name` and `*name`) and merge keys (`<<:`) into plain values, so you see what a program reading the file receives:
+
+```console
+$ yq 'explode(.)' ci.yaml
+```
+
+Load a file's text into a ConfigMap key. `load_str` reads the file as one string, and yq writes it as a literal block:
+
+```console
+$ yq -i '.data["app.conf"] = load_str("app.conf")' configmap.yaml
+```
+
+Print a list of maps as tab-separated rows, the same way jq's `@tsv` does:
+
+```console
+$ yq -r '.[] | [.name, .port] | @tsv' services.yaml
+```
+
+Read or change the YAML front matter at the top of a Markdown page, the block between the first two `---` lines. `--front-matter=extract` reads only that block, and `--front-matter=process` edits it and keeps the rest of the page:
+
+```console
+$ yq --front-matter=extract '.title' page.md
+```
+
+Set a field in the front matter and leave the page body unchanged:
+
+```console
+$ yq -i --front-matter=process '.draft = false' page.md
+```
+
+Use a condition as a gate in a script. `-e` (`--exit-status`) exits 1 when the result is `false` or `null`:
+
+```console
+$ yq -e '.spec.replicas >= 2' deployment.yaml
+```
+
 ## Editing Multi-Document Manifests Safely
 
 A Kubernetes manifest file often holds several YAML documents separated by `---`, such as a Deployment, a Service and a ConfigMap. yq's default command runs your filter on each document separately, which is what you want for most edits and also the source of the most common mistake.
@@ -577,6 +876,18 @@ Print only the Deployments from a mixed file, as their own multi-document stream
 
 ```console
 $ yq 'select(.kind == "Deployment")' manifests.yaml
+```
+
+List every container image in every Deployment of the file, for a review or an image mirror list:
+
+```console
+$ yq 'select(.kind == "Deployment") | .spec.template.spec.containers[].image' manifests.yaml
+```
+
+Split a multi-document file into one file per object. `-s` (`--split-exp`) takes an expression for each file name, and yq adds `.yml`, so this writes `Deployment-web.yml` and `Service-web.yml` into the current directory. Run it in an empty directory, because a file with the same name is overwritten:
+
+```console
+$ yq -s '.kind + "-" + .metadata.name' manifests.yaml
 ```
 
 Add a label to every object in the file. Every Kubernetes object has `metadata`, so this edit is safe without a `select`:
@@ -708,6 +1019,16 @@ Add `-r` so jq prints the bare string, as [Choose an Output Mode](#choose-an-out
 $ name=$(jq -r '.name' pod.json)
 ```
 
+### A JSON File Is Empty After jq Wrote to It
+
+Symptom: after `jq '.x = 1' settings.json > settings.json`, the file is empty, and the next run fails with no input.
+
+The shell opens and truncates `settings.json` for the redirect before jq starts, so jq reads an empty file. Restore the file from its backup or version control, then write to a temporary file and move it into place only when jq succeeds, as [Build, Change and Merge JSON](#build-change-and-merge-json) shows. Check that the result parses before you move it:
+
+```console
+$ jq empty settings.json.tmp
+```
+
 ### yq Printed the Change but the File Did Not Change
 
 Symptom: `yq '.spec.replicas = 3' deployment.yaml` prints the edited YAML, but the file on disk is unchanged.
@@ -801,6 +1122,22 @@ These are the commands from the body, jq first and yq second. `<condition>` and 
 | JSON to YAML | `yq -p=json -o=yaml '.' file.json` |
 | Merge files | `yq ea '. as $i ireduce ({}; . * $i)' base.yaml overlay.yaml` |
 | Identify the installed yq | `yq --version` |
+| Text from values | `jq -r '.[] \| "\(.name): \(.id)"'` |
+| Count matches | `jq '[.[] \| select(<condition>)] \| length'` |
+| CSV rows | `jq -r '.[] \| [.a, .b] \| @csv'` |
+| Count per value | `jq 'group_by(.k) \| map({k: .[0].k, count: length})'` |
+| Lookup object from an array | `jq 'map({(.name): .id}) \| add'` |
+| Lines of text to a JSON array | `jq -R -n '[inputs]'` |
+| Build a request body | `jq -n --arg a "$A" --argjson n 5 '{a: $a, n: $n}'` |
+| Update matching elements | `jq '.items \|= map(if <condition> then <change> else . end)'` |
+| Delete a key everywhere | `jq 'del(.. \| .id?)'` |
+| Deep-merge two files | `jq -s '.[0] * .[1]' a.json b.json` |
+| Edit a JSON file safely | `jq '<filter>' f.json > f.json.tmp && mv f.json.tmp f.json` |
+| Remove a list element in YAML | `yq -i '.list \|= map(select(.name != "x"))' file.yaml` |
+| Every image in a file | `yq '.. \| select(has("image")) \| .image' file.yaml` |
+| One file per document | `yq -s '.kind + "-" + .metadata.name' file.yaml` |
+| Expand anchors | `yq 'explode(.)' file.yaml` |
+| Edit Markdown front matter | `yq -i --front-matter=process '.draft = false' page.md` |
 
 ## Sources
 
@@ -812,6 +1149,8 @@ These are the commands from the body, jq first and yq second. `<condition>` and 
 - [yq multiply (merge) operator](https://mikefarah.gitbook.io/yq/operators/multiply-merge): deep merge, array replacement and `*+`.
 - [yq environment variable operators](https://mikefarah.gitbook.io/yq/operators/env-variable-operators): `env` parses the value as YAML, `strenv` keeps it a string.
 - [yq string operators](https://mikefarah.gitbook.io/yq/operators/string-operators): `sub` and its argument syntax.
+- [yq split into multiple files](https://mikefarah.gitbook.io/yq/usage/split-into-multiple-files) and [yq front matter](https://mikefarah.gitbook.io/yq/usage/front-matter): `-s` file naming and `--front-matter=extract` and `process`.
+- [yq anchor and alias operators](https://mikefarah.gitbook.io/yq/operators/anchor-and-alias-operators), [load](https://mikefarah.gitbook.io/yq/operators/load), [comment operators](https://mikefarah.gitbook.io/yq/operators/comment-operators) and [sort keys](https://mikefarah.gitbook.io/yq/operators/sort-keys): `explode`, `load_str`, removing comments and `sort_keys(..)`.
 - [yq format conversion](https://mikefarah.gitbook.io/yq/usage/convert): `-p`, `-o` and `-I`.
 - [yq releases](https://github.com/mikefarah/yq/releases): v4.54.3 release date and its `--inplace` changes for read-only files and symbolic links.
 - [Debian yq package](https://packages.debian.org/trixie/yq): the Debian `yq` package is the Python wrapper.

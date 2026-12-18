@@ -15,6 +15,7 @@ This manual covers storing and delivering credentials on a Kubernetes platform: 
 - If a secret has leaked, go first to [A Secret Was Committed to Git](#a-secret-was-committed-to-git).
 - To pick a tool, start at [Choose a Delivery Pattern](#choose-a-delivery-pattern).
 - If an application still uses an old value, go to [Pod Gets a Stale Secret](#pod-gets-a-stale-secret).
+- To keep your own tokens and cloud keys out of dotfiles and shell history, go to [Keep Your Own Credentials Out of Files and Shell History](#keep-your-own-credentials-out-of-files-and-shell-history).
 
 It was written against **External Secrets Operator v2.15.0** (released 2026-11-10, Helm chart 2.15.0), **Sealed Secrets v0.41.2** (2026-10-26, Helm chart 2.22.0), **SOPS v3.13.3** (2026-07-23), **age v1.4.0** (2026-12-01), **OpenBao v2.7.3** (2026-11-19, Helm chart 0.30.8), **Vault 2.2.2** (2026-11-12, Helm chart 0.35.0), **Secrets Store CSI Driver v1.6.2** (2026-11-05, Helm chart 1.6.2) and **Reloader v1.4.25** (2026-11-20, Helm chart 2.2.21). Every command, flag and configuration key was checked against each project's official documentation and repository on 2026-12-12. Every value shown as `<password>`, `<token>` or `<api-key>` is a placeholder. The `$` is the shell prompt; do not type it.
 
@@ -488,6 +489,32 @@ $ sops set clusters/prod/db-credentials.yaml '["stringData"]["password"]' '"<new
 
 `sops decrypt <file>` prints the whole plaintext. `sops exec-env <file> '<command>'` runs a program with the decrypted keys as environment variables and writes no plaintext to disk.
 
+SOPS also encrypts dotenv files, one `KEY=value` per line, which suit tools that read their settings from the environment. The example `.sops.yaml` above only matches `.yaml` files, so name the recipient on the command line. This prints the encrypted file to standard output, and the redirect writes it to a new file:
+
+```console
+$ sops encrypt --age <recipient> app.env > app.enc.env
+```
+
+Delete the plaintext `app.env` once the encrypted copy decrypts correctly, and add its name to `.gitignore`.
+
+Run a deploy script with the decrypted values as its environment variables. The values exist only in that process and its children:
+
+```console
+$ sops exec-env app.enc.env './deploy.sh'
+```
+
+Some programs read their settings only from a file. `exec-file` hands the program the decrypted contents at the path `{}`. By default that path is a named pipe, so the plaintext is never stored as a regular file:
+
+```console
+$ sops exec-file app.enc.env '<command> {}'
+```
+
+Check whether a file is encrypted before you commit it, for example from a pre-commit hook. It prints `{"encrypted":true}` or `{"encrypted":false}`:
+
+```console
+$ sops filestatus app.enc.env
+```
+
 ### Add or Remove People and Rotate the Data Key
 
 SOPS encrypts each file with its own random data key. It then encrypts that data key once for each recipient and stores the copies in the file's `sops:` block. Adding or removing a person, or moving everyone to post-quantum keys, therefore means updating that block in every file.
@@ -513,6 +540,64 @@ When an identity is compromised, work in this order:
 5. Rotate the real credentials inside the files.
 
 If you rotate the real values first, the old identity can read the new values. To require several identities to decrypt together, split the recipients into `key_groups` in the creation rule and set `shamir_threshold` to the number of groups needed.
+
+### Encrypt Any File With age Alone
+
+SOPS encrypts structured files value by value. For anything else, such as a backup archive, a kubeconfig or a database dump, use age directly. It encrypts the whole file to one or more recipients, and only a matching identity decrypts it. The same identities you made for SOPS work here.
+
+:::caution
+age overwrites the output file named with `-o` if it already exists.
+:::
+
+Encrypt a file to one recipient:
+
+```console
+$ age -r <recipient> -o backup.tar.gz.age backup.tar.gz
+```
+
+Encrypt to every recipient listed in a file, one per line, so any one of several people can decrypt:
+
+```console
+$ age -R recipients.txt -o backup.tar.gz.age backup.tar.gz
+```
+
+Archive and encrypt a directory in one stream, so no unencrypted archive touches the disk:
+
+```console
+$ tar czf - <directory> | age -r <recipient> > <directory>.tar.gz.age
+```
+
+Decrypt a file with your identity:
+
+```console
+$ age -d -i keys.txt -o backup.tar.gz backup.tar.gz.age
+```
+
+Decrypt and unpack an encrypted archive in one stream:
+
+```console
+$ age -d -i keys.txt <directory>.tar.gz.age | tar xzf -
+```
+
+Encrypt with a passphrase instead of a key, for a file you hand to someone who has no age identity. age prompts for the passphrase and can generate a strong one for you:
+
+```console
+$ age -p -o notes.txt.age notes.txt
+```
+
+age also accepts an SSH public key (`ssh-ed25519` or `ssh-rsa`) as a recipient, which lets you encrypt to a colleague whose SSH public key you already have:
+
+```console
+$ age -R ~/.ssh/id_ed25519.pub -o notes.txt.age notes.txt
+```
+
+They decrypt with the matching SSH private key:
+
+```console
+$ age -d -i ~/.ssh/id_ed25519 notes.txt.age
+```
+
+SSH keys are classic keys, not post-quantum ones. age refuses to encrypt one file to a mix of post-quantum (`age1pq1`) and classic recipients, because the classic recipient would leave the file open to the attack the post-quantum key exists to prevent. Use one kind of recipient per file.
 
 ### Decrypt SOPS Files in Flux
 
@@ -1354,6 +1439,214 @@ An OpenBao audit entry carries the token's policies and the Kubernetes service a
 
 For the encrypt-in-git patterns, git history records who changed the ciphertext, and the `sops:` block records `lastmodified`. Nothing records who decrypted: anyone holding a recipient identity can decrypt a SOPS file without a trace. That is the cost of the pattern, and the reason to keep the recipient list short.
 
+## Keep Your Own Credentials Out of Files and Shell History
+
+Everything above delivers secrets to workloads. Your own workstation has the same problem on a smaller scale: an API token exported in `~/.zshrc`, a `.env` file with a database password beside the code, cloud keys in `~/.aws/credentials`, and passwords typed into commands that shell history keeps. Three small tools close those gaps, and they work together:
+
+- **The 1Password CLI, `op`**, reads a value from a password manager at the moment a command needs it, so the value never sits in a file.
+- **direnv** loads a project's environment variables when you enter its directory and unloads them when you leave.
+- **aws-vault** keeps AWS access keys in your operating system's keychain and hands each command short-lived credentials instead of the stored keys.
+
+The pattern matters more than the products: keep references in files, keep values in a store, and resolve the reference only for the one command that needs it. The same shape works with OpenBao, as [Initialize and Configure OpenBao](#initialize-and-configure-openbao) shows.
+
+### Read Secrets From a Password Manager With `op`
+
+The 1Password CLI, `op`, reads items from your 1Password vaults. These commands use version 2 of the CLI; version 1 had different subcommands, so older guides may not match. A **secret reference** names one field of one item, in the form `op://<vault>/<item>/<field>`. A reference is safe to commit and share, because it is useless without access to the vault.
+
+Check that the CLI is installed:
+
+```console
+$ op --version
+```
+
+Sign in. With several accounts, add `--account <sign-in-address>` to choose one:
+
+```console
+$ op signin
+```
+
+List the accounts this machine knows about:
+
+```console
+$ op account list
+```
+
+Check which account the current shell is signed in to. The command fails when no session is active, which makes it a quick test at the top of a script:
+
+```console
+$ op whoami
+```
+
+List the vaults you can read:
+
+```console
+$ op vault list
+```
+
+List the items in one vault:
+
+```console
+$ op item list --vault <vault>
+```
+
+List only the titles of items that carry a tag, which is how a team marks the items one project uses:
+
+```console
+$ op item list --vault <vault> --tags <tag> --format json | jq -r '.[].title'
+```
+
+List the field names of an item without printing any value, so you can write a reference to the right field:
+
+```console
+$ op item get <item> --vault <vault> --format json | jq -r '.fields[].label'
+```
+
+Print one value. Use this to feed another command, not to read secrets on screen:
+
+```console
+$ op read 'op://<vault>/<item>/<field>'
+```
+
+Pipe a registry token straight into `docker login`, so it never appears in shell history, the process list or a file:
+
+```console
+$ op read 'op://<vault>/<item>/<field>' | docker login registry.example.test -u <user> --password-stdin
+```
+
+Compare two copies of a secret, such as the one in the vault and the one a server uses, without printing either. Take the same short fingerprint of each and compare the fingerprints. `-n` leaves off the trailing newline, which would otherwise change the hash:
+
+```console
+$ op read -n 'op://<vault>/<item>/<field>' | shasum -a 256 | cut -c1-8
+```
+
+Most tools read credentials from environment variables. Keep a file of references instead of values, one variable per line, and commit it if you like:
+
+```text
+# .env.refs
+DB_PASSWORD=op://<vault>/db/password
+API_TOKEN=op://<vault>/api/credential
+```
+
+Run a command with those references resolved to real values. The values exist only in that command's environment, and `op run` masks them if the command prints them:
+
+```console
+$ op run --env-file=.env.refs -- ./deploy.sh
+```
+
+Some programs read a configuration file instead. Write a template in which `{{ op://<vault>/<item>/<field> }}` marks each secret, then render the real file from it. The result holds plaintext secrets, so delete it when you are done; `op inject` asks before it overwrites an existing file:
+
+```console
+$ op inject -i config.yml.tpl -o config.yml
+```
+
+### Load Project Variables With direnv
+
+direnv loads environment variables from a file named `.envrc` when you change into its directory, and unloads them when you leave. Each project then carries its own settings, such as which cloud profile or Terraform workspace it uses, without anything in your shell startup files.
+
+Hook direnv into zsh, so it runs each time the prompt appears. Open a new shell afterwards; for bash, use `direnv hook bash` in `~/.bashrc`:
+
+```console
+$ echo 'eval "$(direnv hook zsh)"' >> ~/.zshrc
+```
+
+An `.envrc` is a shell script. Keep settings and secret references in it, never secret values, so it can be committed. `dotenv_if_exists` also loads a personal `.env.local` file when one exists; keep that file in `.gitignore`:
+
+```sh
+# .envrc
+export AWS_PROFILE=staging
+export TF_VAR_environment=staging
+export DB_PASSWORD="op://<vault>/db/password"
+dotenv_if_exists .env.local
+```
+
+direnv refuses to load a new or changed `.envrc` until you approve it, because the file runs as code every time you enter the directory. Read the file, then approve it:
+
+```console
+$ direnv allow
+```
+
+direnv reloads by itself when `.envrc` changes, and when a file loaded with `dotenv_if_exists` changes. Reload by hand when something else the `.envrc` depends on changed, such as a file it reads with plain shell commands:
+
+```console
+$ direnv reload
+```
+
+Show which `.envrc` is loaded and whether it is allowed:
+
+```console
+$ direnv status
+```
+
+Withdraw approval, for example after a pull changed the file and you have not read it yet:
+
+```console
+$ direnv deny
+```
+
+Run one command with a directory's environment, from a script, a CI job or a shell without the hook:
+
+```console
+$ direnv exec . ./deploy.sh
+```
+
+`op run` with no `--env-file` resolves any environment variable whose value is a secret reference, so the two tools combine. Run a plan with the project's settings and its secrets resolved for that one command:
+
+```console
+$ direnv exec . op run -- terraform plan
+```
+
+Check that a variable is set without printing it. The command prints only the length of the value, and `0` means it is empty or missing:
+
+```console
+$ direnv exec . sh -c 'echo "${#API_TOKEN}"'
+```
+
+### Run AWS Commands With aws-vault
+
+The AWS command line and SDKs read long-lived access keys from `~/.aws/credentials` in plain text. aws-vault moves those keys into the operating system's keychain and, for each command, uses them to request temporary credentials from AWS STS (Security Token Service), the AWS service that issues short-lived credentials. The command sees only the temporary credentials, in environment variables. Profiles still live in `~/.aws/config`; [the AWS manual](/docs/aws/) explains profiles and roles.
+
+Store a profile's access keys in the keychain. aws-vault prompts for the key ID and secret, so neither lands in shell history:
+
+```console
+$ aws-vault add <profile>
+```
+
+List profiles and whether each has stored credentials or an active session:
+
+```console
+$ aws-vault list
+```
+
+Prove which identity a profile resolves to:
+
+```console
+$ aws-vault exec <profile> -- aws sts get-caller-identity
+```
+
+Run Terraform or any other AWS tool with that profile's temporary credentials:
+
+```console
+$ aws-vault exec <profile> -- terraform plan
+```
+
+See which AWS variables aws-vault sets, by name only, without printing their values:
+
+```console
+$ aws-vault exec <profile> -- env | grep '^AWS_' | cut -d= -f1
+```
+
+Temporary credentials made without MFA (multi-factor authentication) cannot call the IAM API, so a command that manages IAM users or roles can fail under aws-vault's default session. `--no-session` skips the temporary session and passes the stored long-lived keys straight to the command. Use it only for the command that needs it, because that command then holds keys that do not expire:
+
+```console
+$ aws-vault exec <profile> --no-session -- <command>
+```
+
+Open the AWS web console signed in as the profile, in your browser:
+
+```console
+$ aws-vault login <profile>
+```
+
 ## Run Without Internet Access (Air-Gapped)
 
 An air-gapped network has no connection to the internet. Nothing in this manual needs the internet at run time, but each tool has a part that assumes it.
@@ -1536,6 +1829,18 @@ The commands an operator returns to most, by tool:
 | New age identity, print its recipient | `age-keygen -o keys.txt`, `age-keygen -y keys.txt` |
 | Encrypt or edit in place | `sops encrypt -i <file>`, `sops edit <file>` |
 | Sync recipients, rotate data key | `sops updatekeys <file>`, `sops rotate -i <file>` |
+| Run a command with decrypted variables | `sops exec-env <file> '<command>'` |
+| Is this file encrypted? | `sops filestatus <file>` |
+| Encrypt and decrypt any file | `age -r <recipient> -o <file>.age <file>`, `age -d -i keys.txt -o <file> <file>.age` |
+| Encrypt with a passphrase | `age -p -o <file>.age <file>` |
+| Check the 1Password session | `op whoami` |
+| Read one secret into a command | `op read 'op://<vault>/<item>/<field>'` |
+| Run with references resolved | `op run --env-file=<file> -- <command>` |
+| Render a config from a template | `op inject -i <template> -o <file>` |
+| Approve a project's `.envrc` | `direnv allow` |
+| Run with a project's environment | `direnv exec . <command>` |
+| Store AWS keys in the keychain | `aws-vault add <profile>` |
+| Run with temporary AWS credentials | `aws-vault exec <profile> -- <command>` |
 | Install with SOPS-encrypted values (helm-secrets) | `helm upgrade <release> <chart> -f secrets://<file>` |
 | Deploy ESO | `helm install external-secrets external-secrets/external-secrets --version 2.15.0 -n external-secrets --create-namespace -f values.yaml` |
 | Check an ESO store | `kubectl describe clustersecretstore <name>` |
@@ -1590,5 +1895,9 @@ Settings to remember:
 - [Secrets Store CSI Driver](https://secrets-store-csi-driver.sigs.k8s.io/) (Helm and YAML installation, rotation, sync as Kubernetes Secret, troubleshooting; v1.6.2, 2026-11-05)
 - [`secrets-store-csi-driver/secrets-store-csi-driver` on Artifact Hub](https://artifacthub.io/packages/helm/secrets-store-csi-driver/secrets-store-csi-driver) (the official chart)
 - [Reloader](https://github.com/stakater/Reloader) (annotations, CSI integration flag, installation; v1.4.25, 2026-11-20)
+- [1Password CLI reference](https://www.1password.dev/cli/reference) and [secret references](https://www.1password.dev/cli/secret-references) (`op signin`, `op item`, `op read`, `op run`, `op inject` and the `op://` syntax)
+- [direnv](https://direnv.net/) and its [stdlib](https://direnv.net/man/direnv-stdlib.1.html) (`allow`, `exec`, the shell hook and `dotenv_if_exists`)
+- [aws-vault](https://github.com/ByteNess/aws-vault), the repository Homebrew installs from (`add`, `list`, `exec`, `--no-session` and `login`)
+- [AWS STS GetSessionToken](https://docs.aws.amazon.com/STS/latest/APIReference/API_GetSessionToken.html) (session credentials without MFA cannot call the IAM API)
 - [gitleaks](https://github.com/gitleaks/gitleaks) and [git-filter-repo](https://github.com/newren/git-filter-repo) (history scanning and rewriting)
 - [Docker build secrets](https://docs.docker.com/build/building/secrets/) (BuildKit secret mounts)

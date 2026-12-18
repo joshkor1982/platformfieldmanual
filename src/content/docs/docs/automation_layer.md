@@ -328,6 +328,34 @@ To run the Ansible check without installing Ansible, install ansible-core in a t
 $ docker run --rm -v "$PWD":/work -w /work python:3.13-slim sh -c "pip install --quiet ansible-core==2.22.1 && ansible-inventory -i inventory.json --list"
 ```
 
+### Configure What OpenTofu Built
+
+The lab stops at the inventory, because its hosts are stand-ins. With real VMs behind the output, the hand-off continues into Ansible. A new VM is often still booting when OpenTofu reports success, and cloud-init may still be installing packages, so wait for both before Ansible changes anything. Two tools writing the same package database at once is the overlap [One Owner per Resource](#one-owner-per-resource) warns against.
+
+Wait until every host in the `web` group accepts SSH and can run a module. Hosts that are not ready within 600 seconds fail:
+
+```console
+$ ansible web -i inventory.json -m ansible.builtin.wait_for_connection -a 'timeout=600'
+```
+
+Wait until cloud-init has finished first boot on each host. `cloud-init status --wait` returns only when cloud-init is done, and a non-zero exit code means it reported a problem; read `cloud-init status --long` on that host before you go on:
+
+```console
+$ ansible web -i inventory.json -m ansible.builtin.command -a 'cloud-init status --wait'
+```
+
+Dry run the configuration play against the new hosts and read the diff:
+
+```console
+$ ansible-playbook -i inventory.json site.yml --check --diff
+```
+
+Apply it:
+
+```console
+$ ansible-playbook -i inventory.json site.yml
+```
+
 This is a lab starting point. In production, generate `inventory.json` in the same pipeline job that runs Ansible, from the shared state backend, so the inventory is never older than the state. Never put a secret in an output that feeds inventory. For a cloud, a dynamic inventory plugin that asks the cloud API is often simpler than an output; [Where It Sits](/docs/ansible/#where-it-sits-terraform-provisions-ansible-configures) in the Ansible manual shows one. The `cloud.terraform` collection also ships inventory plugins that read a state file directly.
 
 ## Avoid These Anti-Patterns
@@ -395,11 +423,83 @@ Step 3 is where data is lost. Removing a resource block from Terraform, a Git fi
 
 Move one layer at a time, and finish each move. A half-finished move leaves two owners, which is the anti-pattern above.
 
+### Release a Resource From OpenTofu Without Deleting It
+
+Step 3 is the one that destroys data when it goes wrong, so here it is as commands for the most common case: OpenTofu gives up a resource that another tool now owns. The new owner has already adopted the resource and shows no changes.
+
+Back up the state before you change what it tracks. The file holds every value in the state, secrets included, so store it like a credential:
+
+```console
+$ tofu state pull > state.backup.json
+```
+
+Delete the resource block from the configuration and add a `removed` block in the same change, with `destroy = false`:
+
+```hcl
+removed {
+  from = aws_s3_bucket.logs
+
+  lifecycle {
+    destroy = false
+  }
+}
+```
+
+Plan the change and read it closely. The plan must list the bucket as leaving the state and must show no destroy. If any destroy appears, stop and fix the configuration:
+
+```console
+$ tofu plan
+```
+
+Apply the reviewed change:
+
+```console
+$ tofu apply
+```
+
+Confirm that OpenTofu no longer tracks the bucket. The search prints nothing when the address is gone:
+
+```console
+$ tofu state list | grep aws_s3_bucket.logs
+```
+
+Then run the new owner's drift check and confirm it still shows no changes.
+
 ## Operate the Layers Together
 
 Once each layer has one owner, operations come down to five habits.
 
 **Check drift on a schedule for every one-shot tool.** The continuous tools report drift in their own status. The one-shot tools report it only when run. Run their dry-run modes from a scheduled pipeline job and alert on any change: `tofu plan -detailed-exitcode` (exit code 2 means changes), `pulumi preview --refresh --expect-no-changes` (fails when the program would change the refreshed infrastructure), and `ansible-playbook <playbook>.yml --check --diff`. To see only how the live resources differ from Pulumi's recorded state, run `pulumi refresh --preview-only` instead. A non-zero exit can also mean an API or credential failure, so read the output before you treat it as drift. [Drift: Detect, Then Decide Who Acts](/docs/platform_engineering/#drift-detect-then-decide-who-acts) explains which drift a tool may correct automatically and which a person must review.
+
+A scheduled drift job for the OpenTofu layer can read the exit code directly. This script treats exit code 2 as drift and anything else non-zero as a failed check, and waits up to ten minutes for a deploy that holds the state lock:
+
+```sh
+#!/bin/sh
+tofu plan -detailed-exitcode -lock-timeout=10m -no-color > plan.txt
+case $? in
+  0) echo "no drift" ;;
+  2) echo "drift found, see plan.txt"; exit 2 ;;
+  *) echo "plan failed, see plan.txt"; exit 1 ;;
+esac
+```
+
+Run the same check by hand before you trust the job:
+
+```console
+$ tofu plan -detailed-exitcode -lock-timeout=10m
+```
+
+Show only how the live resources differ from the state, without the changes your code would also make:
+
+```console
+$ tofu plan -refresh-only
+```
+
+Check the operating system layer the same way. In check mode, a `changed` count above zero in the recap is drift:
+
+```console
+$ ansible-playbook -i <inventory> site.yml --check --diff
+```
 
 **Choose the upgrade order from each component's compatibility matrix and migration guide.** A lower layer's tool can break the layer above it, and an upper-layer controller can also need an upgrade before a lower-layer API changes. A bottom-up order works when the existing upper layers support each intermediate version: for example, upgrade the hypervisor provider in OpenTofu and confirm the plan is empty, then upgrade Cluster API, then the GitOps controller. Change one independently verifiable layer at a time where possible, so a failure stays easy to trace.
 
@@ -429,6 +529,12 @@ For a file on a host, check whether something other than Ansible wrote it last. 
 
 ```console
 $ sudo grep -rl '<file-path>' /etc/cloud /var/lib/cloud/instance
+```
+
+For a cloud resource, ask each OpenTofu root module whether its state tracks the object's ID. More than one answer means two states own the same object:
+
+```console
+$ tofu -chdir=<root-module-dir> state list -id=<provider-specific-id>
 ```
 
 Fix: choose one owner, release the resource from the other tool without deleting it, and ignore fields that a controller changes on purpose (`ignore_changes` in Terraform, `ignoreDifferences` in Argo CD, removing the field from Git in Flux). [A Field Keeps Reverting After Each Reconcile](/docs/flux/#a-field-keeps-reverting-after-each-reconcile) and [App Shows OutOfSync Again Right After Every Sync](/docs/argocd/#app-shows-outofsync-again-right-after-every-sync) have the controller-specific steps.
@@ -544,6 +650,7 @@ Fix: restore from backup ([the Backup and Recovery manual](/docs/backup_recovery
 | Tool | Command | Drift Signal |
 | --- | --- | --- |
 | OpenTofu or Terraform | `tofu plan -detailed-exitcode` | Exit code 2 |
+| OpenTofu or Terraform, live changes only | `tofu plan -refresh-only` | Objects listed as changed outside OpenTofu |
 | Pulumi | `pulumi preview --refresh --expect-no-changes` | Non-zero exit; read the output, because API and credential errors also exit non-zero |
 | Ansible | `ansible-playbook <playbook>.yml --check --diff` | `changed` count in the recap |
 | Argo CD | `argocd app diff <app>` | Exit code 1 |
@@ -566,6 +673,9 @@ Fix: restore from backup ([the Backup and Recovery manual](/docs/backup_recovery
 | --- | --- |
 | Export an output as an inventory | `tofu output -json ansible_inventory > inventory.json` |
 | Check what Ansible sees | `ansible-inventory -i inventory.json --graph` |
+| Wait for new hosts to accept SSH | `ansible web -i inventory.json -m ansible.builtin.wait_for_connection -a 'timeout=600'` |
+| Wait for cloud-init to finish | `ansible web -i inventory.json -m ansible.builtin.command -a 'cloud-init status --wait'` |
+| Find which state tracks an object | `tofu -chdir=<dir> state list -id=<id>` |
 | Import Terraform state into Pulumi | `pulumi import --from terraform ./terraform.tfstate` |
 | Move Cluster API objects to a new management cluster | `clusterctl move --to-kubeconfig=<target-kubeconfig>` |
 

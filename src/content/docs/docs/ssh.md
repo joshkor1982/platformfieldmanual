@@ -94,6 +94,88 @@ $ ssh-keygen -F <host>
 
 `accept-new` suits newly built machines on a network you trust. For many machines, host certificates remove the question; see [Manage Access With Certificates](#manage-access-with-certificates).
 
+### Fix Host Keys After a Machine Is Rebuilt
+
+Reinstalling an operating system, reflashing a board or recreating a virtual machine gives the machine new host keys. Your `known_hosts` still holds the old key for that name or address, so the next connection fails with `REMOTE HOST IDENTIFICATION HAS CHANGED`. When you know the machine was rebuilt, the repair is to fetch the new key, check its fingerprint, and replace the stale entry.
+
+`ssh-keyscan` connects to a server and prints its public host keys without logging in. Fetch the Ed25519 host key, and give up after 5 seconds if the host does not answer:
+
+```console
+$ ssh-keyscan -T 5 -t ed25519 <host>
+```
+
+Fetch the key and print its fingerprint in one pipeline, so you can compare it with the fingerprint from the machine's console or build output. `ssh-keygen -lf -` reads keys from standard input:
+
+```console
+$ ssh-keyscan -t ed25519 <host> 2>/dev/null | ssh-keygen -lf -
+```
+
+Fetch the key from a server on a non-default port:
+
+```console
+$ ssh-keyscan -p 2222 -t ed25519 <host>
+```
+
+The client stores a host on a non-default port as `[host]:port`, so remove that form of the entry when the port is not 22. Quote the brackets so your shell does not treat them as a pattern:
+
+```console
+$ ssh-keygen -R '[<host>]:2222'
+```
+
+:::caution
+Appending a scanned key trusts whatever answered on the network at that moment. Compare the fingerprint first, as above, and only then add the key.
+:::
+
+After the fingerprint matches, add the key to your `known_hosts`:
+
+```console
+$ ssh-keyscan -t ed25519 <host> >> ~/.ssh/known_hosts
+```
+
+Lab machines that you rebuild every week fill `known_hosts` with stale entries. Keep them in their own file, so a rebuild never touches the keys of your real servers. Name the file for one connection:
+
+```console
+$ ssh -o UserKnownHostsFile=~/.ssh/known_hosts_lab -o StrictHostKeyChecking=accept-new <user>@<host>
+```
+
+Or set it for a group of hosts in `~/.ssh/config`:
+
+```text
+Host 10.0.5.*
+    UserKnownHostsFile ~/.ssh/known_hosts_lab
+    StrictHostKeyChecking accept-new
+```
+
+:::caution
+Deleting the lab file forgets every host key in it. Do it only when every lab machine was rebuilt.
+:::
+
+When you rebuild the whole lab, delete the file and let `accept-new` record each new key on the next connection:
+
+```console
+$ rm ~/.ssh/known_hosts_lab
+```
+
+A machine that you reach by more than one address, such as a LAN address and a VPN address, gets one entry per address. `HostKeyAlias` stores and checks the key under one name of your choosing for every address:
+
+```console
+$ ssh -o HostKeyAlias=<name> <user>@<address>
+```
+
+### Connect Over a Direct Cable With IPv6 Link-Local
+
+A new machine on a direct cable, with no DHCP server on that link, has no IPv4 address. It still has an IPv6 link-local address, `fe80::` followed by an identifier, because every IPv6 interface configures one on its own. You can log in over that address before the machine has any other network. [The Networking manual](/docs/networking/#find-a-new-machine-on-the-network) shows how to find the address. A link-local address is valid only on one link, so add `%` and the name of your own interface that faces the machine (`eth0` on Linux, a name such as `en5` on macOS):
+
+```console
+$ ssh <user>@fe80::5054:ff:fe12:3456%eth0
+```
+
+On a machine with more than one network, use the address of one interface as the source of the connection. The `-B` option binds the connection to that interface's address before it connects:
+
+```console
+$ ssh -B <interface> <user>@<host>
+```
+
 ### Leave a Hung Session
 
 A session can stop responding when the network drops. The client watches for escape sequences: a tilde (`~`) followed by one character, typed at the start of a line. Press Enter, then type `~.` to disconnect a hung session. `~#` lists forwarded connections, and `~?` lists the rest. `~C` opens a command line for adding a forward, but since OpenSSH 9.2 it works only when the client configuration sets `EnableEscapeCommandline yes`.
@@ -138,6 +220,30 @@ Show a key's fingerprint, to compare it with one that someone published:
 $ ssh-keygen -lf ~/.ssh/id_ed25519.pub
 ```
 
+Print the public key that belongs to a private key. Use it when the `.pub` file is lost, or to confirm which private key a public key came from. `ssh-keygen` asks for the passphrase if the key has one:
+
+```console
+$ ssh-keygen -y -f ~/.ssh/id_ed25519
+```
+
+Print the fingerprint of every key in an `authorized_keys` file, one line each, to see who can log in to an account:
+
+```console
+$ ssh-keygen -lf ~/.ssh/authorized_keys
+```
+
+GitHub publishes each user's public keys at `https://github.com/<github-user>.keys`. Fingerprint them and compare the list with the keys a person has on a server:
+
+```console
+$ curl -s https://github.com/<github-user>.keys | ssh-keygen -lf -
+```
+
+A key for an unattended job, such as a deploy script, cannot stop for a passphrase. `-N ""` sets an empty passphrase. Anyone who copies the file can use the key, so give it its own file name and limit what it may do on the server, as in [Limit What a Key May Do](#limit-what-a-key-may-do):
+
+```console
+$ ssh-keygen -t ed25519 -f ~/.ssh/deploy_key -N "" -C "deploy key"
+```
+
 The client refuses a private key file that other users can read, with `WARNING: UNPROTECTED PRIVATE KEY FILE!`. `ssh-keygen` creates the file with the right mode. If you copy a key from elsewhere, set the mode to owner read and write only:
 
 ```console
@@ -150,6 +256,18 @@ The server needs your public key in the target account's `~/.ssh/authorized_keys
 
 ```console
 $ ssh-copy-id -i ~/.ssh/id_ed25519.pub <user>@<host>
+```
+
+Install the key on a server that listens on another port:
+
+```console
+$ ssh-copy-id -p 2222 -i ~/.ssh/id_ed25519.pub <user>@<host>
+```
+
+On a machine without `ssh-copy-id`, do the same work with one pipeline. It sends the public key over standard input, creates `~/.ssh` if it is missing, appends the key and sets the permissions:
+
+```console
+$ cat ~/.ssh/id_ed25519.pub | ssh <user>@<host> 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys'
 ```
 
 If you set up the file by hand, set the permissions yourself. `sshd` ignores the file when `~/.ssh` or `authorized_keys` is writable by group or others. This check is the `StrictModes` setting, on by default. On the server, set the directory mode:
@@ -168,6 +286,12 @@ Test the key from your machine. Expect a prompt for the key's passphrase, if the
 
 ```console
 $ ssh -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 <user>@<host>
+```
+
+Git hosting services accept SSH keys too, but give no shell. Test that GitHub accepts your key. A working key prints a greeting with your GitHub user name and says that GitHub does not provide shell access:
+
+```console
+$ ssh -T git@github.com
 ```
 
 ### Limit What a Key May Do
@@ -230,6 +354,12 @@ Print the configuration that applies to a host after every file, `Host` block an
 $ ssh -G <host>
 ```
 
+The full output runs to more than a hundred lines. When a host connects as the wrong user, through the wrong jump host or with the wrong `known_hosts` file, filter it to the settings that decide those things:
+
+```console
+$ ssh -G <host> | grep -iE '^(hostname|user|port|identityfile|proxyjump|userknownhostsfile|stricthostkeychecking|batchmode) '
+```
+
 On OpenSSH 10.5 and later, list the keys the client will offer to a host, in order:
 
 ```console
@@ -268,6 +398,12 @@ List the keys currently loaded:
 
 ```console
 $ ssh-add -l
+```
+
+Print the full public keys the agent holds, in `authorized_keys` format, ready to paste onto a server:
+
+```console
+$ ssh-add -L
 ```
 
 Remove all keys from the agent:
@@ -317,6 +453,18 @@ Chain through more than one hop, left to right:
 $ ssh -J bastion1.example.org,bastion2.example.org deploy@10.0.1.20
 ```
 
+Name the user and port of the jump host in the same argument, when the bastion uses its own account or a non-default port:
+
+```console
+$ ssh -J jumpuser@bastion.example.org:2222 deploy@10.0.1.20
+```
+
+Jump and open a tunnel in one command. This reaches a web interface on port 443 of an internal host from `https://localhost:8443` on your machine, with no shell:
+
+```console
+$ ssh -N -J bastion.example.org -L 8443:localhost:443 deploy@10.0.1.20
+```
+
 Set the jump in the config, so `ssh prod-app` goes through the bastion:
 
 ```text
@@ -331,6 +479,12 @@ Host bastion.example.org
 ```
 
 Each hop uses its own `Host` block, so the bastion gets its own user and key. Tunnels, `scp`, `sftp` and `rsync` all work through a configured `ProxyJump` with no extra flags. `ProxyJump` replaced the older form `ProxyCommand ssh -W %h:%p bastion`, which you still find in old configs. When both are set, the one that appears first wins.
+
+When you are already inside the network, skip the `ProxyJump` that your config sets for a host. A value given on the command line comes first, so `none` wins and the client connects straight to the target:
+
+```console
+$ ssh -o ProxyJump=none prod-app
+```
 
 ## Forward Ports Through Tunnels
 
@@ -386,6 +540,22 @@ Point `curl` at the proxy. `socks5h` makes the far side resolve the name, so int
 $ curl --proxy socks5h://localhost:1080 https://internal.example.org/
 ```
 
+### Reverse Dynamic Forward: Lend a Remote Host Your Internet Access
+
+The opposite case comes up when you bring up a new machine on an isolated network: you can reach it over SSH, but it cannot reach the internet to download packages. A remote forward with only a port number and no destination makes your `ssh` client a SOCKS proxy for the remote host. The remote host connects to that port on its own loopback address, and your machine makes the onward connections. This needs OpenSSH 7.6 or later on the client only, because the client does all the work. Open the proxy on the remote host's port 1080:
+
+```console
+$ ssh -N -R 1080 -o ExitOnForwardFailure=yes <user>@<host>
+```
+
+Then, in a second session on the remote host, send a download through it:
+
+```console
+$ curl --proxy socks5h://localhost:1080 -O https://example.com/package.tar.gz
+```
+
+Anyone on the remote host can use the proxy while the session lasts, so close it when the download finishes.
+
 ### Run a Tunnel in the Background
 
 A tunnel often needs no shell. Run a forward in the background, and fail at once if the local port is taken:
@@ -421,10 +591,131 @@ Host *
 
 `%C` is a hash of the local host, remote host, port and user, so each destination gets its own short socket name. `ControlPersist 10m` keeps the shared connection open for ten minutes after the last session closes.
 
+Check whether a shared connection to a host is running. The client prints `Master running` and the process ID when it is:
+
+```console
+$ ssh -O check <host>
+```
+
+Add a forward to a running shared connection, without opening a new session or logging in again:
+
+```console
+$ ssh -O forward -L 8080:localhost:80 <host>
+```
+
 Close a shared connection, and every tunnel on it, through its control socket:
 
 ```console
 $ ssh -O exit <host>
+```
+
+## Run Commands and Scripts on Remote Hosts
+
+Most work on a new machine is a series of commands, and you do not need an interactive shell for them. When you give `ssh` a command, it runs that command through the remote user's shell, connects the remote program's input and output to your terminal or pipeline, and exits with the remote command's exit status. When `ssh` itself fails, for example because it cannot connect or log in, it exits with 255. Those three facts let you drive remote machines from scripts and pipelines.
+
+Run several commands in one connection. The remote shell reads the semicolons:
+
+```console
+$ ssh <user>@<host> 'hostname; uptime; df -h /'
+```
+
+### Quote for the Right Shell
+
+Two shells read every remote command: yours, then the remote one. Single quotes pass the text to the remote shell unchanged. Double quotes let your local shell expand variables first. A backslash keeps one variable for the remote side. This command prints your local user name and then the remote one:
+
+```console
+$ ssh <user>@<host> "echo local user $USER, remote user \$USER"
+```
+
+When the quoting gets deep, stop quoting and send a script on standard input instead, as in [Run a Local Script on the Remote Host](#run-a-local-script-on-the-remote-host).
+
+### Run a Command That Needs `sudo`
+
+With a command, `ssh` allocates no terminal, and `sudo` refuses to ask for a password without one. `-t` forces terminal allocation, so `sudo` can prompt you:
+
+```console
+$ ssh -t <user>@<host> 'sudo journalctl -u ssh -n 20'
+```
+
+In scripts no one is there to type a password. `sudo -n` (non-interactive) fails at once with `sudo: a password is required` instead of waiting. Test whether an account has passwordless `sudo` on a host:
+
+```console
+$ ssh <user>@<host> 'sudo -n true && echo "passwordless sudo works"'
+```
+
+### Run a Local Script on the Remote Host
+
+Copying a script to a machine, running it and deleting it takes three steps. `bash -s` reads the script from standard input instead, so you send it through the connection and leave nothing behind. Check the script's syntax on your machine first:
+
+```console
+$ bash -n ./setup.sh
+```
+
+Run the local script on the remote host:
+
+```console
+$ ssh <user>@<host> 'bash -s' < ./setup.sh
+```
+
+Pass arguments to the script after `--`. They become `$1`, `$2` and so on inside the script:
+
+```console
+$ ssh <user>@<host> 'bash -s -- --check' < ./setup.sh
+```
+
+Run the script as root on a host with passwordless `sudo`. `-n` makes `sudo` fail at once instead of waiting for a password that the script cannot type:
+
+```console
+$ ssh <user>@<host> 'sudo -n bash -s' < ./setup.sh
+```
+
+For a few lines, write the script inline as a heredoc. Quote the marker (`'EOF'`) so your local shell expands nothing, and every `$` reaches the remote shell as written:
+
+```console
+$ ssh <user>@<host> 'bash -s' <<'EOF'
+set -eu
+hostname
+ip -br addr
+df -h /
+EOF
+```
+
+Write a file that only root may write, such as a file under `/etc`. Redirection runs as your user, so `sudo cat > /etc/motd` fails. `sudo tee` writes the file as root, and `> /dev/null` drops the copy that `tee` prints. `tee` replaces the file's whole contents, so keep a copy of the old file if you may need it:
+
+```console
+$ ssh <user>@<host> 'sudo -n tee /etc/motd > /dev/null' < ./motd
+```
+
+### Make SSH Safe Inside Scripts
+
+An interactive prompt inside a script hangs the script forever. Two options fix that. `BatchMode=yes` turns off every prompt (passwords, passphrases and new host keys), so `ssh` fails instead of asking. `ConnectTimeout` limits how long the client waits for the TCP connection. Test whether key login works, without any chance of a prompt. Exit status 0 means it works, and 255 means it does not:
+
+```console
+$ ssh -o BatchMode=yes -o ConnectTimeout=10 <user>@<host> true
+```
+
+`ConnectTimeout` covers only the connection. A remote command that hangs still hangs your script. Limit the whole run with `timeout`, part of GNU coreutils on Linux (on macOS, install `coreutils` with Homebrew):
+
+```console
+$ timeout 60 ssh -o BatchMode=yes -o ConnectTimeout=10 <user>@<host> 'uptime'
+```
+
+Wait for a machine to come back after a reboot, trying every 5 seconds until a login succeeds:
+
+```console
+$ until ssh -o BatchMode=yes -o ConnectTimeout=5 <user>@<host> true; do sleep 5; done
+```
+
+Run the same command on a list of hosts, one host name per line in `hosts.txt`. `-n` stops `ssh` from reading standard input. Without it, the first `ssh` reads the rest of the list, and the loop ends after one host:
+
+```console
+$ while read -r host; do ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$host" 'hostname; uptime'; done < hosts.txt
+```
+
+Hide warnings such as `Warning: Permanently added ... to the list of known hosts` from the output of a script, and keep real errors:
+
+```console
+$ ssh -o LogLevel=ERROR <user>@<host> 'hostname'
 ```
 
 ## Copy Files Over SSH
@@ -451,6 +742,74 @@ Sync a directory, sending only what changed:
 
 ```console
 $ rsync -av ./build/ <user>@<host>:/srv/app/
+```
+
+`scp` takes the port with a capital `-P`, because lowercase `-p` preserves file times. Copy to a server on port 2222:
+
+```console
+$ scp -P 2222 report.pdf <user>@<host>:/srv/reports/
+```
+
+Copy a file from the server to the current directory on your machine:
+
+```console
+$ scp <user>@<host>:/var/log/app.log .
+```
+
+Copy a whole directory with `-r`:
+
+```console
+$ scp -r ./config <user>@<host>:/tmp/
+```
+
+An IPv6 address contains colons, so `scp` needs it in square brackets to tell the address from the path. Quote the whole destination so your shell leaves the brackets and the `%` alone:
+
+```console
+$ scp ./setup.sh '<user>@[fe80::5054:ff:fe12:3456%eth0]:/tmp/'
+```
+
+`rsync` takes the SSH command with `-e`, so it can use a port, a key or any other client option. Sync a working tree to a build host on port 2222 with a named key, and leave out the Git metadata:
+
+```console
+$ rsync -avz -e 'ssh -p 2222 -i ~/.ssh/id_ed25519_work' --exclude .git ./ <user>@<host>:/srv/app/
+```
+
+Sync into a directory that only root may write. `--rsync-path` runs the remote `rsync` under `sudo`, which works only when the account has passwordless `sudo`. Files with the same names on the server are overwritten:
+
+```console
+$ rsync -az --rsync-path='sudo rsync' ./conf/ <user>@<host>:/etc/app/
+```
+
+### Stream Files Through `tar` and Standard Output
+
+Because `ssh` carries standard input and output, you can stream an archive through it and never write an archive file on either side. It keeps file permissions and links inside the archive, and it works on minimal hosts that have `tar` but no `rsync`. Push a local directory to the server and unpack it there. Unpacking overwrites files with the same names in the target directory:
+
+```console
+$ tar -czf - -C ./site . | ssh <user>@<host> 'mkdir -p /srv/www && tar -xzf - -C /srv/www'
+```
+
+Pull a remote directory into a local one. Create `./backup` first:
+
+```console
+$ ssh <user>@<host> 'tar -czf - -C /var/lib/app .' | tar -xzf - -C ./backup
+```
+
+Pull a file that only root can read. `sudo -n cat` reads it on the server, and your local shell writes the output to a file:
+
+```console
+$ ssh <user>@<host> 'sudo -n cat /root/capture.pcap' > capture.pcap
+```
+
+Confirm the copy is complete by comparing checksums. Print the checksum on the server:
+
+```console
+$ ssh <user>@<host> 'sudo -n sha256sum /root/capture.pcap'
+```
+
+Print the checksum of your copy. On an older macOS release without `sha256sum`, use `shasum -a 256`:
+
+```console
+$ sha256sum capture.pcap
 ```
 
 ## Configure the SSH Server
@@ -827,6 +1186,31 @@ $ ssh -t bastion 'sudo sshd -T -C user=<jump-user>,addr=<client-ip>,host=<client
 $ ssh bastion 'nc -zv 10.0.1.20 22'
 ```
 
+### A Script Hangs or Fails at an SSH Prompt
+
+Symptom: a script that calls `ssh` stops and waits, or, with `BatchMode=yes`, fails with `Host key verification failed.` or `Permission denied`.
+
+Without `BatchMode`, the client waits for an answer that no one types: a password, a key passphrase or a new host key confirmation. With `BatchMode`, the same situations fail at once, which is what you want in a script. Find which prompt it is with verbose output:
+
+```console
+$ ssh -v -o BatchMode=yes -o ConnectTimeout=10 <user>@<host> true 2>&1 | grep -iE 'host key|known_hosts|Authentications that can continue|Permission denied'
+```
+
+- `Host key verification failed.` means the host is not in `known_hosts`, or its key changed. Fix: fetch and check the key as in [Fix Host Keys After a Machine Is Rebuilt](#fix-host-keys-after-a-machine-is-rebuilt), or set `StrictHostKeyChecking accept-new` for hosts on a network you trust.
+- `Permission denied` means no key worked, and the password prompt that would come next is turned off. Fix: install a key for the account, and load it into the agent if it has a passphrase.
+
+### A Loop Over Hosts Runs Only Once
+
+Symptom: a `while read` loop that runs `ssh` for each host in a file handles the first host and then ends.
+
+`ssh` reads its standard input to send it to the remote command, so the first `ssh` swallows the rest of the host list. Fix: add `-n`, which connects the client's input to `/dev/null`, as in [Make SSH Safe Inside Scripts](#make-ssh-safe-inside-scripts).
+
+### `sudo` Says a Terminal Is Required
+
+Symptom: `ssh <host> 'sudo <command>'` fails with `sudo: a terminal is required to read the password`.
+
+The remote command runs without a terminal, and `sudo` will not read a password without one. Fix: add `-t` for an interactive run, so `sudo` can prompt you. For a script, give the account passwordless `sudo` for the commands it needs and use `sudo -n`. When you send a script on standard input, `-t` cannot help: the client prints `Pseudo-terminal will not be allocated because stdin is not a terminal`, because the script occupies the input.
+
 ### Agent Forwarding Does Nothing on the Remote Host
 
 Symptom: `ssh -A` connects, but a second hop from the remote host finds no keys.
@@ -897,17 +1281,30 @@ These are the commands and settings from the sections above, in the order you me
 | Show a key's fingerprint | `ssh-keygen -lf key.pub` |
 | Show the server's host key fingerprint (on the server) | `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` |
 | Remove a stale host key | `ssh-keygen -R host` |
+| Remove a stale host key on another port | `ssh-keygen -R '[host]:2222'` |
+| Fetch and fingerprint a host key | `ssh-keyscan -t ed25519 host 2>/dev/null \| ssh-keygen -lf -` |
+| Connect over IPv6 link-local | `ssh user@fe80::<suffix>%eth0` |
+| Print the public half of a private key | `ssh-keygen -y -f ~/.ssh/id_ed25519` |
 | Fix private key permissions | `chmod 600 ~/.ssh/id_ed25519` |
 | Show the merged config for a host | `ssh -G host` |
 | List keys the client will offer (10.5+) | `ssh -Z host` |
 | Add a key to the agent for 4 hours | `ssh-add -t 4h ~/.ssh/id_ed25519` |
 | Jump through a bastion | `ssh -J bastion user@target` |
+| Skip a configured jump host | `ssh -o ProxyJump=none host` |
 | Local forward | `ssh -L 5432:localhost:5432 host` |
 | Remote forward | `ssh -R 9000:localhost:3000 host` |
 | SOCKS proxy | `ssh -D 1080 host` |
+| SOCKS proxy for the remote host (7.6+) | `ssh -N -R 1080 host` |
 | Background tunnel | `ssh -fN -o ExitOnForwardFailure=yes -L 5432:localhost:5432 host` |
+| Check a shared connection | `ssh -O check host` |
 | Close a shared connection | `ssh -O exit host` |
+| Run `sudo` with a password prompt | `ssh -t host 'sudo command'` |
+| Run a local script remotely | `ssh host 'bash -s' < script.sh` |
+| Test key login from a script | `ssh -o BatchMode=yes -o ConnectTimeout=10 host true` |
+| Loop over hosts without eating input | `ssh -n host 'command'` |
 | Sync a directory | `rsync -av ./dir/ user@host:/path/` |
+| Sync with SSH options | `rsync -avz -e 'ssh -p 2222' ./dir/ user@host:/path/` |
+| Stream a directory with `tar` | `tar -czf - -C ./dir . \| ssh host 'tar -xzf - -C /path'` |
 | Copy to an old device without SFTP | `scp -O file user@host:/path/` |
 | Allow an old `ssh-rsa` host key, one host | `ssh -o HostKeyAlgorithms=+ssh-rsa host` |
 | Validate the server config | `sudo sshd -t` |
@@ -932,5 +1329,8 @@ Escape sequences, typed at the start of a line in a session: `~.` disconnects a 
 - [sshd(8)](https://man.openbsd.org/sshd): `-t`, `-T`, `-C` connection parameters for `Match` testing, `-d`, and the `authorized_keys` options including `restrict`.
 - [ssh-keygen(1)](https://man.openbsd.org/ssh-keygen): key types and defaults, certificate signing, validity syntax and key revocation lists.
 - [ssh-add(1)](https://man.openbsd.org/ssh-add) and [ssh-agent(1)](https://man.openbsd.org/ssh-agent): agent lifetimes, confirmation and sockets.
+- [ssh-keyscan(1)](https://man.openbsd.org/ssh-keyscan): fetching host keys, `-t`, `-p` and `-T`.
+- [OpenSSH 7.6 release notes](https://www.openssh.org/txt/release-7.6): reverse dynamic forwarding with `-R` and a port alone, implemented in the client.
+- [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/): `-n` for non-interactive use.
 - [Ubuntu 26.04 openssh package](https://launchpad.net/ubuntu/resolute/+source/openssh) and [RHEL-60564](https://issues.redhat.com/browse/RHEL-60564): the OpenSSH versions Ubuntu 26.04 LTS (10.2p1) and RHEL 10 (9.9p1) ship.
 - [PROTOCOL.certkeys](https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.certkeys): the OpenSSH certificate format.

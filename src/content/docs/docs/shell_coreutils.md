@@ -158,6 +158,15 @@ The shell, not the command, opens the file named in a redirection. That matters 
 $ echo 'net.ipv4.ip_forward = 1' | sudo tee /etc/sysctl.d/90-forward.conf
 ```
 
+Write a whole root-owned configuration file the same way, with a heredoc (see [Quoting Rules](#quoting-rules)) feeding `sudo tee`. This replaces the file if it exists. The quoted `'EOF'` keeps `$` in the text literal, and `> /dev/null` stops `tee` from echoing the file to the terminal:
+
+```console
+$ sudo tee /etc/systemd/journald.conf.d/50-size.conf > /dev/null <<'EOF'
+[Journal]
+SystemMaxUse=500M
+EOF
+```
+
 Check the exit status of every stage, not only the last, by reading `PIPESTATUS` immediately after the pipeline:
 
 ```console
@@ -201,6 +210,12 @@ echo "Home is $HOME on the machine that runs this"
 EOF
 ```
 
+To print a value exactly as it is, use `printf` rather than `echo`. `echo` treats a value such as `-n` as an option, and zsh's `echo` turns `\t` and `\n` inside the value into a tab and a newline while Bash's does not. `printf '%s\n'` prints the value and one newline in every shell:
+
+```console
+$ printf '%s\n' "$value"
+```
+
 When a variable might be empty or contain spaces, quote it: `"$var"`, not `$var`. Inside Bash's `[[ ]]` test command, variables are not word-split, but quote them there too so the habit holds everywhere. [The Bash manual](/docs/bash/#quote-every-expansion) covers quoting arrays and other expansions inside scripts.
 
 ## Look at Files With `head`, `tail`, and `wc`
@@ -237,6 +252,24 @@ Count lines:
 
 ```console
 $ wc -l app.log
+```
+
+Print the first 300 bytes instead of lines, which is the safe way to peek at a file that may be one enormous line, such as minified JSON or an HTML error page:
+
+```console
+$ head -c 300 response.json
+```
+
+Print everything from line 2 on, which drops the header row of a CSV file or a command's column headings. `+2` means "starting at line 2", not "the last 2":
+
+```console
+$ tail -n +2 data.csv
+```
+
+Print a file's size in bytes. Reading the file on standard input makes `wc` print only the number, without the file name, on both GNU and BSD systems:
+
+```console
+$ wc -c < image.img
 ```
 
 ## Find Files With `find`
@@ -317,6 +350,54 @@ Skip a directory entirely, rather than only filtering its files from the output:
 
 ```console
 $ find . -path ./node_modules -prune -o -name '*.js' -print
+```
+
+Leave out every file under a directory such as `.git` without pruning. `-not -path` filters the output, but `find` still walks the directory, so prefer `-prune` on very large trees:
+
+```console
+$ find . -type f -name '*.yaml' -not -path '*/.git/*'
+```
+
+Find files modified in the last 60 minutes, the first question after "what changed on this box":
+
+```console
+$ find /etc -type f -mmin -60
+```
+
+Find files modified after a given date and time. `-newermt` compares against a timestamp you write out; GNU `find` and the `find` in macOS both accept it:
+
+```console
+$ find . -type f -newermt '2026-12-01 09:00'
+```
+
+Find files newer than a reference file, such as a marker you touched before an install:
+
+```console
+$ find /usr/local -type f -newer /tmp/before-install
+```
+
+Find empty files and empty directories, which often mark a failed download or a half-finished job:
+
+```console
+$ find . -empty
+```
+
+List only what sits directly inside a directory, without the directory itself. `-mindepth 1` drops the starting point and `-maxdepth 1` stops the descent:
+
+```console
+$ find /srv/releases -mindepth 1 -maxdepth 1
+```
+
+List the files that changed most recently, newest first. `-print0` and `xargs -0` keep names with spaces whole, and `ls -lt` sorts by modification time:
+
+```console
+$ find . -type f -mmin -1440 -print0 | xargs -0 ls -lt | head
+```
+
+Run a small shell program on batches of files when the command needs a pipe or a redirect. `find` passes the names as arguments after a placeholder `sh`, which becomes `$0`, and `for f do` loops over the rest:
+
+```console
+$ find . -type f -name '*.conf' -exec sh -c 'for f do printf "%s: %s lines\n" "$f" "$(wc -l < "$f")"; done' sh {} +
 ```
 
 :::caution
@@ -417,6 +498,42 @@ Treat the pattern as a fixed string, so dots and brackets match themselves:
 $ grep -F '192.0.2.10' access.log
 ```
 
+Print only the lines of a configuration file that take effect, dropping comments, indented comments and blank lines:
+
+```console
+$ grep -vE '^[[:space:]]*(#|$)' /etc/ssh/sshd_config
+```
+
+List the files that do not contain a pattern, such as the scripts that are missing a strict-mode line:
+
+```console
+$ grep -L 'set -euo pipefail' *.sh
+```
+
+Stop at the first match in each file, which is fast on large logs when you only need to know where something first appears:
+
+```console
+$ grep -m 1 'ERROR' app.log
+```
+
+Search for many fixed strings at once, one per line in a file, such as a list of known-bad addresses:
+
+```console
+$ grep -F -f blocklist.txt access.log
+```
+
+Count every occurrence instead of every matching line. `-c` counts a line with three matches once, while `-o` prints each match on its own line for `wc -l` to count:
+
+```console
+$ grep -o 'ERROR' app.log | wc -l
+```
+
+Search several files and tally what matched, without file names in front of each hit. `-h` drops the names, so identical matches from different files count together:
+
+```console
+$ grep -rhoE 'timeout-minutes: [0-9]+' .github/workflows | sort | uniq -c | sort -rn
+```
+
 `grep -q` prints nothing and only sets the exit status: `0` for a match, `1` for no match, `2` for an error such as a missing file. Scripts test it directly in `if`. One exception: with `-q`, `grep` exits `0` as soon as it finds a match, even if it also hit an error, such as a missing file among several, so a `0` does not prove that every input was read.
 
 ## Edit Text With `sed`
@@ -496,6 +613,58 @@ When the pattern or replacement contains slashes, pick another delimiter instead
 ```console
 $ sed 's|/usr/local|/opt|g' paths.txt
 ```
+
+Print one line by its number, such as the line an error message names:
+
+```console
+$ sed -n '42p' app.conf
+```
+
+Print only the last line:
+
+```console
+$ sed -n '$p' app.log
+```
+
+The next command deletes line 3 of the file in place and keeps the original as `hosts.bak`. Print the line with `sed -n '3p' hosts` first:
+
+```console
+$ sed -i.bak '3d' hosts
+```
+
+Remove trailing spaces and tabs from every line:
+
+```console
+$ sed -E 's/[[:space:]]+$//' notes.txt
+```
+
+Change the interpreter on line 1 only, for example after a virtual environment moved. The `1` address limits the substitution to the first line:
+
+```console
+$ sed -i.bak '1s|^#!/usr/bin/python$|#!/usr/bin/env python3|' tool.py
+```
+
+Hide every value in a `KEY=value` file before you paste it into a ticket, keeping the keys so the reader sees which settings exist:
+
+```console
+$ sed 's/=.*/=<redacted>/' app.env
+```
+
+Add a line after every line that matches. GNU `sed` accepts the text on the same line as the `a` (append) command:
+
+```console
+$ sed '/^\[server\]/a timeout=30' app.ini
+```
+
+BSD `sed` on macOS rejects that one-line form with `command a expects \ followed by text`. It needs a backslash and a newline after `a`, which also works in GNU `sed`, so use it in scripts that must run on both:
+
+```console
+$ sed '/^\[server\]/a\
+timeout=30
+' app.ini
+```
+
+The same rule applies to `i` (insert before) and `c` (change the line). When an edit needs this kind of logic on both systems, `perl -pe` behaves the same everywhere; [the Perl manual](/docs/perl/#do-text-surgery-with-one-liners) has insert, delete and multi-line recipes.
 
 ## Work With Columns Using `awk`
 
@@ -607,6 +776,18 @@ Print each command to stderr before running it, to see exactly what runs:
 $ xargs -t -I{} ssh {} uptime < hosts.txt
 ```
 
+Edit every file that contains a string, and only those files. `grep -rl` lists them, `--null` ends each name with a null byte for `xargs -0`, and `sed -i.bak` edits each in place with a backup. Write `--null` in full: GNU `grep` also accepts `-Z` for it, but in the BSD `grep` on macOS, `-Z` means "decompress the input":
+
+```console
+$ grep -rl --null 'old\.example\.test' . | xargs -0 sed -i.bak 's/old\.example\.test/new.example.test/g'
+```
+
+The next command stops whatever process listens on TCP port 8080. `lsof -t` prints only process IDs, one per line, and `xargs` hands them to `kill`. Run `lsof -i tcp:8080` first to see what you are about to stop:
+
+```console
+$ lsof -ti tcp:8080 | xargs kill
+```
+
 ## Sort and Slice Text With `sort`, `uniq`, `cut`, and `tr`
 
 These four do one job each and appear in most pipelines: put lines in order, collapse duplicates, pull out columns, and change characters.
@@ -651,6 +832,12 @@ $ du -sh * | sort -h
 
 ```console
 $ LC_ALL=C sort names.txt
+```
+
+Sort version strings so `v1.10.0` comes after `v1.9.2`, which a plain text sort gets wrong. GNU `sort` and the `sort` in current macOS both have `-V`:
+
+```console
+$ sort -V versions.txt
 ```
 
 `uniq` collapses only duplicates on adjacent lines, so sort first. Count how many times each line occurs:
@@ -761,6 +948,342 @@ $ ./build.sh | gzip > build.log.gz
 
 Process substitution works in Bash, zsh, and ksh. It is not part of POSIX, and dash, the `/bin/sh` on Debian and Ubuntu, rejects it with `Syntax error: "(" unexpected`. A script that uses it needs `#!/usr/bin/env bash`.
 
+## Compare Files and Directories
+
+Before you replace a configuration file, restore a backup or trust a copy, you compare it with what you have. `diff` shows how two text files differ, `cmp` says whether two files of any kind are byte for byte the same, and `comm` splits two sorted lists into what is unique to each and what they share. `diff` and `cmp` exit `0` when the files are the same, `1` when they differ and `2` on an error, so scripts can test them directly.
+
+Show the differences in unified format, the format of patches and code review. Lines that start with `-` are only in the first file, lines that start with `+` only in the second, and the lines around them are unchanged context:
+
+```console
+$ diff -u app.conf.bak app.conf
+```
+
+Save the differences as a patch file to review or to apply to another copy:
+
+```console
+$ diff -u app.conf.orig app.conf > app.conf.patch
+```
+
+The next command applies that patch to another copy of the file and changes it in place. Add `--dry-run` first to see whether it applies cleanly:
+
+```console
+$ patch app.conf < app.conf.patch
+```
+
+List which files differ between two directory trees, and which exist in only one, without the line-by-line detail:
+
+```console
+$ diff -rq release-1.4/ release-1.5/
+```
+
+Show every line that differs between the two trees:
+
+```console
+$ diff -r release-1.4/ release-1.5/
+```
+
+Check whether two files are identical, including binary files such as images and archives. `-s` prints nothing, so only the exit status answers:
+
+```console
+$ cmp -s image-a.img image-b.img && echo same
+```
+
+`comm` compares two sorted lists. Its three output columns are lines only in the first file, lines only in the second, and lines in both, and `-1`, `-2` and `-3` hide a column. Print the lines that appear only in the first list, such as hosts in the inventory that are missing from the monitoring list:
+
+```console
+$ comm -23 <(sort inventory.txt) <(sort monitored.txt)
+```
+
+Print the lines only in the second list:
+
+```console
+$ comm -13 <(sort inventory.txt) <(sort monitored.txt)
+```
+
+Print the lines in both lists:
+
+```console
+$ comm -12 <(sort inventory.txt) <(sort monitored.txt)
+```
+
+## Pack and Unpack Archives With `tar`
+
+Releases, backups and file copies between machines usually travel as one `tar` archive. `tar` bundles a directory tree, with its permissions and timestamps, into one file, and a compression flag shrinks it. The flags read as letters: `c` creates, `t` lists, `x` extracts and `f` names the archive file. `z` compresses with gzip (`.tar.gz` or `.tgz`), `J` with xz (`.tar.xz`), and `--zstd` with zstd (`.tar.zst`). GNU `tar` on Linux and `bsdtar` on macOS share every form in this section.
+
+Create a compressed archive of a directory:
+
+```console
+$ tar -czf app-backup.tar.gz app/
+```
+
+Leave out files that match a pattern. Put `--exclude` before the paths, because GNU `tar` applies it only to the names that follow it:
+
+```console
+$ tar -czf app-backup.tar.gz --exclude='*.log' app/
+```
+
+List what an archive holds without extracting it. Do this before extracting anything you downloaded, so you know where its files will land:
+
+```console
+$ tar -tzf app-backup.tar.gz
+```
+
+Extract into a directory you choose with `-C`. The directory must exist, and extracted files replace any files with the same names there:
+
+```console
+$ tar -xzf app-backup.tar.gz -C /srv/restore
+```
+
+Extract one file from the archive, by the path that `tar -tzf` lists:
+
+```console
+$ tar -xzf app-backup.tar.gz app/conf/app.conf
+```
+
+Print one file from the archive to standard output without writing anything to disk, to read or compare it:
+
+```console
+$ tar -xzf app-backup.tar.gz -O app/conf/app.conf
+```
+
+Drop the top-level directory that most release archives wrap their files in. `--strip-components=1` removes the first path element from every name:
+
+```console
+$ tar -xzf tool-1.2.3-linux-amd64.tar.gz --strip-components=1 -C /opt/tool
+```
+
+Create an xz archive, which is smaller and slower to make than gzip:
+
+```console
+$ tar -cJf app-backup.tar.xz app/
+```
+
+Create a zstd archive, which compresses fast and well. GNU `tar` runs the `zstd` program for this, so install `zstd` first:
+
+```console
+$ tar --zstd -cf app-backup.tar.zst app/
+```
+
+When you extract, both GNU `tar` and `bsdtar` recognize gzip, xz and zstd archives by their content, so `tar -xf app-backup.tar.zst` works without naming the compression.
+
+Archive exactly the files a `find` selects. `--null -T -` reads a null-separated list of names from standard input, so names with spaces survive:
+
+```console
+$ find /etc -name '*.conf' -print0 | tar --null -T - -czf conf-backup.tar.gz
+```
+
+Copy a directory tree to another machine over SSH without an intermediate file. The local `tar` writes the archive to standard output (`-f -`), `ssh` carries it, and the remote `tar` extracts it from standard input. The target directory must exist on the remote side:
+
+```console
+$ tar -C /srv/app -cf - . | ssh <user>@<host> 'tar -C /srv/app -xf -'
+```
+
+For repeated copies that should send only what changed, use `rsync`. Disk images often ship compressed on their own, without `tar`. Decompress a zstd image, keeping the compressed file:
+
+```console
+$ zstd -d image.img.zst
+```
+
+Decompress an xz image, keeping the compressed file with `-k`:
+
+```console
+$ xz -dk image.img.xz
+```
+
+Test that a gzip archive is intact before you rely on it. `gzip -t` reads the whole file and exits non-zero if it is damaged:
+
+```console
+$ gzip -t app-backup.tar.gz
+```
+
+On macOS, `tar` stores extended attributes and resource data as extra `._` files and headers that Linux tools do not understand. Create archives meant for Linux with both turned off:
+
+```console
+$ COPYFILE_DISABLE=1 tar --no-xattrs -czf app-backup.tar.gz app/
+```
+
+## Verify Files With Checksums
+
+A checksum is a short fingerprint of a file's exact bytes. If one byte changes, the fingerprint changes completely. Use SHA-256 checksums to confirm that a download, a copy or a disk write produced exactly the file you meant. Linux has `sha256sum` in coreutils. macOS has `shasum`, a Perl program that ships with the system, and `shasum -a 256` gives the same result.
+
+Print the SHA-256 checksum of a file on Linux:
+
+```console
+$ sha256sum ubuntu.iso
+```
+
+Print the same checksum on macOS:
+
+```console
+$ shasum -a 256 ubuntu.iso
+```
+
+Record the checksums of a set of files in one list, the format release pages publish:
+
+```console
+$ sha256sum *.tar.gz > SHA256SUMS
+```
+
+Check every file in a list against its recorded checksum. Each file prints `OK` or `FAILED`, and the exit status is non-zero if any file failed:
+
+```console
+$ sha256sum -c SHA256SUMS
+```
+
+Check the same list on macOS:
+
+```console
+$ shasum -a 256 -c SHA256SUMS
+```
+
+Check only the files you downloaded from a list that names many. Both `sha256sum` and `shasum` accept `--ignore-missing`:
+
+```console
+$ sha256sum -c --ignore-missing SHA256SUMS
+```
+
+Check one file against a checksum copied from a release page. The line needs the checksum, two spaces and the file name, and `-c -` reads it from standard input:
+
+```console
+$ echo '<sha256>  tool-1.2.3-linux-amd64.tar.gz' | sha256sum -c -
+```
+
+Print only the checksum, without the file name, to store or compare in a script:
+
+```console
+$ sha256sum ubuntu.iso | cut -d' ' -f1
+```
+
+Hash a string with `printf '%s'`, not `echo`. `echo` adds a newline, which is part of what gets hashed, so the result does not match a hash computed elsewhere:
+
+```console
+$ printf '%s' 'hello' | sha256sum
+```
+
+Prove that an image was written to a disk correctly. Hash exactly as many bytes of the device as the image holds, then compare the result with `sha256sum image.img`. Name the device you wrote to, such as `/dev/sdb`; this command only reads it:
+
+```console
+$ sudo head -c "$(wc -c < image.img)" /dev/<disk> | sha256sum
+```
+
+## Encode and Decode base64
+
+base64 turns any bytes into plain letters, digits, `+`, `/` and `=`, so binary data such as a certificate or a key can travel inside JSON, YAML or an environment variable. It is an encoding, not encryption: anyone can decode it. GNU `base64` wraps its output at 76 characters. The `base64` in macOS does not wrap, and it does not accept a file name argument, so read files with `<` to use one command on both.
+
+Encode a file:
+
+```console
+$ base64 < ca.pem > ca.pem.b64
+```
+
+Encode a file as one unbroken line on Linux, which is what a YAML field or an environment variable needs. `-w 0` turns wrapping off:
+
+```console
+$ base64 -w 0 < ca.pem
+```
+
+Decode a file. Both GNU `base64` and the `base64` in current macOS accept `-d`, and both ignore the newlines of wrapped input:
+
+```console
+$ base64 -d < ca.pem.b64 > ca.pem
+```
+
+Decode a short string:
+
+```console
+$ printf '%s' 'aGVsbG8=' | base64 -d
+```
+
+Decode a base64 field from an API response, such as a file's `content` from a code-hosting API:
+
+```console
+$ jq -r '.content' file-response.json | base64 -d
+```
+
+## Find What Is Filling a Disk
+
+A full disk stops databases, logs and package installs. Work from the top down: which filesystem is full, then which directory, then which files. `df` reports per filesystem, `du` adds up what directories hold, and `find` names the large files.
+
+Show the size, use and free space of every mounted filesystem, in human-readable units:
+
+```console
+$ df -h
+```
+
+Show only the filesystem that holds a path:
+
+```console
+$ df -h /var
+```
+
+Show the largest directories one level below `/var`, biggest last. `-x` stays on that one filesystem, so a mounted disk under it does not count, and `-d 1` limits the depth. GNU and BSD `du` both accept these flags:
+
+```console
+$ sudo du -xh -d 1 /var 2>/dev/null | sort -h | tail -15
+```
+
+Repeat the command one level down in the largest directory until you reach the files. Then list every file larger than 1 GiB on the root filesystem:
+
+```console
+$ sudo find / -xdev -type f -size +1G -exec ls -lh {} +
+```
+
+A virtual machine disk or a database file can be sparse: it reports a large size but occupies less disk. Compare the apparent size, which `ls -l` shows, with the space the file really uses. On Linux, ask GNU `du` for the apparent size; on macOS the flag is `-A`:
+
+```console
+$ du -h --apparent-size disk.qcow2
+```
+
+If `df` reports the disk full but `du` cannot find the space, see [The Disk Is Full but `du` Does Not Add Up](#the-disk-is-full-but-du-does-not-add-up).
+
+## Run Commands With a Time Limit and Retry
+
+A command that waits on the network can hang forever, and a service you started a moment ago may not answer for a few seconds. These forms bound the wait and retry until something is ready.
+
+Stop a command if it runs longer than 30 seconds. `timeout` sends `SIGTERM`, and its exit status is `124` when the time ran out:
+
+```console
+$ timeout 30 ./healthcheck.sh
+```
+
+Send `SIGKILL` if the command is still running 5 seconds after the `SIGTERM`, for a program that ignores the polite signal:
+
+```console
+$ timeout -k 5 30 ./job.sh
+```
+
+`timeout` is part of GNU coreutils. macOS does not ship it; Homebrew's `coreutils` package installs it as `gtimeout`, and [the Perl manual](/docs/perl/#use-perl-where-linux-and-macos-tools-differ) shows a Perl replacement that works on a stock Mac.
+
+Retry a command up to five times, waiting longer after each failure. `break` leaves the loop on the first success. The loop itself always ends with status `0`, so check the result again afterward, or use the retry function in [the Bash manual](/docs/bash/#retry-and-wait-with-a-deadline) when a script must fail after the last attempt:
+
+```console
+$ for i in 1 2 3 4 5; do curl -fsS -o /dev/null https://example.com/health && break; echo "attempt $i failed" >&2; sleep $((i * 2)); done
+```
+
+Wait until a service answers its health check. `until` repeats the body while the command fails:
+
+```console
+$ until curl -fsS -o /dev/null http://127.0.0.1:8080/healthz; do sleep 2; done
+```
+
+Wait the same way, but give up after two minutes. `timeout` runs the whole loop in a child shell and exits `124` if the service never answers:
+
+```console
+$ timeout 120 sh -c 'until curl -fsS -o /dev/null http://127.0.0.1:8080/healthz; do sleep 2; done'
+```
+
+Wait for a machine to accept SSH connections after a reboot. `nc -z` connects to the port and exits `0` as soon as it opens, without sending data:
+
+```console
+$ until nc -z 192.0.2.10 22; do sleep 2; done
+```
+
+Wait for a machine to answer ping, the first sign it is back on the network:
+
+```console
+$ until ping -c 1 192.0.2.10 > /dev/null 2>&1; do sleep 2; done
+```
+
 ## Run Commands in the Background With Job Control
 
 A long command blocks the terminal until it finishes. Job control lets you move them to the background, bring them back, and stop them. A **job** is a command or pipeline the current shell is tracking. Each job has a job number, written `%1`, `%2`, and so on, which `jobs` lists.
@@ -867,6 +1390,107 @@ $ shellcheck deploy.sh
 ```
 
 [The Bash manual](/docs/bash/#start-every-script-in-strict-mode) explains each of these settings in depth, with error traps, argument parsing, and tests for scripts.
+
+## Write Commands That Work on Linux and macOS
+
+A command copied from a Linux runbook often fails on a Mac, and the reverse, because the GNU and BSD tools spell the same job differently. The table lists the differences you meet most; the commands after it show both forms. Where no single form exists, write the script for one family and install it there, or use Perl, which behaves the same on both ([the Perl manual](/docs/perl/#use-perl-where-linux-and-macos-tools-differ)).
+
+| Job | GNU (Linux) | BSD (macOS) |
+| --- | --- | --- |
+| Edit in place, no backup | `sed -i 's/a/b/' f` | `sed -i '' 's/a/b/' f` |
+| Edit in place, either system | `sed -i.bak 's/a/b/' f` | `sed -i.bak 's/a/b/' f` |
+| Null after each file name | `grep -rl --null` (or `-Z`) | `grep -rl --null` (`-Z` means decompress) |
+| Epoch to date | `date -u -d @1700000000` | `date -u -r 1700000000` |
+| Date to epoch | `date -d '<date>' +%s` | `date -j -f '<format>' '<date>' +%s` |
+| Yesterday | `date -d yesterday +%F` | `date -v-1d +%F` |
+| Permissions, owner, size | `stat -c '%a %U:%G %s %n' f` | `stat -f '%Lp %Su:%Sg %z %N' f` |
+| One-line base64 | `base64 -w 0 < f` | `base64 < f` |
+| Time limit | `timeout 30 cmd` | `gtimeout 30 cmd` (Homebrew) |
+| Apparent file size | `du --apparent-size f` | `du -A f` |
+
+Print the current time in UTC as an ISO 8601 timestamp, the format logs and APIs expect. This form works on both:
+
+```console
+$ date -u +%Y-%m-%dT%H:%M:%SZ
+```
+
+Print the current time as seconds since the Unix epoch, on both:
+
+```console
+$ date +%s
+```
+
+Convert an epoch timestamp to a readable date with GNU `date`. `@` marks the number as epoch seconds:
+
+```console
+$ date -u -d @1700000000 +%Y-%m-%dT%H:%M:%SZ
+```
+
+Convert it with BSD `date`, where `-r` takes epoch seconds:
+
+```console
+$ date -u -r 1700000000 +%Y-%m-%dT%H:%M:%SZ
+```
+
+Convert a written date to epoch seconds with GNU `date`, which parses most common formats on its own:
+
+```console
+$ date -u -d '2026-12-01 10:00:00' +%s
+```
+
+Convert it with BSD `date`. `-j` stops it from trying to set the clock, and `-f` gives the input format. Spell out every field down to the seconds: BSD `date` fills any field the format leaves out from the current time, so a format without `%S` gives a different answer each second:
+
+```console
+$ date -u -j -f '%Y-%m-%d %H:%M:%S' '2026-12-01 10:00:00' +%s
+```
+
+Print yesterday's date with GNU `date`:
+
+```console
+$ date -d yesterday +%F
+```
+
+Print it with BSD `date`, where `-v` adjusts a field:
+
+```console
+$ date -v-1d +%F
+```
+
+Print a file's permissions in octal, owner, group, size and name with GNU `stat`:
+
+```console
+$ stat -c '%a %U:%G %s %n' app.conf
+```
+
+Print the same with BSD `stat`:
+
+```console
+$ stat -f '%Lp %Su:%Sg %z %N' app.conf
+```
+
+Print a file's modification time as epoch seconds with GNU `stat`, for age checks in scripts:
+
+```console
+$ stat -c %Y app.conf
+```
+
+Print it with BSD `stat`:
+
+```console
+$ stat -f %m app.conf
+```
+
+Resolve a path to its absolute form, following every symbolic link, such as a `current` link that points at a release directory. GNU `readlink` and the `readlink` in current macOS both accept `-f`:
+
+```console
+$ readlink -f /srv/app/current
+```
+
+To run a Linux script unchanged on a Mac, install the GNU tools with Homebrew and put their unprefixed names first on `PATH` for that one command. The `coreutils` package keeps them in a `gnubin` directory; `gnu-sed`, `grep` and `findutils` each have their own:
+
+```console
+$ PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH" ./build.sh
+```
 
 ## When It Breaks
 
@@ -1100,6 +1724,66 @@ $ nohup ./long-task.sh > task.log 2>&1 &
 
 Or run it inside tmux, where it keeps running no matter which terminal is attached; see [the tmux manual](/docs/tmux/). For a job that must survive reboots too, run it as a systemd service, described in [the Linux and systemd manual](/docs/linux_systemd/).
 
+### The Disk Is Full but `du` Does Not Add Up
+
+Symptom: writes fail with `No space left on device`, but `df -h` shows free space, or `du` over the whole filesystem finds far less data than `df` reports as used.
+
+The likely causes, in order. First, a process still holds a deleted file open: deleting a large log that a service is writing frees nothing until the service closes it, and `du` no longer sees the file. Second, the filesystem has run out of inodes, the per-file records, because of millions of small files, so it cannot create a file even with free blocks. Check the inodes; an `IUse%` of 100% confirms the second cause:
+
+```console
+$ df -i /var
+```
+
+List open files whose link count is below 1, which means they were deleted while still open. The `SIZE/OFF` column shows what each one holds:
+
+```console
+$ sudo lsof +L1
+```
+
+Restart the process that holds the deleted file, or have it reopen its logs, and the space returns. For inode exhaustion, find the directory with millions of entries, usually a cache, a mail queue or session files, and clean it out.
+
+### zsh Says `no matches found`
+
+Symptom: in zsh, the default shell on macOS, a command fails before it runs with `zsh: no matches found: https://example.com/api?page=2` or `no matches found: *.log`.
+
+zsh treats `?`, `*` and `[` as filename patterns, and when a pattern matches no file, zsh stops with this error instead of passing the text on as Bash does. URLs with query strings, `find -name *.log` without quotes, and `scp host:/path/*.log` all trigger it. Quote the argument, which also protects a `&` in a URL from starting a background job:
+
+```console
+$ curl 'https://example.com/api?page=2&per_page=100'
+```
+
+### zsh Passes a Comment to the Command
+
+Symptom: a command pasted into an interactive zsh session, such as `rm -rf build # clean up`, treats `#`, `clean` and `up` as extra arguments.
+
+Interactive zsh does not treat `#` as the start of a comment unless the `interactivecomments` option is set. Scripts are not affected. Turn the option on for the current session, and add the same line to `~/.zshrc`:
+
+```console
+$ setopt interactivecomments
+```
+
+### A Loop in zsh Runs Once for a List of Words
+
+Symptom: `hosts="web-1 web-2"; for h in $hosts; do ssh "$h" uptime; done` runs once, with `h` set to the whole string, in zsh, while the same line loops twice in Bash.
+
+zsh does not split an unquoted variable on spaces. Store the list in an array, which works the same way in zsh and Bash:
+
+```console
+$ hosts=(web-1 web-2); for h in "${hosts[@]}"; do ssh -n "$h" uptime; done
+```
+
+In zsh alone, `${=hosts}` splits a string on demand.
+
+### Linux `tar` Warns About `LIBARCHIVE.xattr` or Unpacks `._` Files
+
+Symptom: extracting an archive made on a Mac prints `tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr...'`, or leaves files named `._app.conf` next to the real ones.
+
+The `tar` in macOS stored extended attributes, macOS file metadata, in the archive. Rebuild the archive on the Mac with them turned off:
+
+```console
+$ COPYFILE_DISABLE=1 tar --no-xattrs -czf app-backup.tar.gz app/
+```
+
 ## Quick Reference
 
 | Task | Command |
@@ -1133,6 +1817,26 @@ Or run it inside tmux, where it keeps running no matter which terminal is attach
 | Trace a script | `bash -x <script>` |
 | Suspend, background, foreground | `Ctrl-Z`, `bg`, `fg` |
 | Survive a hangup | `nohup <cmd> > out.log 2>&1 &` or `disown` |
+| Skip a header line | `tail -n +2 <file>` |
+| Files changed after a time | `find . -type f -newermt '2026-12-01 09:00'` |
+| Live lines of a config file | `grep -vE '^[[:space:]]*(#\|$)' <file>` |
+| Edit every file that matches | `grep -rl --null '<a>' . \| xargs -0 sed -i.bak 's/<a>/<b>/g'` |
+| Print line N | `sed -n '42p' <file>` |
+| Unified diff, directory diff | `diff -u a b`, `diff -rq dirA dirB` |
+| Lines only in the first list | `comm -23 <(sort a) <(sort b)` |
+| Create, list, extract an archive | `tar -czf x.tar.gz dir/`, `tar -tzf x.tar.gz`, `tar -xzf x.tar.gz -C <dir>` |
+| Copy a tree over SSH | `tar -C <src> -cf - . \| ssh <host> 'tar -C <dest> -xf -'` |
+| Clean archive from macOS | `COPYFILE_DISABLE=1 tar --no-xattrs -czf x.tar.gz dir/` |
+| Checksum, verify a list | `sha256sum <file>`, `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256`) |
+| Decode base64 | `base64 -d < <file>` |
+| Largest directories | `sudo du -xh -d 1 <dir> \| sort -h \| tail` |
+| Deleted files still open | `sudo lsof +L1` |
+| Inodes in use | `df -i <dir>` |
+| Time limit | `timeout 30 <cmd>` (exit `124` on timeout) |
+| Wait until ready | `until <check>; do sleep 2; done` |
+| ISO 8601 UTC now | `date -u +%Y-%m-%dT%H:%M:%SZ` |
+| Epoch to date | `date -u -d @<n>` (GNU), `date -u -r <n>` (BSD) |
+| Quote URLs in zsh | `curl '<url>?a=1&b=2'` |
 
 ## Sources
 
@@ -1147,3 +1851,10 @@ Or run it inside tmux, where it keeps running no matter which terminal is attach
 - [sudoers manual](https://www.sudo.ws/docs/man/sudoers.man/): the `secure_path` option.
 - [OpenSSH ssh(1)](https://man.openbsd.org/ssh.1): the `-n` option.
 - [ShellCheck](https://www.shellcheck.net/): static analysis for shell scripts.
+- [GNU tar manual](https://www.gnu.org/software/tar/manual/tar.html): create, list and extract, `-C`, `--exclude` position, `--strip-components`, `--null -T`, `-O` and compression detection on extract.
+- [libarchive bsdtar(1)](https://man.freebsd.org/cgi/man.cgi?query=bsdtar): the macOS `tar`, its `--no-xattrs` option and `--zstd`.
+- [GNU Diffutils manual](https://www.gnu.org/software/diffutils/manual/diffutils.html): `diff -u`, `diff -r`, `cmp`, exit statuses and `patch`.
+- [GNU Coreutils: sha2 utilities and base64](https://www.gnu.org/software/coreutils/manual/html_node/sha2-utilities.html): `sha256sum -c`, `--ignore-missing`, and the check-file format; [base64 invocation](https://www.gnu.org/software/coreutils/manual/html_node/base64-invocation.html) for `-w` and `-d`; [timeout invocation](https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html) for `-k` and exit status 124; [du invocation](https://www.gnu.org/software/coreutils/manual/html_node/du-invocation.html) for `-x`, `-d` and `--apparent-size`.
+- [FreeBSD date(1)](https://man.freebsd.org/cgi/man.cgi?query=date) and [stat(1)](https://man.freebsd.org/cgi/man.cgi?query=stat): the BSD `-r`, `-j`, `-f`, `-v` and `stat -f` forms that macOS shares.
+- [lsof manual page](https://github.com/lsof-org/lsof/blob/master/Lsof.8): `+L1` for files deleted while open, and `-t` for process IDs only.
+- [zsh options](https://zsh.sourceforge.io/Doc/Release/Options.html): `NOMATCH`, `INTERACTIVE_COMMENTS` and `SH_WORD_SPLIT`.

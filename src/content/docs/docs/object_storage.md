@@ -324,6 +324,276 @@ Show a bucket's versioning status:
 $ mc version info lab/example-bucket
 ```
 
+The rest of this section groups the `mc` commands you reach for most, in the order you meet them: managing aliases, reading and writing objects, setting a bucket's rules, and managing users. Every target is written `<alias>/<bucket>/<prefix>`, the way a local path would be.
+
+### Register and Check an Endpoint With `mc`
+
+`mc alias set` with the keys on the command line, as above, leaves the secret key in your shell history. Leave the keys off and `mc` prompts for the access key and the secret key instead:
+
+```console
+$ mc alias set lab https://s3.example.test
+```
+
+`mc` writes every alias, with its keys in plain text, to `config.json` in its configuration folder, `~/.mc` unless `--config-dir` or `MC_CONFIG_DIR` names another one. Treat that file as a credential. List the aliases you have registered. The output includes each alias's access key and secret key, so do not run it where someone can read your screen or a log:
+
+```console
+$ mc alias list
+```
+
+Remove an alias you no longer use. This deletes only the local entry and its stored keys; the server and its data are untouched:
+
+```console
+$ mc alias remove lab
+```
+
+Check that the endpoint is up and answering before you look further. This sends three liveness checks one second apart and prints the latency of each:
+
+```console
+$ mc ping --count 3 lab
+```
+
+When a command fails and the message does not say why, add `--debug`. `mc` then prints each HTTP request and response, so you can see the exact method, path and status code the server returned. The output includes request headers, so scrub it before you share it:
+
+```console
+$ mc ls --debug lab/example-bucket
+```
+
+### Read, Copy and Remove Objects With `mc`
+
+These commands mirror the Unix tools they are named after, so `mc ls`, `mc cp`, `mc cat` and `mc rm` behave the way you expect. List everything under a prefix, at every depth:
+
+```console
+$ mc ls --recursive lab/example-bucket/backups/
+```
+
+In a versioned bucket, list every version and delete marker as well as the current objects. This is the `mc` form of `aws s3api list-object-versions`:
+
+```console
+$ mc ls --recursive --versions lab/example-bucket/reports/
+```
+
+Print one JSON object per line instead of a table, for a script or `jq` to read. [The jq and yq manual](/docs/jq_yq/) covers the filtering:
+
+```console
+$ mc ls --recursive --json lab/example-bucket/backups/
+```
+
+Show how much space a bucket or prefix uses. Add `--versions` to count noncurrent versions too, which is how you find storage that a plain listing hides:
+
+```console
+$ mc du --versions lab/example-bucket
+```
+
+Show one object's size, ETag, content type and metadata without downloading it:
+
+```console
+$ mc stat lab/example-bucket/backups/site1/backup.tar.zst
+```
+
+Print a small object, such as a JSON or log file, straight to the terminal:
+
+```console
+$ mc cat lab/example-bucket/config/settings.json
+```
+
+Upload one file to a prefix. Keep the trailing slash, so `mc` keeps the file name under the prefix:
+
+```console
+$ mc cp backup.tar.zst lab/example-bucket/backups/site1/
+```
+
+Upload a whole local directory:
+
+```console
+$ mc cp --recursive ./reports lab/example-bucket/reports/
+```
+
+Download one object into the current directory:
+
+```console
+$ mc cp lab/example-bucket/reports/q3.pdf ./
+```
+
+Compare a local directory with a prefix before you sync it. `mc diff` compares names, sizes and times only, not content. A `<` marks an object only in the first location, `>` one only in the second, and `!` one that is newer in the first:
+
+```console
+$ mc diff ./data lab/example-bucket/data
+```
+
+Preview a one-time mirror of a local directory into a bucket. `--dry-run` prints what would be copied and changes nothing:
+
+```console
+$ mc mirror --dry-run ./data lab/example-bucket/data
+```
+
+The next command overwrites objects on the target that differ from the source and, with `--remove`, deletes objects on the target that are not in the source. Run it only after the dry run shows what you expect:
+
+```console
+$ mc mirror --overwrite --remove ./data lab/example-bucket/data
+```
+
+Create a download link for one object that expires in one hour. The default expiry is 168 hours (seven days), and anyone who holds the link can use it until then, as [Share One Object With a Presigned URL](#share-one-object-with-a-presigned-url) explains:
+
+```console
+$ mc share download --expire 1h lab/example-bucket/reports/q3.pdf
+```
+
+Before you remove a prefix, see what would go. `--dry-run` lists the objects and deletes nothing:
+
+```console
+$ mc rm --recursive --force --dry-run lab/example-bucket/scratch/
+```
+
+The next command deletes every object under the prefix. In a bucket without versioning, the data is gone for good; in a versioned bucket it adds delete markers:
+
+```console
+$ mc rm --recursive --force lab/example-bucket/scratch/
+```
+
+Remove a bucket. Without `--force`, `mc rb` removes only an empty bucket, which is the safe default; with `--force` it deletes the bucket and every object version in it:
+
+```console
+$ mc rb lab/example-bucket
+```
+
+### Build a Bucket That Keeps Data and Limits Its Growth
+
+A bucket that holds audit records or backups needs four settings beyond a name: versioning, so an overwrite never loses the old copy; a retention rule, so no one can delete a record early; a lifecycle rule, so old data does leave in the end; and, on servers that support it, a quota, so a runaway writer cannot fill the disks. This task builds such a bucket, `audit-bucket`, step by step with `mc`. Bucket-level features vary by server, so confirm each one in your server's feature list first.
+
+Create the bucket with S3 Object Lock turned on. Object Lock is the feature that refuses to delete or overwrite a locked object version until its retention date, and turning it on also turns on versioning. Turn it on when you create the bucket:
+
+```console
+$ mc mb --with-lock lab/audit-bucket
+```
+
+`mc mb` fails if the bucket already exists. In a script that may run twice, add `--ignore-existing` so a second run succeeds without changing the bucket:
+
+```console
+$ mc mb --with-lock --ignore-existing lab/audit-bucket
+```
+
+For an ordinary bucket that only needs old versions kept, create it with versioning instead of a lock:
+
+```console
+$ mc mb --with-versioning lab/example-bucket
+```
+
+Turn on versioning for a bucket that already exists:
+
+```console
+$ mc version enable lab/example-bucket
+```
+
+Set a default retention for every new object version in the locked bucket. Retention has two modes. In `governance` mode, an identity with a special bypass permission can still remove a locked version. In `compliance` mode, no one can, including the server's root account, until the retention period ends. The next command sets `compliance` mode for 365 days; once objects are written under it, you cannot shorten their retention, and the storage they use cannot be reclaimed until it ends:
+
+```console
+$ mc retention set --default compliance 365d lab/audit-bucket
+```
+
+Read the bucket's default retention back to confirm the mode and the period:
+
+```console
+$ mc retention info --default lab/audit-bucket
+```
+
+Add a lifecycle rule that expires current objects 400 days after they are written, a little longer than the retention period, and removes noncurrent versions 30 days after they stop being current. A locked version is not removed before its retention ends, whatever the rule says:
+
+```console
+$ mc ilm rule add --expire-days 400 --noncurrent-expire-days 30 lab/audit-bucket
+```
+
+List the bucket's lifecycle rules, with the ID of each:
+
+```console
+$ mc ilm rule list lab/audit-bucket
+```
+
+Set a hard quota on a server that supports bucket quotas, such as MinIO. Quotas are a server feature, not part of the S3 API. Once the server sees the bucket at its quota, it refuses new writes until usage drops:
+
+```console
+$ mc quota set lab/audit-bucket --size 500GiB
+```
+
+Read the quota back:
+
+```console
+$ mc quota info lab/audit-bucket
+```
+
+### Copy and Replace Lifecycle Rules With `mc`
+
+Lifecycle rules are easiest to review and reuse as a file. Save a bucket's whole lifecycle configuration as JSON:
+
+```console
+$ mc ilm rule export lab/example-bucket > lifecycle-example-bucket.json
+```
+
+Apply a saved configuration to a bucket, for example the file you exported from another bucket. This replaces the target bucket's whole lifecycle configuration with the file's rules, so export the target's own rules first if you might want them back:
+
+```console
+$ mc ilm rule import lab/example-bucket < lifecycle-example-bucket.json
+```
+
+Remove one rule by the ID that `mc ilm rule list` shows:
+
+```console
+$ mc ilm rule remove --id <rule-id> lab/example-bucket
+```
+
+The next command removes every lifecycle rule on the bucket, after which nothing expires on its own. `mc` requires `--force` with `--all` for that reason:
+
+```console
+$ mc ilm rule remove --all --force lab/example-bucket
+```
+
+### Manage Users and Policies With `mc admin`
+
+`mc admin` speaks MinIO's administration API, not the S3 API. Some other self-hosted servers implement parts of it and others none, so check your server's documentation before you depend on these commands. The pattern is the same as IAM on AWS: create a user, write a policy in the JSON form shown in [Control Who Can Read and Write a Bucket](#control-who-can-read-and-write-a-bucket), and attach the policy to the user.
+
+Show the server's version, uptime, drives and their state. Add `--offline` to list only nodes and drives that are down:
+
+```console
+$ mc admin info lab
+```
+
+Add a user. With no keys on the command line, `mc` prompts for the new user's access key and secret key, which keeps the secret out of your shell history:
+
+```console
+$ mc admin user add lab
+```
+
+Create a named policy from a JSON file:
+
+```console
+$ mc admin policy create lab backup-writer ./backup-writer.json
+```
+
+Attach the policy to the user by access key. A new user has no access until a policy is attached:
+
+```console
+$ mc admin policy attach lab backup-writer --user <access-key>
+```
+
+Confirm the user's status and the policies attached to it:
+
+```console
+$ mc admin user info lab <access-key>
+```
+
+List every user on the server:
+
+```console
+$ mc admin user list lab
+```
+
+List every policy on the server, including the built-in ones such as `readonly` and `writeonly`:
+
+```console
+$ mc admin policy list lab
+```
+
+Test a new policy the way a client will use it: register a second alias with the new user's keys, then try one operation the policy allows and one it does not. A `403` or `Access Denied` on the second, and success on the first, shows the policy does what you meant.
+
 ### Move Many Objects or Very Large Ones
 
 For many objects, very large objects, or transfers between S3 and another kind of storage, use a tool built for throughput. Use `rclone` for sync between different systems and for carrying data to an air-gapped network (one with no connection to other networks), and `s5cmd` for highly parallel copies within S3. [The Moving Data manual](/docs/moving_data/#moving-data-by-object-store) owns both, along with checksum verification of the result.
@@ -706,6 +976,17 @@ Add `--endpoint-url <url>` to every `aws` command when the store is not AWS.
 | Check which identity the CLI uses (AWS) | `aws sts get-caller-identity` |
 | Register an endpoint (mc) | `mc alias set lab https://s3.example.test <access-key> <secret-key>` |
 | Live mirror (mc) | `mc mirror --watch <dir> lab/example-bucket/<prefix>` |
+| Register an endpoint, prompting for keys (mc) | `mc alias set lab https://s3.example.test` |
+| List versions and delete markers (mc) | `mc ls --recursive --versions lab/example-bucket/<prefix>/` |
+| Space used, including old versions (mc) | `mc du --versions lab/example-bucket` |
+| Preview a one-time mirror (mc) | `mc mirror --dry-run <dir> lab/example-bucket/<prefix>` |
+| Bucket with Object Lock (mc) | `mc mb --with-lock lab/<bucket>` |
+| Default retention (mc) | `mc retention set --default compliance 365d lab/<bucket>` |
+| Add a lifecycle rule (mc) | `mc ilm rule add --expire-days <days> lab/<bucket>` |
+| Save or apply lifecycle rules (mc) | `mc ilm rule export lab/<bucket> > <file>`, `mc ilm rule import lab/<bucket> < <file>` |
+| Bucket quota (mc, MinIO) | `mc quota set lab/<bucket> --size 500GiB` |
+| Server health and drives (mc, MinIO admin API) | `mc admin info lab` |
+| Add a user and attach a policy (mc, MinIO admin API) | `mc admin user add lab`, `mc admin policy attach lab <policy> --user <access-key>` |
 
 | RustFS Deploy Task | Command |
 | --- | --- |
@@ -747,6 +1028,7 @@ Rows without a product name are Amazon S3 and AWS CLI values; self-hosted stores
 - [AWS CLI `s3`](https://docs.aws.amazon.com/cli/latest/reference/s3/) and [`s3api`](https://docs.aws.amazon.com/cli/latest/reference/s3api/) command reference, including [`presign`](https://docs.aws.amazon.com/cli/latest/reference/s3/presign.html), which creates `GET` URLs only, and its expiry limits.
 - [Troubleshooting SigV4 signing](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-troubleshooting.html): causes of `SignatureDoesNotMatch`.
 - [MinIO repository](https://github.com/minio/minio) and [MinIO AIStor editions](https://www.min.io/pricing): archived community code and AIStor license terms.
+- [MinIO client repository](https://github.com/minio/mc): the `mc` commands and flags, including `alias`, `mirror`, `retention`, `ilm rule`, `quota` and `admin`.
 - [RustFS repository](https://github.com/rustfs/rustfs): license, release line and feature status.
 - [RustFS Helm chart on Artifact Hub](https://artifacthub.io/packages/helm/rustfs/rustfs): the official chart, its repository, its OCI registry location, the credential check and the default region.
 - [RustFS Docker deployment guide](https://docs.rustfs.com/en/installation/container/docker): the container image, ports, health endpoint and environment variables.

@@ -202,6 +202,24 @@ Print packet and error counters for one interface:
 $ ip -s link show eth0
 ```
 
+Print the counters with a second `-s` to split errors into their kinds, such as CRC (checksum) errors, frame errors and missed packets. Errors that keep rising point at the cable, the port or the network card:
+
+```console
+$ ip -s -s link show eth0
+```
+
+Print only the IPv4 addresses, one line per interface. On a host with containers, the IPv6 and virtual interface lines can hide the one you want:
+
+```console
+$ ip -br -4 addr
+```
+
+Watch link and address changes as they happen, for example while you plug in a cable or restart a network service. Press Ctrl+C to stop:
+
+```console
+$ ip monitor link address
+```
+
 Print the neighbor cache, the ARP and Neighbor Discovery answers. It shows whether the host found the gateway's MAC address:
 
 ```console
@@ -209,6 +227,18 @@ $ ip neigh
 ```
 
 `REACHABLE` means the neighbor answered recently. `STALE` means it answered earlier, and the kernel checks it again the next time it sends to it. `FAILED` or `INCOMPLETE` means nothing answered on the link. That is a cabling, VLAN or switch problem, not a routing problem.
+
+Print the neighbor cache for one interface only:
+
+```console
+$ ip neigh show dev eth0
+```
+
+When you replace a device and give the new one the old address, the cache can hold the old MAC address for a short time. Delete one entry, and the kernel asks again on the next packet:
+
+```console
+$ sudo ip neigh del 10.0.0.50 dev eth0
+```
 
 Add an address to an interface:
 
@@ -250,6 +280,164 @@ On macOS and the BSDs there is no `ip`. Read interfaces with `ifconfig`:
 $ ifconfig en0
 ```
 
+### Check the Physical Link With `ethtool`
+
+`ip` reports whether a link is up, but not how well it works. `ethtool` asks the network card's driver what it negotiated with the switch: the speed, the duplex mode, and whether it detects a link at all. It comes from the `ethtool` package. Print the link settings:
+
+```console
+$ ethtool eth0
+```
+
+Read `Speed`, `Duplex` and `Link detected`. A gigabit port that reports `100Mb/s` or `10Mb/s` usually has a damaged cable, a cable with a broken pair, or a bad port, because the card falls back to a slower speed that needs fewer wire pairs. Replace the cable before you look further.
+
+Print the card's own counters. The names depend on the driver, so look for counters with `err`, `drop`, `crc` or `miss` in their names that keep rising:
+
+```console
+$ sudo ethtool -S eth0
+```
+
+Print the driver name and firmware version, which you need for a bug report or a driver search:
+
+```console
+$ ethtool -i eth0
+```
+
+Read the kernel's messages about the interface, such as link up and down events and driver errors:
+
+```console
+$ sudo dmesg | grep -i eth0
+```
+
+### Check a Wi-Fi Link
+
+A Wi-Fi interface can be up with an address and still drop packets, because of a weak signal or power saving. `iw` shows the radio side, and it comes from the `iw` package. List the wireless interfaces:
+
+```console
+$ iw dev
+```
+
+Show the network the interface is connected to, the signal strength and the bit rate. The signal is in dBm, a negative number, and values closer to 0 are stronger. Compare it with a spot where the link works. `Not connected.` means the interface has not joined a network:
+
+```console
+$ iw dev wlan0 link
+```
+
+List the networks in range with their signal strengths. A scan needs root:
+
+```console
+$ sudo iw dev wlan0 scan | grep -E 'SSID|signal'
+```
+
+Small boards often turn on Wi-Fi power saving by default, which adds delay and can make an SSH session or a stream stall. Check the setting:
+
+```console
+$ iw dev wlan0 get power_save
+```
+
+Turn power saving off until the next reboot. To keep it off, set it in the network manager's configuration or in a small systemd unit that runs this command at boot:
+
+```console
+$ sudo iw dev wlan0 set power_save off
+```
+
+A radio can be switched off in software. `rfkill` lists every radio and whether a soft block (set by software) or a hard block (a switch) holds it. Some distributions keep Wi-Fi soft blocked until you set the country, because the country decides which channels are legal:
+
+```console
+$ rfkill list
+```
+
+Remove a soft block from Wi-Fi:
+
+```console
+$ sudo rfkill unblock wifi
+```
+
+Print the regulatory country the radio uses:
+
+```console
+$ iw reg get
+```
+
+On a NetworkManager host, list the networks in range:
+
+```console
+$ nmcli device wifi list
+```
+
+Join a network with NetworkManager. `--ask` prompts for the password, so it stays out of your shell history:
+
+```console
+$ sudo nmcli device wifi connect '<ssid>' --ask
+```
+
+### Read and Set Addresses on macOS
+
+macOS names interfaces `en0`, `en1` and so on, and a USB network adapter gets a new number such as `en7`. The settings app and `networksetup` use service names such as `Wi-Fi` or `USB 10/100/1000 LAN` instead. List every interface name:
+
+```console
+$ ifconfig -l
+```
+
+Map each hardware port (the service name) to its device name:
+
+```console
+$ networksetup -listallhardwareports
+```
+
+Print the link status, addresses and negotiated speed of one interface:
+
+```console
+$ ifconfig en7 | grep -E 'status|inet|media'
+```
+
+Print the IPv4 address of one interface:
+
+```console
+$ ipconfig getifaddr en0
+```
+
+Print the router that DHCP gave the interface:
+
+```console
+$ ipconfig getoption en0 router
+```
+
+Print the DHCP lease details, including the server, the router and the lease time:
+
+```console
+$ ipconfig getsummary en0
+```
+
+Print a service's address, subnet mask and router as the settings app sees them:
+
+```console
+$ networksetup -getinfo "Wi-Fi"
+```
+
+Give an adapter a fixed address, for example on a direct cable to a device that has a fixed address of its own. The arguments are the service name, the address, the subnet mask and the router. The setting survives a reboot:
+
+```console
+$ sudo networksetup -setmanual "USB 10/100/1000 LAN" 198.51.100.10 255.255.255.0 198.51.100.1
+```
+
+Return the adapter to DHCP:
+
+```console
+$ sudo networksetup -setdhcp "USB 10/100/1000 LAN"
+```
+
+Set an address for the current session only, without touching the saved settings:
+
+```console
+$ sudo ipconfig set en7 MANUAL 198.51.100.10 255.255.255.0
+```
+
+Ask for a new DHCP lease on one interface:
+
+```console
+$ sudo ipconfig set en7 DHCP
+```
+
 ### Make a Change Survive a Reboot
 
 `ip` changes take effect immediately and are lost at reboot. At boot, the host's network manager rebuilds the interfaces from its own configuration: netplan, NetworkManager or systemd-networkd. After a test with `ip` works, make the same change in that configuration. See [the Linux and systemd manual](/docs/linux_systemd/) for the service side.
@@ -267,6 +455,42 @@ $ networkctl list
 ```
 
 On Ubuntu, netplan writes the configuration for one of those two. Its files are in `/etc/netplan/`.
+
+A netplan mistake on a remote machine can cut off the session you would use to fix it. Check the files for errors first, without applying anything to the interfaces:
+
+```console
+$ sudo netplan generate
+```
+
+Apply the change on trial. `netplan try` applies it and waits for you to press Enter; if you do not, because the change cut you off, it rolls back to the previous configuration after 120 seconds:
+
+```console
+$ sudo netplan try
+```
+
+Apply the change for good, once you know it works:
+
+```console
+$ sudo netplan apply
+```
+
+On a NetworkManager host, list the saved connections and the device each one uses:
+
+```console
+$ nmcli connection show
+```
+
+Give a saved connection a fixed address, gateway and DNS server. The change is saved, and takes effect when the connection is next activated:
+
+```console
+$ sudo nmcli connection modify <connection-name> ipv4.method manual ipv4.addresses 10.0.0.5/24 ipv4.gateway 10.0.0.1 ipv4.dns 10.0.0.53
+```
+
+Activate the connection again to apply the change:
+
+```console
+$ sudo nmcli connection up <connection-name>
+```
 
 ## Routing
 
@@ -327,6 +551,18 @@ Delete a route:
 $ sudo ip route del 10.20.0.0/16
 ```
 
+Send a subnet straight out of an interface, with no router. Use this on a direct cable or an isolated switch, where the far hosts are neighbors on the link:
+
+```console
+$ sudo ip route add 198.51.100.0/24 dev eth1
+```
+
+Print the routes of every table, including the `local` table that holds the host's own addresses and the tables that policy routing uses:
+
+```console
+$ ip route show table all
+```
+
 Routes added with `ip` are lost at reboot, like addresses. Put them in the network manager's configuration as described in [Make a Change Survive a Reboot](#make-a-change-survive-a-reboot).
 
 On macOS, print the routing table:
@@ -339,6 +575,36 @@ On macOS, ask which route a destination takes:
 
 ```console
 $ route -n get 10.20.30.40
+```
+
+On macOS, print the default route, with the gateway and the interface it uses:
+
+```console
+$ route -n get default
+```
+
+On macOS, print only the IPv4 routing table:
+
+```console
+$ netstat -rn -f inet
+```
+
+On macOS, add a route for a subnet through a gateway. Like `ip` routes on Linux, it is lost at reboot:
+
+```console
+$ sudo route -n add -net 198.51.100.0/24 10.0.0.1
+```
+
+On macOS, send a subnet straight out of one interface, such as a USB adapter on a direct cable:
+
+```console
+$ sudo route -n add -net 198.51.100.0/24 -interface en7
+```
+
+On macOS, delete the route:
+
+```console
+$ sudo route -n delete -net 198.51.100.0/24
 ```
 
 ### Policy Routing
@@ -366,6 +632,34 @@ Give that table its own default route:
 ```console
 $ sudo ip route add default via 10.0.2.1 table 100
 ```
+
+Test the rule. Ask for the route of a packet that leaves from an address in that source network, which must be one of the host's own addresses. The answer names `table 100` when the rule matches:
+
+```console
+$ ip route get 192.0.2.10 from 10.0.2.5
+```
+
+Delete the rule by repeating it after `del`:
+
+```console
+$ sudo ip rule del from 10.0.2.0/24 lookup 100
+```
+
+### Forward Packets Between Interfaces
+
+A Linux host can act as a router, for example a small board that connects an isolated device network to an uplink. By default the kernel drops packets that arrive for other hosts. Check whether forwarding is on (1) or off (0):
+
+```console
+$ sysctl net.ipv4.ip_forward
+```
+
+Turn forwarding on until the next reboot. To keep it, put `net.ipv4.ip_forward = 1` in a file under `/etc/sysctl.d/`:
+
+```console
+$ sudo sysctl -w net.ipv4.ip_forward=1
+```
+
+Forwarding alone works when the upstream network has a route back to the device network. When it does not, the router also needs NAT; see [NAT and Conntrack](#nat-and-conntrack).
 
 ## Name Resolution
 
@@ -459,6 +753,44 @@ hosts: mymachines resolve [!UNAVAIL=return] files myhostname dns
 Search domains and `ndots` cause unexpected lookups. With `search corp.example.org` and `options ndots:5` in `/etc/resolv.conf`, a name with fewer than five dots is tried with each search suffix appended **first**. That multiplies lookups, sends internal names to upstream servers, and can make short names resolve to an unexpected address. Kubernetes pods get `ndots:5` by default. A trailing dot (`portal.example.org.`) marks a name as complete and skips the search list.
 :::
 
+Print the DNS servers that systemd-resolved uses for one interface, as DHCP or the network manager set them:
+
+```console
+$ resolvectl dns eth0
+```
+
+Ask a server on a port other than 53, such as a test server or a local forwarder. `+time=3` gives up after 3 seconds instead of the default 5:
+
+```console
+$ dig -p 5353 @10.0.0.53 portal.example.org +short +time=3
+```
+
+On a host with several addresses, send the query from one source address. This tests a DNS server that answers only some source networks:
+
+```console
+$ dig -b 10.0.0.5 @10.0.0.53 portal.example.org +short
+```
+
+### Check Name Resolution on macOS
+
+macOS does not read `/etc/resolv.conf` for most programs. Its resolver can send different domains to different servers, for example a VPN domain to the VPN's server. Print every resolver and the domains each one serves:
+
+```console
+$ scutil --dns
+```
+
+Resolve a name the way macOS applications do, through the system resolver and its cache:
+
+```console
+$ dscacheutil -q host -a name portal.example.org
+```
+
+Clear the macOS DNS cache. The first command empties the directory service cache, and the second tells `mDNSResponder`, the service that resolves names, to drop its cache:
+
+```console
+$ sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
+```
+
 ## Test a Connection Layer by Layer
 
 With addressing, routing and names in place, you can test a connection one layer at a time. This manual calls the order the **connectivity ladder**:
@@ -503,6 +835,36 @@ Ping with the don't-fragment bit set, which tests the path MTU (on macOS, use `-
 
 ```console
 $ ping -c 3 -M do -s 1472 10.0.0.1
+```
+
+The same test on macOS:
+
+```console
+$ ping -c 3 -D -s 1472 10.0.0.1
+```
+
+Test the path MTU over IPv6. IPv6 and ICMPv6 headers take 48 bytes, so a 1452-byte payload fills a 1500-byte MTU:
+
+```console
+$ ping -6 -c 3 -M do -s 1452 2001:db8::1
+```
+
+`tracepath`, from the iputils package, finds the path MTU for you. It prints each hop and a `pmtu` value that drops at the hop with the smaller MTU:
+
+```console
+$ tracepath -n 10.20.30.40
+```
+
+In a script, wait at most one second for a single reply, so a dead host does not stall the loop. On Linux, `-W` is the wait in seconds:
+
+```console
+$ ping -c 1 -W 1 10.0.0.1
+```
+
+On macOS, `-W` counts milliseconds, so use `-t`, which ends `ping` after a number of seconds:
+
+```console
+$ ping -c 1 -t 1 10.0.0.1
 ```
 
 Trace the path with loss per hop. `-r` prints a report, `-w` keeps full host names, `-b` shows both names and addresses, and `-c 100` sends 100 probes:
@@ -563,6 +925,36 @@ From the other host, connect to it:
 $ nc -zv 10.0.0.5 9000
 ```
 
+Give up on a port after 3 seconds instead of the system's much longer connect timeout. On Linux, `-w` sets the timeout:
+
+```console
+$ nc -zv -w 3 10.0.0.5 22
+```
+
+On macOS, `-G` sets the connect timeout in seconds:
+
+```console
+$ nc -zv -G 3 10.0.0.5 22
+```
+
+Test a port on an IPv6 link-local address, with the interface as the zone:
+
+```console
+$ nc -6 -zv -w 3 fe80::5054:ff:fe12:3456%eth0 22
+```
+
+Test a range of ports on one host:
+
+```console
+$ nc -zv -w 2 10.0.0.5 8000-8010
+```
+
+Test a list of ports that are not in one range:
+
+```console
+$ for p in 22 80 443; do nc -zv -w 2 10.0.0.5 "$p"; done
+```
+
 ### Test the Protocol With `curl`
 
 Use `curl` to test the protocol. `-v` prints the name resolution, the TCP connection, the TLS handshake and the headers as separate steps, so the first missing step names the broken layer:
@@ -582,6 +974,104 @@ Test a plain HTTP health endpoint:
 ```console
 $ curl -sv http://10.0.0.5:8080/healthz
 ```
+
+## Find a New Machine on the Network
+
+A freshly installed server or single-board computer boots with no screen attached, takes an address from DHCP, or gets none, and waits for you to log in. Before you can use [SSH](/docs/ssh/), you need that address. The quickest source is the DHCP server's lease list, on the router or firewall that hands out addresses. When you cannot read it, find the machine from the network side. Each method below works from a host on the same link.
+
+:::caution
+Scan only networks you own or have permission to test. Many organizations treat an unannounced scan as an attack.
+:::
+
+Start with your own address and prefix, which tell you which subnet to search:
+
+```console
+$ ip -br -4 addr show eth0
+```
+
+### Sweep the Subnet
+
+`nmap -sn` (no port scan) only finds which hosts are up. Run as root on the local subnet, it asks each address with ARP, which hosts cannot ignore the way they can ignore ping, and it prints each host's MAC address and the card's maker:
+
+```console
+$ sudo nmap -sn 203.0.113.0/24
+```
+
+List only the hosts that accept SSH, which narrows a busy network to the machines you can log in to. `--open` hides the hosts where the port is closed or filtered:
+
+```console
+$ sudo nmap -p 22 --open 203.0.113.0/24
+```
+
+Without `nmap`, ping every address once in parallel on Linux, then read the neighbor table, which now holds every host that answered ARP, even the ones that ignored the ping:
+
+```console
+$ for i in $(seq 1 254); do ping -c 1 -W 1 192.168.1.$i > /dev/null & done; wait
+```
+
+Read the result for the interface you swept:
+
+```console
+$ ip neigh show dev eth0
+```
+
+On macOS, read the same table with `arp`. `-n` skips name lookups, and `-i` limits the list to one interface:
+
+```console
+$ arp -an -i en0
+```
+
+The first three bytes of a MAC address name the card's maker (the OUI, Organizationally Unique Identifier). When you know the maker of the new machine, filter the table for its prefix. For example, Raspberry Pi boards use prefixes such as `b8:27:eb` and `dc:a6:32`:
+
+```console
+$ ip neigh | grep -i 'dc:a6:32'
+```
+
+### Find a Machine Over IPv6 Link-Local
+
+On a direct cable between your laptop and the new machine, there is often no DHCP server and so no IPv4 address at all. IPv6 still works: every interface gives itself a link-local address, and every IPv6 host answers a ping to `ff02::1`, the all-nodes multicast address of the link. Ping it on the interface that faces the machine. Each reply comes from one host's link-local address:
+
+```console
+$ ping -6 -c 3 ff02::1%eth0
+```
+
+Read the IPv6 neighbor table for that interface:
+
+```console
+$ ip -6 neigh show dev eth0
+```
+
+On macOS, ping the all-nodes address with `ping6`, and name the interface with `-I`:
+
+```console
+$ ping6 -c 3 -I en7 ff02::1
+```
+
+On macOS, read the IPv6 neighbor table with `ndp`:
+
+```console
+$ ndp -an
+```
+
+Your own address answers too, so ignore the reply that matches your interface's `fe80::` address. Connect to the other one, with the interface as the zone, as shown in [the SSH manual](/docs/ssh/#connect-over-a-direct-cable-with-ipv6-link-local).
+
+### Find a Machine by Its Name
+
+Many Linux distributions run Avahi, a multicast DNS (mDNS) responder that answers for the machine's host name under `.local` on the local link. macOS has mDNS built in. If the new machine runs a responder and you know its host name, reach it by name without knowing the address:
+
+```console
+$ ping -c 3 <hostname>.local
+```
+
+### Watch the Machine Arrive
+
+When nothing answers, watch the wire while the machine boots. A booting machine sends ARP, DHCP and often mDNS packets, and `-e` prints the MAC address of each sender:
+
+```console
+$ sudo tcpdump -ni eth0 -e 'arp or port 67 or port 68 or port 5353'
+```
+
+DHCP requests with no reply mean the machine wants an address and no server answers. ARP packets from the new MAC address with no DHCP request before them usually mean the machine has a fixed address. Its ARP packets carry that address in the `tell` field.
 
 ## Sockets and Listeners
 
@@ -605,6 +1095,18 @@ List UDP listeners:
 
 ```console
 $ ss -lun
+```
+
+List UDP listeners with the process that owns each one:
+
+```console
+$ sudo ss -lunp
+```
+
+List established TCP connections with their processes, to see which program talks to which peer:
+
+```console
+$ sudo ss -tnp
 ```
 
 List connections to one host:
@@ -635,6 +1137,12 @@ List every TCP listener with `lsof`:
 
 ```console
 $ sudo lsof -nP -iTCP -sTCP:LISTEN
+```
+
+List every open UDP socket with `lsof`, the macOS way to see UDP listeners:
+
+```console
+$ sudo lsof -nP -iUDP
 ```
 
 ## Packet Capture
@@ -702,6 +1210,60 @@ Keep only the first 128 bytes of each packet to make a capture smaller. The defa
 ```console
 $ sudo tcpdump -ni eth0 -s 128 -w headers.pcap
 ```
+
+### Capture Recipes for Field Work
+
+The commands above answer one question at a time. These recipes cover the captures that come up when you bring up or debug a machine you reach over SSH.
+
+Capture everything except your own SSH session, so the capture does not fill with the packets that carry its own output:
+
+```console
+$ sudo tcpdump -ni eth0 not port 22
+```
+
+Print the MAC addresses of each packet with `-e`. Use it on a link where you need to know which device sent what:
+
+```console
+$ sudo tcpdump -ni eth0 -e arp
+```
+
+Capture multicast traffic, which many sensors and discovery protocols use:
+
+```console
+$ sudo tcpdump -ni eth0 'ip multicast'
+```
+
+Stop a capture after a fixed time with `timeout`, so a capture started from a script or a remote session cannot run forever:
+
+```console
+$ sudo timeout 60 tcpdump -ni eth0 -w capture.pcap 'udp port 5000'
+```
+
+Capture for a long period in hourly files. `-G 3600` starts a new file every 3600 seconds, the `%` codes in the file name add the date and time, and `-W 12` stops after 12 files, so this runs for 12 hours:
+
+```console
+$ sudo tcpdump -ni eth0 -G 3600 -W 12 -w 'capture-%Y%m%d-%H%M%S.pcap' 'udp port 5000'
+```
+
+Keep a ring buffer of the most recent traffic on a small disk. `-C 100` starts a new file after about 100 MB, and `-W 10` keeps 10 files and then overwrites the oldest:
+
+```console
+$ sudo tcpdump -ni eth0 -C 100 -W 10 -w ring.pcap
+```
+
+Count which pairs of addresses and ports talk the most in a capture file. The third and fifth fields of each line are the source and destination:
+
+```console
+$ tcpdump -nn -r capture.pcap | awk '{print $3, $5}' | sort | uniq -c | sort -rn | head -20
+```
+
+Capture on a remote host and watch it live in Wireshark on your machine. `-U` writes each packet as it arrives, `-w -` writes to standard output, `not port 22` leaves out the SSH session that carries the capture, and `wireshark -k -i -` starts capturing from standard input:
+
+```console
+$ ssh <user>@<host> 'sudo -n tcpdump -U -ni eth0 -w - not port 22' | wireshark -k -i -
+```
+
+Copy a finished capture back with `scp` or as shown in [the SSH manual](/docs/ssh/#stream-files-through-tar-and-standard-output).
 
 These filter primitives cover most captures:
 
@@ -915,6 +1477,38 @@ Find the NAT rules in the ruleset. `masquerade` rewrites the source address to t
 $ sudo nft list ruleset | grep -B 2 -A 6 masquerade
 ```
 
+### Share an Uplink With Masquerade
+
+A small router, such as a board that connects an isolated device network to an uplink, needs forwarding (see [Forward Packets Between Interfaces](#forward-packets-between-interfaces)) and one NAT rule. These commands build a lab setup by hand on a host that no firewall frontend manages; on a firewalld or ufw host, use the frontend's own masquerade setting. Create a table for NAT rules:
+
+```console
+$ sudo nft add table ip nat
+```
+
+Add a chain that runs after the routing decision, where source NAT happens:
+
+```console
+$ sudo nft add chain ip nat postrouting '{ type nat hook postrouting priority srcnat; }'
+```
+
+Rewrite the source address of every packet that leaves through the uplink `eth0` to the uplink's own address:
+
+```console
+$ sudo nft add rule ip nat postrouting oifname "eth0" masquerade
+```
+
+Rules added this way are lost at reboot. Save them as shown in [Firewalls](#firewalls).
+
+:::caution
+Deleting a table removes every rule in it at once, and traffic that depends on those rules stops.
+:::
+
+Remove the NAT table when you are done:
+
+```console
+$ sudo nft delete table ip nat
+```
+
 ### Detecting Carrier-Grade NAT
 
 Inbound connections to a host fail when the internet provider puts it behind the provider's own NAT. The address on your router's WAN interface (the interface that faces the provider) is then not the address the internet sees. If that WAN address differs from the address a remote echo service reports, a carrier NAT sits between them. A hop after your gateway with an address inside 100.64.0.0/10 is another sign.
@@ -988,6 +1582,36 @@ On a NetworkManager host, activate the connection again (`nmcli device status` s
 ```console
 $ sudo nmcli connection up <connection-name>
 ```
+
+### Wired Link Is Slow or Drops Packets
+
+Symptom: a wired host answers, but transfers run far below the link's rated speed, or the interface error counters rise.
+
+Check what the card negotiated:
+
+```console
+$ ethtool eth0 | grep -E 'Speed|Duplex|Link detected'
+```
+
+A gigabit or faster port that reports `10Mb/s` or `100Mb/s`, or `Duplex: Half`, has almost always negotiated down because of a bad cable, a cable with a broken pair or a bad port. Swap the cable first, then try another switch port. If the speed is right, read the error counters with `ip -s -s link show eth0` and `sudo ethtool -S eth0`, as in [Check the Physical Link With `ethtool`](#check-the-physical-link-with-ethtool).
+
+### Wi-Fi Host Stalls, Then Catches Up
+
+Symptom: a host on Wi-Fi answers ping with long and uneven delays, and SSH sessions freeze for seconds at a time.
+
+Check the signal and the power saving setting:
+
+```console
+$ iw dev wlan0 link
+```
+
+A weak signal needs a better antenna position or an access point closer to the host. If the signal is good, check `iw dev wlan0 get power_save`. With power saving on, the radio sleeps between beacons and delays packets. Turn it off as shown in [Check a Wi-Fi Link](#check-a-wi-fi-link), and make the change permanent.
+
+### Cannot Find a New Machine's Address
+
+Symptom: a new machine is powered on and cabled, and you do not know its address.
+
+Work through [Find a New Machine on the Network](#find-a-new-machine-on-the-network): the DHCP lease list first, then a subnet sweep, then IPv6 link-local, then a capture while the machine boots. If the capture shows nothing from the machine at all, check the link lights and `ip -br link` on your own side before you suspect the machine.
 
 ### Works by IP, Fails by Name
 
@@ -1143,6 +1767,14 @@ The commands you come back for, grouped by the question they answer.
 | --- | --- |
 | Which interfaces are up, with which addresses? | `ip -br addr` |
 | Did the host find the gateway's MAC address? | `ip neigh` |
+| What speed and duplex did the link negotiate? | `ethtool <interface>` |
+| How strong is the Wi-Fi signal? | `iw dev <interface> link` |
+| Which hosts are up on this subnet? | `sudo nmap -sn <subnet>` |
+| Which hosts accept SSH? | `sudo nmap -p 22 --open <subnet>` |
+| Which IPv6 hosts share this link? | `ping -6 -c 3 ff02::1%<interface>` (macOS: `ping6 -I <interface> ff02::1`) |
+| Which device name is this macOS adapter? | `networksetup -listallhardwareports` |
+| Which address does a macOS interface have? | `ipconfig getifaddr <interface>` |
+| Will a netplan change cut me off? | `sudo netplan try` |
 | Which route and source address does a destination use? | `ip route get <address>` |
 | What is the default route? | `ip route show default` |
 | What does the stub resolver return? | `resolvectl query <name>` |
@@ -1157,6 +1789,9 @@ The commands you come back for, grouped by the question they answer.
 | What listens, and which process owns it? | `sudo ss -ltnp` |
 | Does the DHCP server answer? | `sudo tcpdump -ni <interface> port 67 or port 68` |
 | What crosses the wire? | `sudo tcpdump -ni <interface> host <address>` |
+| What does a booting device send? | `sudo tcpdump -ni <interface> -e 'arp or port 67 or port 68 or port 5353'` |
+| What is the path MTU, hop by hop? | `tracepath -n <address>` |
+| Which resolvers does macOS use? | `scutil --dns` |
 | Which firewall manages the host? | `systemctl is-active firewalld ufw nftables` |
 | What does the firewall enforce? | `sudo nft list ruleset` |
 | Is the conntrack table full? | `sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max` |
@@ -1200,6 +1835,12 @@ Subnet sizes to remember:
 - [dig (BIND 9 manual pages)](https://bind9.readthedocs.io/en/latest/manpages.html): `dig` options.
 - [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035.html): DNS record types and the response codes behind `NXDOMAIN` (name error) and `SERVFAIL` (server failure).
 - [traceroute(8)](https://man7.org/linux/man-pages/man8/traceroute.8.html) and [mtr](https://github.com/traviscross/mtr): path tracing options.
+- [ping(8) and tracepath(8) from iputils](https://github.com/iputils/iputils): `-M do`, `-W` and path MTU discovery with `tracepath`.
+- [ethtool(8)](https://man7.org/linux/man-pages/man8/ethtool.8.html): link settings, driver information and NIC statistics.
+- [iw documentation](https://wireless.docs.kernel.org/en/latest/en/users/documentation/iw.html) and [rfkill(8)](https://man7.org/linux/man-pages/man8/rfkill.8.html): Wi-Fi link status, scans, power saving and radio blocks.
+- [Nmap host discovery](https://nmap.org/book/man-host-discovery.html): `-sn` and ARP discovery on a local network.
+- [netplan try](https://netplan.readthedocs.io/en/stable/netplan-try/): applying a configuration with automatic rollback.
+- [RFC 4291 section 2.7.1](https://www.rfc-editor.org/rfc/rfc4291.html#section-2.7.1): the `ff02::1` all-nodes multicast address.
 - [wg(8) and the WireGuard quick start](https://www.wireguard.com/quickstart/): `wg show`.
 - [Linux kernel IP sysctl documentation](https://docs.kernel.org/networking/ip-sysctl.html): `rp_filter` modes and how the `all` and per-interface values combine.
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html): private IPv4 ranges.

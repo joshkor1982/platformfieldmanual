@@ -10,7 +10,7 @@ Download the [Command Bible PDF](/field-manuals/command_bible.pdf) for offline u
 
 ## About This Manual
 
-This manual is the library with the prose taken out: 1,810 everyday commands from 132 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest.
+This manual is the library with the prose taken out: 3,993 everyday commands from 133 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest.
 
 Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.8.0, verified against those manuals on 2026-12-16. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
 
@@ -1342,6 +1342,18 @@ $ sudo usermod -aG docker <user>
 $ docker run --rm hello-world
 ```
 
+**Print Only the Daemon Version**
+
+```console
+$ docker version --format '{{.Server.Version}}'
+```
+
+**Print Daemon Version, OS and Architecture**
+
+```console
+$ docker info --format '{{.ServerVersion}} {{.OperatingSystem}} {{.Architecture}}'
+```
+
 #### Images
 
 **List Images**
@@ -1360,6 +1372,156 @@ $ docker pull <image>:<tag>
 
 ```console
 $ docker build -t <name>:<tag> .
+```
+
+**Build With a Fresh Base Image**
+
+```console
+$ docker build --pull -t <name>:<tag> .
+```
+
+**Build One Stage of a Dockerfile**
+
+```console
+$ docker build --target test -t <name>:test .
+```
+
+**Show Full Build Output**
+
+```console
+$ docker build --progress=plain -t <name>:<tag> .
+```
+
+**Build for Another Architecture**
+
+```console
+$ docker build --platform linux/arm64 -t <name>:<tag> .
+```
+
+**Pull Another Architecture's Variant**
+
+```console
+$ docker pull --platform linux/arm64 <image>
+```
+
+**Show an Image's Entrypoint, Command and User**
+
+```console
+$ docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}} {{json .Config.User}}' <name>:<tag>
+```
+
+**List Images in a Script-Friendly Form**
+
+```console
+$ docker images --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}'
+```
+
+**List Dangling Images**
+
+```console
+$ docker images --filter dangling=true
+```
+
+**Remove One Image**
+
+```console
+$ docker rmi <name>:<tag>
+```
+
+**Create a Stopped Container to Copy From**
+
+```console
+$ docker create --name extract <image>
+```
+
+**Copy a File Out of the Stopped Container**
+
+```console
+$ docker cp extract:<path> ./
+```
+
+#### Build for Several Architectures
+
+**List Builders and Their Platforms**
+
+```console
+$ docker buildx ls
+```
+
+**Register QEMU Emulators**
+
+Warning: This runs a privileged container that registers emulators for every process on the host.
+
+```console
+$ docker run --privileged --rm tonistiigi/binfmt --install all
+```
+
+**Create a Multi-Platform Builder**
+
+```console
+$ docker buildx create --name multiarch --driver docker-container --use --bootstrap
+```
+
+**Build and Push for x86 and ARM**
+
+```console
+$ docker buildx build --platform linux/amd64,linux/arm64 -t registry.example.test/<name>:<tag> --push .
+```
+
+**Build One Platform Into the Local Store**
+
+```console
+$ docker buildx build --platform linux/arm64 -t <name>:<tag> --load .
+```
+
+**Inspect a Multi-Platform Image**
+
+```console
+$ docker buildx imagetools inspect registry.example.test/<name>:<tag>
+```
+
+**Test a Foreign Variant Under Emulation**
+
+```console
+$ docker run --rm --platform linux/arm64 <name>:<tag> uname -m
+```
+
+**Switch Back to the Default Builder**
+
+```console
+$ docker buildx use default
+```
+
+#### Move Images Offline
+
+**Save Images to a Tar**
+
+```console
+$ docker save -o images.tar <name>:<tag> <other>:<tag>
+```
+
+**Save a Compressed Image**
+
+```console
+$ docker save <name>:<tag> | gzip > image.tar.gz
+```
+
+**Load Images From a Tar**
+
+```console
+$ docker load -i images.tar
+```
+
+**Checksum the Archive**
+
+```console
+$ sha256sum images.tar
+```
+
+**Stream an Image to a Host Over SSH**
+
+```console
+$ docker save <name>:<tag> | ssh <user>@<host> docker load
 ```
 
 #### Run Containers
@@ -1398,6 +1560,82 @@ $ docker run -d -p 8080:80 <image>
 
 ```console
 $ docker run -d -v <vol>:/var/lib/data <image>
+```
+
+**Run a Tool Against the Current Folder**
+
+```console
+$ docker run --rm -v "$PWD":/work -w /work <image> <command>
+```
+
+**Run a Tool as Your Own User**
+
+```console
+$ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/work -w /work <image> <command>
+```
+
+**Override the Entrypoint**
+
+```console
+$ docker run --rm --entrypoint <command> <image> --help
+```
+
+**Run With No Network**
+
+```console
+$ docker run --rm --network none <image> <command>
+```
+
+**Reach the Host From a Container**
+
+```console
+$ docker run -d --add-host host.docker.internal:host-gateway <image>
+```
+
+**Label a Container**
+
+```console
+$ docker run -d --label <key>=<value> <image>
+```
+
+**Remove Every Container With a Label**
+
+Warning: This force-removes every container that carries the label.
+
+```console
+$ docker rm -f $(docker ps -aq --filter label=<key>=<value>)
+```
+
+#### List and Filter Containers
+
+**Show a Short Container Table**
+
+```console
+$ docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'
+```
+
+**Print Container Names Only**
+
+```console
+$ docker ps --format '{{.Names}}'
+```
+
+**Print Containers as JSON**
+
+```console
+$ docker ps --format json
+```
+
+**List Exited Container IDs**
+
+```console
+$ docker ps -aq --filter status=exited
+```
+
+**List Containers From One Image**
+
+```console
+$ docker ps -a --filter ancestor=<image>
 ```
 
 #### Manage Running Containers
@@ -1440,6 +1678,208 @@ Warning: This force-removes the container, deleting its state and any data not k
 $ docker rm -f <name>
 ```
 
+**Run a Command as Root**
+
+```console
+$ docker exec -u 0 <name> <command>
+```
+
+**Feed a Local File Into a Container**
+
+```console
+$ docker exec -i <name> sh -c 'cat > /tmp/config.yaml' < config.yaml
+```
+
+**Run a Command in the Background**
+
+```console
+$ docker exec -d <name> <command>
+```
+
+**List Processes in a Container**
+
+```console
+$ docker top <name>
+```
+
+**Show Recent Logs**
+
+```console
+$ docker logs --since 10m <name>
+```
+
+**Search Logs Including Standard Error**
+
+```console
+$ docker logs <name> 2>&1 | grep -i error
+```
+
+**Restart a Container**
+
+```console
+$ docker restart <name>
+```
+
+**Reload a Daemon's Configuration**
+
+```console
+$ docker kill -s HUP <name>
+```
+
+**Change a Restart Policy**
+
+```console
+$ docker update --restart unless-stopped <name>
+```
+
+**Stop All Running Containers**
+
+Warning: This stops every running container on the host.
+
+```console
+$ docker stop $(docker ps -q)
+```
+
+#### Inspect and Debug
+
+**Print the Exit Code and OOM Flag**
+
+```console
+$ docker inspect --format '{{.State.ExitCode}} {{.State.OOMKilled}}' <name>
+```
+
+**Show a Container's Mounts**
+
+```console
+$ docker inspect --format '{{json .Mounts}}' <name>
+```
+
+**Show Network Mode and Restart Policy**
+
+```console
+$ docker inspect --format '{{.HostConfig.NetworkMode}} {{.HostConfig.RestartPolicy.Name}}' <name>
+```
+
+**Print a Container's Labels With jq**
+
+```console
+$ docker inspect <name> | jq '.[0].Config.Labels'
+```
+
+**Print a Container's Host PID**
+
+```console
+$ docker inspect --format '{{.State.Pid}}' <name>
+```
+
+**List Sockets With the Host's Tools**
+
+```console
+$ sudo nsenter -t <pid> -n ss -ltn
+```
+
+**Join a Tool Container to Another's Network**
+
+```console
+$ docker run --rm -it --network container:<name> busybox sh
+```
+
+#### Networks
+
+**Create a Network**
+
+```console
+$ docker network create <net>
+```
+
+**List Networks With Drivers**
+
+```console
+$ docker network ls --format '{{.Name}} {{.Driver}}'
+```
+
+**Create an Internal Network**
+
+```console
+$ docker network create --internal <net>
+```
+
+**Create a Network With a Chosen Subnet**
+
+```console
+$ docker network create --subnet 172.30.0.0/24 <net>
+```
+
+**Attach a Container to a Network**
+
+```console
+$ docker network connect <net> <name>
+```
+
+**Add a DNS Alias on a Network**
+
+```console
+$ docker network connect --alias <alias> <net> <name>
+```
+
+**List a Network's Containers**
+
+```console
+$ docker network inspect <net> --format '{{range .Containers}}{{.Name}} {{end}}'
+```
+
+**Detach a Container From a Network**
+
+```console
+$ docker network disconnect <net> <name>
+```
+
+**Remove a Network**
+
+```console
+$ docker network rm <net>
+```
+
+**Remove Unused Networks**
+
+```console
+$ docker network prune
+```
+
+#### Volumes
+
+**Create a Volume**
+
+```console
+$ docker volume create <vol>
+```
+
+**List Volume Names**
+
+```console
+$ docker volume ls -q
+```
+
+**List Unused Volumes**
+
+```console
+$ docker volume ls --filter dangling=true
+```
+
+**Find a Volume on the Host**
+
+```console
+$ docker volume inspect <vol> --format '{{.Mountpoint}}'
+```
+
+**Remove a Volume**
+
+Warning: This deletes the volume's data permanently.
+
+```console
+$ docker volume rm <vol>
+```
+
 #### Registries
 
 **Log In to a Registry**
@@ -1458,6 +1898,92 @@ $ docker tag <name>:<tag> registry.example.test/<project>/<name>:<tag>
 
 ```console
 $ docker push registry.example.test/<project>/<name>:<tag>
+```
+
+**Log In With a Token From a File**
+
+```console
+$ docker login registry.example.test --username <user> --password-stdin < token.txt
+```
+
+#### Copy Images Between Registries
+
+**Copy a Registry Image to a Tar**
+
+```console
+$ skopeo copy docker://nginx:1.27 docker-archive:nginx.tar:nginx:1.27
+```
+
+**Copy Every Architecture Between Registries**
+
+```console
+$ skopeo copy --all docker://<src-image> docker://registry.example.test/<image>
+```
+
+**Print a Remote Image's Digest**
+
+```console
+$ skopeo inspect --format '{{.Digest}}' docker://nginx:1.27
+```
+
+**Show a Remote Manifest**
+
+```console
+$ skopeo inspect --raw docker://nginx:1.27
+```
+
+**Copy an ARM Image From an x86 Machine**
+
+```console
+$ skopeo --override-arch arm64 copy docker://nginx:1.27 docker-archive:nginx-arm64.tar:nginx:1.27
+```
+
+**Copy a Repository to Removable Media**
+
+```console
+$ skopeo sync --src docker --dest dir --scoped registry.example.test/<repo> /media/usb
+```
+
+**Mirror an Image With crane**
+
+```console
+$ crane copy <src-image> registry.example.test/<image>
+```
+
+**Mirror Every Tag With crane**
+
+```console
+$ crane copy --all-tags <src-repo> registry.example.test/<repo>
+```
+
+**List a Repository's Tags**
+
+```console
+$ crane ls <repo>
+```
+
+**Print an Image's Digest With crane**
+
+```console
+$ crane digest <image>
+```
+
+**Show an Image's Config With crane**
+
+```console
+$ crane config <image> | jq .config
+```
+
+**Pull One Platform to a Tar With crane**
+
+```console
+$ crane pull --platform linux/amd64 <image> image.tar
+```
+
+**Push a Tar With crane**
+
+```console
+$ crane push image.tar registry.example.test/<image>
 ```
 
 #### Compose
@@ -1486,6 +2012,92 @@ $ docker compose logs -f <service>
 $ docker compose down
 ```
 
+**Start and Wait for Healthy**
+
+```console
+$ docker compose up -d --wait
+```
+
+**Pull Newer Images for a Stack**
+
+```console
+$ docker compose pull
+```
+
+**Run a One-Off Command in a Service**
+
+```console
+$ docker compose run --rm <service> <command>
+```
+
+**Run a One-Off Command in a Script**
+
+```console
+$ docker compose run --rm -T <service> <command>
+```
+
+**List Compose Projects**
+
+```console
+$ docker compose ls
+```
+
+**List the Services in a File**
+
+```console
+$ docker compose config --services
+```
+
+**Validate and Print the Merged File**
+
+```console
+$ docker compose config
+```
+
+**Take Down a Stack and Its Orphans**
+
+```console
+$ docker compose down --remove-orphans
+```
+
+#### Remote Engines
+
+**Run One Command on a Remote Engine**
+
+```console
+$ docker -H ssh://<user>@<host> ps
+```
+
+**Save a Remote Engine as a Context**
+
+```console
+$ docker context create <context> --docker host=ssh://<user>@<host>
+```
+
+**Run One Command in a Context**
+
+```console
+$ docker --context <context> ps
+```
+
+**Switch to a Context**
+
+```console
+$ docker context use <context>
+```
+
+**List Contexts**
+
+```console
+$ docker context ls
+```
+
+**Show the Current Context**
+
+```console
+$ docker context show
+```
+
 #### Disk Usage and Cleanup
 
 **Show Docker Disk Usage**
@@ -1494,9 +2106,49 @@ $ docker compose down
 $ docker system df
 ```
 
+**Show Disk Usage per Object**
+
+```console
+$ docker system df -v
+```
+
+**Remove Stopped Containers**
+
+```console
+$ docker container prune
+```
+
+**Remove Old Stopped Containers**
+
+```console
+$ docker container prune --filter until=24h
+```
+
+**Remove Old Build Cache**
+
+```console
+$ docker builder prune --filter until=48h
+```
+
+**Remove Unused Images Older Than a Week**
+
+Warning: Hosts without registry access cannot pull removed images back.
+
+```console
+$ docker image prune -a --filter until=168h
+```
+
+**Remove All Unused Volumes**
+
+Warning: This deletes unused named volumes and their data.
+
+```console
+$ docker volume prune --all
+```
+
 **Reclaim All Unused Docker Disk Space**
 
-Warning: This deletes all unused images, containers, networks and volumes.
+Warning: Deletes every stopped container, unused network, unused image and anonymous volume, and the build cache.
 
 ```console
 $ docker system prune -a --volumes
@@ -1566,6 +2218,86 @@ $ podman build -t <name>:<tag> .
 $ podman images
 ```
 
+**List Images in a Script-Friendly Form**
+
+```console
+$ podman images --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}'
+```
+
+**Show This User's Storage Directory**
+
+```console
+$ podman info --format '{{.Store.GraphRoot}}'
+```
+
+**Save an Image to a Tar**
+
+```console
+$ podman save -o image.tar <name>:<tag>
+```
+
+**Save Several Images to One Tar**
+
+```console
+$ podman save -m -o images.tar <image> <other-image>
+```
+
+**Load Images From a Tar**
+
+```console
+$ podman load -i image.tar
+```
+
+**Copy an Image to Another Host Over SSH**
+
+```console
+$ podman image scp <name>:<tag> <user>@<host>::
+```
+
+#### Multi-Architecture and Skopeo
+
+**Install QEMU Emulators on Fedora or RHEL**
+
+```console
+$ sudo dnf install qemu-user-static
+```
+
+**Build x86 and ARM Into a Manifest List**
+
+```console
+$ podman build --platform linux/amd64,linux/arm64 --manifest <name>:<tag> .
+```
+
+**Inspect a Manifest List**
+
+```console
+$ podman manifest inspect <name>:<tag>
+```
+
+**Push a Manifest List**
+
+```console
+$ podman manifest push --all <name>:<tag> docker://registry.example.test/<name>:<tag>
+```
+
+**Push a Local Image With Skopeo**
+
+```console
+$ skopeo copy containers-storage:localhost/<name>:<tag> docker://registry.example.test/<name>:<tag>
+```
+
+**Copy Every Architecture Between Registries**
+
+```console
+$ skopeo copy --all docker://<src-image> docker://registry.example.test/<image>
+```
+
+**Copy a Registry Image to an OCI Archive**
+
+```console
+$ skopeo copy docker://docker.io/library/nginx:1.27 oci-archive:nginx.tar
+```
+
 #### Containers
 
 **List Running Containers**
@@ -1608,6 +2340,98 @@ $ podman stop <name>
 
 ```console
 $ podman rm <name>
+```
+
+**List Root's Containers Too**
+
+```console
+$ sudo podman ps -a
+```
+
+**Print Names, Images and Status**
+
+```console
+$ podman ps -a --format '{{.Names}} {{.Image}} {{.Status}}'
+```
+
+**Show Published Ports**
+
+```console
+$ podman ps --format '{{.Names}} {{.Status}} {{.Ports}}'
+```
+
+**Show Each Container's Pod**
+
+```console
+$ podman ps --pod
+```
+
+**Replace a Container of the Same Name**
+
+```console
+$ podman run -d --replace --name <name> <image>
+```
+
+**Test Whether a Container Exists**
+
+```console
+$ podman container exists <name>
+```
+
+#### Inspect and Debug
+
+**Show the Last 100 Log Lines**
+
+```console
+$ podman logs --tail 100 <name>
+```
+
+**List Processes in a Container**
+
+```console
+$ podman top <name>
+```
+
+**Snapshot Resource Use**
+
+```console
+$ podman stats --no-stream
+```
+
+**Print State and Exit Code**
+
+```console
+$ podman inspect <name> --format '{{.State.Status}} {{.State.ExitCode}}'
+```
+
+**Print the Network Mode**
+
+```console
+$ podman inspect <name> --format '{{.HostConfig.NetworkMode}}'
+```
+
+**Run a Health Check Now**
+
+```console
+$ podman healthcheck run <name>
+```
+
+**Show Recent Events**
+
+```console
+$ podman events --since 10m --stream=false
+```
+
+**Print a Container's Host PID**
+
+```console
+$ podman inspect <name> --format '{{.State.Pid}}'
+```
+
+**List Sockets With the Host's Tools**
+
+```console
+$ sudo nsenter -t <pid> -n ss -ltn
 ```
 
 #### Pods
@@ -1676,6 +2500,110 @@ $ podman network inspect <net>
 $ podman secret ls
 ```
 
+**List Network Names Only**
+
+```console
+$ podman network ls --format '{{.Name}}'
+```
+
+**Create an Internal Network**
+
+```console
+$ podman network create --internal <net>
+```
+
+**Create a Network With a Chosen Subnet**
+
+```console
+$ podman network create --subnet 10.89.20.0/24 <net>
+```
+
+**Attach a Container to a Network**
+
+```console
+$ podman network connect <net> <name>
+```
+
+**Remove a Network**
+
+```console
+$ podman network rm <net>
+```
+
+#### Quadlet and `systemd`
+
+**Regenerate Quadlet Units**
+
+```console
+$ systemctl --user daemon-reload
+```
+
+**Start a Quadlet Service**
+
+```console
+$ systemctl --user start web.service
+```
+
+**Check a Quadlet Service**
+
+```console
+$ systemctl --user status web.service
+```
+
+**Follow a Quadlet Service's Log**
+
+```console
+$ journalctl --user -u web.service -f
+```
+
+**Show the Generated Unit**
+
+```console
+$ systemctl --user cat web.service
+```
+
+**Restart a Quadlet Service**
+
+```console
+$ systemctl --user restart web.service
+```
+
+**List Quadlets**
+
+```console
+$ podman quadlet list
+```
+
+**Print a Quadlet File**
+
+```console
+$ podman quadlet print web.container
+```
+
+**Keep User Services Running After Logout**
+
+```console
+$ sudo loginctl enable-linger <user>
+```
+
+**Debug the Quadlet Generator**
+
+```console
+$ /usr/lib/systemd/system-generators/podman-system-generator --user --dryrun
+```
+
+**Stop a Quadlet Service**
+
+```console
+$ systemctl --user stop web.service
+```
+
+**Preview Auto-Updates**
+
+```console
+$ podman auto-update --dry-run
+```
+
 #### Compose and Kubernetes Interop
 
 **Start a Compose Stack**
@@ -1700,6 +2628,64 @@ $ podman kube play <file>
 
 ```console
 $ podman system check
+```
+
+#### Cleanup
+
+**Show Disk Usage**
+
+```console
+$ podman system df
+```
+
+**Remove Stopped Containers**
+
+```console
+$ podman container prune
+```
+
+**Remove Unused Images**
+
+Warning: Hosts without registry access cannot pull removed images back.
+
+```console
+$ podman image prune -a
+```
+
+**Remove All Unused Volumes**
+
+Warning: This deletes unused named volumes and their data.
+
+```console
+$ podman volume prune --all
+```
+
+**Remove Unused Networks**
+
+```console
+$ podman network prune
+```
+
+**Remove All Containers**
+
+Warning: This force-removes every container for this user, running or not.
+
+```console
+$ podman rm -af
+```
+
+**Remove All Images**
+
+Warning: This removes every image in this user's store.
+
+```console
+$ podman rmi -af
+```
+
+**List Volume Names Only**
+
+```console
+$ podman volume ls -q
 ```
 
 ### Longhorn
@@ -2194,6 +3180,12 @@ The full [Networking manual](/docs/networking/) explains each of these.
 $ ip -br addr
 ```
 
+**List IPv4 Addresses Only**
+
+```console
+$ ip -br -4 addr
+```
+
 **List Link Status**
 
 ```console
@@ -2212,16 +3204,264 @@ $ ip addr show dev <interface>
 $ ip -s link show <interface>
 ```
 
+**Show Detailed Error Counters**
+
+```console
+$ ip -s -s link show <interface>
+```
+
+**Watch Link and Address Changes**
+
+```console
+$ ip monitor link address
+```
+
 **Show the Neighbor Table**
 
 ```console
 $ ip neigh
 ```
 
+**Show the Neighbor Table for One Interface**
+
+```console
+$ ip neigh show dev <interface>
+```
+
+**Delete a Stale Neighbor Entry**
+
+```console
+$ sudo ip neigh del 10.0.0.50 dev <interface>
+```
+
+**Add an Address to an Interface**
+
+```console
+$ sudo ip addr add 10.0.0.5/24 dev <interface>
+```
+
 **Bring an Interface Up**
 
 ```console
 $ sudo ip link set <interface> up
+```
+
+**Take an Interface Down**
+
+Warning: Drops every connection that uses the interface, including your own session if you are connected through it.
+
+```console
+$ sudo ip link set <interface> down
+```
+
+**Set the MTU on an Interface**
+
+```console
+$ sudo ip link set <interface> mtu 1400
+```
+
+#### Physical Link and Wi-Fi
+
+**Show Link Speed and Duplex**
+
+```console
+$ ethtool <interface>
+```
+
+**Show Network Card Counters**
+
+```console
+$ sudo ethtool -S <interface>
+```
+
+**Show the Network Card Driver**
+
+```console
+$ ethtool -i <interface>
+```
+
+**Read Kernel Messages for an Interface**
+
+```console
+$ sudo dmesg | grep -i <interface>
+```
+
+**List Wireless Interfaces**
+
+```console
+$ iw dev
+```
+
+**Show the Wi-Fi Network and Signal**
+
+```console
+$ iw dev <interface> link
+```
+
+**Scan for Wi-Fi Networks**
+
+```console
+$ sudo iw dev <interface> scan | grep -E 'SSID|signal'
+```
+
+**Check Wi-Fi Power Saving**
+
+```console
+$ iw dev <interface> get power_save
+```
+
+**Turn Off Wi-Fi Power Saving**
+
+```console
+$ sudo iw dev <interface> set power_save off
+```
+
+**List Radio Blocks**
+
+```console
+$ rfkill list
+```
+
+**Unblock Wi-Fi**
+
+```console
+$ sudo rfkill unblock wifi
+```
+
+**Show the Wi-Fi Regulatory Country**
+
+```console
+$ iw reg get
+```
+
+**List Wi-Fi Networks With NetworkManager**
+
+```console
+$ nmcli device wifi list
+```
+
+**Join a Wi-Fi Network With NetworkManager**
+
+```console
+$ sudo nmcli device wifi connect '<ssid>' --ask
+```
+
+#### Persistent Network Configuration
+
+**List NetworkManager Devices**
+
+```console
+$ nmcli device status
+```
+
+**List systemd-networkd Links**
+
+```console
+$ networkctl list
+```
+
+**Check netplan Files for Errors**
+
+```console
+$ sudo netplan generate
+```
+
+**Try a netplan Change With Automatic Rollback**
+
+```console
+$ sudo netplan try
+```
+
+**Apply a netplan Change**
+
+```console
+$ sudo netplan apply
+```
+
+**List NetworkManager Connections**
+
+```console
+$ nmcli connection show
+```
+
+**Set a Fixed Address With NetworkManager**
+
+```console
+$ sudo nmcli connection modify <connection-name> ipv4.method manual ipv4.addresses 10.0.0.5/24 ipv4.gateway 10.0.0.1 ipv4.dns 10.0.0.53
+```
+
+**Activate a NetworkManager Connection**
+
+```console
+$ sudo nmcli connection up <connection-name>
+```
+
+#### macOS Interfaces
+
+**List macOS Interface Names**
+
+```console
+$ ifconfig -l
+```
+
+**Map macOS Ports to Device Names**
+
+```console
+$ networksetup -listallhardwareports
+```
+
+**Show a macOS Interface**
+
+```console
+$ ifconfig en0
+```
+
+**Show a macOS Interface's Address**
+
+```console
+$ ipconfig getifaddr en0
+```
+
+**Show the Router DHCP Gave macOS**
+
+```console
+$ ipconfig getoption en0 router
+```
+
+**Show the macOS DHCP Lease**
+
+```console
+$ ipconfig getsummary en0
+```
+
+**Show a macOS Network Service**
+
+```console
+$ networksetup -getinfo "Wi-Fi"
+```
+
+**Set a Fixed Address on macOS**
+
+```console
+$ sudo networksetup -setmanual "<service>" 198.51.100.10 255.255.255.0 198.51.100.1
+```
+
+**Return a macOS Adapter to DHCP**
+
+```console
+$ sudo networksetup -setdhcp "<service>"
+```
+
+**Set a Temporary Address on macOS**
+
+```console
+$ sudo ipconfig set <interface> MANUAL 198.51.100.10 255.255.255.0
+```
+
+**Renew a DHCP Lease on macOS**
+
+```console
+$ sudo ipconfig set <interface> DHCP
 ```
 
 #### Routing
@@ -2244,10 +3484,88 @@ $ ip route show default
 $ ip route get 10.20.30.40
 ```
 
+**Show Routes in Every Table**
+
+```console
+$ ip route show table all
+```
+
+**Add a Static Route**
+
+```console
+$ sudo ip route add 10.20.0.0/16 via 10.0.0.1 dev <interface>
+```
+
+**Add a Route Out of an Interface**
+
+```console
+$ sudo ip route add 198.51.100.0/24 dev <interface>
+```
+
 **Add a Default Route**
 
 ```console
 $ sudo ip route add default via 10.0.0.1
+```
+
+**Replace the Default Route**
+
+```console
+$ sudo ip route replace default via 10.0.0.2
+```
+
+**Show Policy Routing Rules**
+
+```console
+$ ip rule show
+```
+
+**Route a Source Network Through Its Own Table**
+
+```console
+$ sudo ip rule add from 10.0.2.0/24 lookup 100
+```
+
+**Test a Policy Routing Rule**
+
+```console
+$ ip route get 192.0.2.10 from 10.0.2.5
+```
+
+**Check IP Forwarding**
+
+```console
+$ sysctl net.ipv4.ip_forward
+```
+
+**Turn On IP Forwarding**
+
+```console
+$ sudo sysctl -w net.ipv4.ip_forward=1
+```
+
+**Show the Default Route on macOS**
+
+```console
+$ route -n get default
+```
+
+**Show the IPv4 Routing Table on macOS**
+
+```console
+$ netstat -rn -f inet
+```
+
+**Add a Route on macOS**
+
+```console
+$ sudo route -n add -net 198.51.100.0/24 10.0.0.1
+```
+
+**Add a Route Out of an Interface on macOS**
+
+```console
+$ sudo route -n add -net 198.51.100.0/24 -interface <interface>
 ```
 
 #### DNS Lookups
@@ -2258,16 +3576,46 @@ $ sudo ip route add default via 10.0.0.1
 $ resolvectl status
 ```
 
+**Show the DNS Servers for an Interface**
+
+```console
+$ resolvectl dns <interface>
+```
+
 **Look Up an Address with dig**
 
 ```console
 $ dig +short @10.0.0.53 portal.example.org
 ```
 
+**Query a DNS Server on Another Port**
+
+```console
+$ dig -p 5353 @10.0.0.53 portal.example.org +short +time=3
+```
+
 **Resolve a Host via the System Resolver**
 
 ```console
 $ getent hosts portal.example.org
+```
+
+**Show the macOS Resolvers**
+
+```console
+$ scutil --dns
+```
+
+**Resolve a Name the Way macOS Applications Do**
+
+```console
+$ dscacheutil -q host -a name portal.example.org
+```
+
+**Flush the macOS DNS Cache**
+
+```console
+$ sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
 ```
 
 #### Connectivity Testing
@@ -2284,6 +3632,36 @@ $ ping -c 4 10.0.0.1
 $ ping -c 3 -M do -s 1472 10.0.0.1
 ```
 
+**Test the Path MTU on macOS**
+
+```console
+$ ping -c 3 -D -s 1472 10.0.0.1
+```
+
+**Test the Path MTU Over IPv6**
+
+```console
+$ ping -6 -c 3 -M do -s 1452 2001:db8::1
+```
+
+**Find the Path MTU Hop by Hop**
+
+```console
+$ tracepath -n 10.20.30.40
+```
+
+**Ping Once With a One Second Wait**
+
+```console
+$ ping -c 1 -W 1 10.0.0.1
+```
+
+**Ping Once With a Time Limit on macOS**
+
+```console
+$ ping -c 1 -t 1 10.0.0.1
+```
+
 **Run a Report Mode mtr Trace**
 
 ```console
@@ -2296,10 +3674,40 @@ $ mtr -rwbc 100 10.0.0.1
 $ traceroute -n 10.20.30.40
 ```
 
+**Trace With TCP to an Allowed Port**
+
+```console
+$ sudo traceroute -T -p 443 -n 10.20.30.40
+```
+
 **Test if a TCP Port Is Open**
 
 ```console
 $ nc -zv 10.0.0.5 443
+```
+
+**Test a Port With a Timeout**
+
+```console
+$ nc -zv -w 3 10.0.0.5 22
+```
+
+**Test a Port With a Timeout on macOS**
+
+```console
+$ nc -zv -G 3 10.0.0.5 22
+```
+
+**Test a Port on an IPv6 Link-Local Address**
+
+```console
+$ nc -6 -zv -w 3 fe80::<suffix>%<interface> 22
+```
+
+**Test a Range of Ports**
+
+```console
+$ nc -zv -w 2 10.0.0.5 8000-8010
 ```
 
 **Test if a UDP Port Is Open**
@@ -2312,6 +3720,74 @@ $ nc -zuv 10.0.0.5 53
 
 ```console
 $ curl -v --connect-timeout 3 -o /dev/null https://portal.example.org/
+```
+
+#### Finding Machines on the Network
+
+**Find the Hosts That Are Up on a Subnet**
+
+```console
+$ sudo nmap -sn 203.0.113.0/24
+```
+
+**Find the Hosts That Accept SSH**
+
+```console
+$ sudo nmap -p 22 --open 203.0.113.0/24
+```
+
+**Ping Every Address on a Subnet**
+
+```console
+$ for i in $(seq 1 254); do ping -c 1 -W 1 192.168.1.$i > /dev/null & done; wait
+```
+
+**Show the ARP Table on macOS**
+
+```console
+$ arp -an -i en0
+```
+
+**Filter Neighbors by Vendor Prefix**
+
+```console
+$ ip neigh | grep -i 'dc:a6:32'
+```
+
+**Find IPv6 Hosts on a Link**
+
+```console
+$ ping -6 -c 3 ff02::1%<interface>
+```
+
+**Show IPv6 Neighbors on a Link**
+
+```console
+$ ip -6 neigh show dev <interface>
+```
+
+**Find IPv6 Hosts on a Link on macOS**
+
+```console
+$ ping6 -c 3 -I <interface> ff02::1
+```
+
+**Show IPv6 Neighbors on macOS**
+
+```console
+$ ndp -an
+```
+
+**Reach a Host by Its mDNS Name**
+
+```console
+$ ping -c 3 <hostname>.local
+```
+
+**Watch a Booting Device Announce Itself**
+
+```console
+$ sudo tcpdump -ni <interface> -e 'arp or port 67 or port 68 or port 5353'
 ```
 
 #### Sockets and Ports
@@ -2328,6 +3804,18 @@ $ ss -ltn
 $ sudo ss -ltnp
 ```
 
+**List Listening UDP Sockets with Process Names**
+
+```console
+$ sudo ss -lunp
+```
+
+**List Established Connections with Processes**
+
+```console
+$ sudo ss -tnp
+```
+
 **Show Socket Summary Statistics**
 
 ```console
@@ -2340,13 +3828,81 @@ $ ss -s
 $ sudo lsof -nP -i :443
 ```
 
-#### Packet Capture and Firewall Rules
+**List UDP Sockets With lsof**
+
+```console
+$ sudo lsof -nP -iUDP
+```
+
+#### Packet Capture
 
 **Capture Traffic for a Host**
 
 ```console
 $ sudo tcpdump -ni <interface> host 10.0.0.5
 ```
+
+**Capture Everything Except SSH**
+
+```console
+$ sudo tcpdump -ni <interface> not port 22
+```
+
+**Capture With MAC Addresses**
+
+```console
+$ sudo tcpdump -ni <interface> -e arp
+```
+
+**Capture Multicast Traffic**
+
+```console
+$ sudo tcpdump -ni <interface> 'ip multicast'
+```
+
+**Write a Capture to a File**
+
+```console
+$ sudo tcpdump -ni <interface> -c 1000 -w capture.pcap 'port 443'
+```
+
+**Capture for a Fixed Time**
+
+```console
+$ sudo timeout 60 tcpdump -ni <interface> -w capture.pcap 'udp port 5000'
+```
+
+**Capture in Hourly Files**
+
+```console
+$ sudo tcpdump -ni <interface> -G 3600 -W 12 -w 'capture-%Y%m%d-%H%M%S.pcap' 'udp port 5000'
+```
+
+**Keep a Ring Buffer Capture**
+
+```console
+$ sudo tcpdump -ni <interface> -C 100 -W 10 -w ring.pcap
+```
+
+**Read a Capture File**
+
+```console
+$ tcpdump -nr capture.pcap
+```
+
+**Count the Top Talkers in a Capture**
+
+```console
+$ tcpdump -nn -r capture.pcap | awk '{print $3, $5}' | sort | uniq -c | sort -rn | head -20
+```
+
+**Stream a Remote Capture Into Wireshark**
+
+```console
+$ ssh <user>@<host> 'sudo -n tcpdump -U -ni eth0 -w - not port 22' | wireshark -k -i -
+```
+
+#### Firewall Rules and NAT
 
 **List All Firewall Rules**
 
@@ -2366,6 +3922,38 @@ $ sudo firewall-cmd --list-all
 $ sudo ufw status verbose
 ```
 
+**Create a NAT Table**
+
+```console
+$ sudo nft add table ip nat
+```
+
+**Add a Source NAT Chain**
+
+```console
+$ sudo nft add chain ip nat postrouting '{ type nat hook postrouting priority srcnat; }'
+```
+
+**Masquerade Traffic Leaving an Uplink**
+
+```console
+$ sudo nft add rule ip nat postrouting oifname "eth0" masquerade
+```
+
+**Remove the NAT Table**
+
+Warning: Removes every rule in the table, and traffic that depends on them stops.
+
+```console
+$ sudo nft delete table ip nat
+```
+
+**Check Conntrack Usage**
+
+```console
+$ sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
+```
+
 ### How DNS Works
 
 The full [How DNS Works manual](/docs/how_dns_works/) explains each of these.
@@ -2382,6 +3970,12 @@ $ cat /etc/resolv.conf
 
 ```console
 $ getent hosts www.example.org
+```
+
+**Time a Lookup Through the System Library**
+
+```console
+$ time getent ahosts www.example.org
 ```
 
 **Query a Specific Resolver**
@@ -2408,10 +4002,110 @@ $ dig +short NS example.org
 $ dig +trace +nodnssec www.example.org
 ```
 
+**Query With DNSSEC Checking Off**
+
+```console
+$ dig +cd @<resolver> www.example.org
+```
+
 **Flush the DNS Cache**
 
 ```console
 $ sudo resolvectl flush-caches
+```
+
+#### Checking Records After a Change
+
+**Look Up a CNAME Record**
+
+```console
+$ dig +short CNAME www.example.org
+```
+
+**Look Up TXT Records**
+
+```console
+$ dig +short TXT example.org
+```
+
+**Look Up Mail Servers**
+
+```console
+$ dig +short MX example.org
+```
+
+**Look Up CAA Records**
+
+```console
+$ dig +short CAA example.org
+```
+
+**Look Up the Name for an Address**
+
+```console
+$ dig +short -x 192.0.2.10
+```
+
+**Ask an Authoritative Server Directly**
+
+```console
+$ dig +short A www.example.org @<authoritative-server>
+```
+
+**Compare the SOA Serial on Every Name Server**
+
+```console
+$ for ns in $(dig +short NS example.org); do echo "$ns $(dig +short SOA example.org @"$ns")"; done
+```
+
+**Check a DNS-01 Challenge Record**
+
+```console
+$ dig +short TXT _acme-challenge.www.example.org @<authoritative-server>
+```
+
+**Show the Remaining TTL on a Resolver**
+
+```console
+$ dig +noall +answer A www.example.org @<resolver>
+```
+
+#### Testing Resolvers
+
+**Fail Fast in a Script**
+
+```console
+$ dig +short +timeout=2 +tries=1 @<resolver> www.example.org
+```
+
+**Query Over TCP**
+
+```console
+$ dig +tcp @<resolver> www.example.org
+```
+
+**Query a Server With nslookup**
+
+```console
+$ nslookup www.example.org <resolver>
+```
+
+**Query Over DNS over TLS**
+
+```console
+$ dig +tls @<resolver> www.example.org
+```
+
+**Query Over DNS over HTTPS**
+
+```console
+$ dig +https @<resolver> www.example.org
+```
+
+**Test Cluster DNS From a Throwaway Pod**
+
+```console
+$ kubectl run dnstest --rm -it --restart=Never --image=busybox:1.37 -- nslookup kubernetes.default.svc.cluster.local
 ```
 
 ### Unreliable Networks
@@ -2474,10 +4168,92 @@ $ ssh -p 2222 <user>@<host>
 $ ssh <user>@<host> 'uptime'
 ```
 
+**Run Several Commands in One Connection**
+
+```console
+$ ssh <user>@<host> 'hostname; uptime; df -h /'
+```
+
+**Connect Over an IPv6 Link-Local Address**
+
+```console
+$ ssh <user>@fe80::<suffix>%<interface>
+```
+
+**Use One Interface's Address as the Source**
+
+```console
+$ ssh -B <interface> <user>@<host>
+```
+
 **Show the Effective Client Config**
 
 ```console
 $ ssh -G <host>
+```
+
+#### Host Keys
+
+**Look Up a Host in known_hosts**
+
+```console
+$ ssh-keygen -F <host>
+```
+
+**Fetch a Host Key Without Logging In**
+
+```console
+$ ssh-keyscan -T 5 -t ed25519 <host>
+```
+
+**Fingerprint a Scanned Host Key**
+
+```console
+$ ssh-keyscan -t ed25519 <host> 2>/dev/null | ssh-keygen -lf -
+```
+
+**Fetch a Host Key on a Non Default Port**
+
+```console
+$ ssh-keyscan -p 2222 -t ed25519 <host>
+```
+
+**Remove a Host Key from known_hosts**
+
+```console
+$ ssh-keygen -R <host>
+```
+
+**Remove a Host Key for a Non Default Port**
+
+```console
+$ ssh-keygen -R '[<host>]:2222'
+```
+
+**Add a Verified Host Key to known_hosts**
+
+```console
+$ ssh-keyscan -t ed25519 <host> >> ~/.ssh/known_hosts
+```
+
+**Keep Lab Host Keys in Their Own File**
+
+```console
+$ ssh -o UserKnownHostsFile=~/.ssh/known_hosts_lab -o StrictHostKeyChecking=accept-new <user>@<host>
+```
+
+**Forget Every Lab Host Key**
+
+Warning: Deletes every host key stored in the lab file.
+
+```console
+$ rm ~/.ssh/known_hosts_lab
+```
+
+**Check a Host Key Under One Alias**
+
+```console
+$ ssh -o HostKeyAlias=<name> <user>@<address>
 ```
 
 #### Keys
@@ -2488,10 +4264,46 @@ $ ssh -G <host>
 $ ssh-keygen -t ed25519 -C "you@example.org"
 ```
 
+**Generate a Key Under Its Own File Name**
+
+```console
+$ ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_work -C "work key"
+```
+
+**Generate a Key Without a Passphrase for Automation**
+
+```console
+$ ssh-keygen -t ed25519 -f ~/.ssh/deploy_key -N "" -C "deploy key"
+```
+
+**Change a Key's Passphrase**
+
+```console
+$ ssh-keygen -p -f ~/.ssh/id_ed25519
+```
+
 **Show a Key Fingerprint**
 
 ```console
 $ ssh-keygen -lf ~/.ssh/id_ed25519.pub
+```
+
+**Print the Public Key of a Private Key**
+
+```console
+$ ssh-keygen -y -f ~/.ssh/id_ed25519
+```
+
+**Fingerprint Every Key in authorized_keys**
+
+```console
+$ ssh-keygen -lf ~/.ssh/authorized_keys
+```
+
+**Fingerprint a User's GitHub Keys**
+
+```console
+$ curl -s https://github.com/<github-user>.keys | ssh-keygen -lf -
 ```
 
 **Set Correct Permissions on a Private Key**
@@ -2506,10 +4318,28 @@ $ chmod 600 ~/.ssh/id_ed25519
 $ ssh-copy-id -i ~/.ssh/id_ed25519.pub <user>@<host>
 ```
 
-**Remove a Host Key from known_hosts**
+**Copy a Key to a Server on Another Port**
 
 ```console
-$ ssh-keygen -R <host>
+$ ssh-copy-id -p 2222 -i ~/.ssh/id_ed25519.pub <user>@<host>
+```
+
+**Install a Key Without ssh-copy-id**
+
+```console
+$ cat ~/.ssh/id_ed25519.pub | ssh <user>@<host> 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys'
+```
+
+**Test One Key Alone**
+
+```console
+$ ssh -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 <user>@<host>
+```
+
+**Test Key Login to GitHub**
+
+```console
+$ ssh -T git@github.com
 ```
 
 #### Agent
@@ -2526,10 +4356,22 @@ $ eval "$(ssh-agent -s)"
 $ ssh-add ~/.ssh/id_ed25519
 ```
 
+**Add a Key to the Agent for Four Hours**
+
+```console
+$ ssh-add -t 4h ~/.ssh/id_ed25519
+```
+
 **List Keys Loaded in the Agent**
 
 ```console
 $ ssh-add -l
+```
+
+**Print the Public Keys Held by the Agent**
+
+```console
+$ ssh-add -L
 ```
 
 **Remove All Keys from the Agent**
@@ -2540,7 +4382,7 @@ Warning: Removes every key from the running agent.
 $ ssh-add -D
 ```
 
-#### Tunnels and Forwarding
+#### Jump Hosts
 
 **Forward the Agent to a Remote Host**
 
@@ -2553,6 +4395,32 @@ $ ssh -A <host>
 ```console
 $ ssh -J bastion.example.org deploy@10.0.1.20
 ```
+
+**Chain Through Two Jump Hosts**
+
+```console
+$ ssh -J bastion1.example.org,bastion2.example.org deploy@10.0.1.20
+```
+
+**Jump Through a Bastion on Another Port**
+
+```console
+$ ssh -J jumpuser@bastion.example.org:2222 deploy@10.0.1.20
+```
+
+**Jump and Forward a Port in One Command**
+
+```console
+$ ssh -N -J bastion.example.org -L 8443:localhost:443 deploy@10.0.1.20
+```
+
+**Skip a Configured Jump Host**
+
+```console
+$ ssh -o ProxyJump=none <host>
+```
+
+#### Tunnels and Forwarding
 
 **Forward a Local Port to a Remote Service**
 
@@ -2572,10 +4440,104 @@ $ ssh -R 9000:localhost:3000 deploy@remote-host
 $ ssh -D 1080 bastion
 ```
 
+**Lend a Remote Host Your Internet Access**
+
+```console
+$ ssh -N -R 1080 -o ExitOnForwardFailure=yes <user>@<host>
+```
+
+**Run a Tunnel in the Background**
+
+```console
+$ ssh -fN -o ExitOnForwardFailure=yes -L 5432:localhost:5432 db-bastion
+```
+
+**Check a Shared SSH Connection**
+
+```console
+$ ssh -O check <host>
+```
+
+**Add a Forward to a Shared Connection**
+
+```console
+$ ssh -O forward -L 8080:localhost:80 <host>
+```
+
 **Close a Shared SSH Connection**
 
 ```console
 $ ssh -O exit <host>
+```
+
+#### Remote Commands and Scripts
+
+**Run a Remote Command That Needs sudo**
+
+```console
+$ ssh -t <user>@<host> 'sudo journalctl -u ssh -n 20'
+```
+
+**Test for Passwordless sudo**
+
+```console
+$ ssh <user>@<host> 'sudo -n true && echo "passwordless sudo works"'
+```
+
+**Run a Local Script on a Remote Host**
+
+```console
+$ ssh <user>@<host> 'bash -s' < ./setup.sh
+```
+
+**Pass Arguments to a Remote Script**
+
+```console
+$ ssh <user>@<host> 'bash -s -- --check' < ./setup.sh
+```
+
+**Run a Local Script as Root Remotely**
+
+```console
+$ ssh <user>@<host> 'sudo -n bash -s' < ./setup.sh
+```
+
+**Write a Root-Owned File Over SSH**
+
+Warning: Replaces the whole contents of the remote file.
+
+```console
+$ ssh <user>@<host> 'sudo -n tee /etc/motd > /dev/null' < ./motd
+```
+
+**Test Key Login From a Script**
+
+```console
+$ ssh -o BatchMode=yes -o ConnectTimeout=10 <user>@<host> true
+```
+
+**Limit How Long a Remote Command Runs**
+
+```console
+$ timeout 60 ssh -o BatchMode=yes -o ConnectTimeout=10 <user>@<host> 'uptime'
+```
+
+**Wait for a Host to Come Back After a Reboot**
+
+```console
+$ until ssh -o BatchMode=yes -o ConnectTimeout=5 <user>@<host> true; do sleep 5; done
+```
+
+**Run a Command on a List of Hosts**
+
+```console
+$ while read -r host; do ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$host" 'hostname; uptime'; done < hosts.txt
+```
+
+**Hide SSH Warnings in Script Output**
+
+```console
+$ ssh -o LogLevel=ERROR <user>@<host> 'hostname'
 ```
 
 #### File Transfer
@@ -2586,10 +4548,86 @@ $ ssh -O exit <host>
 $ scp <file> <user>@<host>:<path>
 ```
 
+**Copy a File to a Server on Another Port**
+
+```console
+$ scp -P 2222 <file> <user>@<host>:<path>
+```
+
+**Copy a File From a Server**
+
+```console
+$ scp <user>@<host>:<path> .
+```
+
+**Copy a Directory to a Server**
+
+```console
+$ scp -r <dir> <user>@<host>:<path>
+```
+
+**Copy a File Through a Jump Host**
+
+```console
+$ scp -J bastion.example.org report.pdf deploy@10.0.1.20:/srv/reports/
+```
+
+**Copy a File to an IPv6 Link-Local Address**
+
+```console
+$ scp <file> '<user>@[fe80::<suffix>%<interface>]:/tmp/'
+```
+
+**Copy to an Old Device Without SFTP**
+
+```console
+$ scp -O <file> <user>@<host>:<path>
+```
+
 **Sync Files to a Server**
 
 ```console
 $ rsync -av <dir>/ <user>@<host>:<path>
+```
+
+**Sync With a Port and Key**
+
+```console
+$ rsync -avz -e 'ssh -p 2222 -i ~/.ssh/id_ed25519_work' --exclude .git ./ <user>@<host>:<path>
+```
+
+**Sync Into a Root-Owned Directory**
+
+Warning: Overwrites files with the same names on the server.
+
+```console
+$ rsync -az --rsync-path='sudo rsync' <dir>/ <user>@<host>:<path>
+```
+
+**Push a Directory Through tar**
+
+Warning: Overwrites files with the same names in the target directory.
+
+```console
+$ tar -czf - -C ./site . | ssh <user>@<host> 'mkdir -p /srv/www && tar -xzf - -C /srv/www'
+```
+
+**Pull a Directory Through tar**
+
+```console
+$ ssh <user>@<host> 'tar -czf - -C /var/lib/app .' | tar -xzf - -C ./backup
+```
+
+**Pull a File Only Root Can Read**
+
+```console
+$ ssh <user>@<host> 'sudo -n cat /root/capture.pcap' > capture.pcap
+```
+
+**Checksum a Remote File**
+
+```console
+$ ssh <user>@<host> 'sudo -n sha256sum /root/capture.pcap'
 ```
 
 #### Server Config
@@ -2600,10 +4638,28 @@ $ rsync -av <dir>/ <user>@<host>:<path>
 $ sudo sshd -t
 ```
 
+**Show Effective Server Settings**
+
+```console
+$ sudo sshd -T
+```
+
 **Reload the SSH Server**
 
 ```console
 $ sudo systemctl reload ssh
+```
+
+**Reload the SSH Server on RHEL**
+
+```console
+$ sudo systemctl reload sshd
+```
+
+**Run a Debug Server on a Spare Port**
+
+```console
+$ sudo /usr/sbin/sshd -d -p 2222
 ```
 
 #### Troubleshooting
@@ -2612,6 +4668,18 @@ $ sudo systemctl reload ssh
 
 ```console
 $ ssh -v <host>
+```
+
+**Debug With Full Detail**
+
+```console
+$ ssh -vvv <host>
+```
+
+**Allow an Old ssh-rsa Host Key for One Connection**
+
+```console
+$ ssh -o HostKeyAlgorithms=+ssh-rsa <user>@<host>
 ```
 
 **Test if the SSH Port Is Open**
@@ -2644,6 +4712,18 @@ The full [WireGuard manual](/docs/wireguard/) explains each of these.
 $ wg --version
 ```
 
+**Check for the Kernel Module**
+
+```console
+$ modinfo wireguard
+```
+
+**Derive a Public Key From a Private Key File**
+
+```console
+$ sudo cat /etc/wireguard/wg0.key | wg pubkey
+```
+
 **Enable and Start WireGuard**
 
 ```console
@@ -2670,6 +4750,12 @@ $ sudo wg-quick down wg0
 $ sudo wg show wg0
 ```
 
+**List WireGuard Interfaces**
+
+```console
+$ sudo wg show interfaces
+```
+
 **Show the Latest Handshake Times**
 
 ```console
@@ -2680,6 +4766,18 @@ $ sudo wg show wg0 latest-handshakes
 
 ```console
 $ sudo wg show wg0 transfer
+```
+
+**Show Peer Endpoints**
+
+```console
+$ sudo wg show wg0 endpoints
+```
+
+**Watch the Tunnel Refresh**
+
+```console
+$ sudo watch -n 2 wg show wg0
 ```
 
 **List Peers**
@@ -2700,13 +4798,59 @@ $ sudo wg show wg0 allowed-ips
 $ sudo wg showconf wg0
 ```
 
-#### Config Changes and Troubleshooting
+**Show the Interface Type and MTU**
+
+```console
+$ ip -d link show wg0
+```
+
+**Check That the WireGuard Port Listens**
+
+```console
+$ ss -lun 'sport = :51820'
+```
+
+#### Changing Peers at Runtime
 
 **Apply Peer Changes Without a Restart**
 
 ```console
 $ sudo bash -c 'wg syncconf wg0 <(wg-quick strip wg0)'
 ```
+
+**Add or Update a Peer at Runtime**
+
+```console
+$ sudo wg set wg0 peer <peer-public-key> allowed-ips 100.64.20.9/32 endpoint 203.0.113.40:51820
+```
+
+**Add a Prefix to a Peer**
+
+```console
+$ sudo wg set wg0 peer <peer-public-key> allowed-ips +198.51.100.0/24
+```
+
+**Route a Peer's Prefix Into the Tunnel**
+
+```console
+$ sudo ip route add 198.51.100.0/24 dev wg0
+```
+
+**Set a Keepalive for a Peer**
+
+```console
+$ sudo wg set wg0 peer <peer-public-key> persistent-keepalive 25
+```
+
+**Remove a Peer at Runtime**
+
+Warning: Cuts the peer's tunnel at once, including any session through it.
+
+```console
+$ sudo wg set wg0 peer <peer-public-key> remove
+```
+
+#### Config Changes and Troubleshooting
 
 **Check WireGuard Logs**
 
@@ -2726,11 +4870,29 @@ $ sudo tcpdump -ni any udp port 51820
 $ ping -M do -s 1252 -c 3 100.64.20.2
 ```
 
+**Turn On Kernel Module Debug Messages**
+
+```console
+$ echo 'module wireguard +p' | sudo tee /sys/kernel/debug/dynamic_debug/control
+```
+
+**Follow WireGuard Kernel Messages**
+
+```console
+$ sudo dmesg -w | grep wireguard
+```
+
+**Turn Off Kernel Module Debug Messages**
+
+```console
+$ echo 'module wireguard -p' | sudo tee /sys/kernel/debug/dynamic_debug/control
+```
+
 ### NetBird
 
 The full [NetBird manual](/docs/netbird/) explains each of these.
 
-#### Connect and Check Status
+#### Install and Service
 
 **Check the NetBird Version**
 
@@ -2744,10 +4906,50 @@ $ netbird version
 $ systemctl status netbird --no-pager
 ```
 
+**Register the Daemon as a Service**
+
+```console
+$ sudo netbird service install
+```
+
+**Start the NetBird Service**
+
+```console
+$ sudo netbird service start
+```
+
+**Show the Daemon Service State**
+
+```console
+$ sudo netbird service status
+```
+
+**Restart the NetBird Daemon**
+
+```console
+$ sudo netbird service restart
+```
+
+**Stop the NetBird Daemon**
+
+Warning: Removes the wt0 interface and every mesh path through it.
+
+```console
+$ sudo netbird service stop
+```
+
+#### Connect and Check Status
+
 **Connect to a Management Server**
 
 ```console
 $ sudo netbird up --management-url https://netbird.example.com
+```
+
+**Enroll With a Setup Key File**
+
+```console
+$ sudo netbird up --management-url https://netbird.example.com --setup-key-file /run/netbird-setup-key
 ```
 
 **Show Connection Status**
@@ -2768,13 +4970,117 @@ $ netbird status --detail
 $ sudo netbird down
 ```
 
+**Remove This Peer From Management**
+
+Warning: Deletes this machine's peer record; it needs a new enrollment to rejoin.
+
+```console
+$ sudo netbird deregister
+```
+
 **Show the NetBird Interface Address**
 
 ```console
 $ ip addr show wt0
 ```
 
-#### Networks and DNS
+#### Profiles
+
+**List Profiles**
+
+```console
+$ netbird profile list
+```
+
+**Add a Profile**
+
+```console
+$ netbird profile add <profile-name>
+```
+
+**Connect With a Profile**
+
+```console
+$ netbird up --profile <profile-name> --management-url https://netbird.example.com
+```
+
+**Select the Active Profile**
+
+```console
+$ netbird profile select <profile-name>
+```
+
+**Remove a Profile**
+
+Warning: Deletes the profile's saved configuration and its machine key for that account.
+
+```console
+$ netbird profile remove <profile-name>
+```
+
+**Show Who Owns Each Profile**
+
+```console
+$ sudo netbird profile list --show-owner
+```
+
+#### Filtering Status and Scripts
+
+**Show Only Connected Peers**
+
+```console
+$ netbird status --detail --filter-by-status connected
+```
+
+**Show One Peer by Name**
+
+```console
+$ netbird status --detail --filter-by-names <peer-name>
+```
+
+**Show One Peer by Address**
+
+```console
+$ netbird status --detail --filter-by-ips 100.64.0.12
+```
+
+**Show Only Relayed Peers**
+
+```console
+$ netbird status --detail --filter-by-connection-type Relayed
+```
+
+**Show Status With Addresses Hidden**
+
+```console
+$ netbird status --detail --anonymize
+```
+
+**Print This Peer's Overlay Address**
+
+```console
+$ netbird status --ipv4
+```
+
+**Print the Status as JSON**
+
+```console
+$ netbird status --json
+```
+
+**Run a NetBird Health Probe**
+
+```console
+$ netbird status --check startup
+```
+
+**Wait for the Mesh to Come Up**
+
+```console
+$ until netbird status --check startup; do sleep 5; done
+```
+
+#### Networks, Routes and DNS
 
 **List Available Networks**
 
@@ -2788,10 +5094,46 @@ $ netbird networks list
 $ netbird networks select <network-name>
 ```
 
+**Add a Network to the Selection**
+
+```console
+$ netbird networks select -a <network-name>
+```
+
+**Deselect a Network**
+
+```console
+$ netbird networks deselect <network-name>
+```
+
+**Accept All Networks**
+
+```console
+$ netbird networks select all
+```
+
+**Show Routes That Use the Tunnel**
+
+```console
+$ ip route show table all | grep wt0
+```
+
+**Show the Kernel WireGuard State of the Tunnel**
+
+```console
+$ sudo wg show wt0
+```
+
 **Query a Name Through NetBird DNS**
 
 ```console
 $ resolvectl query app.example.com
+```
+
+**Query the Resolver Over TCP**
+
+```console
+$ dig +tcp @192.0.2.53 app.example.com A
 ```
 
 #### Troubleshooting
@@ -2802,10 +5144,46 @@ $ resolvectl query app.example.com
 $ sudo journalctl -u netbird -n 100 --no-pager
 ```
 
+**Follow the NetBird Journal**
+
+```console
+$ sudo journalctl -u netbird -f
+```
+
+**Follow the NetBird Client Log**
+
+```console
+$ sudo tail -f /var/log/netbird/client.log
+```
+
+**Raise the Daemon Log Level**
+
+```console
+$ netbird debug log level debug
+```
+
+**Restore the Daemon Log Level**
+
+```console
+$ netbird debug log level info
+```
+
 **Capture a Support Bundle**
 
 ```console
 $ netbird debug bundle --anonymize --system-info
+```
+
+**Capture Debug Logs for Five Minutes**
+
+```console
+$ netbird debug for 5m --system-info
+```
+
+**Trace a Packet Through the Peer Filter**
+
+```console
+$ netbird debug trace in 100.64.0.12 self -p tcp --dport 22 --syn
 ```
 
 ### CoreDNS
@@ -3380,6 +5758,234 @@ $ sudo nvme smart-log /dev/<device>
 $ sudo dmesg | grep -iE 'mmc|ext4|i/o error'
 ```
 
+#### Find the Flashing Target
+
+**Watch the Kernel Log as You Insert a Card**
+
+```console
+$ sudo dmesg --follow
+```
+
+**List Stable Disk Names With Model and Serial**
+
+```console
+$ ls -l /dev/disk/by-id/
+```
+
+**Show What Is Mounted From the Target**
+
+```console
+$ lsblk -o NAME,SIZE,MODEL,MOUNTPOINTS /dev/<device>
+```
+
+**Unmount a Partition Before Writing**
+
+```console
+$ sudo umount /dev/<partition>
+```
+
+**Check a Download Against Its Checksum**
+
+```console
+$ sha256sum -c <image-name>.img.xz.sha256
+```
+
+#### Write and Verify Images on Linux
+
+**Decompress an Image and Keep the Original**
+
+```console
+$ xz -dk <image-name>.img.xz
+```
+
+**Write an Image With dd**
+
+Warning: Overwrites the whole target device; confirm the device name first.
+
+```console
+$ sudo dd if=<image-name>.img of=/dev/<device> bs=4M conv=fsync status=progress
+```
+
+**Verify a Written Image Byte for Byte**
+
+```console
+$ sudo cmp -n "$(stat -c %s <image-name>.img)" <image-name>.img /dev/<device>
+```
+
+**Stream an xz Image Onto a Device**
+
+Warning: Overwrites the whole target device; confirm the device name first.
+
+```console
+$ xzcat <image-name>.img.xz | sudo dd of=/dev/<device> bs=4M conv=fsync status=progress
+```
+
+**Stream a zstd Image Onto a Device**
+
+Warning: Overwrites the whole target device; confirm the device name first.
+
+```console
+$ zstd -dc <image-name>.img.zst | sudo dd of=/dev/<device> bs=4M conv=fsync status=progress
+```
+
+**Write an Image With Raspberry Pi Imager**
+
+Warning: Overwrites the whole target device; confirm the device name first.
+
+```console
+$ sudo rpi-imager --cli --cloudinit-userdata user-data <image-name>.img.xz /dev/<device>
+```
+
+**Capture a Card as a Compressed Image**
+
+```console
+$ sudo dd if=/dev/<device> bs=4M status=progress | xz -T0 > <image-name>.img.xz
+```
+
+#### Write and Verify Images on macOS
+
+**List External Disks on macOS**
+
+```console
+$ diskutil list external physical
+```
+
+**Show a Disk's Size and Protocol**
+
+```console
+$ diskutil info /dev/disk<N>
+```
+
+**Check a Download's Checksum on macOS**
+
+```console
+$ shasum -a 256 -c <image-name>.img.xz.sha256
+```
+
+**Unmount Every Volume on a Disk**
+
+```console
+$ diskutil unmountDisk /dev/disk<N>
+```
+
+**Write an Image to the Raw Disk**
+
+Warning: Overwrites the whole target device; confirm the device name first.
+
+```console
+$ xz -dc <image-name>.img.xz | sudo dd of=/dev/rdisk<N> bs=4m status=progress
+```
+
+**Verify a Written Image on macOS**
+
+```console
+$ sudo cmp -n "$(stat -f %z <image-name>.img)" <image-name>.img /dev/rdisk<N>
+```
+
+**Eject a Disk Safely**
+
+```console
+$ diskutil eject /dev/disk<N>
+```
+
+#### First Boot and Bootloader
+
+**Validate a User Data File**
+
+```console
+$ cloud-init schema --config-file user-data
+```
+
+**Set the Wi-Fi Country on Raspberry Pi OS**
+
+```console
+$ sudo raspi-config nonint do_wifi_country <country-code>
+```
+
+**Show the Wireless Regulatory Domain**
+
+```console
+$ iw reg get
+```
+
+**Check Whether the Radio Is Blocked**
+
+```console
+$ rfkill list
+```
+
+**Enable SSH From the Boot Partition**
+
+```console
+$ touch <boot-partition-mountpoint>/ssh
+```
+
+**Wait for First Boot and Show the Result**
+
+```console
+$ cloud-init status --wait --long
+```
+
+**Print the Board Model**
+
+```console
+$ cat /proc/device-tree/model
+```
+
+**Print the Board Serial Number**
+
+```console
+$ tr -d '\0' < /proc/device-tree/serial-number
+```
+
+**Print the Ethernet MAC Address**
+
+```console
+$ cat /sys/class/net/eth0/address
+```
+
+**Confirm the Root Filesystem Size**
+
+```console
+$ df -h /
+```
+
+**Enable the Raspberry Pi Overlay Root**
+
+```console
+$ sudo raspi-config nonint do_overlayfs 0
+```
+
+**Check the Bootloader for Updates**
+
+```console
+$ sudo rpi-eeprom-update
+```
+
+**Stage the Latest Bootloader**
+
+```console
+$ sudo rpi-eeprom-update -a
+```
+
+**Show the Bootloader Version**
+
+```console
+$ vcgencmd bootloader_version
+```
+
+**Read the Bootloader Configuration**
+
+```console
+$ rpi-eeprom-config
+```
+
+**Edit the Bootloader Configuration**
+
+```console
+$ sudo rpi-eeprom-config --edit
+```
+
 #### Thermal and Power
 
 **Check Raspberry Pi Power and Thermal Throttling**
@@ -3400,6 +6006,74 @@ $ vcgencmd measure_temp
 $ cat /sys/class/thermal/thermal_zone*/temp
 ```
 
+**Find Undervoltage Events in the Kernel Log**
+
+```console
+$ sudo dmesg | grep -i undervoltage
+```
+
+**Read the Raspberry Pi 5 Supply Voltage**
+
+```console
+$ vcgencmd pmic_read_adc EXT5V_V
+```
+
+**Read the Current CPU Clock**
+
+```console
+$ vcgencmd measure_clock arm
+```
+
+**Watch Temperature and Throttling Together**
+
+```console
+$ watch -n 2 'vcgencmd measure_temp; vcgencmd get_throttled'
+```
+
+**Check UPS Status**
+
+```console
+$ upsc <ups-name>@localhost ups.status
+```
+
+#### Serial Console
+
+**Open a Serial Console With picocom**
+
+```console
+$ picocom -b 115200 /dev/ttyUSB0
+```
+
+**Allow Your User to Open Serial Ports**
+
+```console
+$ sudo usermod -aG dialout <user>
+```
+
+**Open a Serial Console and Capture It**
+
+```console
+$ minicom -D /dev/ttyUSB0 -b 115200 -C console.log
+```
+
+**List Serial Adapters on macOS**
+
+```console
+$ ls /dev/cu.*
+```
+
+**Open a Serial Console on macOS**
+
+```console
+$ screen /dev/cu.usbserial-<id> 115200
+```
+
+**Start a Login Prompt on a Serial Port**
+
+```console
+$ sudo systemctl enable --now serial-getty@ttyS0.service
+```
+
 #### Network and Watchdog
 
 **Check the Hardware Watchdog**
@@ -3412,6 +6086,72 @@ $ sudo wdctl
 
 ```console
 $ ethtool <interface>
+```
+
+**Read the Negotiated Link Speed**
+
+```console
+$ cat /sys/class/net/eth0/speed
+```
+
+**List Link Negotiations in the Kernel Log**
+
+```console
+$ sudo dmesg | grep -i 'link is up'
+```
+
+**Show NIC Error Counters**
+
+```console
+$ ethtool -S eth0
+```
+
+**Show Interface Error Counters**
+
+```console
+$ ip -s link show dev eth0
+```
+
+**Test the Path MTU**
+
+```console
+$ ping -c 3 -M do -s 1472 <peer-address>
+```
+
+**Check Whether the Clock Is Synchronized**
+
+```console
+$ timedatectl show -p NTPSynchronized --value
+```
+
+**Show the Wi-Fi Link and Signal**
+
+```console
+$ iw dev wlan0 link
+```
+
+**Check Wi-Fi Power Saving**
+
+```console
+$ iw dev wlan0 get power_save
+```
+
+**Turn Off Wi-Fi Power Saving**
+
+```console
+$ sudo iw dev wlan0 set power_save off
+```
+
+**Turn Off Power Saving for a Connection**
+
+```console
+$ sudo nmcli connection modify <connection-name> 802-11-wireless.powersave 2
+```
+
+**Join a Wi-Fi Network With a Passphrase Prompt**
+
+```console
+$ sudo nmcli --ask device wifi connect <ssid>
 ```
 
 ### Servers and Out-of-Band
@@ -3466,6 +6206,166 @@ Warning: Reboots the BMC itself; out-of-band access drops briefly.
 $ sudo ipmitool mc reset cold
 ```
 
+**Show Chassis Status and Faults**
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E chassis status
+```
+
+**Light the Locate LED**
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E chassis identify 60
+```
+
+**Set a One-Time UEFI PXE Boot**
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E chassis bootdev pxe options=efiboot
+```
+
+**Set a One-Time Boot From Virtual CD**
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E chassis bootdev cdrom options=efiboot
+```
+
+**Confirm the Stored Boot Override**
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E chassis bootparam get 5
+```
+
+**Free a Stuck Serial Console Session**
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E sol deactivate
+```
+
+**Retry With Cipher Suite 3**
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E -C 3 chassis power status
+```
+
+#### BMC Inventory and Accounts
+
+**List Every Sensor**
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E sdr elist
+```
+
+**List One Sensor Type**
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E sdr type Temperature
+```
+
+**Print Model and Serial Numbers**
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E fru print
+```
+
+**Show BMC Firmware Version**
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E mc info
+```
+
+**List BMC Accounts**
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E user list 1
+```
+
+**Load the In-Band IPMI Driver**
+
+```console
+$ sudo modprobe ipmi_devintf
+```
+
+#### Redfish Discovery and Reads
+
+**Find Hosts Answering HTTPS on a Subnet**
+
+```console
+$ nmap -p 443 --open -oG - 192.0.2.0/24 | awk '/443\/open/{print $2}'
+```
+
+**Identify a BMC From Its Service Root**
+
+```console
+$ curl -sk https://192.0.2.10/redfish/v1/ | jq '{Vendor, Product, RedfishVersion}'
+```
+
+**Record a BMC Certificate Fingerprint**
+
+```console
+$ openssl s_client -connect 192.0.2.10:443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
+```
+
+**List Systems a BMC Manages**
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Systems | jq -r '.Members[]."@odata.id"'
+```
+
+**Read a System's Boot Override**
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Systems/<system-id> | jq '.Boot'
+```
+
+**List a Host's Network Interfaces**
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Systems/<system-id>/EthernetInterfaces | jq -r '.Members[]."@odata.id"'
+```
+
+**Read a Host NIC's MAC Address**
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Systems/<system-id>/EthernetInterfaces/<interface-id> | jq '{Id, MACAddress, LinkStatus}'
+```
+
+**List Virtual Media Slots**
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Managers/<manager-id>/VirtualMedia | jq -r '.Members[]."@odata.id"'
+```
+
+**Read a Virtual Media Slot**
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Managers/<manager-id>/VirtualMedia/<media-id> | jq '{MediaTypes, Inserted, Image}'
+```
+
+**Read BIOS Attributes**
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Systems/<system-id>/Bios | jq '.Attributes'
+```
+
+**Read Secure Boot State**
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Systems/<system-id>/SecureBoot | jq '{SecureBootEnable, SecureBootCurrentBoot}'
+```
+
+**List Firmware Components**
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/UpdateService/FirmwareInventory | jq -r '.Members[]."@odata.id"'
+```
+
+**List BMC Accounts via Redfish**
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/AccountService/Accounts | jq -r '.Members[]."@odata.id"'
+```
+
 #### Storage Health
 
 **Check Disk SMART Health**
@@ -3478,6 +6378,18 @@ $ sudo smartctl -x /dev/<device>
 
 ```console
 $ sudo nvme log smart /dev/<device>
+```
+
+**List Drives smartctl Can See**
+
+```console
+$ sudo smartctl --scan
+```
+
+**Check a Disk Behind a MegaRAID Controller**
+
+```console
+$ sudo smartctl -x -d megaraid,0 /dev/sda
 ```
 
 #### Network Interfaces
@@ -3504,6 +6416,24 @@ $ ip link show <interface>
 
 ```console
 $ cat /proc/net/bonding/bond0
+```
+
+**Apply a Netplan Configuration**
+
+```console
+$ sudo netplan apply
+```
+
+**Test a Jumbo Frame Path**
+
+```console
+$ ping -M do -s 8972 -c 3 <peer-address>
+```
+
+**Watch PXE Traffic on the Provisioning Server**
+
+```console
+$ sudo tcpdump -ni eth1 port 67 or port 68 or port 69
 ```
 
 ### Network Switches
@@ -3716,6 +6646,12 @@ $ tofu validate
 $ tofu plan
 ```
 
+**Apply a Reviewed Change**
+
+```console
+$ tofu apply
+```
+
 **Apply Changes**
 
 Warning: Applies infrastructure changes without a manual confirmation step.
@@ -3730,7 +6666,93 @@ $ tofu apply -auto-approve
 $ tofu state list
 ```
 
+**Write an Output as an Ansible Inventory**
+
+```console
+$ tofu output -json ansible_inventory > inventory.json
+```
+
+**Check for Drift With an Exit Code**
+
+```console
+$ tofu plan -detailed-exitcode -lock-timeout=10m
+```
+
+**Show Only Live Changes**
+
+```console
+$ tofu plan -refresh-only
+```
+
+**Back Up the State Before Releasing a Resource**
+
+```console
+$ tofu state pull > state.backup.json
+```
+
+**Confirm a Resource Left the State**
+
+```console
+$ tofu state list | grep aws_s3_bucket.logs
+```
+
+**Find Which State Tracks an Object**
+
+```console
+$ tofu -chdir=<root-module-dir> state list -id=<provider-specific-id>
+```
+
+#### Ansible Hand-Off
+
+**Show the Hosts Ansible Sees**
+
+```console
+$ ansible-inventory -i inventory.json --graph
+```
+
+**List Hosts With Their Variables**
+
+```console
+$ ansible-inventory -i inventory.json --list
+```
+
+**Wait for New Hosts to Accept SSH**
+
+```console
+$ ansible web -i inventory.json -m ansible.builtin.wait_for_connection -a 'timeout=600'
+```
+
+**Wait for First Boot to Finish**
+
+```console
+$ ansible web -i inventory.json -m ansible.builtin.command -a 'cloud-init status --wait'
+```
+
+**Dry Run the Configuration Play**
+
+```console
+$ ansible-playbook -i inventory.json site.yml --check --diff
+```
+
+**Apply the Configuration Play**
+
+```console
+$ ansible-playbook -i inventory.json site.yml
+```
+
+**Check the Operating System Layer for Drift**
+
+```console
+$ ansible-playbook -i <inventory> site.yml --check --diff
+```
+
 #### GitOps Reconciliation
+
+**Show Which Tools Own an Object's Fields**
+
+```console
+$ kubectl get deployment <name> -n <namespace> --show-managed-fields -o yaml
+```
 
 **List Resources Managed by a Reconciler**
 
@@ -3794,6 +6816,302 @@ $ timedatectl
 $ chronyc tracking
 ```
 
+#### MicroCloud Cluster
+
+**Start MicroCloud Setup**
+
+```console
+$ sudo microcloud init
+```
+
+**Join a Machine to MicroCloud**
+
+```console
+$ sudo microcloud join
+```
+
+**List LXD Cluster Members**
+
+```console
+$ lxc cluster list
+```
+
+**Check MicroCeph Status**
+
+```console
+$ sudo microceph status
+```
+
+**Show MicroCloud Snap Versions**
+
+```console
+$ snap list lxd microcloud microceph microovn
+```
+
+**Hold Automatic Snap Refreshes**
+
+```console
+$ sudo snap refresh --hold lxd microcloud microceph microovn
+```
+
+#### LXD Instances
+
+**Launch an LXD Virtual Machine**
+
+```console
+$ lxc launch ubuntu:24.04 <name> --vm -c limits.cpu=4 -c limits.memory=8GiB -d root,size=100GiB
+```
+
+**List Instances Compactly**
+
+```console
+$ lxc list -c ns4tSL -f compact
+```
+
+**Wait for cloud-init in an Instance**
+
+```console
+$ lxc exec <name> -- cloud-init status --wait
+```
+
+**Open a Shell in an Instance**
+
+```console
+$ lxc exec <name> -- bash
+```
+
+**Copy a File Into an Instance**
+
+```console
+$ lxc file push <local-file> <name>/root/<local-file>
+```
+
+**Copy a File Out of an Instance**
+
+```console
+$ lxc file pull <name>/var/log/cloud-init-output.log .
+```
+
+**Attach to an Instance's Console**
+
+```console
+$ lxc console <name>
+```
+
+**Show an Instance's State and Log**
+
+```console
+$ lxc info <name> --show-log
+```
+
+**Change an Instance's Memory Limit**
+
+```console
+$ lxc config set <name> limits.memory=16GiB
+```
+
+**Protect an Instance From Deletion**
+
+```console
+$ lxc config set <name> security.protection.delete=true
+```
+
+**Snapshot an Instance**
+
+```console
+$ lxc snapshot <name> <snapshot-name>
+```
+
+**Restore an Instance Snapshot**
+
+Warning: Discards every change made since the snapshot.
+
+```console
+$ lxc restore <name> <snapshot-name>
+```
+
+**Export an Instance to a File**
+
+```console
+$ lxc export <name> <name>-backup.tar.gz
+```
+
+**Delete an Instance**
+
+Warning: Destroys the instance's root disk and snapshots.
+
+```console
+$ lxc delete --force <name>
+```
+
+#### LXD Platform and Remote Access
+
+**List Storage Pools**
+
+```console
+$ lxc storage list
+```
+
+**Show Storage Pool Usage**
+
+```console
+$ lxc storage info <pool>
+```
+
+**List Networks**
+
+```console
+$ lxc network list
+```
+
+**Show a Network's Configuration**
+
+```console
+$ lxc network show <network>
+```
+
+**Show the Default Profile**
+
+```console
+$ lxc profile show default
+```
+
+**Create a Client Trust Token**
+
+```console
+$ lxc config trust add --name <client-name>
+```
+
+**Add a Remote LXD Server**
+
+```console
+$ lxc remote add <remote-name> <token>
+```
+
+**List Instances on a Remote**
+
+```console
+$ lxc list <remote-name>:
+```
+
+#### libvirt and Multipass
+
+**Create a VM From a Cloud Image**
+
+```console
+$ sudo virt-install --name <vm> --memory 4096 --vcpus 2 --import --disk size=20,backing_store=/var/lib/libvirt/images/<cloud-image>.qcow2 --osinfo linux2022 --cloud-init user-data=user-data --network network=default --noautoconsole
+```
+
+**Show a VM's Addresses**
+
+```console
+$ sudo virsh domifaddr <vm>
+```
+
+**Attach to a VM's Serial Console**
+
+```console
+$ sudo virsh console <vm>
+```
+
+**Show a VM's State and Size**
+
+```console
+$ sudo virsh dominfo <vm>
+```
+
+**Shut a VM Down Cleanly**
+
+```console
+$ sudo virsh shutdown <vm>
+```
+
+**Force a VM Off**
+
+Warning: Cuts the VM's power at once; unwritten data in the guest is lost.
+
+```console
+$ sudo virsh destroy <vm>
+```
+
+**Start a VM**
+
+```console
+$ sudo virsh start <vm>
+```
+
+**Start a VM When the Host Boots**
+
+```console
+$ sudo virsh autostart <vm>
+```
+
+**Snapshot a VM**
+
+```console
+$ sudo virsh snapshot-create-as <vm> <snapshot-name>
+```
+
+**Launch a Multipass VM With User Data**
+
+```console
+$ multipass launch 24.04 --name <name> --cpus 2 --memory 4G --disk 20G --cloud-init user-data
+```
+
+**List Multipass VMs**
+
+```console
+$ multipass list
+```
+
+**Check cloud-init in a Multipass VM**
+
+```console
+$ multipass exec <name> -- cloud-init status --long
+```
+
+**Open a Shell in a Multipass VM**
+
+```console
+$ multipass shell <name>
+```
+
+**Delete and Purge a Multipass VM**
+
+Warning: Deletes the VM and its disk with no way to recover them.
+
+```console
+$ multipass delete --purge <name>
+```
+
+#### Disk Images
+
+**Show a Disk Image's Format and Size**
+
+```console
+$ qemu-img info <image>.qcow2
+```
+
+**Convert a Raw Image to QCOW2**
+
+```console
+$ qemu-img convert -p -f raw -O qcow2 <image>.raw <image>.qcow2
+```
+
+**Convert a QCOW2 Image to Raw**
+
+```console
+$ qemu-img convert -p -f qcow2 -O raw <image>.qcow2 <image>.raw
+```
+
+**Grow a Disk Image**
+
+Warning: Never run against a running VM's image.
+
+```console
+$ qemu-img resize <image>.qcow2 +20G
+```
+
 ### Terraform
 
 The full [Terraform manual](/docs/terraform/) explains each of these.
@@ -3818,10 +7136,60 @@ $ terraform init
 $ terraform init -upgrade
 ```
 
+**Initialize With a Backend Settings File**
+
+```console
+$ terraform init -backend-config=prod.backend.hcl
+```
+
+**Set One Backend Setting Inline**
+
+```console
+$ terraform init -backend-config="key=staging/terraform.tfstate"
+```
+
+**Switch to Another Environment's Backend**
+
+```console
+$ terraform init -reconfigure -backend-config=staging.backend.hcl
+```
+
+**Carry State Into a New Backend**
+
+Warning: Back up the state first and migrate from one machine only; two concurrent migrations can split the state.
+
+```console
+$ terraform init -migrate-state
+```
+
+**Initialize Without the Backend**
+
+```console
+$ terraform init -backend=false
+```
+
+**Initialize Another Directory**
+
+```console
+$ terraform -chdir=environments/prod init
+```
+
+**Fail CI on a Lock File Change**
+
+```console
+$ terraform init -lockfile=readonly
+```
+
 **Format the Whole Tree**
 
 ```console
 $ terraform fmt -recursive
+```
+
+**Check Formatting Without Changing Files**
+
+```console
+$ terraform fmt -recursive -check -diff
 ```
 
 **Validate a Configuration**
@@ -3850,10 +7218,60 @@ $ terraform plan -out=release.tfplan
 $ terraform show release.tfplan
 ```
 
+**Show a Saved Plan as JSON**
+
+```console
+$ terraform show -json release.tfplan
+```
+
+**List What a Saved Plan Changes**
+
+```console
+$ terraform show -json release.tfplan | jq -r '.resource_changes[] | select(.change.actions != ["no-op"]) | "\(.change.actions | join(",")) \(.address)"'
+```
+
+**Gate CI on Pending Changes**
+
+```console
+$ terraform plan -detailed-exitcode
+```
+
 **Plan with a Variables File**
 
 ```console
 $ terraform plan -var-file=prod.tfvars
+```
+
+**Plan an Environment Into a Saved Plan**
+
+```console
+$ terraform plan -var-file=prod.tfvars -out=prod.tfplan
+```
+
+**Set One Variable Inline**
+
+```console
+$ terraform plan -var 'instance_count=3'
+```
+
+**Plan the Replacement of One Resource**
+
+```console
+$ terraform plan -replace=<addr>
+```
+
+**Plan Only One Resource**
+
+Warning: Leaves the rest of the configuration unapplied; follow it with a full plan.
+
+```console
+$ terraform plan -target=<addr>
+```
+
+**Target Resources With Keyed Addresses**
+
+```console
+$ terraform plan -target='module.network.aws_subnet.this["app"]' -target=module.network.aws_route_table.main
 ```
 
 **Apply Changes Interactively**
@@ -3866,6 +7284,36 @@ $ terraform apply
 
 ```console
 $ terraform apply release.tfplan
+```
+
+**Replace One Resource During Apply**
+
+Warning: Destroys and re-creates the resource; read the plan before you confirm.
+
+```console
+$ terraform apply -replace=<addr>
+```
+
+**Apply Only One Resource**
+
+Warning: Leaves the rest of the configuration unapplied; follow it with a full plan.
+
+```console
+$ terraform apply -target=<addr>
+```
+
+**Apply Without a Prompt**
+
+Warning: Applies a plan nobody reviewed.
+
+```console
+$ terraform apply -auto-approve
+```
+
+**Limit Concurrent Operations**
+
+```console
+$ terraform apply -parallelism=3
 ```
 
 #### Outputs
@@ -3882,6 +7330,38 @@ $ terraform output
 $ terraform output -raw instance_ip
 ```
 
+**Print All Outputs as JSON**
+
+```console
+$ terraform output -json
+```
+
+**Print a List Output One Item per Line**
+
+```console
+$ terraform output -json web_ips | jq -r '.[]'
+```
+
+**Write a Sensitive Output to a Private File**
+
+Warning: Overwrites any file of that name.
+
+```console
+$ (umask 077 && terraform output -raw <output-name> > <keyfile>.pem)
+```
+
+**Open the Console**
+
+```console
+$ terraform console
+```
+
+**Open the Console With an Environment's Variables**
+
+```console
+$ terraform console -var-file=prod.tfvars
+```
+
 #### State Management
 
 **List Resources in State**
@@ -3890,10 +7370,34 @@ $ terraform output -raw instance_ip
 $ terraform state list
 ```
 
+**List Resources Under One Module**
+
+```console
+$ terraform state list module.vpc
+```
+
 **Show One Resource's State**
 
 ```console
 $ terraform state show <addr>
+```
+
+**Show a Keyed Resource's State**
+
+```console
+$ terraform state show 'module.network.aws_subnet.this["app"]'
+```
+
+**Find the Address of a Real Object**
+
+```console
+$ terraform state list -id=<provider-specific-id>
+```
+
+**Show the Whole State Readably**
+
+```console
+$ terraform show
 ```
 
 **Read the Raw State**
@@ -3902,10 +7406,34 @@ $ terraform state show <addr>
 $ terraform state pull
 ```
 
+**Back Up the State With a Timestamp**
+
+```console
+$ terraform state pull > state.backup.$(date +%Y%m%d%H%M%S).json
+```
+
+**Preview a State Move**
+
+```console
+$ terraform state mv -dry-run 'aws_subnet.this["app"]' 'aws_subnet.this["application"]'
+```
+
 **Rename a Resource in State**
 
 ```console
 $ terraform state mv <old-addr> <new-addr>
+```
+
+**Rename a Keyed Resource in State**
+
+```console
+$ terraform state mv 'aws_subnet.this["app"]' 'aws_subnet.this["application"]'
+```
+
+**Preview a State Removal**
+
+```console
+$ terraform state rm -dry-run 'module.network.aws_subnet.this["app"]'
 ```
 
 **Stop Managing a Resource Without Deleting It**
@@ -3920,12 +7448,52 @@ $ terraform state rm <addr>
 $ terraform import <addr> <provider-specific-id>
 ```
 
+**Import Into a Keyed Resource With Variables**
+
+```console
+$ terraform import -var-file=prod.tfvars 'module.network.aws_subnet.this["app"]' <provider-specific-id>
+```
+
+**Generate Configuration for Import Blocks**
+
+```console
+$ terraform plan -generate-config-out=generated.tf
+```
+
+**Change a Provider's Source in State**
+
+```console
+$ terraform state replace-provider registry.terraform.io/<old-namespace>/<type> registry.terraform.io/<new-namespace>/<type>
+```
+
+**Upload a Repaired State File**
+
+Warning: Overwrites the remote state completely.
+
+```console
+$ terraform state push errored.tfstate
+```
+
+**Plan Without Taking the Lock**
+
+```console
+$ terraform plan -lock=false
+```
+
 **Release a Stuck State Lock**
 
 Warning: Only run this when no other operation actually holds the lock; forcing it while one does can corrupt state.
 
 ```console
 $ terraform force-unlock <lock-id>
+```
+
+**Release a Stuck Lock Without a Prompt**
+
+Warning: Only after you confirm the lock holder has stopped and no other run started; releasing a live lock can corrupt state.
+
+```console
+$ terraform force-unlock -force <lock-id>
 ```
 
 #### Workspaces and Lifecycle
@@ -3936,10 +7504,22 @@ $ terraform force-unlock <lock-id>
 $ terraform workspace list
 ```
 
+**Show the Current Workspace**
+
+```console
+$ terraform workspace show
+```
+
 **Switch Workspaces**
 
 ```console
 $ terraform workspace select staging
+```
+
+**Switch, Creating the Workspace if Missing**
+
+```console
+$ terraform workspace select -or-create staging
 ```
 
 **Detect Drift Without Proposing Fixes**
@@ -3948,12 +7528,86 @@ $ terraform workspace select staging
 $ terraform plan -refresh-only
 ```
 
+**Detect Drift With an Exit Code**
+
+```console
+$ terraform plan -refresh-only -detailed-exitcode
+```
+
+**Accept Drift Into State**
+
+```console
+$ terraform apply -refresh-only
+```
+
+**Preview a Destroy**
+
+```console
+$ terraform plan -destroy
+```
+
 **Destroy Infrastructure**
 
 Warning: Destroys every resource the configuration manages, with a confirmation prompt.
 
 ```console
 $ terraform destroy
+```
+
+#### Providers and Debugging
+
+**Show Required Providers**
+
+```console
+$ terraform providers
+```
+
+**Lock Provider Checksums for Several Platforms**
+
+```console
+$ terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64
+```
+
+**Build an Offline Provider Mirror**
+
+```console
+$ terraform providers mirror -platform=linux_amd64 /opt/terraform/providers
+```
+
+**Initialize From a Local Provider Directory**
+
+```console
+$ terraform init -plugin-dir=/opt/terraform/providers
+```
+
+**Print the Dependency Graph**
+
+```console
+$ terraform graph
+```
+
+**Render the Dependency Graph as an Image**
+
+```console
+$ terraform graph | dot -Tsvg > graph.svg
+```
+
+**Turn On Debug Logs for One Run**
+
+```console
+$ TF_LOG=DEBUG terraform plan
+```
+
+**Write a Trace Log to a File**
+
+```console
+$ TF_LOG=TRACE TF_LOG_PATH=./terraform.log terraform apply release.tfplan
+```
+
+**Log Only the Providers**
+
+```console
+$ TF_LOG_PROVIDER=TRACE terraform plan
 ```
 
 ### Ansible
@@ -3974,10 +7628,46 @@ $ ansible --version
 $ ansible-galaxy collection install -r requirements.yml
 ```
 
+**Install Roles and Collections Together**
+
+```console
+$ ansible-galaxy install -r requirements.yml
+```
+
+**Install Roles Into the Project**
+
+```console
+$ ansible-galaxy role install -r requirements.yml -p roles
+```
+
+**Install Collections Into the Project**
+
+```console
+$ ansible-galaxy collection install -r requirements.yml -p ./collections
+```
+
+**Upgrade Collections Within Their Constraints**
+
+```console
+$ ansible-galaxy collection install -r requirements.yml --upgrade
+```
+
 **List Installed Collections**
 
 ```console
 $ ansible-galaxy collection list
+```
+
+**Bundle Collections for a Disconnected Network**
+
+```console
+$ ansible-galaxy collection download -r requirements.yml -p ./collection_bundle
+```
+
+**Install Collections Without Network Access**
+
+```console
+$ ansible-galaxy collection install -r requirements.yml --offline
 ```
 
 **Lint a Project**
@@ -4000,10 +7690,28 @@ $ ansible-doc ansible.builtin.copy
 $ ansible-inventory -i inventory.ini --graph
 ```
 
+**Show One Group's Branch of the Tree**
+
+```console
+$ ansible-inventory -i inventory.ini --graph web
+```
+
 **Print the Full Inventory as JSON**
 
 ```console
 $ ansible-inventory -i inventory.ini --list
+```
+
+**Print the Inventory as YAML**
+
+```console
+$ ansible-inventory -i inventory.ini --list --yaml
+```
+
+**Print Every Variable One Host Gets**
+
+```console
+$ ansible-inventory -i inventory.ini --host <host>
 ```
 
 **List Hosts a Pattern Matches**
@@ -4016,6 +7724,36 @@ $ ansible <pattern> -i inventory.ini --list-hosts
 
 ```console
 $ ansible all -i inventory.ini -m ansible.builtin.ping
+```
+
+**Ping a Host That Is Not in the Inventory**
+
+```console
+$ ansible all -i '192.0.2.50,' -u <user> -m ansible.builtin.ping
+```
+
+**Connect With a Specific User and Key**
+
+```console
+$ ansible <pattern> -i inventory.ini -u <user> --private-key ~/.ssh/<keyfile> -m ansible.builtin.ping
+```
+
+**Reach Hosts Through a Jump Host**
+
+```console
+$ ansible <pattern> -i inventory.ini --ssh-common-args='-o ProxyJump=<user>@<jump-host>' -m ansible.builtin.ping
+```
+
+**Wait for Hosts to Accept Connections**
+
+```console
+$ ansible <pattern> -i inventory.ini -m ansible.builtin.wait_for_connection -a 'timeout=600'
+```
+
+**Show the Full SSH Command for a Host**
+
+```console
+$ ansible <host> -i inventory.ini -m ansible.builtin.ping -vvvv
 ```
 
 **Test Plain SSH to a Host**
@@ -4056,10 +7794,112 @@ $ ansible <pattern> -i inventory.ini -m ansible.builtin.package -a 'name=htop st
 $ ansible <pattern> -i inventory.ini -m ansible.builtin.service -a 'name=nginx state=restarted' -b
 ```
 
+**Run a Command as Another User**
+
+```console
+$ ansible <host> -i inventory.ini -m ansible.builtin.command -a 'whoami' -b --become-user <user>
+```
+
+**Collect a File From Every Host**
+
+```console
+$ ansible <pattern> -i inventory.ini -m ansible.builtin.fetch -a 'src=/etc/os-release dest=./collected/'
+```
+
+**Upgrade Packages as a Background Job**
+
+```console
+$ ansible <pattern> -i inventory.ini -m ansible.builtin.apt -a 'upgrade=dist update_cache=true' -b -B 1800 -P 30
+```
+
+**Reboot Hosts One at a Time**
+
+Warning: Reboots every host the pattern matches; check it with --list-hosts first.
+
+```console
+$ ansible <pattern> -i inventory.ini -m ansible.builtin.reboot -b --forks 1
+```
+
 **Gather Facts from a Host**
 
 ```console
 $ ansible <host> -i inventory.ini -m ansible.builtin.setup
+```
+
+**Gather Only Matching Facts**
+
+```console
+$ ansible <host> -i inventory.ini -m ansible.builtin.setup -a 'filter=ansible_default_ipv4'
+```
+
+**Filter Facts by Wildcard**
+
+```console
+$ ansible <pattern> -i inventory.ini -m ansible.builtin.setup -a 'filter=ansible_distribution*'
+```
+
+**Gather Only the Network Facts**
+
+```console
+$ ansible <host> -i inventory.ini -m ansible.builtin.setup -a 'gather_subset=!all,network'
+```
+
+**Print What a Variable Resolves To**
+
+```console
+$ ansible <host> -i inventory.ini -m ansible.builtin.debug -a 'var=ansible_host'
+```
+
+#### Bring Up a Fresh Machine
+
+**Record a New Host's SSH Key**
+
+```console
+$ ssh-keyscan -H 192.0.2.50 >> ~/.ssh/known_hosts
+```
+
+**Install Python With the Raw Module**
+
+```console
+$ ansible new -i inventory.ini -u <user> -k -K -b -m ansible.builtin.raw -a 'apt-get update && apt-get install -y python3'
+```
+
+**Push Your SSH Key With a Password Login**
+
+```console
+$ ansible new -i inventory.ini -u <user> -k -m ansible.posix.authorized_key -a "user=<user> key={{ lookup('ansible.builtin.file', '~/.ssh/id_ed25519.pub') }}"
+```
+
+**Confirm Key Login and Python**
+
+```console
+$ ansible new -i inventory.ini -u <user> -m ansible.builtin.ping
+```
+
+**Run the Bootstrap Play With Password Prompts**
+
+```console
+$ ansible-playbook -i inventory.ini bootstrap.yml -u <user> -k -K
+```
+
+**Dry Run the Site Playbook on New Hosts**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --limit new --check --diff
+```
+
+**Skip Host Key Checking for One Run**
+
+Warning: Accepts any host key, including an impostor's; use only on an isolated lab network.
+
+```console
+$ ANSIBLE_HOST_KEY_CHECKING=False ansible new -i inventory.ini -m ansible.builtin.ping
+```
+
+**Remove a Changed Host Key**
+
+```console
+$ ssh-keygen -R <address>
 ```
 
 #### Playbooks
@@ -4076,10 +7916,28 @@ $ ansible-playbook -i inventory.ini site.yml --syntax-check
 $ ansible-playbook -i inventory.ini site.yml --check --diff
 ```
 
+**Dry Run One Host First**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --limit web1 --check --diff
+```
+
+**Apply and Show Each File's Diff**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --diff
+```
+
 **List a Playbook's Tasks**
 
 ```console
 $ ansible-playbook -i inventory.ini site.yml --list-tasks
+```
+
+**List a Playbook's Tags**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --list-tags
 ```
 
 **Run Only Tagged Tasks**
@@ -4088,10 +7946,106 @@ $ ansible-playbook -i inventory.ini site.yml --list-tasks
 $ ansible-playbook -i inventory.ini site.yml --tags 'deploy,config'
 ```
 
+**Skip Tagged Tasks**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --skip-tags 'slow'
+```
+
 **Limit a Run to Part of the Inventory**
 
 ```console
 $ ansible-playbook -i inventory.ini site.yml --limit 'web:&staging'
+```
+
+**Limit a Run to Named Hosts**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --limit 'web1,db1'
+```
+
+**List the Hosts a Run Would Touch**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --limit web1 --list-hosts
+```
+
+**Rerun Only the Hosts That Failed**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --limit @site.retry
+```
+
+**Resume at a Named Task**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --start-at-task 'Restart application'
+```
+
+**Confirm Each Task Before It Runs**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --step
+```
+
+**Run With Connection Detail**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml -vvv
+```
+
+**Pass One Variable**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml -e app_version=2.4.1
+```
+
+**Pass a File of Variables**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml -e @release_vars.yml
+```
+
+**Pass Typed Variables as JSON**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml -e '{"replicas": 3, "canary": true}'
+```
+
+**Become Root With a Sudo Password Prompt**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml -b -K
+```
+
+**Run as a Different User With a Specific Key**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml -u <user> --private-key ~/.ssh/<keyfile>
+```
+
+**Test a Play on the Control Node**
+
+```console
+$ ansible-playbook -i 'localhost,' -c local site.yml -e target=localhost --check
+```
+
+**Run Handlers Even After a Failure**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --force-handlers
+```
+
+**Raise the Number of Parallel Hosts**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --forks 25
+```
+
+**Force Fresh Facts Despite the Cache**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --flush-cache
 ```
 
 #### Vault
@@ -4114,10 +8068,134 @@ $ ansible-vault edit group_vars/prod/secrets.yml
 $ ansible-vault view group_vars/prod/secrets.yml
 ```
 
+**Encrypt an Existing File**
+
+```console
+$ ansible-vault encrypt host_vars/db1/secrets.yml
+```
+
+**Encrypt a File Under a Labeled Vault ID**
+
+```console
+$ ansible-vault encrypt --vault-id prod@prompt host_vars/db1/secrets.yml
+```
+
+**Encrypt One Value From Standard Input**
+
+```console
+$ ansible-vault encrypt_string --vault-id prod@prompt --stdin-name 'api_token'
+```
+
+**Change a Vault File's Password**
+
+```console
+$ ansible-vault rekey group_vars/prod/secrets.yml
+```
+
+**Rekey Many Files Without Prompts**
+
+```console
+$ ansible-vault rekey --vault-password-file ~/.vault_pass_old --new-vault-password-file ~/.vault_pass_new group_vars/*/secrets.yml
+```
+
 **Run a Playbook with a Vault Password Prompt**
 
 ```console
 $ ansible-playbook -i inventory.ini site.yml --ask-vault-pass
+```
+
+**Run a Playbook With a Vault Password File**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --vault-password-file ~/.vault_pass
+```
+
+**Run With Labeled Vault IDs**
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --vault-id prod@~/.vault_pass_prod --vault-id dev@prompt
+```
+
+**Decrypt a Vault File to Plaintext**
+
+Warning: Leaves the plaintext on disk until you re-encrypt or delete it; prefer view or edit.
+
+```console
+$ ansible-vault decrypt host_vars/db1/secrets.yml
+```
+
+#### Lint, Docs and Configuration
+
+**Lint One Playbook**
+
+```console
+$ ansible-lint site.yml
+```
+
+**Lint Against the Strictest Profile**
+
+```console
+$ ansible-lint --profile production
+```
+
+**Record Current Lint Findings as Ignored**
+
+```console
+$ ansible-lint --generate-ignore
+```
+
+**Lint Without Network Access**
+
+```console
+$ ansible-lint --offline
+```
+
+**Show Changed Configuration Settings**
+
+```console
+$ ansible-config dump --only-changed
+```
+
+**Include Plugin Settings in the Dump**
+
+```console
+$ ansible-config dump --only-changed -t all
+```
+
+**Find Unknown Configuration Settings**
+
+```console
+$ ansible-config validate
+```
+
+**List the Modules in One Collection**
+
+```console
+$ ansible-doc -l ansible.posix
+```
+
+**List Connection Plugins**
+
+```console
+$ ansible-doc -t connection -l
+```
+
+**Read a Lookup Plugin's Documentation**
+
+```console
+$ ansible-doc -t lookup ansible.builtin.file
+```
+
+**Print Task Results as YAML**
+
+```console
+$ ANSIBLE_CALLBACK_RESULT_FORMAT=yaml ansible-playbook -i inventory.ini site.yml
+```
+
+**Time Each Task**
+
+```console
+$ ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks ansible-playbook -i inventory.ini site.yml
 ```
 
 ### Harbor
@@ -4220,10 +8298,164 @@ The full [Zarf manual](/docs/zarf/) explains each of these.
 $ zarf version
 ```
 
+**Print the CLI Version as JSON**
+
+```console
+$ zarf version -o json
+```
+
+**Load Zsh Completion for This Session**
+
+```console
+$ source <(zarf completion zsh)
+```
+
+**Install Zsh Completion for Every Shell**
+
+```console
+$ zarf completion zsh > "${fpath[1]}/_zarf"
+```
+
+**Show the Active Kubeconfig Context**
+
+```console
+$ zarf tools kubectl config current-context
+```
+
+**Download the Matching Init Package**
+
+```console
+$ zarf tools download-init -o .
+```
+
 **Initialize a Cluster**
 
 ```console
 $ zarf init --confirm
+```
+
+**Initialize With the Git Server**
+
+```console
+$ zarf init --components=git-server --confirm
+```
+
+**Initialize on a Different Registry NodePort**
+
+```console
+$ zarf init --registry-port=30333 --confirm
+```
+
+**Initialize With Opt-In Agent Mutation**
+
+```console
+$ zarf init --agent-mutation-policy labeled --confirm
+```
+
+**Initialize With an Init Values File**
+
+```console
+$ zarf init --values init-values.yaml --confirm
+```
+
+**Initialize Against an External Registry**
+
+```console
+$ zarf init --registry-url registry.example.test --registry-push-username <user> --registry-push-password <password> --confirm
+```
+
+**Initialize Against an External Git Server**
+
+```console
+$ zarf init --git-url https://git.example.test --git-push-username <user> --git-push-password <password> --confirm
+```
+
+**Generate an Agent Certificate for One Year**
+
+```console
+$ zarf tools gen-pki agent-hook.zarf.svc --duration 8760h
+```
+
+**Initialize With Your Own Agent Certificate**
+
+```console
+$ zarf init --agent-tls-ca tls.ca --agent-tls-cert tls.crt --agent-tls-key tls.key --confirm
+```
+
+**Initialize in Proxy Registry Mode**
+
+```console
+$ zarf init --registry-mode=proxy --injector-image=<image> --confirm
+```
+
+#### Author Package Definitions
+
+**Render a Create-Time Template**
+
+```console
+$ zarf dev template --set VERSION=1.0.0
+```
+
+**Render a Template From a Values File**
+
+```console
+$ zarf dev template --set-file template-values.yaml
+```
+
+**Convert a v1alpha1 Definition to v1beta1**
+
+```console
+$ zarf dev upgrade zarf.yaml > zarf-v1beta1.yaml
+```
+
+**Generate a Definition From a Git Chart**
+
+```console
+$ zarf dev generate podinfo --url https://github.com/stefanprodan/podinfo.git --version 6.4.0 --gitPath charts/podinfo --output-directory ./podinfo
+```
+
+**Generate a Values Schema**
+
+```console
+$ zarf dev generate-schema . > values.schema.json
+```
+
+**Compute a SHA-256 for a File or URL**
+
+```console
+$ zarf dev sha256sum https://example.com/<file>
+```
+
+**Show the Fully Rendered Definition**
+
+```console
+$ zarf dev inspect definition .
+```
+
+**Render Manifests Before Building**
+
+```console
+$ zarf dev inspect manifests .
+```
+
+**Show Chart Values Files Before Building**
+
+```console
+$ zarf dev inspect values-files .
+```
+
+**Show Why an Image Is Needed**
+
+```console
+$ zarf dev find-images . --why <image>
+```
+
+**Add Missing Images to the Definition**
+
+Warning: Rewrites zarf.yaml; comments and blank lines may change.
+
+```console
+$ zarf dev find-images . --update
 ```
 
 #### Build and Inspect Packages
@@ -4264,6 +8496,166 @@ $ zarf package inspect images zarf-package-<name>-<arch>-<version>.tar.zst
 $ zarf package verify zarf-package-<name>-<arch>-<version>.tar.zst --key ./cosign.pub
 ```
 
+#### Build Options
+
+**Build for arm64**
+
+```console
+$ zarf package create . -a arm64 --confirm
+```
+
+**Split a Package Into 500 MB Parts**
+
+```console
+$ zarf package create . -m 500 --confirm
+```
+
+**Build Without SBOMs**
+
+```console
+$ zarf package create . --skip-sbom --confirm
+```
+
+**Build a Differential Package**
+
+```console
+$ zarf package create . --differential ./zarf-package-<name>-<arch>-<old-version>.tar.zst --confirm
+```
+
+**Write the Package to a Directory**
+
+```console
+$ zarf package create . -o ./build --confirm
+```
+
+**Build Straight to a Registry**
+
+```console
+$ zarf package create . -o oci://registry.example.test/<project> --confirm
+```
+
+**Write SBOMs to a Directory**
+
+```console
+$ zarf package create . --sbom-out ./sbom --confirm
+```
+
+**Build One Flavor**
+
+```console
+$ zarf package create . --flavor <flavor> --confirm
+```
+
+**Pull Images Through a Mirror**
+
+```console
+$ zarf package create . --registry-override docker.io=registry.example.test/dockerio --confirm
+```
+
+**Fill v1alpha1 Templates at Build Time**
+
+```console
+$ zarf package create . --set VERSION=1.0.0 --confirm
+```
+
+**Build With Debug Logging**
+
+```console
+$ zarf package create . --log-level debug --confirm
+```
+
+**Build With Cache and Temp on Another Disk**
+
+```console
+$ zarf package create . --cache /mnt/<large-disk>/zarf-cache --tmpdir /mnt/<large-disk>/tmp --confirm
+```
+
+**Clear the Build Cache**
+
+```console
+$ zarf tools clear-cache
+```
+
+**Build and Deploy to a Test Cluster**
+
+```console
+$ zarf dev deploy .
+```
+
+**Build and Deploy With a Test Value**
+
+```console
+$ zarf dev deploy . --set-values site.message="Test build"
+```
+
+#### Inspect Packages in Depth
+
+**Render a Package's Manifests**
+
+```console
+$ zarf package inspect manifests zarf-package-<name>-<arch>-<version>.tar.zst
+```
+
+**Render Manifests for One Component With Values**
+
+```console
+$ zarf package inspect manifests <package.tar.zst> --components core --values site-values.yaml
+```
+
+**Extract a Package's SBOMs**
+
+```console
+$ zarf package inspect sbom zarf-package-<name>-<arch>-<version>.tar.zst --output ./sbom
+```
+
+**Extract One Component's SBOMs**
+
+```console
+$ zarf package inspect sbom <package.tar.zst> --keys core --output ./sbom
+```
+
+**Print a Package Digest**
+
+```console
+$ zarf package inspect digest <package.tar.zst>
+```
+
+**Show a Package's Values Files**
+
+```console
+$ zarf package inspect values-files <package.tar.zst>
+```
+
+**Extract a Package's Documentation**
+
+```console
+$ zarf package inspect documentation <package.tar.zst> --output ./docs
+```
+
+**Read the Init Package Migration Guide**
+
+```console
+$ zarf package inspect documentation zarf-init-<arch>-v<new-version>.tar.zst --keys=migration
+```
+
+**List Images of a Deployed Package**
+
+```console
+$ zarf package inspect images <name>
+```
+
+**Show a Deployed Package's Definition**
+
+```console
+$ zarf package inspect definition <name>
+```
+
+**Unpack a Package Tarball**
+
+```console
+$ zarf tools archiver decompress <package.tar.zst> ./unpacked --unarchive-all
+```
+
 #### Deploy and Manage
 
 **Deploy a Package**
@@ -4276,6 +8668,18 @@ $ zarf package deploy zarf-package-<name>-<arch>-<version>.tar.zst --confirm
 
 ```console
 $ zarf package list
+```
+
+**Show One Deployed Package**
+
+```console
+$ zarf package list <name>
+```
+
+**List Deployed Packages as JSON**
+
+```console
+$ zarf package list -o json
 ```
 
 **List Connect Shortcuts**
@@ -4304,12 +8708,730 @@ Warning: Uninstalls the package's deployed components and deletes their workload
 $ zarf package remove <name> --confirm
 ```
 
+**Remove Selected Components**
+
+Warning: Uninstalls the named components and deletes their workloads.
+
+```console
+$ zarf package remove <name> --components <component> --confirm
+```
+
+**Remove a Package by Its Tarball**
+
+Warning: Uninstalls the package's deployed components and deletes their workloads.
+
+```console
+$ zarf package remove <package.tar.zst> --confirm
+```
+
 **Remove Zarf from the Cluster**
 
 Warning: Removes Zarf, its registry and its agent from the cluster.
 
 ```console
 $ zarf destroy --confirm
+```
+
+**Remove Zarf and Everything It Installed**
+
+Warning: Also uninstalls every chart Zarf deployed outside the zarf namespace, your applications included.
+
+```console
+$ zarf destroy --remove-components --confirm
+```
+
+#### Deploy Options
+
+**Deploy Chosen Optional Components**
+
+```console
+$ zarf package deploy <package.tar.zst> --components "debug-tools" --confirm
+```
+
+**Deploy With a Values File**
+
+```console
+$ zarf package deploy <package.tar.zst> --values site-values.yaml --confirm
+```
+
+**Set One Value at Deploy Time**
+
+```console
+$ zarf package deploy <package.tar.zst> --set-values site.message="Maintenance tonight" --confirm
+```
+
+**Deploy With More Time and Retries**
+
+```console
+$ zarf package deploy <package.tar.zst> --timeout 30m --retries 5 --confirm
+```
+
+**Adopt Existing Resources on Deploy**
+
+```console
+$ zarf package deploy <package.tar.zst> --take-ownership --confirm
+```
+
+**Take Back Conflicting Fields**
+
+```console
+$ zarf package deploy <package.tar.zst> --force-conflicts --confirm
+```
+
+**Deploy Into Another Namespace**
+
+```console
+$ zarf package deploy <package.tar.zst> --namespace <namespace> --confirm
+```
+
+**Deploy Without Pushing Images**
+
+```console
+$ zarf package deploy <package.tar.zst> --connected --confirm
+```
+
+**Deploy a Split Package**
+
+```console
+$ zarf package deploy zarf-package-<name>-<arch>-<version>.tar.zst.part000 --confirm
+```
+
+**Deploy From an HTTPS URL**
+
+```console
+$ zarf package deploy https://packages.example.test/<package.tar.zst> --shasum <sha256> --confirm
+```
+
+**Deploy From an OCI Registry**
+
+```console
+$ zarf package deploy oci://registry.example.test/<project>/<name>:<version> --confirm
+```
+
+**Deploy With Debug Logging**
+
+```console
+$ ZARF_LOG_LEVEL=debug zarf package deploy <package.tar.zst> --confirm
+```
+
+#### Publish and Pull
+
+**Publish a Package to a Registry**
+
+```console
+$ zarf package publish zarf-package-<name>-<arch>-<version>.tar.zst oci://registry.example.test/<project>
+```
+
+**Publish Under a Custom Tag**
+
+```console
+$ zarf package publish zarf-package-<name>-<arch>-<version>.tar.zst oci://registry.example.test/<project> --tag <tag>
+```
+
+**Copy a Package Between Registries**
+
+```console
+$ zarf package publish oci://registry.example.test/<project>/<name>:<version> oci://release.example.test/<project>
+```
+
+**Pull a Package From a Registry**
+
+```console
+$ zarf package pull oci://registry.example.test/<project>/<name>:<version>
+```
+
+**Pull a Package for arm64**
+
+```console
+$ zarf package pull oci://registry.example.test/<project>/<name>:<version> -a arm64
+```
+
+**Pull a Package Into a Directory**
+
+```console
+$ zarf package pull oci://registry.example.test/<project>/<name>:<version> -o /mnt/<transfer-media>
+```
+
+**Compute a Remote Package Checksum**
+
+```console
+$ zarf dev sha256sum https://packages.example.test/<package.tar.zst>
+```
+
+**Pull a Package From an HTTPS URL**
+
+```console
+$ zarf package pull https://packages.example.test/<package.tar.zst> --shasum <sha256>
+```
+
+**Initialize From the Published Init Package**
+
+```console
+$ zarf init oci://ghcr.io/zarf-dev/packages/v1beta1/init:v1.1.0 --confirm
+```
+
+#### Sign and Verify
+
+**Generate a Signing Key Pair**
+
+```console
+$ zarf tools gen-key
+```
+
+**Sign at Build Time**
+
+```console
+$ zarf package create . --signing-key ./cosign.key --signing-key-pass <password> --confirm
+```
+
+**Sign a Built Package**
+
+```console
+$ zarf package sign zarf-package-<name>-<arch>-<version>.tar.zst --signing-key ./cosign.key
+```
+
+**Sign With an AWS KMS Key**
+
+```console
+$ zarf package sign zarf-package-<name>-<arch>-<version>.tar.zst --signing-key awskms://alias/<key-alias>
+```
+
+**Sign a Package in a Registry**
+
+```console
+$ zarf package sign oci://registry.example.test/<project>/<name>:<version> --signing-key ./cosign.key --output ./signed
+```
+
+**Re-Sign After a Key Rotation**
+
+Warning: Replaces the package's existing signature.
+
+```console
+$ zarf package sign <package.tar.zst> --signing-key ./new-cosign.key --overwrite
+```
+
+**Verify a Package in a Registry**
+
+```console
+$ zarf package verify oci://registry.example.test/<project>/<name>:<version> --key ./cosign.pub
+```
+
+**Check an Unsigned Package's Checksums**
+
+```console
+$ zarf package verify <package.tar.zst>
+```
+
+**Deploy Only if the Signature Is Valid**
+
+```console
+$ zarf package deploy <package.tar.zst> --key ./cosign.pub --verify=always --confirm
+```
+
+**Sign Keylessly at Build Time**
+
+```console
+$ zarf package create . --keyless --confirm
+```
+
+**Verify a Keyless Signature**
+
+```console
+$ zarf package verify <package.tar.zst> --certificate-identity <identity> --certificate-oidc-issuer <issuer>
+```
+
+**Write a Sigstore Trust Root File**
+
+```console
+$ zarf tools trusted-root create --with-default-services --out trusted_root.json
+```
+
+**Verify Against a Trust Root File**
+
+```console
+$ zarf package verify <package.tar.zst> --certificate-identity <identity> --certificate-oidc-issuer <issuer> --trusted-root trusted_root.json
+```
+
+**Deploy Without Signature Checks**
+
+Warning: Turns off signature verification; use only on a test cluster.
+
+```console
+$ zarf package deploy <package.tar.zst> --verify=never --confirm
+```
+
+#### Registry and Images
+
+**List Repositories in the Zarf Registry**
+
+```console
+$ zarf tools registry catalog
+```
+
+**List Tags in the Zarf Registry**
+
+```console
+$ zarf tools registry ls 127.0.0.1:31999/stefanprodan/podinfo
+```
+
+**Print an Image Digest**
+
+```console
+$ zarf tools registry digest 127.0.0.1:31999/stefanprodan/podinfo:<tag>
+```
+
+**Print an Image Manifest**
+
+```console
+$ zarf tools registry manifest 127.0.0.1:31999/stefanprodan/podinfo:<tag>
+```
+
+**Save an Image to a Tarball**
+
+```console
+$ zarf tools registry pull 127.0.0.1:31999/stefanprodan/podinfo:<tag> podinfo.tar
+```
+
+**Push an Image Tarball**
+
+```console
+$ zarf tools registry push podinfo.tar registry.example.test/stefanprodan/podinfo:6.4.0
+```
+
+**Copy an Image Between Registries**
+
+```console
+$ zarf tools registry copy ghcr.io/stefanprodan/podinfo:6.4.0 registry.example.test/stefanprodan/podinfo:6.4.0
+```
+
+**Copy Every Tag of a Repository**
+
+```console
+$ zarf tools registry copy --all-tags ghcr.io/stefanprodan/podinfo registry.example.test/stefanprodan/podinfo
+```
+
+**List Repositories in Another Registry**
+
+```console
+$ zarf tools registry catalog registry.example.test
+```
+
+**Log In to a Registry From Standard Input**
+
+```console
+$ cat <password-file> | zarf tools registry login registry.example.test --username <user> --password-stdin
+```
+
+**Log Out of a Registry**
+
+```console
+$ zarf tools registry logout registry.example.test
+```
+
+**Delete an Image by Digest**
+
+Warning: Removes the image; pods that need it fail to pull until you redeploy.
+
+```console
+$ zarf tools registry delete 127.0.0.1:31999/stefanprodan/podinfo@sha256:<digest>
+```
+
+**Prune Unreferenced Images**
+
+Warning: Deletes every image no deployed package references.
+
+```console
+$ zarf tools registry prune --confirm
+```
+
+**Mirror a Package Into Your Registry**
+
+```console
+$ zarf package mirror-resources <package.tar.zst> --registry-url registry.example.test --registry-push-username <user> --registry-push-password <password> --confirm
+```
+
+**Mirror Only Images**
+
+```console
+$ zarf package mirror-resources <package.tar.zst> --images --registry-url registry.example.test --registry-push-username <user> --registry-push-password <password> --confirm
+```
+
+**Mirror Only Git Repositories**
+
+```console
+$ zarf package mirror-resources <package.tar.zst> --repos --git-url https://git.example.test --git-push-username <user> --git-push-password <password> --confirm
+```
+
+**Mirror One Component**
+
+```console
+$ zarf package mirror-resources <package.tar.zst> --components core --registry-url registry.example.test --registry-push-username <user> --registry-push-password <password> --confirm
+```
+
+**Mirror Images Without Tag Checksums**
+
+```console
+$ zarf package mirror-resources <package.tar.zst> --images --no-img-checksum --registry-url registry.example.test --registry-push-username <user> --registry-push-password <password> --confirm
+```
+
+#### Credentials and Certificates
+
+**Print the Registry Push Credential**
+
+```console
+$ zarf tools get-creds registry
+```
+
+**Print the Read-Only Registry Credential**
+
+```console
+$ zarf tools get-creds registry-readonly
+```
+
+**Print the Git Server Credential**
+
+```console
+$ zarf tools get-creds git
+```
+
+**Print All Credentials as JSON**
+
+```console
+$ zarf tools get-creds -o json
+```
+
+**Rotate Registry Credentials**
+
+Warning: Invalidates the old registry password for every client outside Zarf.
+
+```console
+$ zarf tools update-creds registry --confirm
+```
+
+**Rotate Git Server Credentials**
+
+Warning: Invalidates the old Git password for every client outside Zarf.
+
+```console
+$ zarf tools update-creds git --confirm
+```
+
+**Rotate the Agent Certificate**
+
+```console
+$ zarf tools update-creds agent --confirm
+```
+
+**Record New External Registry Credentials**
+
+```console
+$ zarf tools update-creds registry --registry-push-username <user> --registry-push-password <password> --confirm
+```
+
+#### Connect and Wait
+
+**Tunnel to the Git Server**
+
+```console
+$ zarf connect git
+```
+
+**Tunnel to a Package Shortcut**
+
+```console
+$ zarf connect <connect-name>
+```
+
+**Tunnel on a Fixed Local Port**
+
+```console
+$ zarf connect <connect-name> --local-port 8080
+```
+
+**Open a Shortcut in the Browser**
+
+```console
+$ zarf connect <connect-name> --open
+```
+
+**Find Connect Shortcut Labels**
+
+```console
+$ zarf tools kubectl get services -A -l zarf.dev/connect-name
+```
+
+**Tunnel to Any Service**
+
+```console
+$ zarf connect resource --name <service> --namespace <namespace> --remote-port 8080
+```
+
+**Tunnel to One Pod**
+
+```console
+$ zarf connect resource --name <pod> --type=pod --namespace <namespace> --remote-port 8080 --local-port 9090
+```
+
+**Wait for a Deployment**
+
+```console
+$ zarf tools wait-for resource deployment <name> -n <namespace>
+```
+
+**Wait for Pods by Label**
+
+```console
+$ zarf tools wait-for resource pod app=podinfo -n <namespace>
+```
+
+**Wait for a Pod to Be Ready**
+
+```console
+$ zarf tools wait-for resource pod <pod> ready -n <namespace>
+```
+
+**Wait for a CRD to Exist**
+
+```console
+$ zarf tools wait-for resource crd <crd-name>
+```
+
+**Wait for a Service to Be Deleted**
+
+```console
+$ zarf tools wait-for resource svc <service> delete -n <namespace>
+```
+
+**Wait With a Longer Timeout**
+
+```console
+$ zarf tools wait-for resource deployment <name> -n <namespace> --timeout 10m
+```
+
+**Wait for an HTTP 200**
+
+```console
+$ zarf tools wait-for network http localhost:8080 200
+```
+
+**Wait for a TCP Port**
+
+```console
+$ zarf tools wait-for network tcp localhost:8080
+```
+
+#### Troubleshoot the Agent and Registry
+
+**List Pods in the Zarf Namespace**
+
+```console
+$ zarf tools kubectl get pods -n zarf
+```
+
+**Find the Injector Pod**
+
+```console
+$ zarf tools kubectl get pods -n zarf -l app=zarf-injector
+```
+
+**List the Injector Payload ConfigMaps**
+
+```console
+$ zarf tools kubectl get configmaps -n zarf -l zarf-injector=payload
+```
+
+**Show the Registry Service and NodePort**
+
+```console
+$ zarf tools kubectl get services -n zarf
+```
+
+**Check the Registry Volume**
+
+```console
+$ zarf tools kubectl get pvc -n zarf
+```
+
+**List All Admission Webhooks**
+
+```console
+$ zarf tools kubectl get mutatingwebhookconfigurations,validatingwebhookconfigurations
+```
+
+**Read the Agent Webhook Registration**
+
+```console
+$ zarf tools kubectl get mutatingwebhookconfiguration zarf -o yaml
+```
+
+**Read the Agent Log**
+
+```console
+$ zarf tools kubectl logs -n zarf deployment/agent-hook --tail=50
+```
+
+**Show Agent Labels on Every Namespace**
+
+```console
+$ zarf tools kubectl get namespaces -L zarf.dev/agent
+```
+
+**Show One Namespace's Labels**
+
+```console
+$ zarf tools kubectl get namespace <namespace> --show-labels
+```
+
+**Print Pod Images in a Namespace**
+
+```console
+$ zarf tools kubectl get pods -n <namespace> -o jsonpath='{.items[*].spec.containers[*].image}'
+```
+
+**Print a Pod's Annotations**
+
+```console
+$ zarf tools kubectl get pod <pod> -n <namespace> -o jsonpath='{.metadata.annotations}'
+```
+
+**Find Pods That Cannot Pull**
+
+```console
+$ zarf tools kubectl get pods -A | grep -E 'ImagePullBackOff|ErrImagePull'
+```
+
+**Let the Agent Rewrite a Namespace**
+
+```console
+$ zarf tools kubectl label namespace <namespace> zarf.dev/agent=mutate --overwrite
+```
+
+**Exclude a Namespace From the Agent**
+
+```console
+$ zarf tools kubectl label namespace <namespace> zarf.dev/agent=ignore --overwrite
+```
+
+**Recreate Pods After a Label Change**
+
+```console
+$ zarf tools kubectl rollout restart deployment/<name> -n <namespace>
+```
+
+**List Deployed Package Records**
+
+```console
+$ zarf tools kubectl get secrets -n zarf -l package-deploy-info
+```
+
+**Read Recent Events in a Namespace**
+
+```console
+$ zarf tools kubectl get events -n <namespace> --sort-by=.lastTimestamp
+```
+
+**Print Node Architectures**
+
+```console
+$ zarf tools kubectl get nodes -o jsonpath='{.items[*].status.nodeInfo.architecture}'
+```
+
+**Watch the Zarf Namespace in K9s**
+
+```console
+$ zarf tools monitor -n zarf
+```
+
+**Rewrite Git URLs in a File**
+
+Warning: Overwrites the file after you confirm the diff.
+
+```console
+$ zarf dev patch-git https://git.example.test <file>
+```
+
+#### Bundled Tools
+
+**Run kubectl Through Zarf**
+
+```console
+$ zarf tools kubectl get pods -A
+```
+
+**List Helm Releases**
+
+```console
+$ zarf tools helm list -A
+```
+
+**Show a Release's History**
+
+```console
+$ zarf tools helm history <release> -n <namespace>
+```
+
+**List Component Names With yq**
+
+```console
+$ zarf tools yq '.components[].name' zarf.yaml
+```
+
+**Pretty-Print a Pod's Containers**
+
+```console
+$ zarf tools kubectl get pod <pod> -n <namespace> -o json | zarf tools yq -P '.spec.containers'
+```
+
+**Convert JSON to YAML**
+
+```console
+$ zarf tools yq -oy '.' <file>.json
+```
+
+**Set a Field in Place With yq**
+
+Warning: Edits the file in place with no backup.
+
+```console
+$ zarf tools yq -i '.metadata.version = "1.0.1"' zarf.yaml
+```
+
+**Generate an SBOM for an Image**
+
+```console
+$ zarf tools sbom scan registry:ghcr.io/stefanprodan/podinfo:6.4.0 -o spdx-json=podinfo.spdx.json
+```
+
+**Compress a Directory**
+
+```console
+$ zarf tools archiver compress ./site-docs site-docs.tar.zst
+```
+
+#### Configuration
+
+**Write a Blank Config File**
+
+```console
+$ zarf dev generate-config
+```
+
+**Write a YAML Config File**
+
+```console
+$ zarf dev generate-config zarf-config.yaml
+```
+
+**Point Zarf at a Config File**
+
+```console
+$ export ZARF_CONFIG=./site-config.yaml
+```
+
+**Build for arm64 Through the Environment**
+
+```console
+$ ZARF_ARCHITECTURE=arm64 zarf package create . --confirm
 ```
 
 ### Pulumi
@@ -4586,6 +9708,32 @@ $ kubectl logs -n capi-system deployment/capi-controller-manager --kubeconfig ./
 
 The full [UDS manual](/docs/uds/) explains each of these.
 
+#### Install and Set Up the Shell
+
+**Load Zsh Completion for This Session**
+
+```console
+$ source <(uds completion zsh)
+```
+
+**Install Zsh Completion for New Shells**
+
+```console
+$ uds completion zsh > "${fpath[1]}/_uds"
+```
+
+**Alias the Embedded kubectl**
+
+```console
+$ alias k='uds zarf tools kubectl'
+```
+
+**Show the Deploy Flags**
+
+```console
+$ uds deploy --help
+```
+
 #### Build and Inspect Bundles
 
 **Check the CLI Version**
@@ -4604,6 +9752,36 @@ $ uds create . --confirm
 
 ```console
 $ uds inspect uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --list-variables
+```
+
+**Print a Bundle With Pinned Digests**
+
+```console
+$ uds inspect uds-bundle-podinfo-app-amd64-0.1.0.tar.zst
+```
+
+**List Images From a Bundle Definition**
+
+```console
+$ uds inspect uds-bundle.yaml --list-images
+```
+
+**List Variables of a Published Bundle**
+
+```console
+$ uds inspect oci://registry.example.test/bundles/podinfo-app:0.1.0 --list-variables
+```
+
+**Write Bundle SBOMs to a Tarball**
+
+```console
+$ uds inspect uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --sbom
+```
+
+**Extract Bundle SBOMs to a Folder**
+
+```console
+$ uds inspect uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --sbom --extract
 ```
 
 #### Deploy and Distribute
@@ -4640,6 +9818,110 @@ $ uds publish uds-bundle-podinfo-app-amd64-0.1.0.tar.zst oci://registry.example.
 $ uds pull oci://registry.example.test/bundles/platform:0.2.0 -o ./transfer
 ```
 
+**Build and Publish in One Step**
+
+```console
+$ uds create . -o oci://registry.example.test/bundles --confirm
+```
+
+**Deploy a Published Bundle**
+
+```console
+$ uds deploy oci://registry.example.test/bundles/podinfo-app:0.1.0 --confirm
+```
+
+**Deploy Only Named Packages**
+
+```console
+$ uds deploy uds-bundle-platform-amd64-0.2.0.tar.zst --packages init,core --confirm
+```
+
+**Resume a Failed Deploy**
+
+```console
+$ uds deploy uds-bundle-platform-amd64-0.2.0.tar.zst --resume --confirm
+```
+
+**Raise the Deploy Retry Count**
+
+```console
+$ uds deploy uds-bundle-platform-amd64-0.2.0.tar.zst --retries 5 --confirm
+```
+
+**Take Back Fields Changed by Hand**
+
+Warning: Overwrites manual edits to the fields Helm takes ownership of.
+
+```console
+$ uds deploy uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --force-conflicts --confirm
+```
+
+**Deploy With One Site's Config**
+
+```console
+$ UDS_CONFIG=./site-a/uds-config.yaml uds deploy uds-bundle-platform-amd64-0.2.0.tar.zst --confirm
+```
+
+**Remove One Package From a Bundle**
+
+Warning: Uninstalls the named package and deletes its workloads.
+
+```console
+$ uds remove uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --packages podinfo --confirm
+```
+
+#### CLI Options and Logging
+
+**Deploy With Debug Logging**
+
+```console
+$ uds deploy uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --confirm --log-level debug
+```
+
+**Deploy Without Spinners or Color**
+
+```console
+$ uds deploy uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --confirm --no-progress --no-color
+```
+
+**Build With a Workspace Cache and Temp Dir**
+
+```console
+$ uds create . --confirm --output ./build --uds-cache ./cache --tmpdir ./tmp --no-log-file
+```
+
+**Pull With More Parallel Layers**
+
+```console
+$ uds pull oci://registry.example.test/bundles/platform:0.2.0 -o ./transfer --oci-concurrency 6
+```
+
+#### Dev Deploy
+
+**Build and Deploy a Bundle Directory**
+
+```console
+$ uds dev deploy .
+```
+
+**Rebuild Local Packages and Deploy**
+
+```console
+$ uds dev deploy . --force-create
+```
+
+**Dev Deploy Another Package Version**
+
+```console
+$ uds dev deploy . --ref podinfo=<tag>
+```
+
+**Dev Deploy a Package Flavor**
+
+```console
+$ uds dev deploy . --flavor upstream
+```
+
 #### Tasks and Policy Monitoring
 
 **List Available Tasks**
@@ -4670,6 +9952,656 @@ $ uds monitor pepr
 
 ```console
 $ uds monitor pepr denied
+```
+
+**List Tasks Including Included Files**
+
+```console
+$ uds run --list-all
+```
+
+**List Tasks as a Markdown Table**
+
+```console
+$ uds run --list=md
+```
+
+**Run an Included Task**
+
+```console
+$ uds run <include>:<task>
+```
+
+**Run a Task From Another File**
+
+```console
+$ uds run --file tasks/release.yaml publish
+```
+
+**Set a Task Variable**
+
+```console
+$ uds run build --set PACKAGE_VERSION=0.2.0
+```
+
+**Dry Run a Task**
+
+```console
+$ uds run deploy --dry-run
+```
+
+**Pass an Input to a Task**
+
+```console
+$ uds run <task> --with <input>=<value>
+```
+
+#### Operator and Policy Streams
+
+**List the Pepr Controller Pods**
+
+```console
+$ uds zarf tools kubectl get pods -n pepr-system
+```
+
+**Stream All Admission Decisions**
+
+```console
+$ uds monitor pepr policies
+```
+
+**Stream Allowed Admissions**
+
+```console
+$ uds monitor pepr allowed
+```
+
+**Stream Denials and Operator Errors**
+
+```console
+$ uds monitor pepr failed
+```
+
+**Follow Operator Reconciles**
+
+```console
+$ uds monitor pepr operator --follow
+```
+
+**Follow Every Event With Timestamps**
+
+```console
+$ uds monitor pepr --follow --timestamps
+```
+
+**Print Raw JSON Events**
+
+```console
+$ uds monitor pepr --json
+```
+
+**Show Recent Denials in One Namespace**
+
+```console
+$ uds monitor pepr denied -n podinfo --since 1h
+```
+
+**Show Recent Mutations**
+
+```console
+$ uds monitor pepr mutated --since 15m
+```
+
+**Read the Operator Controller Log**
+
+```console
+$ uds zarf tools kubectl logs -n pepr-system -l app=pepr-uds-core-watcher --tail=50
+```
+
+**List Admission Webhooks**
+
+```console
+$ uds zarf tools kubectl get mutatingwebhookconfigurations,validatingwebhookconfigurations
+```
+
+**Show Webhook Failure Policies**
+
+```console
+$ uds zarf tools kubectl get validatingwebhookconfigurations -o custom-columns=NAME:.metadata.name,POLICY:.webhooks[*].failurePolicy
+```
+
+#### Zarf Packages and Registry
+
+**Show the Embedded Zarf Version**
+
+```console
+$ uds zarf version
+```
+
+**List Deployed Zarf Packages**
+
+```console
+$ uds zarf package list
+```
+
+**List Images in a Zarf Package**
+
+```console
+$ uds zarf package inspect images oci://ghcr.io/defenseunicorns/uds-cli/podinfo:0.0.2
+```
+
+**Write a Zarf Package SBOM**
+
+```console
+$ uds zarf package inspect sbom oci://ghcr.io/defenseunicorns/uds-cli/podinfo:0.0.2 --output ./sbom
+```
+
+**Render a Zarf Package's Manifests**
+
+```console
+$ uds zarf package inspect manifests oci://ghcr.io/defenseunicorns/uds-cli/podinfo:0.0.2
+```
+
+**Check a Zarf Package Schema**
+
+```console
+$ uds zarf package inspect definition oci://registry.example.test/apps/my-app:1.2.0
+```
+
+**Remove a Zarf Package**
+
+Warning: Uninstalls the package components and deletes their workloads.
+
+```console
+$ uds zarf package remove podinfo --confirm
+```
+
+**Check the In-Cluster Registry Pods**
+
+```console
+$ uds zarf tools kubectl get pods -n zarf
+```
+
+**Show a Pod's Real Images**
+
+```console
+$ uds zarf tools kubectl get pod <pod> -n <namespace> -o jsonpath='{.spec.containers[*].image}'
+```
+
+**Show Namespace Labels**
+
+```console
+$ uds zarf tools kubectl get namespace <namespace> --show-labels
+```
+
+**List In-Cluster Registry Repositories**
+
+```console
+$ uds zarf tools registry catalog
+```
+
+**Read an Image Digest in the Registry**
+
+```console
+$ uds zarf tools registry digest 127.0.0.1:31999/stefanprodan/podinfo:6.6.2
+```
+
+**List Tags of a Repository**
+
+```console
+$ uds zarf tools registry ls registry.example.test/stefanprodan/podinfo
+```
+
+**Show Zarf Registry Credentials**
+
+```console
+$ uds zarf tools get-creds registry
+```
+
+**Log In to a Registry**
+
+```console
+$ printf '%s' "$REGISTRY_TOKEN" | uds zarf tools registry login registry.example.test --username <username> --password-stdin
+```
+
+**Clear the Zarf Cache**
+
+Warning: Deletes the cached images and Git repositories; the next build downloads them again.
+
+```console
+$ uds zarf tools clear-cache
+```
+
+#### Helm, Waits and Dashboards
+
+**List Helm Releases**
+
+```console
+$ uds zarf tools helm list -A
+```
+
+**Show Release Values**
+
+```console
+$ uds zarf tools helm get values <release> -n <namespace>
+```
+
+**Show Release History**
+
+```console
+$ uds zarf tools helm history <release> -n <namespace>
+```
+
+**Wait for a Deployment**
+
+```console
+$ uds zarf tools wait-for resource deployment podinfo -n podinfo
+```
+
+**Wait for a Package to Be Ready**
+
+```console
+$ uds zarf tools wait-for resource package podinfo '{.status.phase}'=Ready -n podinfo --timeout 10m
+```
+
+**Open the k9s Dashboard**
+
+```console
+$ uds zarf tools monitor
+```
+
+**Open k9s Read Only in All Namespaces**
+
+```console
+$ uds zarf tools monitor -A --readonly
+```
+
+**List Package Names in a Bundle File**
+
+```console
+$ uds zarf tools yq '.packages[].name' uds-bundle.yaml
+```
+
+**Scan an Image for an SBOM**
+
+```console
+$ uds zarf tools sbom scan registry:ghcr.io/stefanprodan/podinfo:6.6.2
+```
+
+#### Packages and Generated Objects
+
+**List Packages by Short Name**
+
+```console
+$ uds zarf tools kubectl get pkg -A
+```
+
+**Wait for All Packages to Be Ready**
+
+```console
+$ uds zarf tools kubectl wait --for=jsonpath='{.status.phase}'=Ready packages --all -A --timeout=10m
+```
+
+**Show a Package Spec as YAML**
+
+```console
+$ uds zarf tools kubectl get package podinfo -n podinfo -o jsonpath='{.spec}' | uds zarf tools yq -P
+```
+
+**Show a Package's Traffic Rules**
+
+```console
+$ uds zarf tools kubectl get package podinfo -n podinfo -o jsonpath='{.spec.network.allow}' | uds zarf tools yq -P
+```
+
+**Show a Package's Status**
+
+```console
+$ uds zarf tools kubectl get package podinfo -n podinfo -o jsonpath='{.status}' | uds zarf tools yq -P
+```
+
+**Describe a Package**
+
+```console
+$ uds zarf tools kubectl describe package podinfo -n podinfo
+```
+
+**List Generated Routing and Policies**
+
+```console
+$ uds zarf tools kubectl get virtualservice,authorizationpolicy,networkpolicy -n podinfo
+```
+
+**Show Network Policy Owners**
+
+```console
+$ uds zarf tools kubectl get networkpolicy -n podinfo -o custom-columns=POLICY:.metadata.name,OWNER_KIND:.metadata.ownerReferences[*].kind,OWNER:.metadata.ownerReferences[*].name
+```
+
+**Select a Package's Network Policies**
+
+```console
+$ uds zarf tools kubectl get networkpolicy -n podinfo -l uds/package=podinfo
+```
+
+**List mTLS Policies**
+
+```console
+$ uds zarf tools kubectl get peerauthentication -A
+```
+
+**List Generated Monitors**
+
+```console
+$ uds zarf tools kubectl get podmonitor,servicemonitor -n podinfo
+```
+
+**Read an SSO Client ID Safely**
+
+```console
+$ uds zarf tools kubectl get secret sso-client-uds-core-podinfo -n podinfo -o go-template='{{index .data "clientId" | base64decode}} {{index .data "redirectUris" | base64decode}}{{"\n"}}'
+```
+
+**List SSO Secret Keys Without Values**
+
+```console
+$ uds zarf tools kubectl get secret sso-client-uds-core-podinfo -n podinfo -o go-template='{{range $k, $v := .data}}{{$k}}{{"\n"}}{{end}}'
+```
+
+#### Connections, Gateways and Platform Logs
+
+**Test a Connection From a Pod**
+
+```console
+$ uds zarf tools kubectl exec -n podinfo deploy/podinfo -- wget -T 3 -qO- http://backend.backend.svc.cluster.local:8080
+```
+
+**Show Pod and Service Labels**
+
+```console
+$ uds zarf tools kubectl get pods,svc -n podinfo --show-labels
+```
+
+**Read the Tenant Gateway Address**
+
+```console
+$ gateway_ip=$(uds zarf tools kubectl get service tenant-ingressgateway -n istio-tenant-gateway -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+```
+
+**Request an App Through the Gateway**
+
+```console
+$ curl --fail --silent --show-error --max-time 15 --resolve "podinfo.example.com:443:$gateway_ip" --cacert root.pem https://podinfo.example.com/
+```
+
+**List Tenant Gateway Pods**
+
+```console
+$ uds zarf tools kubectl get pods -n istio-tenant-gateway
+```
+
+**Read the Tenant Gateway Log**
+
+```console
+$ uds zarf tools kubectl logs -n istio-tenant-gateway -l app=tenant-ingressgateway --tail=50
+```
+
+**List Keycloak Pods**
+
+```console
+$ uds zarf tools kubectl get pods -n keycloak
+```
+
+**Read the Keycloak Log**
+
+```console
+$ uds zarf tools kubectl logs -n keycloak -l app.kubernetes.io/name=keycloak --tail=50
+```
+
+**Read the Authservice Log**
+
+```console
+$ uds zarf tools kubectl logs -n authservice -l app.kubernetes.io/name=authservice --tail=50
+```
+
+**List Pods Oldest First**
+
+```console
+$ uds zarf tools kubectl get pods -A --sort-by=.metadata.creationTimestamp
+```
+
+**Restart a Deployment**
+
+Warning: Replaces the pods and interrupts sessions they hold.
+
+```console
+$ uds zarf tools kubectl rollout restart deployment/podinfo -n podinfo
+```
+
+**Wait for a Rollout**
+
+```console
+$ uds zarf tools kubectl rollout status deployment/podinfo -n podinfo --timeout=120s
+```
+
+#### Exemptions and Cluster Config
+
+**List Exemptions in Every Namespace**
+
+```console
+$ uds zarf tools kubectl get exemptions -A
+```
+
+**Read One Exemption**
+
+```console
+$ uds zarf tools kubectl get exemption node-agent -n uds-policy-exemptions -o yaml
+```
+
+**Show the Cluster Domains**
+
+```console
+$ uds zarf tools kubectl get clusterconfig uds-cluster-config -o jsonpath='{.spec.expose}{"\n"}'
+```
+
+**Show the Cluster Name and Tags**
+
+```console
+$ uds zarf tools kubectl get clusterconfig uds-cluster-config -o jsonpath='{.spec.attributes}{"\n"}'
+```
+
+**Show the CA Bundle Settings**
+
+```console
+$ uds zarf tools kubectl get clusterconfig uds-cluster-config -o jsonpath='{.spec.caBundle}{"\n"}'
+```
+
+**Patch the Cluster Name and Tags**
+
+Warning: Changes the live cluster settings until the next Core deploy overwrites them.
+
+```console
+$ uds zarf tools kubectl patch clusterconfig uds-cluster-config --type=merge -p '{"spec":{"attributes":{"clusterName":"edge-01","tags":["edge","staging"]}}}'
+```
+
+#### Cluster Capacity, Network and DNS Checks
+
+**List Storage Classes**
+
+```console
+$ uds zarf tools kubectl get storageclass
+```
+
+**Show Node CPU and Memory**
+
+```console
+$ uds zarf tools kubectl get nodes -o custom-columns=NAME:.metadata.name,CPU:.status.capacity.cpu,MEMORY:.status.capacity.memory
+```
+
+**List LoadBalancer Services**
+
+```console
+$ uds zarf tools kubectl get svc -A --field-selector spec.type=LoadBalancer
+```
+
+**List Ingress Classes**
+
+```console
+$ uds zarf tools kubectl get ingressclass
+```
+
+**Resolve the Tenant Wildcard**
+
+```console
+$ dig +short test.example.com
+```
+
+**Resolve the Admin Wildcard**
+
+```console
+$ dig +short test.admin.example.com
+```
+
+**Show the Tenant Gateway Service**
+
+```console
+$ uds zarf tools kubectl get svc -n istio-tenant-gateway tenant-ingressgateway
+```
+
+#### Gateway Certificate Checks
+
+**Build a Full Certificate Chain**
+
+Warning: Overwrites tenant-fullchain.pem if it exists.
+
+```console
+$ cat tenant.pem intermediate.pem root.pem > tenant-fullchain.pem
+```
+
+**Count Certificates in a Chain**
+
+```console
+$ grep -c 'BEGIN CERTIFICATE' tenant-fullchain.pem
+```
+
+**Verify a Chain and Host Name**
+
+```console
+$ openssl verify -CAfile root.pem -untrusted tenant-fullchain.pem -verify_hostname podinfo.example.com <(openssl x509 -in tenant-fullchain.pem)
+```
+
+**Check a Key Matches Its Certificate**
+
+```console
+$ diff <(openssl x509 -in tenant.pem -pubkey -noout) <(openssl pkey -in tenant.key -pubout) && echo "tenant key matches"
+```
+
+**Show Certificate Names and Expiry**
+
+```console
+$ openssl x509 -in tenant.pem -noout -subject -issuer -ext subjectAltName -enddate
+```
+
+**Base64 Encode a Chain on One Line**
+
+Warning: Overwrites tenant-fullchain.b64 if it exists.
+
+```console
+$ base64 < tenant-fullchain.pem | tr -d '\n' > tenant-fullchain.b64
+```
+
+#### Node Kernel and Time Checks
+
+**Print the Kernel Version**
+
+```console
+$ uname -r
+```
+
+**Check br_netfilter Is Loaded**
+
+```console
+$ awk '$1 == "br_netfilter" {print $1}' /proc/modules
+```
+
+**Check br_netfilter Is Built In**
+
+```console
+$ grep -E '/br_netfilter\.ko(\.(xz|zst|gz))?$' /lib/modules/"$(uname -r)"/modules.builtin
+```
+
+**Check BTF Is Exposed**
+
+```console
+$ ls -l /sys/kernel/btf/vmlinux
+```
+
+**Check BPF Ring Buffer Support**
+
+```console
+$ sudo bpftool feature probe | grep -i ringbuf
+```
+
+**Read File and inotify Limits**
+
+```console
+$ sysctl fs.inotify.max_user_watches fs.inotify.max_user_instances fs.nr_open fs.file-max
+```
+
+**Check the Clock Is Synchronized**
+
+```console
+$ timedatectl show --property=NTPSynchronized --value
+```
+
+**Find the Running Time Service**
+
+```console
+$ systemctl is-active chronyd chrony systemd-timesyncd
+```
+
+**List chrony Time Sources**
+
+```console
+$ chronyc -n sources -v
+```
+
+**Show chrony Offset**
+
+```console
+$ chronyc tracking
+```
+
+**Show the timesyncd Server**
+
+```console
+$ timedatectl show-timesync --property=ServerName --property=ServerAddress
+```
+
+#### Metrics, Database and Cluster Identity
+
+**Check a Service Account Can Read Metrics**
+
+```console
+$ uds zarf tools kubectl auth can-i get /metrics --as=system:serviceaccount:<namespace>:<serviceaccount>
+```
+
+**Read Metrics as a Service Account**
+
+```console
+$ uds zarf tools kubectl get --raw=/metrics --as=system:serviceaccount:<namespace>:<serviceaccount> | grep -m 1 '^apiserver_request_total'
+```
+
+**Test a PostgreSQL Login Over Verified TLS**
+
+```console
+$ PGPASSFILE=./keycloak.pgpass PGSSLMODE=verify-full PGSSLROOTCERT=./db-ca.pem psql -X -w -h db.example.test -U keycloak -d keycloak -c 'SELECT current_user;'
+```
+
+**Print the Cluster UID**
+
+```console
+$ uds zarf tools kubectl get namespace kube-system -o jsonpath='{.metadata.uid}{"\n"}'
 ```
 
 ## Identity and Access
@@ -5372,6 +11304,122 @@ $ sops decrypt --extract '["stringData"]["password"]' <file>
 $ bao kv get -mount=secret <path>
 ```
 
+#### SOPS and age Files
+
+**Create an age Identity**
+
+```console
+$ age-keygen -o keys.txt
+```
+
+**Print an Identity's Recipient**
+
+```console
+$ age-keygen -y keys.txt
+```
+
+**Encrypt a File in Place With SOPS**
+
+```console
+$ sops encrypt -i clusters/prod/db-credentials.yaml
+```
+
+**Edit an Encrypted File**
+
+```console
+$ sops edit clusters/prod/db-credentials.yaml
+```
+
+**Encrypt a Dotenv File to a Recipient**
+
+```console
+$ sops encrypt --age <recipient> app.env > app.enc.env
+```
+
+**Run a Script With Decrypted Variables**
+
+```console
+$ sops exec-env app.enc.env './deploy.sh'
+```
+
+**Hand a Program the Decrypted File**
+
+```console
+$ sops exec-file app.enc.env '<command> {}'
+```
+
+**Check Whether a File Is Encrypted**
+
+```console
+$ sops filestatus app.enc.env
+```
+
+**Update a File's Recipients**
+
+```console
+$ sops updatekeys clusters/prod/db-credentials.yaml
+```
+
+**Rotate a File's Data Key**
+
+```console
+$ sops rotate -i clusters/prod/db-credentials.yaml
+```
+
+**Encrypt a File With age**
+
+Warning: Overwrites the output file if it exists.
+
+```console
+$ age -r <recipient> -o backup.tar.gz.age backup.tar.gz
+```
+
+**Encrypt to Several Recipients**
+
+Warning: Overwrites the output file if it exists.
+
+```console
+$ age -R recipients.txt -o backup.tar.gz.age backup.tar.gz
+```
+
+**Archive and Encrypt a Directory**
+
+```console
+$ tar czf - <directory> | age -r <recipient> > <directory>.tar.gz.age
+```
+
+**Decrypt a File With age**
+
+Warning: Overwrites the output file if it exists.
+
+```console
+$ age -d -i keys.txt -o backup.tar.gz backup.tar.gz.age
+```
+
+**Decrypt and Unpack an Archive**
+
+```console
+$ age -d -i keys.txt <directory>.tar.gz.age | tar xzf -
+```
+
+**Encrypt With a Passphrase**
+
+```console
+$ age -p -o notes.txt.age notes.txt
+```
+
+**Encrypt to an SSH Public Key**
+
+```console
+$ age -R ~/.ssh/id_ed25519.pub -o notes.txt.age notes.txt
+```
+
+**Decrypt With an SSH Private Key**
+
+```console
+$ age -d -i ~/.ssh/id_ed25519 notes.txt.age
+```
+
 #### OpenBao Operations
 
 **Check OpenBao's Seal Status**
@@ -5390,6 +11438,182 @@ $ bao operator raft snapshot save bao-$(date +%F).snap
 
 ```console
 $ kubectl rollout restart deployment/<name> -n <namespace>
+```
+
+#### 1Password CLI
+
+**Check the 1Password CLI Version**
+
+```console
+$ op --version
+```
+
+**Sign In to 1Password**
+
+```console
+$ op signin
+```
+
+**List Configured Accounts**
+
+```console
+$ op account list
+```
+
+**Check the Signed-In Account**
+
+```console
+$ op whoami
+```
+
+**List Your Vaults**
+
+```console
+$ op vault list
+```
+
+**List the Items in a Vault**
+
+```console
+$ op item list --vault <vault>
+```
+
+**List Item Titles by Tag**
+
+```console
+$ op item list --vault <vault> --tags <tag> --format json | jq -r '.[].title'
+```
+
+**List an Item's Field Names Only**
+
+```console
+$ op item get <item> --vault <vault> --format json | jq -r '.fields[].label'
+```
+
+**Read One Secret**
+
+```console
+$ op read 'op://<vault>/<item>/<field>'
+```
+
+**Log In to a Registry From the Vault**
+
+```console
+$ op read 'op://<vault>/<item>/<field>' | docker login registry.example.test -u <user> --password-stdin
+```
+
+**Fingerprint a Secret Without Printing It**
+
+```console
+$ op read -n 'op://<vault>/<item>/<field>' | shasum -a 256 | cut -c1-8
+```
+
+**Run a Command With References Resolved**
+
+```console
+$ op run --env-file=.env.refs -- ./deploy.sh
+```
+
+**Render a Config File From a Template**
+
+```console
+$ op inject -i config.yml.tpl -o config.yml
+```
+
+#### direnv
+
+**Hook direnv Into zsh**
+
+```console
+$ echo 'eval "$(direnv hook zsh)"' >> ~/.zshrc
+```
+
+**Approve a Project's .envrc**
+
+```console
+$ direnv allow
+```
+
+**Reload the Project Environment**
+
+```console
+$ direnv reload
+```
+
+**Show direnv Status**
+
+```console
+$ direnv status
+```
+
+**Withdraw Approval of an .envrc**
+
+```console
+$ direnv deny
+```
+
+**Run a Command With a Project's Environment**
+
+```console
+$ direnv exec . ./deploy.sh
+```
+
+**Run Terraform With Project Secrets Resolved**
+
+```console
+$ direnv exec . op run -- terraform plan
+```
+
+**Check a Variable Is Set Without Printing It**
+
+```console
+$ direnv exec . sh -c 'echo "${#API_TOKEN}"'
+```
+
+#### aws-vault
+
+**Store AWS Keys in the Keychain**
+
+```console
+$ aws-vault add <profile>
+```
+
+**List Profiles and Sessions**
+
+```console
+$ aws-vault list
+```
+
+**Prove Which AWS Identity a Profile Uses**
+
+```console
+$ aws-vault exec <profile> -- aws sts get-caller-identity
+```
+
+**Run Terraform With Temporary AWS Credentials**
+
+```console
+$ aws-vault exec <profile> -- terraform plan
+```
+
+**List the AWS Variables aws-vault Sets**
+
+```console
+$ aws-vault exec <profile> -- env | grep '^AWS_' | cut -d= -f1
+```
+
+**Run With the Stored Keys and No Session**
+
+Warning: Hands the command long-lived keys that do not expire; use only when session credentials fail.
+
+```console
+$ aws-vault exec <profile> --no-session -- <command>
+```
+
+**Open the AWS Console as a Profile**
+
+```console
+$ aws-vault login <profile>
 ```
 
 ### Cryptography
@@ -6126,6 +12350,62 @@ $ kubectl auth can-i delete networkpolicies --as system:serviceaccount:kubescape
 
 The full [Pepr manual](/docs/pepr/) explains each of these.
 
+#### Scaffold a Module
+
+**Check the Node.js Version**
+
+```console
+$ node --version
+```
+
+**Print the Pepr Version**
+
+```console
+$ npx pepr --version
+```
+
+**List the Pepr Commands**
+
+```console
+$ npx pepr --help
+```
+
+**Show One Command's Flags**
+
+```console
+$ npx pepr init --help
+```
+
+**Scaffold a Module Without Prompts**
+
+```console
+$ npx pepr@2.0.9 init --name owner-policy --description "Require owner labels" --uuid owner-policy --error-behavior reject --skip-post-init --yes
+```
+
+**Scaffold a Module Interactively**
+
+```console
+$ npx pepr@2.0.9 init
+```
+
+**Scaffold a Fail-Open Module With Post-Init Steps**
+
+```console
+$ npx pepr@2.0.9 init --name label-defaults --description "Add default labels" --uuid label-defaults --error-behavior audit --yes
+```
+
+**Install the Module Dependencies**
+
+```console
+$ npm install
+```
+
+**Lint the Module**
+
+```console
+$ npx eslint .
+```
+
 #### Build and Deploy
 
 **Build a Pepr Module**
@@ -6134,10 +12414,168 @@ The full [Pepr manual](/docs/pepr/) explains each of these.
 $ npx pepr build --rbac-mode scoped
 ```
 
+**Print the Generated Validating Webhook**
+
+```console
+$ sed -n '/kind: ValidatingWebhookConfiguration/,$p' dist/pepr-module-owner-policy.yaml
+```
+
+**Show Failure Policy and Timeout Lines**
+
+```console
+$ grep -nE 'failurePolicy|timeoutSeconds' dist/pepr-module-owner-policy.yaml
+```
+
+**Override the Webhook Timeout for One Build**
+
+```console
+$ npx pepr build --rbac-mode scoped --timeout 5
+```
+
+**Build Into Another Output Directory**
+
+```console
+$ npx pepr build --rbac-mode scoped --output build/owner-policy
+```
+
+**Make the Zarf Package Wrap the Helm Chart**
+
+```console
+$ npx pepr build --rbac-mode scoped --zarf chart
+```
+
+**Set the Zarf Component and Release Name**
+
+```console
+$ npx pepr build --rbac-mode scoped --zarf chart --custom-name owner-policy
+```
+
+**Build With a Mirrored Controller Image**
+
+```console
+$ npx pepr build --rbac-mode scoped --custom-image registry.example.test/pepr/controller:v2.0.9
+```
+
+**Build With the Iron Bank Controller Image**
+
+```console
+$ npx pepr build --rbac-mode scoped --registry "Iron Bank"
+```
+
+**Reference an Image Pull Secret**
+
+```console
+$ npx pepr build --rbac-mode scoped --custom-image registry.example.test/pepr/controller:v2.0.9 --with-pull-secret registry-credentials
+```
+
+**Build From Another Entry Point**
+
+```console
+$ npx pepr build --rbac-mode scoped --entry-point pepr-strict.ts
+```
+
+**Bake a Log Level Into the Build**
+
+```console
+$ LOG_LEVEL=debug npx pepr build --rbac-mode scoped
+```
+
+**Build Only the Bundled Code**
+
+```console
+$ npx pepr build --no-embed
+```
+
+**Build and Push a Custom Controller Image**
+
+```console
+$ npx pepr build --rbac-mode scoped --registry-info registry.example.test/platform
+```
+
+**Show the Current kubectl Context**
+
+```console
+$ kubectl config current-context
+```
+
+**Apply the Generated Manifest**
+
+```console
+$ kubectl apply -f dist/pepr-module-owner-policy.yaml
+```
+
+**Preview Changes Before Reapplying**
+
+```console
+$ kubectl diff -f dist/pepr-module-owner-policy.yaml
+```
+
+**Wait for the Admission Rollout**
+
+```console
+$ kubectl -n pepr-system rollout status deployment/pepr-owner-policy
+```
+
+**Wait for the Watcher Rollout**
+
+```console
+$ kubectl -n pepr-system rollout status deployment/pepr-owner-policy-watcher
+```
+
+**List One Module's Deployments**
+
+```console
+$ kubectl get deployments -n pepr-system -l pepr.dev/uuid=owner-policy
+```
+
 **Deploy a Module to a Lab Cluster**
 
 ```console
 $ npx pepr deploy --yes
+```
+
+**Deploy With a Custom Controller Image**
+
+```console
+$ npx pepr deploy --image registry.example.test/pepr/controller:v2.0.9 --yes
+```
+
+**Force Deploy Over Changed Fields**
+
+```console
+$ npx pepr deploy --force --yes
+```
+
+**Create an Image Pull Secret in pepr-system**
+
+```console
+$ npx pepr deploy --pull-secret registry-credentials --docker-server registry.example.test --docker-username <username> --docker-password "$REGISTRY_PASSWORD" --docker-email <email>
+```
+
+#### Deploy With Helm
+
+**Show the Chart's Values**
+
+```console
+$ helm show values ./dist/owner-policy-chart
+```
+
+**Render the Chart**
+
+```console
+$ helm template owner-policy ./dist/owner-policy-chart -f values.yaml
+```
+
+**Lint the Chart**
+
+```console
+$ helm lint ./dist/owner-policy-chart -f values.yaml
+```
+
+**Install the Module Chart**
+
+```console
+$ helm install owner-policy ./dist/owner-policy-chart -f values.yaml
 ```
 
 **Check a Helm Release Status**
@@ -6146,18 +12584,188 @@ $ npx pepr deploy --yes
 $ helm status owner-policy
 ```
 
+**Upgrade the Module Release**
+
+```console
+$ helm upgrade owner-policy ./dist/owner-policy-chart -f values.yaml
+```
+
+**Read the Release's Values**
+
+```console
+$ helm get values owner-policy
+```
+
+**List the Release's Revisions**
+
+```console
+$ helm history owner-policy
+```
+
+**Roll Back the Module Release**
+
+```console
+$ helm rollback owner-policy <revision>
+```
+
+#### Package With Zarf
+
+**Create the Module's Zarf Package**
+
+```console
+$ uds zarf package create dist --confirm
+```
+
+**Deploy the Module's Zarf Package**
+
+```console
+$ uds zarf package deploy zarf-package-pepr-owner-policy-amd64-0.0.1.tar.zst --confirm
+```
+
+**List Deployed Zarf Packages**
+
+```console
+$ uds zarf package list
+```
+
+#### Test in a Lab Cluster
+
+**Create the pepr-dev k3d Cluster**
+
+```console
+$ npm run k3d-setup
+```
+
+**Run the Module Locally Against k3d**
+
+```console
+$ npx pepr dev --yes
+```
+
+**Run the Module Locally Against kind**
+
+```console
+$ npx pepr dev --host host.docker.internal --yes
+```
+
+**Create the Demo Namespace**
+
+```console
+$ kubectl create namespace pepr-demo
+```
+
+**Create a ConfigMap Without an Owner**
+
+```console
+$ kubectl create configmap no-owner -n pepr-demo --from-literal=k=v
+```
+
+**Apply a ConfigMap With an Owner**
+
+```console
+$ kubectl apply -f owned-configmap.yaml
+```
+
+**Read the Mutation Annotations**
+
+```console
+$ kubectl get configmap has-owner -n pepr-demo -o jsonpath='{.metadata.annotations}{"\n"}'
+```
+
+**Show a ConfigMap's Labels**
+
+```console
+$ kubectl get configmap has-owner -n pepr-demo --show-labels
+```
+
+**Test a Write With a Server Dry Run**
+
+```console
+$ kubectl create configmap dry-run-check -n pepr-demo --from-literal=k=v --dry-run=server
+```
+
+**Apply the Scaffold's Sample Objects**
+
+```console
+$ kubectl apply -f capabilities/hello-pepr.samples.yaml
+```
+
+**Delete the Lab Cluster**
+
+Warning: Destroys the pepr-dev cluster and everything in it.
+
+```console
+$ k3d cluster delete pepr-dev
+```
+
+#### Custom Resources and Types
+
+**Scaffold a Namespaced CRD**
+
+```console
+$ npx pepr crd create --group cache --version v1alpha1 --kind Memcached --plural memcacheds --short-name mc
+```
+
+**Scaffold a Cluster-Scoped CRD**
+
+```console
+$ npx pepr crd create --group platform --version v1alpha1 --kind Tenant --plural tenants --short-name tn --scope Cluster
+```
+
+**Generate CRD YAML**
+
+```console
+$ npx pepr crd generate
+```
+
+**Generate CRD YAML Into Another Directory**
+
+```console
+$ npx pepr crd generate --output deploy/crds
+```
+
+**Install a Generated CRD**
+
+```console
+$ kubectl apply -f crds/memcached.yaml
+```
+
+**Confirm the API Serves a CRD**
+
+```console
+$ kubectl get crd memcacheds.cache.pepr.dev
+```
+
+**Generate Types From a Cluster CRD**
+
+```console
+$ npx pepr kfc --yes crd certificates.cert-manager.io generated
+```
+
+**Generate Types From a CRD File**
+
+```console
+$ npx pepr kfc --yes crd ./upstream/widget-crd.yaml generated
+```
+
+**List the KFC Commands**
+
+```console
+$ npx pepr kfc --yes
+```
+
+#### Monitor Decisions, Logs, and Metrics
+
 **List Deployed Module UUIDs**
 
 ```console
 $ npx pepr uuid
 ```
 
-#### Admission Webhooks and Troubleshooting
-
-**Confirm Admission Pods Are Ready**
+**Show One Module's UUID and Description**
 
 ```console
-$ kubectl get pods -n pepr-system -l pepr.dev/controller=admission
+$ npx pepr uuid owner-policy
 ```
 
 **Stream Admission Decisions**
@@ -6166,10 +12774,138 @@ $ kubectl get pods -n pepr-system -l pepr.dev/controller=admission
 $ npx pepr monitor
 ```
 
+**Stream One Module's Decisions**
+
+```console
+$ npx pepr monitor owner-policy
+```
+
 **Read Admission Logs**
 
 ```console
 $ kubectl logs -n pepr-system -l pepr.dev/controller=admission --tail=100
+```
+
+**Read One Module's Recent Admission Logs**
+
+```console
+$ kubectl logs -n pepr-system -l app=pepr-owner-policy -c server --prefix --since=10m
+```
+
+**Follow One Module's Admission Logs**
+
+```console
+$ kubectl logs -n pepr-system -l app=pepr-owner-policy -c server -f
+```
+
+**Read One Module's Watcher Logs**
+
+```console
+$ kubectl logs -n pepr-system deployment/pepr-owner-policy-watcher -c watcher --tail=100
+```
+
+**Filter Admission Answers With jq**
+
+```console
+$ kubectl logs -n pepr-system -l app=pepr-owner-policy -c server --tail=500 | jq -R -c 'fromjson? | select(.msg == "Check response")'
+```
+
+**Forward a Port to the Admission Controller**
+
+```console
+$ kubectl -n pepr-system port-forward deployment/pepr-owner-policy 3000:3000
+```
+
+**Fetch Admission Metrics**
+
+```console
+$ curl -sk https://localhost:3000/metrics | grep '^pepr_'
+```
+
+**Forward a Port to the Watcher**
+
+```console
+$ kubectl -n pepr-system port-forward deployment/pepr-owner-policy-watcher 3001:3000
+```
+
+**Fetch Watcher Metrics**
+
+```console
+$ curl -sk https://localhost:3001/metrics | grep '^pepr_'
+```
+
+**Check Enforcement With a Known-Bad Object**
+
+```console
+$ kubectl apply -f known-bad-configmap.yaml --dry-run=server
+```
+
+#### Inspect a Running Module
+
+**Confirm Admission Pods Are Ready**
+
+```console
+$ kubectl get pods -n pepr-system -l pepr.dev/controller=admission
+```
+
+**Show Pods and Their Nodes**
+
+```console
+$ kubectl get pods -n pepr-system -o wide
+```
+
+**List One Module's Admission Pods**
+
+```console
+$ kubectl get pods -n pepr-system -l app=pepr-owner-policy
+```
+
+**List Module Deployments With UUIDs**
+
+```console
+$ kubectl get deployments -n pepr-system -L pepr.dev/uuid
+```
+
+**Show Each Controller's Image**
+
+```console
+$ kubectl get deployments -n pepr-system -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image
+```
+
+**Describe the Admission Deployment**
+
+```console
+$ kubectl describe deployment pepr-owner-policy -n pepr-system
+```
+
+**List Recent Events in pepr-system**
+
+```console
+$ kubectl get events -n pepr-system --sort-by=.lastTimestamp
+```
+
+**List the Module Secrets**
+
+```console
+$ kubectl get secrets -n pepr-system
+```
+
+**List All Webhook Configurations**
+
+```console
+$ kubectl get mutatingwebhookconfigurations,validatingwebhookconfigurations
+```
+
+**Table Validating Webhook Policies and Timeouts**
+
+```console
+$ kubectl get validatingwebhookconfigurations -o custom-columns=NAME:.metadata.name,POLICY:.webhooks[*].failurePolicy,TIMEOUT:.webhooks[*].timeoutSeconds
+```
+
+**Table Mutating Webhook Policies and Timeouts**
+
+```console
+$ kubectl get mutatingwebhookconfigurations -o custom-columns=NAME:.metadata.name,POLICY:.webhooks[*].failurePolicy,TIMEOUT:.webhooks[*].timeoutSeconds
 ```
 
 **Check a Webhook's Failure Policy**
@@ -6178,16 +12914,368 @@ $ kubectl logs -n pepr-system -l pepr.dev/controller=admission --tail=100
 $ kubectl get validatingwebhookconfiguration pepr-owner-policy -o jsonpath='{.webhooks[*].failurePolicy}{"\n"}'
 ```
 
+**Print Each Webhook's Policy and Timeout**
+
+```console
+$ kubectl get validatingwebhookconfiguration pepr-owner-policy -o jsonpath='{range .webhooks[*]}{.name}{"\t"}{.failurePolicy}{"\t"}{.timeoutSeconds}{"\n"}{end}'
+```
+
+**Print a Webhook's Rules**
+
+```console
+$ kubectl get validatingwebhookconfiguration pepr-owner-policy -o jsonpath='{.webhooks[0].rules}{"\n"}'
+```
+
+**Print a Webhook's Namespace Selector**
+
+```console
+$ kubectl get mutatingwebhookconfiguration pepr-owner-policy -o jsonpath='{.webhooks[0].namespaceSelector}{"\n"}'
+```
+
+**Check the Webhook Service Endpoints**
+
+```console
+$ kubectl get endpointslices -n pepr-system -l kubernetes.io/service-name=pepr-owner-policy
+```
+
+**Confirm the PeprStore CRD Exists**
+
+```console
+$ kubectl get crd peprstores.pepr.dev
+```
+
+**List Every Module's Store**
+
+```console
+$ kubectl get peprstores -n pepr-system
+```
+
+**Read One Module's Store**
+
+```console
+$ kubectl get peprstore pepr-owner-policy-store -n pepr-system -o yaml
+```
+
+#### Restart Controllers and Change the Log Level
+
+**Restart the Admission Controller**
+
+```console
+$ kubectl rollout restart deployment/pepr-owner-policy -n pepr-system
+```
+
+**Wait for the Admission Restart**
+
+```console
+$ kubectl rollout status deployment/pepr-owner-policy -n pepr-system
+```
+
+**Restart the Watcher**
+
+```console
+$ kubectl rollout restart deployment/pepr-owner-policy-watcher -n pepr-system
+```
+
+**Wait for the Watcher Restart**
+
+```console
+$ kubectl rollout status deployment/pepr-owner-policy-watcher -n pepr-system
+```
+
+**List the Controller's Environment**
+
+```console
+$ kubectl set env deployment/pepr-owner-policy -n pepr-system --list
+```
+
+**Turn On Debug Logging Until the Next Apply**
+
+```console
+$ kubectl set env deployment/pepr-owner-policy -n pepr-system LOG_LEVEL=debug
+```
+
+**Return to the Info Log Level**
+
+```console
+$ kubectl set env deployment/pepr-owner-policy -n pepr-system LOG_LEVEL=info
+```
+
+#### Upgrade
+
+**Pin a New Pepr Version**
+
+```console
+$ npm install --save-exact pepr@<version>
+```
+
+**Show the Installed Pepr Version**
+
+```console
+$ npm ls pepr
+```
+
+**Update Pepr Without Touching Templates**
+
+```console
+$ npx pepr update --skip-template-update --yes
+```
+
+**Update Pepr and Rewrite Template Files**
+
+Warning: Overwrites the generated template files and the sample capability if present.
+
+```console
+$ npx pepr update
+```
+
+#### Pepr on a UDS Core Cluster
+
+**List the UDS Core Controller Pods**
+
+```console
+$ kubectl get pods -n pepr-system
+```
+
+**Print the UDS Core Webhooks and Policies**
+
+```console
+$ kubectl get validatingwebhookconfiguration pepr-uds-core -o jsonpath='{range .webhooks[*]}{.name}{"\t"}{.failurePolicy}{"\t"}{.timeoutSeconds}{"\n"}{end}'
+```
+
+**Stream All Pepr Events**
+
+```console
+$ uds monitor pepr
+```
+
+**Stream UDS Operator Events**
+
+```console
+$ uds monitor pepr operator
+```
+
+**Stream All Policy Decisions**
+
+```console
+$ uds monitor pepr policies
+```
+
+**Stream Allowed Requests**
+
+```console
+$ uds monitor pepr allowed
+```
+
+**Stream Denied Requests**
+
+```console
+$ uds monitor pepr denied
+```
+
+**Stream Mutations**
+
+```console
+$ uds monitor pepr mutated
+```
+
+**Stream Denials and Operator Errors**
+
+```console
+$ uds monitor pepr failed
+```
+
+**Follow Denials Live**
+
+```console
+$ uds monitor pepr denied --follow
+```
+
+**Show Recent Denials With Timestamps**
+
+```console
+$ uds monitor pepr denied --since 10m --timestamps
+```
+
+**Limit Policy Decisions to One Namespace**
+
+```console
+$ uds monitor pepr policies -n podinfo
+```
+
+**Print Raw JSON Operator Logs**
+
+```console
+$ uds monitor pepr operator --since 30m --json
+```
+
+**List Policy Exemptions**
+
+```console
+$ kubectl get exemptions -A
+```
+
+**Table Exemption Policies and Matchers**
+
+```console
+$ kubectl get exemptions -n uds-policy-exemptions -o custom-columns=NAME:.metadata.name,POLICIES:.spec.exemptions[*].policies,NAMESPACE:.spec.exemptions[*].matcher.namespace,MATCH:.spec.exemptions[*].matcher.name
+```
+
+**Read One Exemption**
+
+```console
+$ kubectl get exemption <name> -n uds-policy-exemptions -o yaml
+```
+
+**Dry Run a Noncompliant Pod**
+
+```console
+$ kubectl apply -f privileged-pod.yaml --dry-run=server
+```
+
+**Apply a Noncompliant Pod to See the Denial**
+
+```console
+$ kubectl apply -f privileged-pod.yaml
+```
+
+**Confirm the Denied Pod Does Not Exist**
+
+```console
+$ kubectl get pod privileged-test -n podinfo
+```
+
+**Read Recent Denials**
+
+```console
+$ uds monitor pepr denied --since 5m
+```
+
+#### Remove a Module
+
+**Delete a Module's Webhook Configurations**
+
+Warning: Stops the module's enforcement at once.
+
+```console
+$ kubectl delete validatingwebhookconfiguration,mutatingwebhookconfiguration pepr-owner-policy --ignore-not-found
+```
+
+**Find Objects Still Carrying the Pepr Finalizer**
+
+```console
+$ kubectl get <kind> -A -o json | jq -r '.items[] | select((.metadata.finalizers // []) | index("pepr.dev/finalizer")) | "\(.metadata.namespace)/\(.metadata.name)"'
+```
+
+**Delete a Module's Deployments and Services**
+
+Warning: Deletes the module's controllers.
+
+```console
+$ kubectl delete -n pepr-system deployment,service pepr-owner-policy pepr-owner-policy-watcher --ignore-not-found
+```
+
+**Delete a Module's Secrets**
+
+Warning: Deletes the module's certificate, path token, and code.
+
+```console
+$ kubectl delete -n pepr-system secret pepr-owner-policy-api-path pepr-owner-policy-tls pepr-owner-policy-module
+```
+
+**Delete a Module's Service Account and Store RBAC**
+
+Warning: Deletes the module's objects named in the command.
+
+```console
+$ kubectl delete -n pepr-system serviceaccount/pepr-owner-policy role/pepr-owner-policy-store rolebinding/pepr-owner-policy-store
+```
+
+**Delete a Module's Cluster RBAC**
+
+Warning: Deletes the module's objects named in the command.
+
+```console
+$ kubectl delete clusterrole/pepr-owner-policy clusterrolebinding/pepr-owner-policy
+```
+
+**Delete a Module's Store and Schedule Data**
+
+Warning: Deletes the module's stored data.
+
+```console
+$ kubectl delete -n pepr-system peprstores pepr-owner-policy-store pepr-owner-policy-schedule --ignore-not-found
+```
+
+**Confirm No Module Objects Remain**
+
+```console
+$ kubectl get deployments,services,secrets,peprstores -n pepr-system
+```
+
+**Delete the Only Module From Its Manifest**
+
+Warning: Deletes the pepr-system namespace and every module in it.
+
+```console
+$ kubectl delete -f dist/pepr-module-owner-policy.yaml
+```
+
+**Uninstall the Only Module's Helm Release**
+
+Warning: Deletes the pepr-system namespace and every module in it.
+
+```console
+$ helm uninstall owner-policy
+```
+
+#### Admission Webhooks and Troubleshooting
+
+**Read the Last 50 Admission Log Lines**
+
+```console
+$ kubectl logs -n pepr-system -l pepr.dev/controller=admission --tail=50
+```
+
 **Check the Webhook Certificate Expiry**
 
 ```console
 $ kubectl get secret pepr-owner-policy-tls -n pepr-system -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -enddate
 ```
 
+**Read a Module's Webhook Configurations**
+
+```console
+$ kubectl get validatingwebhookconfiguration,mutatingwebhookconfiguration pepr-owner-policy -o yaml
+```
+
+**Read the Watcher Logs**
+
+```console
+$ kubectl logs -n pepr-system -l pepr.dev/controller=watcher --tail=100
+```
+
+**Check the Watcher's Restart Count**
+
+```console
+$ kubectl get pods -n pepr-system -l app=pepr-owner-policy-watcher
+```
+
+**Check the Module's RBAC for an Action**
+
+```console
+$ kubectl auth can-i list secrets -n pepr-demo --as=system:serviceaccount:pepr-system:pepr-owner-policy
+```
+
 **Read the Crashed Container's Log**
 
 ```console
 $ kubectl logs -n pepr-system deployment/pepr-owner-policy --previous
+```
+
+**Describe the Admission Pods**
+
+```console
+$ kubectl describe pod -n pepr-system -l app=pepr-owner-policy
 ```
 
 ### Compliance
@@ -6356,6 +13444,108 @@ $ trivy image --vex vex.json --show-suppressed registry.example.test/apps/hello@
 
 The full [Node and VM Hardening manual](/docs/node_hardening/) explains each of these.
 
+#### New Node Checks
+
+**Wait for First Boot and Show the Result**
+
+```console
+$ cloud-init status --wait --long
+```
+
+**Show the Node's Image Version**
+
+```console
+$ cat /etc/node-image-version
+```
+
+**Find Shared Machine IDs in a Batch**
+
+```console
+$ for host in node-01 node-02 node-03; do ssh "$host" cat /etc/machine-id; done | sort | uniq -d
+```
+
+**Find Shared SSH Host Keys in a Batch**
+
+```console
+$ for host in node-01 node-02 node-03; do ssh-keyscan -t ed25519 "$host" 2>/dev/null; done | awk '{print $3}' | sort | uniq -d
+```
+
+**Delete Copied SSH Host Keys**
+
+Warning: New SSH connections fail until new host keys exist; keep your session open.
+
+```console
+$ sudo rm -f /etc/ssh/ssh_host_*
+```
+
+**Generate Missing SSH Host Keys**
+
+```console
+$ sudo ssh-keygen -A
+```
+
+**Restart the SSH Server**
+
+```console
+$ sudo systemctl restart ssh
+```
+
+**List Accounts With User ID 0**
+
+```console
+$ awk -F: '$3 == 0 {print $1}' /etc/passwd
+```
+
+**List Members of the sudo Groups**
+
+```console
+$ getent group sudo wheel
+```
+
+**Show What a User May Run With sudo**
+
+```console
+$ sudo -l -U <user>
+```
+
+**Check Every sudoers File**
+
+```console
+$ sudo visudo -c
+```
+
+**Search User Data for Secrets**
+
+```console
+$ sudo grep -inE 'password|passwd|token|secret' /var/lib/cloud/instance/user-data.txt
+```
+
+#### Updates and Reboots
+
+**List Pending Upgrades**
+
+```console
+$ apt list --upgradable
+```
+
+**Show the Automatic Update Timers**
+
+```console
+$ systemctl list-timers 'apt-daily*'
+```
+
+**List Packages That Need a Reboot**
+
+```console
+$ cat /var/run/reboot-required.pkgs
+```
+
+**Check Whether RHEL Needs a Reboot**
+
+```console
+$ sudo needs-restarting -r
+```
+
 #### Node Maintenance and Troubleshooting
 
 **Drain a Node for Maintenance**
@@ -6402,6 +13592,62 @@ $ kubectl get pdb -A
 $ sudo ausearch -m FANOTIFY -ts recent -i
 ```
 
+**Show a Host Key's Fingerprint**
+
+```console
+$ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+**Remove a Host's Old Key From known_hosts**
+
+```console
+$ ssh-keygen -R <node-name>
+```
+
+#### Disk Encryption at Boot
+
+**Install the Pre-Boot SSH Server**
+
+```console
+$ sudo apt install dropbear-initramfs
+```
+
+**Rebuild Every Initramfs**
+
+```console
+$ sudo update-initramfs -u -k all
+```
+
+**Enter a Disk Passphrase Over SSH**
+
+```console
+$ ssh -t -p 2222 root@<node-address> cryptroot-unlock
+```
+
+**Test a Disk Passphrase**
+
+```console
+$ sudo cryptsetup open --test-passphrase /dev/<device>
+```
+
+**Start a Tang Server**
+
+```console
+$ sudo systemctl enable --now tangd.socket
+```
+
+**List a Disk's Clevis Bindings**
+
+```console
+$ sudo clevis luks list -d /dev/<device>
+```
+
+**Rebuild Every Initramfs With dracut**
+
+```console
+$ sudo dracut -fv --regenerate-all
+```
+
 ## App Definition and Delivery
 
 ### Git
@@ -6440,6 +13686,236 @@ $ git clone <url>
 $ git init
 ```
 
+**Set Git to Rebase on Pull**
+
+```console
+$ git config --global pull.rebase true
+```
+
+**Create the Upstream on First Push**
+
+```console
+$ git config --global push.autoSetupRemote true
+```
+
+**List Every Setting and Its File**
+
+```console
+$ git config --list --show-origin
+```
+
+**Show One Setting and Its Source**
+
+```console
+$ git config --show-origin --get user.email
+```
+
+**Set an Email for One Repository**
+
+```console
+$ git config user.email "<you@example.com>"
+```
+
+**Override a Setting for One Command**
+
+```console
+$ git -c user.email="<you@example.com>" commit -m "<message>"
+```
+
+#### Credentials and Hooks
+
+**List Credential Helpers and Their Files**
+
+```console
+$ git config --show-origin --get-all credential.helper
+```
+
+**Store Credentials in the macOS Keychain**
+
+```console
+$ git config --global credential.helper osxkeychain
+```
+
+**Use the GitHub CLI as Credential Helper**
+
+```console
+$ gh auth setup-git
+```
+
+**Remove All Global Credential Helpers**
+
+```console
+$ git config --global --unset-all credential.helper
+```
+
+**Forget a Stored HTTPS Credential**
+
+```console
+$ printf 'protocol=https\nhost=<git-host>\n\n' | git credential reject
+```
+
+**Rewrite HTTPS URLs to SSH for a Host**
+
+```console
+$ git config --global url."git@<git-host>:".insteadOf "https://<git-host>/"
+```
+
+**List URL Rewrites**
+
+```console
+$ git config --global --get-regexp '^url\.'
+```
+
+**Run Hooks From a Shared Directory**
+
+```console
+$ git config core.hooksPath .githooks
+```
+
+**Commit Without Running Hooks**
+
+```console
+$ git commit --no-verify -m "<message>"
+```
+
+#### Signing
+
+**Sign Commits With an SSH Key**
+
+```console
+$ git config --global gpg.format ssh
+```
+
+**Sign Every Commit**
+
+```console
+$ git config --global commit.gpgsign true
+```
+
+**List GPG Secret Keys**
+
+```console
+$ gpg --list-secret-keys --keyid-format=long
+```
+
+**Export a GPG Public Key**
+
+```console
+$ gpg --armor --export <key-id>
+```
+
+**Sign and Sign Off a Commit**
+
+```console
+$ git commit -S -s -m "<message>"
+```
+
+**Re-Sign the Last Commit**
+
+```console
+$ git commit --amend --no-edit -S
+```
+
+**Show Signature Status of Unpushed Commits**
+
+```console
+$ git log --format='%h %G? %GS %s' @{upstream}..HEAD
+```
+
+**Re-Sign Every Commit Since Main**
+
+Warning: Rewrites every commit on the branch; push with --force-with-lease.
+
+```console
+$ git rebase --exec 'git commit --amend --no-edit -S' origin/main
+```
+
+**Verify a Commit Signature**
+
+```console
+$ git verify-commit HEAD
+```
+
+**Restart the GPG Agent**
+
+```console
+$ gpgconf --kill gpg-agent
+```
+
+#### Clone Only What You Need
+
+**Clone the Latest Commit Only**
+
+```console
+$ git clone --depth 1 <url>
+```
+
+**Clone One Tag Snapshot**
+
+```console
+$ git clone --depth 1 --branch <tag> <url>
+```
+
+**Check Whether a Clone Is Shallow**
+
+```console
+$ git rev-parse --is-shallow-repository
+```
+
+**Fetch the Rest of a Shallow Clone**
+
+```console
+$ git fetch --unshallow
+```
+
+**Clone Without File Contents**
+
+```console
+$ git clone --filter=blob:none <url>
+```
+
+**Clone for a Sparse Checkout**
+
+```console
+$ git clone --filter=blob:none --sparse <url>
+```
+
+**Choose Directories for a Sparse Checkout**
+
+```console
+$ git sparse-checkout set <dir> <dir>
+```
+
+**Return to a Full Working Tree**
+
+```console
+$ git sparse-checkout disable
+```
+
+**Export a Tag as a Tarball**
+
+```console
+$ git archive --format=tar.gz --prefix=<name>/ -o <name>.tar.gz <tag>
+```
+
+**Bundle a Repository Into One File**
+
+```console
+$ git bundle create <file>.bundle --all
+```
+
+**Verify a Bundle**
+
+```console
+$ git bundle verify <file>.bundle
+```
+
+**Clone From a Bundle**
+
+```console
+$ git clone --branch <branch> <file>.bundle <dir>
+```
+
 #### Status and History
 
 **Show Status with Branch Info**
@@ -6472,6 +13948,36 @@ $ git log --oneline --graph --decorate --all
 $ git reflog
 ```
 
+**Show Staged Files With Status Letters**
+
+```console
+$ git diff --staged --name-status
+```
+
+**Check Staged Changes for Whitespace Errors**
+
+```console
+$ git diff --staged --check
+```
+
+**Show Script-Friendly Status**
+
+```console
+$ git status --porcelain
+```
+
+**Explain Why a Path Is Ignored**
+
+```console
+$ git check-ignore -v <path>
+```
+
+**List Untracked Files Not Ignored**
+
+```console
+$ git ls-files --others --exclude-standard
+```
+
 #### Staging and Committing
 
 **Stage a File**
@@ -6498,6 +14004,36 @@ $ git commit -m "<message>"
 $ git commit --amend --no-edit
 ```
 
+**Commit With a Subject and a Body**
+
+```console
+$ git commit -m "<subject>" -m "<body>"
+```
+
+**Commit a Message From a File**
+
+```console
+$ git commit -F <file>
+```
+
+**Commit Nothing to Restart CI**
+
+```console
+$ git commit --allow-empty -m "<message>"
+```
+
+**Stop Tracking a Directory**
+
+```console
+$ git rm -r --cached <dir>
+```
+
+**Rename a Tracked File**
+
+```console
+$ git mv <old-path> <new-path>
+```
+
 #### Branches and Merging
 
 **Create and Switch to a Branch**
@@ -6516,6 +14052,64 @@ $ git merge <branch>
 
 ```console
 $ git branch -d <branch>
+```
+
+**Show the Current Branch Name**
+
+```console
+$ git branch --show-current
+```
+
+**List Local and Remote Branches**
+
+```console
+$ git branch -a
+```
+
+**List Remote Branches Newest First**
+
+```console
+$ git for-each-ref --sort=-committerdate --format='%(committerdate:short) %(authorname) %(refname:short)' refs/remotes/origin
+```
+
+**Find Remote Branches Containing a Commit**
+
+```console
+$ git branch -r --contains <sha>
+```
+
+**Merge Only if Fast-Forward**
+
+```console
+$ git merge --ff-only <branch>
+```
+
+**Squash a Branch Into Staged Changes**
+
+```console
+$ git merge --squash <branch>
+```
+
+**Test a Merge Without Touching Files**
+
+```console
+$ git merge-tree --write-tree --name-only HEAD <branch>
+```
+
+**Point a Branch at Another Commit**
+
+Warning: Commits only the old position reached survive only in the reflog.
+
+```console
+$ git branch -f <branch> <sha>
+```
+
+**Reset a Local Branch to Its Remote**
+
+Warning: Drops local commits on that branch.
+
+```console
+$ git switch -C <branch> origin/<branch>
 ```
 
 #### Remote Sync
@@ -6552,6 +14146,68 @@ Warning: Overwrites the remote branch's history; use only right after rewriting 
 $ git push --force-with-lease origin <branch>
 ```
 
+**Pull Only When It Fast-Forwards**
+
+```console
+$ git pull --ff-only
+```
+
+**Show a Remote URL**
+
+```console
+$ git remote get-url origin
+```
+
+**Show What a Remote Tracks**
+
+```console
+$ git remote show origin
+```
+
+**List Branches on the Remote**
+
+```console
+$ git ls-remote --heads origin
+```
+
+**List Tags on the Remote**
+
+```console
+$ git ls-remote --tags origin
+```
+
+**Fetch One Branch Into a Tracking Ref**
+
+```console
+$ git fetch origin '+refs/heads/<branch>:refs/remotes/origin/<branch>'
+```
+
+**Fetch One Tag Only**
+
+```console
+$ git fetch --no-tags origin tag <tag>
+```
+
+**Count Commits Ahead and Behind**
+
+```console
+$ git rev-list --left-right --count origin/<branch>...HEAD
+```
+
+**Push HEAD to a Named Branch**
+
+```console
+$ git push origin HEAD:refs/heads/<branch>
+```
+
+**Force Push Against an Expected Commit**
+
+Warning: Overwrites the remote branch if it is still at the expected commit.
+
+```console
+$ git push --force-with-lease=<branch>:<expected-sha> origin <branch>
+```
+
 #### Rebase and Cherry Pick
 
 **Rebase Onto Main**
@@ -6584,6 +14240,154 @@ $ git rebase --abort
 $ git cherry-pick <sha>
 ```
 
+**Continue a Rebase Without an Editor**
+
+```console
+$ git -c core.editor=true rebase --continue
+```
+
+**Run Tests on Every Commit**
+
+```console
+$ git rebase --exec "<test-command>" origin/main
+```
+
+**Compare a Branch Before and After Rebase**
+
+```console
+$ git range-diff @{u} @{1} @
+```
+
+**Squash a Branch by Soft Reset**
+
+Warning: Squashing others' commits records their work as yours.
+
+```console
+$ git reset --soft $(git merge-base origin/main HEAD)
+```
+
+**Cherry Pick and Record the Source**
+
+```console
+$ git cherry-pick -x <sha>
+```
+
+**Cherry Pick a Range of Commits**
+
+```console
+$ git cherry-pick <first-sha>^..<last-sha>
+```
+
+**Abort a Cherry Pick**
+
+```console
+$ git cherry-pick --abort
+```
+
+**Find Commits Already on Main**
+
+```console
+$ git cherry -v main <branch>
+```
+
+#### Investigate History
+
+**Log With Chosen Fields**
+
+```console
+$ git log --format='%h %cs %an %s' -20
+```
+
+**Show Only a Commit Message**
+
+```console
+$ git show -s --format=%B <sha>
+```
+
+**Show Files a Commit Changed**
+
+```console
+$ git show --stat <sha>
+```
+
+**Find Commits That Add or Remove a String**
+
+```console
+$ git log -S"<string>" --oneline
+```
+
+**Search All Branches for a String**
+
+```console
+$ git log --all -S"<string>" --oneline
+```
+
+**Find When a File Was Added**
+
+```console
+$ git log --diff-filter=A --format='%h %cs %an %s' -- <path>
+```
+
+**Find When a File Was Deleted**
+
+```console
+$ git log --diff-filter=D --oneline -- <path>
+```
+
+**Restore a Deleted File**
+
+```console
+$ git restore --source=<sha>~1 <path>
+```
+
+**Trace a Function Through History**
+
+```console
+$ git log -L :<function>:<path>
+```
+
+**Blame a Range of Lines**
+
+```console
+$ git blame -L 10,40 <path>
+```
+
+**Show the Merge Base With Main**
+
+```console
+$ git merge-base origin/main HEAD
+```
+
+**Check Whether a Commit Is on Main**
+
+```console
+$ git merge-base --is-ancestor <sha> origin/main && echo "on main"
+```
+
+**Show an Object Type**
+
+```console
+$ git cat-file -t <name>
+```
+
+**List Files at a Commit**
+
+```console
+$ git ls-tree -r --name-only <ref>
+```
+
+**Compare Two Files Outside Git**
+
+```console
+$ git diff --no-index <file-a> <file-b>
+```
+
+**Find the Commit That Broke Something**
+
+```console
+$ git bisect run <test-command>
+```
+
 #### Undoing Changes
 
 **Discard Unstaged Changes to a File**
@@ -6614,6 +14418,46 @@ $ git reset --hard HEAD~1
 $ git revert <sha>
 ```
 
+**Undo the Last Commit, Keep Changes Staged**
+
+```console
+$ git reset --soft HEAD~1
+```
+
+**Match the Remote Branch Exactly**
+
+Warning: Discards local commits and uncommitted changes to tracked files.
+
+```console
+$ git reset --hard origin/<branch>
+```
+
+**Revert Without an Editor**
+
+```console
+$ git revert --no-edit <sha>
+```
+
+**Revert a Pushed Merge Commit**
+
+```console
+$ git revert -m 1 <sha>
+```
+
+**Preview a Full Clean**
+
+```console
+$ git clean -ndx
+```
+
+**Delete Untracked and Ignored Files**
+
+Warning: Deletes ignored files too, including local configuration.
+
+```console
+$ git clean -fdx
+```
+
 #### Stashing and Tags
 
 **Stash Changes with a Label**
@@ -6638,6 +14482,206 @@ $ git stash pop
 
 ```console
 $ git tag -a v1.4.0 -m "<message>"
+```
+
+**Stash Some Files Only**
+
+```console
+$ git stash push -m "<label>" -- <path> <path>
+```
+
+**Take One File From a Stash**
+
+```console
+$ git restore --source=stash@{0} <path>
+```
+
+**Create a Signed Tag on a Commit**
+
+```console
+$ git tag -s v1.4.0 -m "<message>" <sha>
+```
+
+**List Version Tags Newest First**
+
+```console
+$ git tag -l "v*" --sort=-v:refname
+```
+
+**Find Releases Containing a Commit**
+
+```console
+$ git tag --contains <sha>
+```
+
+**Show the Latest Reachable Tag**
+
+```console
+$ git describe --tags --abbrev=0
+```
+
+**Push Annotated Tags With the Branch**
+
+```console
+$ git push --follow-tags
+```
+
+**Verify a Signed Tag**
+
+```console
+$ git verify-tag v1.4.0
+```
+
+#### Worktrees and Submodules
+
+**Add a Worktree on a New Branch From Main**
+
+```console
+$ git worktree add -b <branch> ../<dir> origin/main
+```
+
+**Add a Detached Worktree**
+
+```console
+$ git worktree add --detach ../<dir> <sha>
+```
+
+**List Worktrees**
+
+```console
+$ git worktree list
+```
+
+**Force-Remove a Worktree**
+
+Warning: Deletes the worktree directory with any uncommitted work.
+
+```console
+$ git worktree remove --force ../<dir>
+```
+
+**Clear Records of Deleted Worktrees**
+
+```console
+$ git worktree prune
+```
+
+**Initialize Submodules**
+
+```console
+$ git submodule update --init --recursive
+```
+
+**Add a Submodule**
+
+```console
+$ git submodule add <url> <path>
+```
+
+**Move a Submodule to Its Newest Commit**
+
+```console
+$ git submodule update --remote <path>
+```
+
+#### Patches and Recovery
+
+**Save Uncommitted Changes as a Patch**
+
+```console
+$ git diff > <file>.patch
+```
+
+**Check That a Patch Applies**
+
+```console
+$ git apply --check <file>.patch
+```
+
+**Apply a Patch With a Three-Way Fallback**
+
+```console
+$ git apply --3way <file>.patch
+```
+
+**Write Branch Commits as Patch Files**
+
+```console
+$ git format-patch origin/main..HEAD -o <dir>
+```
+
+**Apply Patch Files as Commits**
+
+```console
+$ git am <dir>/*.patch
+```
+
+**Show the Reflog With Timestamps**
+
+```console
+$ git reflog --date=iso
+```
+
+**Rescue a Lost Commit on a Branch**
+
+```console
+$ git branch rescue <sha>
+```
+
+**Show What Git Ignores in a Tracked File**
+
+```console
+$ git ls-files -v | grep -E '^(S|[a-z])'
+```
+
+**Clear the Skip-Worktree Flag**
+
+```console
+$ git update-index --no-skip-worktree <path>
+```
+
+#### Repository Size
+
+**Show Repository Size on Disk**
+
+```console
+$ git count-objects -vH
+```
+
+**List Every Path Ever Committed**
+
+```console
+$ git log --all --format= --name-only | sort -u
+```
+
+**Analyze History for Large Files**
+
+```console
+$ git filter-repo --analyze
+```
+
+**Strip Large Files From All History**
+
+Warning: Rewrites history; everyone must re-clone.
+
+```console
+$ git filter-repo --strip-blobs-bigger-than 10M
+```
+
+**Expire the Reflog Now**
+
+Warning: Removes your ability to recover from the reflog.
+
+```console
+$ git reflog expire --expire=now --all
+```
+
+**Delete Unreachable Objects Now**
+
+Warning: Unreachable commits cannot be recovered afterwards.
+
+```console
+$ git gc --prune=now
 ```
 
 ### GitLab
@@ -6780,6 +14824,344 @@ $ gh run view <run-id> --log-failed
 $ gh run rerun <run-id> --failed
 ```
 
+**Run a Workflow From Another Branch**
+
+```console
+$ gh workflow run ci.yml --ref <branch>
+```
+
+**Pass Workflow Inputs as JSON**
+
+```console
+$ echo '{"environment":"staging"}' | gh workflow run ci.yml --json
+```
+
+**Find the Run a Dispatch Started**
+
+```console
+$ gh run list --workflow ci.yml --branch <branch> --limit 1 --json databaseId --jq '.[0].databaseId'
+```
+
+**Show a Workflow File on a Branch**
+
+```console
+$ gh workflow view ci.yml --ref <branch> --yaml
+```
+
+**Disable a Workflow**
+
+```console
+$ gh workflow disable ci.yml
+```
+
+**Enable a Workflow**
+
+```console
+$ gh workflow enable ci.yml
+```
+
+**List Workflows Including Disabled**
+
+```console
+$ gh workflow list --all
+```
+
+#### Check Workflows Before You Push
+
+**Lint Every Workflow File**
+
+```console
+$ actionlint
+```
+
+**Lint One Workflow File**
+
+```console
+$ actionlint .github/workflows/ci.yml
+```
+
+**Print Lint Errors One per Line**
+
+```console
+$ actionlint -oneline
+```
+
+**Create a CodeQL Database**
+
+```console
+$ codeql database create <db-dir> --language=python --build-mode=none --source-root=.
+```
+
+**Run the CodeQL Security Suite**
+
+```console
+$ codeql database analyze <db-dir> codeql/python-queries:codeql-suites/python-security-and-quality.qls --download --format=sarif-latest --output=<file>.sarif
+```
+
+**List Findings in a SARIF File**
+
+```console
+$ jq -r '.runs[].results[] | [.ruleId, .locations[0].physicalLocation.artifactLocation.uri, .locations[0].physicalLocation.region.startLine] | @tsv' <file>.sarif
+```
+
+#### Find and Read Runs
+
+**List Failed Runs**
+
+```console
+$ gh run list --workflow ci.yml --status failure --limit 10
+```
+
+**List Runs for a Commit**
+
+```console
+$ gh run list --commit <sha>
+```
+
+**List Runs in Progress**
+
+```console
+$ gh run list --status in_progress
+```
+
+**List Runs That Never Started**
+
+```console
+$ gh run list --status startup_failure --limit 10
+```
+
+**Show Every Step of a Run**
+
+```console
+$ gh run view <run-id> --verbose
+```
+
+**Show What a Run Tested**
+
+```console
+$ gh run view <run-id> --json event,headBranch,headSha
+```
+
+**List Jobs With Their IDs**
+
+```console
+$ gh api repos/<owner>/<repo>/actions/runs/<run-id>/jobs --jq '.jobs[] | [.id, .name, .conclusion] | @tsv'
+```
+
+**Print One Job's Log**
+
+```console
+$ gh run view --job <job-id> --log
+```
+
+**Print One Job's Failed Steps**
+
+```console
+$ gh run view --job <job-id> --log-failed
+```
+
+**Read Why a Job Never Ran**
+
+```console
+$ gh api repos/<owner>/<repo>/check-runs/<job-id>/annotations --jq '.[] | [.annotation_level, .message] | @tsv'
+```
+
+**Read an Earlier Attempt's Log**
+
+```console
+$ gh run view <run-id> --attempt 1 --log
+```
+
+**Count Run Results on Main**
+
+```console
+$ gh run list --workflow ci.yml --branch main --status completed --limit 100 --json conclusion --jq 'group_by(.conclusion) | map({(.[0].conclusion): length}) | add'
+```
+
+#### Control Runs
+
+**Watch a Run Until It Finishes**
+
+```console
+$ gh run watch <run-id>
+```
+
+**Wait for a Run in a Script**
+
+```console
+$ gh run watch <run-id> --exit-status --interval 30
+```
+
+**Check a Run by Exit Status**
+
+```console
+$ gh run view <run-id> --exit-status
+```
+
+**Rerun Every Job**
+
+```console
+$ gh run rerun <run-id>
+```
+
+**Rerun One Job**
+
+```console
+$ gh run rerun --job <job-id>
+```
+
+**Rerun With Debug Logging**
+
+```console
+$ gh run rerun <run-id> --debug
+```
+
+**Cancel a Run**
+
+```console
+$ gh run cancel <run-id>
+```
+
+**Force Cancel a Stuck Run**
+
+```console
+$ gh run cancel <run-id> --force
+```
+
+**Delete a Run**
+
+Warning: Deletes the run's logs and artifacts for good.
+
+```console
+$ gh run delete <run-id>
+```
+
+#### Artifacts and Caches
+
+**Download All Artifacts of a Run**
+
+```console
+$ gh run download <run-id>
+```
+
+**Download Artifacts by Pattern**
+
+```console
+$ gh run download <run-id> --pattern '<glob>' --dir <dir>
+```
+
+**List Caches**
+
+```console
+$ gh cache list --limit 50
+```
+
+**List Caches by Key Prefix**
+
+```console
+$ gh cache list --key cargo-
+```
+
+**List the Largest Caches**
+
+```console
+$ gh cache list --sort size_in_bytes --order desc
+```
+
+**Delete a Cache**
+
+Warning: The next run rebuilds what the cache held.
+
+```console
+$ gh cache delete <key>
+```
+
+**Delete Every Cache for a Branch**
+
+Warning: The next runs on that branch rebuild everything.
+
+```console
+$ gh cache delete --all --ref refs/heads/<branch>
+```
+
+#### Secrets, Variables and Environments
+
+**Set a Secret**
+
+```console
+$ gh secret set API_KEY
+```
+
+**Set a Secret From a File**
+
+```console
+$ gh secret set <name> < <file>
+```
+
+**Set an Environment Secret**
+
+```console
+$ gh secret set <name> --env production
+```
+
+**List Secret Names**
+
+```console
+$ gh secret list
+```
+
+**Delete a Secret**
+
+Warning: Workflows that read it get an empty string.
+
+```console
+$ gh secret delete <name>
+```
+
+**Set a Variable**
+
+```console
+$ gh variable set <name> --body <value>
+```
+
+**List Variables**
+
+```console
+$ gh variable list
+```
+
+**List Environments a Run Waits On**
+
+```console
+$ gh api repos/<owner>/<repo>/actions/runs/<run-id>/pending_deployments --jq '.[] | [.environment.id, .environment.name] | @tsv'
+```
+
+**Approve a Pending Deployment**
+
+```console
+$ gh api -X POST repos/<owner>/<repo>/actions/runs/<run-id>/pending_deployments -F 'environment_ids[]=<environment-id>' -f state=approved -f comment='<reason>'
+```
+
+#### Runners
+
+**List Self-Hosted Runners**
+
+```console
+$ gh api repos/<owner>/<repo>/actions/runners
+```
+
+**Show Which Runner Took a Job**
+
+```console
+$ gh api repos/<owner>/<repo>/actions/jobs/<job-id> --jq '{runner_name, labels, status, conclusion}'
+```
+
+**Check the API Rate Limit**
+
+```console
+$ gh api rate_limit
+```
+
 #### Tekton Workflows
 
 **List Tekton Pipelines**
@@ -6798,6 +15180,218 @@ $ tkn pipelinerun logs --last -f
 
 ```console
 $ tkn taskrun describe <taskrun>
+```
+
+### Delivery Discipline
+
+The full [Delivery Discipline manual](/docs/delivery_discipline/) explains each of these.
+
+#### Staged Diff Checks
+
+**Summarize the Staged Changes**
+
+```console
+$ git diff --cached --stat
+```
+
+**List Staged File Names**
+
+```console
+$ git diff --cached --name-only
+```
+
+**Search Added Lines for Addresses and Home Paths**
+
+```console
+$ git diff --cached -U0 | grep '^+' | grep -nE '([0-9]{1,3}\.){3}[0-9]{1,3}|/home/|/Users/'
+```
+
+**Search Added Lines for Private Names**
+
+```console
+$ git diff --cached -U0 | grep '^+' | grep -niE '<name-1>|<name-2>'
+```
+
+**Check Staged Changes for Whitespace Errors and Conflict Markers**
+
+```console
+$ git diff --cached --check
+```
+
+**Scan Unmerged Commits for Secrets**
+
+```console
+$ gitleaks git --no-banner --log-opts="origin/main..HEAD" .
+```
+
+**Scan the Working Tree for Secrets**
+
+```console
+$ gitleaks dir --no-banner --redact .
+```
+
+#### Dry Runs
+
+**Save a Terraform Plan**
+
+```console
+$ terraform plan -out=plan.tfplan
+```
+
+**Run a Playbook in Check Mode With a Diff**
+
+```console
+$ ansible-playbook -i <inventory> site.yml --check --diff
+```
+
+**Compare a Manifest With the Live Cluster**
+
+```console
+$ kubectl diff -f <manifest>.yaml
+```
+
+**Validate a Manifest Through the API Server Without Saving It**
+
+```console
+$ kubectl apply --dry-run=server -f <manifest>.yaml
+```
+
+**Show What a Push Would Update**
+
+```console
+$ git push --dry-run origin <branch>
+```
+
+#### Local Gates and CI
+
+**Run Go Static Checks**
+
+```console
+$ go vet ./...
+```
+
+**Run Go Tests With the Race Detector and No Cache**
+
+```console
+$ go test -race -count=1 ./...
+```
+
+**Lint a Shell Script**
+
+```console
+$ shellcheck <script>.sh
+```
+
+**Watch a Pull Request's Checks**
+
+```console
+$ gh pr checks <number> --watch --fail-fast
+```
+
+**Watch a Workflow Run and Return Its Result**
+
+```console
+$ gh run watch <run-id> --exit-status
+```
+
+#### Verify Downloads
+
+**Download a Release File**
+
+```console
+$ curl -fsSLO https://example.com/releases/<tool>-<version>-linux-amd64.tar.gz
+```
+
+**Download the Checksum File**
+
+```console
+$ curl -fsSLO https://example.com/releases/SHA256SUMS
+```
+
+**Check Downloads Against a Checksum File on Linux**
+
+```console
+$ sha256sum --check --ignore-missing SHA256SUMS
+```
+
+**Check Downloads Against a Checksum File on macOS**
+
+```console
+$ shasum -a 256 --check --ignore-missing SHA256SUMS
+```
+
+**Check a File Against One Published Hash**
+
+```console
+$ echo "<sha256-hex>  <tool>-<version>-linux-amd64.tar.gz" | sha256sum --check
+```
+
+**Show a Public Key's Fingerprint Without Importing It**
+
+```console
+$ gpg --show-keys --with-fingerprint <publisher-key>.asc
+```
+
+**Import a Publisher's Public Key**
+
+```console
+$ gpg --import <publisher-key>.asc
+```
+
+**Verify a Signed Checksum File**
+
+```console
+$ gpg --verify SHA256SUMS.asc SHA256SUMS
+```
+
+**Verify a File's Sigstore Bundle and Signer**
+
+```console
+$ cosign verify-blob --bundle <file>.sigstore.json --certificate-identity "https://github.com/<owner>/<repo>/.github/workflows/release.yml@refs/tags/v<version>" --certificate-oidc-issuer https://token.actions.githubusercontent.com <file>
+```
+
+**Verify an Image Signature by Digest**
+
+```console
+$ cosign verify --certificate-identity "https://github.com/<owner>/<repo>/.github/workflows/release.yml@refs/tags/v<version>" --certificate-oidc-issuer https://token.actions.githubusercontent.com registry.example.test/<app>@sha256:<digest>
+```
+
+**Verify a File's GitHub Build Attestation**
+
+```console
+$ gh attestation verify <file> --repo <owner>/<repo>
+```
+
+#### Verify Your Own Release
+
+**Verify the Latest Commit's Signature**
+
+```console
+$ git verify-commit HEAD
+```
+
+**Show the Latest Commit's Signature Status**
+
+```console
+$ git log -1 --format='%h %G? %s'
+```
+
+**Verify a Release Tag's Signature**
+
+```console
+$ git verify-tag v<version>
+```
+
+**Show a Go Binary's Embedded Build Information**
+
+```console
+$ go version -m <binary>
+```
+
+**Search a Binary for Text That Must Not Ship**
+
+```console
+$ strings <binary> | grep -ciE '/home/|/Users/|<internal-name>'
 ```
 
 ### Golden Path to Production
@@ -7866,6 +16460,48 @@ $ aws sso logout
 $ aws logout --all
 ```
 
+**Store Keys in the Keychain**
+
+```console
+$ aws-vault add dev
+```
+
+**List aws-vault Profiles**
+
+```console
+$ aws-vault list
+```
+
+**Run a Command With Keychain Keys**
+
+```console
+$ aws-vault exec dev -- aws sts get-caller-identity
+```
+
+**Run Without a Session Token**
+
+```console
+$ aws-vault exec dev --no-session -- aws iam list-access-keys
+```
+
+**Run Terraform With Keychain Keys**
+
+```console
+$ aws-vault exec dev -- terraform plan
+```
+
+**Rotate a Stored Key**
+
+```console
+$ aws-vault rotate dev
+```
+
+**Open the Console as a Profile**
+
+```console
+$ aws-vault login dev
+```
+
 #### Check Identity and Settings
 
 **Show Who You Are**
@@ -7896,6 +16532,70 @@ $ aws configure list-profiles
 
 ```console
 $ aws configure set region eu-west-1 --profile dev
+```
+
+**Print the ARN for One Profile**
+
+```console
+$ AWS_PROFILE=dev aws sts get-caller-identity --query Arn --output text
+```
+
+**Test a Profile's Session**
+
+```console
+$ aws sts get-caller-identity --profile dev --query Account --output text
+```
+
+#### IAM Basics
+
+**List IAM Users**
+
+```console
+$ aws iam list-users --query 'Users[].[UserName,CreateDate]' --output table
+```
+
+**List a User's Access Keys**
+
+```console
+$ aws iam list-access-keys --user-name <user> --query 'AccessKeyMetadata[].[AccessKeyId,Status,CreateDate]' --output table
+```
+
+**List a Role's Policies**
+
+```console
+$ aws iam list-attached-role-policies --role-name <role> --query 'AttachedPolicies[].PolicyArn' --output text
+```
+
+**Show Who May Assume a Role**
+
+```console
+$ aws iam get-role --role-name <role> --query Role.AssumeRolePolicyDocument
+```
+
+**Simulate a Permission**
+
+```console
+$ aws iam simulate-principal-policy --policy-source-arn arn:aws:iam::111122223333:role/<role> --action-names s3:GetObject --resource-arns 'arn:aws:s3:::amzn-s3-demo-bucket/*' --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output text
+```
+
+**Create an Access Key**
+
+```console
+$ aws iam create-access-key --user-name <user>
+```
+
+**Deactivate an Access Key**
+
+```console
+$ aws iam update-access-key --user-name <user> --access-key-id <access-key-id> --status Inactive
+```
+
+**Delete an Access Key**
+
+Warning: The key stops working for good.
+
+```console
+$ aws iam delete-access-key --user-name <user> --access-key-id <old-access-key-id>
 ```
 
 #### Find Commands and Shape Output
@@ -7972,6 +16672,138 @@ $ aws s3api head-object --bucket amzn-s3-demo-bucket --key missing.txt --cli-err
 
 ```console
 $ aws s3 ls --debug 2> debug.txt
+```
+
+#### Instances and Systems Manager
+
+**Find an Instance by Public IP**
+
+```console
+$ aws ec2 describe-instances --region eu-west-1 --filters Name=ip-address,Values=203.0.113.10 --query 'Reservations[].Instances[].[InstanceId,State.Name,LaunchTime]' --output text
+```
+
+**Start an Instance**
+
+```console
+$ aws ec2 start-instances --instance-ids i-0123456789abcdef0
+```
+
+**Stop an Instance**
+
+Warning: Instance store data is lost.
+
+```console
+$ aws ec2 stop-instances --instance-ids i-0123456789abcdef0
+```
+
+**Read Security Group Rules**
+
+```console
+$ aws ec2 describe-security-groups --group-ids sg-0123456789abcdef0 --query 'SecurityGroups[].IpPermissions'
+```
+
+**Read an Instance's Console Output**
+
+```console
+$ aws ec2 get-console-output --instance-id i-0123456789abcdef0 --latest --output text
+```
+
+**List Instances SSM Can Reach**
+
+```console
+$ aws ssm describe-instance-information --query 'InstanceInformationList[].[InstanceId,PingStatus,PlatformName]' --output table
+```
+
+**Send a Shell Command**
+
+```console
+$ aws ssm send-command --instance-ids i-0123456789abcdef0 --document-name AWS-RunShellScript --parameters 'commands=["systemctl is-active nginx","uptime"]' --comment "check web service" --query Command.CommandId --output text
+```
+
+**Read a Command's Output**
+
+```console
+$ aws ssm get-command-invocation --instance-id i-0123456789abcdef0 --command-id <command-id> --query StandardOutputContent --output text
+```
+
+**List Commands Run on an Instance**
+
+```console
+$ aws ssm list-commands --instance-id i-0123456789abcdef0 --query 'Commands[].[RequestedDateTime,Status,Comment]' --output text
+```
+
+**Forward a Port to an Instance**
+
+```console
+$ aws ssm start-session --target i-0123456789abcdef0 --document-name AWS-StartPortForwardingSession --parameters 'portNumber=["5432"],localPortNumber=["15432"]'
+```
+
+**Forward a Port to a Host Behind It**
+
+```console
+$ aws ssm start-session --target i-0123456789abcdef0 --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters 'host=["db.internal.example.com"],portNumber=["5432"],localPortNumber=["15432"]'
+```
+
+#### S3 Files
+
+**List Objects With Sizes**
+
+```console
+$ aws s3 ls s3://amzn-s3-demo-bucket/logs/ --recursive --human-readable --summarize
+```
+
+**Create a Bucket**
+
+```console
+$ aws s3 mb s3://amzn-s3-demo-bucket --region eu-west-1
+```
+
+**Upload a File**
+
+Warning: Replaces an object with the same key.
+
+```console
+$ aws s3 cp ./backup.tar.gz s3://amzn-s3-demo-bucket/backups/backup.tar.gz
+```
+
+**Download an Object**
+
+```console
+$ aws s3 cp s3://amzn-s3-demo-bucket/backups/backup.tar.gz .
+```
+
+**Upload a Directory**
+
+```console
+$ aws s3 cp ./logs s3://amzn-s3-demo-bucket/logs/ --recursive
+```
+
+**Sync and Delete Extras**
+
+Warning: Deletes objects under the prefix that are missing locally.
+
+```console
+$ aws s3 sync ./site s3://amzn-s3-demo-bucket/site --delete
+```
+
+**Preview a Recursive Delete**
+
+```console
+$ aws s3 rm s3://amzn-s3-demo-bucket/tmp/ --recursive --dryrun
+```
+
+**Delete Everything Under a Prefix**
+
+Warning: Without versioning, the objects cannot be recovered.
+
+```console
+$ aws s3 rm s3://amzn-s3-demo-bucket/tmp/ --recursive
+```
+
+**Turn On Versioning**
+
+```console
+$ aws s3api put-bucket-versioning --bucket amzn-s3-demo-bucket --versioning-configuration Status=Enabled
 ```
 
 #### Everyday Tasks
@@ -8202,6 +17034,18 @@ Warning: Local code and Terraform lose their sign-in.
 $ gcloud auth application-default revoke
 ```
 
+**Sign In the CLI and ADC Together**
+
+```console
+$ gcloud auth login --update-adc
+```
+
+**List Stored Accounts**
+
+```console
+$ gcloud auth list
+```
+
 #### Impersonation and CI
 
 **Impersonate for One Command**
@@ -8226,6 +17070,18 @@ $ gcloud auth application-default login --impersonate-service-account deployer@e
 
 ```console
 $ gcloud iam workload-identity-pools create-cred-config projects/123456789/locations/global/workloadIdentityPools/ci-pool/providers/ci-provider --credential-source-file=/run/ci/oidc-token --output-file=gcp-credentials.json
+```
+
+**List Workload Identity Pools**
+
+```console
+$ gcloud iam workload-identity-pools list --location=global --project=example-project --format="table(name, displayName, state)"
+```
+
+**List a Pool's Providers**
+
+```console
+$ gcloud iam workload-identity-pools providers list --workload-identity-pool=ci-pool --location=global --project=example-project --format="table(name, displayName, state)"
 ```
 
 #### Configurations and Projects
@@ -8270,6 +17126,36 @@ $ gcloud auth application-default set-quota-project example-project
 
 ```console
 $ env | grep -o '^CLOUDSDK_[A-Z_]*'
+```
+
+**Print the Active Project**
+
+```console
+$ gcloud config get project
+```
+
+**Set the Default Region**
+
+```console
+$ gcloud config set compute/region europe-west4
+```
+
+**Set the Default Zone**
+
+```console
+$ gcloud config set compute/zone europe-west4-a
+```
+
+**Activate a Configuration Everywhere**
+
+```console
+$ gcloud config configurations activate prod
+```
+
+**List Your Projects**
+
+```console
+$ gcloud projects list --format="table(projectId, name, projectNumber)"
 ```
 
 #### Help and Output
@@ -8378,6 +17264,170 @@ $ gcloud container clusters get-credentials example-cluster --location=europe-we
 
 ```console
 $ gcloud auth configure-docker europe-west4-docker.pkg.dev
+```
+
+#### Compute Engine VMs
+
+**Find the Image in a Family**
+
+```console
+$ gcloud compute images describe-from-family debian-12 --project=debian-cloud --format="value(name)"
+```
+
+**Create a VM Without a Public IP**
+
+```console
+$ gcloud compute instances create example-vm --zone=europe-west4-a --machine-type=e2-small --image-family=debian-12 --image-project=debian-cloud --no-address --tags=ssh-iap --shielded-secure-boot --project=example-project
+```
+
+**Allow SSH Only From IAP**
+
+```console
+$ gcloud compute firewall-rules create allow-iap-ssh --network=default --direction=INGRESS --allow=tcp:22 --source-ranges=35.235.240.0/20 --target-tags=ssh-iap --project=example-project
+```
+
+**List Firewall Rules**
+
+```console
+$ gcloud compute firewall-rules list --project=example-project
+```
+
+**List Subnets and Ranges**
+
+```console
+$ gcloud compute networks subnets list --project=example-project --format="table(name, region.basename(), ipCidrRange, network.basename())"
+```
+
+**Find a VM by External IP**
+
+```console
+$ gcloud compute instances list --filter="networkInterfaces.accessConfigs.natIP:203.0.113.10" --format="value(name, zone.basename())" --project=example-project
+```
+
+**Print a VM's Internal IP**
+
+```console
+$ gcloud compute instances describe example-vm --zone=europe-west4-a --format="value(networkInterfaces[0].networkIP)" --project=example-project
+```
+
+**Run One Command Over SSH**
+
+```console
+$ gcloud compute ssh example-vm --zone=europe-west4-a --tunnel-through-iap --command="sudo systemctl status nginx --no-pager" --project=example-project
+```
+
+**Copy a File to a VM**
+
+```console
+$ gcloud compute scp ./app.tar.gz example-vm:~/ --zone=europe-west4-a --tunnel-through-iap --project=example-project
+```
+
+**Copy a Directory From a VM**
+
+```console
+$ gcloud compute scp --recurse example-vm:/var/log/app ./vm-logs --zone=europe-west4-a --tunnel-through-iap --project=example-project
+```
+
+**Troubleshoot SSH**
+
+```console
+$ gcloud compute ssh example-vm --zone=europe-west4-a --tunnel-through-iap --troubleshoot --project=example-project
+```
+
+**Stop a VM**
+
+```console
+$ gcloud compute instances stop example-vm --zone=europe-west4-a --project=example-project
+```
+
+**Start a VM**
+
+```console
+$ gcloud compute instances start example-vm --zone=europe-west4-a --project=example-project
+```
+
+**Hard Reset a VM**
+
+Warning: The guest gets no chance to flush disks or stop services.
+
+```console
+$ gcloud compute instances reset example-vm --zone=europe-west4-a --project=example-project
+```
+
+**Read the Serial Port Output**
+
+```console
+$ gcloud compute instances get-serial-port-output example-vm --zone=europe-west4-a --project=example-project
+```
+
+**Allow Serial Console Access**
+
+```console
+$ gcloud compute instances add-metadata example-vm --zone=europe-west4-a --metadata=serial-port-enable=TRUE --project=example-project
+```
+
+**Connect to the Serial Console**
+
+```console
+$ gcloud compute connect-to-serial-port example-vm --zone=europe-west4-a --project=example-project
+```
+
+**Delete a VM**
+
+Warning: Deletes the boot disk and its data unless you pass --keep-disks=boot.
+
+```console
+$ gcloud compute instances delete example-vm --zone=europe-west4-a --project=example-project
+```
+
+#### Roles and Cloud Run
+
+**Create a Service Account**
+
+```console
+$ gcloud iam service-accounts create reader --display-name="Read-only reader" --project=example-project
+```
+
+**List Service Accounts**
+
+```console
+$ gcloud iam service-accounts list --project=example-project --format="table(email, displayName)"
+```
+
+**Grant a Project Role**
+
+```console
+$ gcloud projects add-iam-policy-binding example-project --member="serviceAccount:reader@example-project.iam.gserviceaccount.com" --role="roles/pubsub.subscriber" --condition=None
+```
+
+**Deploy a Private Cloud Run Service**
+
+```console
+$ gcloud run deploy example-service --image=europe-west4-docker.pkg.dev/example-project/apps/web:1.0.0 --region=europe-west4 --no-allow-unauthenticated --project=example-project
+```
+
+**List Cloud Run Services**
+
+```console
+$ gcloud run services list --region=europe-west4 --project=example-project
+```
+
+**Print a Service URL**
+
+```console
+$ gcloud run services describe example-service --region=europe-west4 --format="value(status.url)" --project=example-project
+```
+
+**Read Cloud Run Logs**
+
+```console
+$ gcloud run services logs read example-service --region=europe-west4 --limit=50 --project=example-project
+```
+
+**Read Log Text Through Cloud Logging**
+
+```console
+$ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="example-service"' --limit=50 --format="value(textPayload)" --project=example-project
 ```
 
 ### Azure
@@ -8662,6 +17712,478 @@ $ az deployment group what-if --resource-group rg-web --template-file main.bicep
 $ az lock create --name keep-rg-data --lock-type CanNotDelete --resource-group rg-data --notes "Holds production data"
 ```
 
+#### Resource Groups and Providers
+
+**List Resource Group Names**
+
+```console
+$ az group list --query "[].name" --output tsv
+```
+
+**List Groups With Region and State**
+
+```console
+$ az group list --query "[].{Name:name, Location:location, State:properties.provisioningState}" --output table
+```
+
+**Check a Group Exists**
+
+```console
+$ az group exists --name rg-lab
+```
+
+**Create a Resource Group**
+
+```console
+$ az group create --name rg-lab --location westeurope
+```
+
+**List What a Group Holds**
+
+```console
+$ az resource list --resource-group rg-lab --query "[].{Name:name, Type:type}" --output table
+```
+
+**Check a Provider Registration**
+
+```console
+$ az provider show --namespace Microsoft.ContainerInstance --query registrationState --output tsv
+```
+
+**Register a Provider**
+
+```console
+$ az provider register --namespace Microsoft.ContainerInstance --wait
+```
+
+**Show Core Quota in a Region**
+
+```console
+$ az vm list-usage --location westeurope --output table
+```
+
+**Check a VM Size Is Offered**
+
+```console
+$ az vm list-skus --location westeurope --size Standard_D2s --resource-type virtualMachines --output table
+```
+
+#### Networks and Security Rules
+
+**Create a VNet and Subnet**
+
+```console
+$ az network vnet create --resource-group rg-lab --name vnet-lab --address-prefixes 10.20.0.0/16 --subnet-name snet-vms --subnet-prefixes 10.20.1.0/24
+```
+
+**Add a Subnet**
+
+```console
+$ az network vnet subnet create --resource-group rg-lab --vnet-name vnet-lab --name snet-apps --address-prefixes 10.20.2.0/24
+```
+
+**List Subnets With NSG and Routes**
+
+```console
+$ az network vnet subnet list --resource-group rg-lab --vnet-name vnet-lab --query "[].{Name:name, Prefix:addressPrefix, NSG:networkSecurityGroup.id, Routes:routeTable.id}" --output table
+```
+
+**Create an NSG**
+
+```console
+$ az network nsg create --resource-group rg-lab --name nsg-vms
+```
+
+**Allow SSH From One Address**
+
+```console
+$ az network nsg rule create --resource-group rg-lab --nsg-name nsg-vms --name allow-ssh-admin --priority 100 --direction Inbound --access Allow --protocol Tcp --source-address-prefixes 203.0.113.10/32 --destination-port-ranges 22
+```
+
+**Attach an NSG to a Subnet**
+
+```console
+$ az network vnet subnet update --resource-group rg-lab --vnet-name vnet-lab --name snet-vms --network-security-group nsg-vms
+```
+
+**List NSG Rules**
+
+```console
+$ az network nsg rule list --resource-group rg-lab --nsg-name nsg-vms --output table
+```
+
+**Delete an NSG Rule**
+
+Warning: Traffic the rule allowed stops at once.
+
+```console
+$ az network nsg rule delete --resource-group rg-lab --nsg-name nsg-vms --name allow-https
+```
+
+**Create a Static Public IP**
+
+```console
+$ az network public-ip create --resource-group rg-lab --name pip-lab-01 --sku Standard --allocation-method Static
+```
+
+**Print a Public IP Address**
+
+```console
+$ az network public-ip show --resource-group rg-lab --name pip-lab-01 --query ipAddress --output tsv
+```
+
+**List Public IPs and Attachments**
+
+```console
+$ az network public-ip list --resource-group rg-lab --query "[].{Name:name, IP:ipAddress, Attached:ipConfiguration.id}" --output table
+```
+
+**Route Outbound Through an Appliance**
+
+```console
+$ az network route-table route create --resource-group rg-lab --route-table-name rt-vms --name default-via-firewall --address-prefix 0.0.0.0/0 --next-hop-type VirtualAppliance --next-hop-ip-address 10.20.0.4
+```
+
+**Peer Two VNets**
+
+```console
+$ az network vnet peering create --resource-group rg-hub --vnet-name vnet-hub --name hub-to-lab --remote-vnet <lab-vnet-id> --allow-vnet-access
+```
+
+**List Peerings and State**
+
+```console
+$ az network vnet peering list --resource-group rg-hub --vnet-name vnet-hub --query "[].{Name:name, State:peeringState}" --output table
+```
+
+#### Virtual Machines
+
+**List Image Aliases**
+
+```console
+$ az vm image list --output table
+```
+
+**Create a Private Linux VM**
+
+```console
+$ az vm create --resource-group rg-lab --name vm-lab-01 --image Ubuntu2404 --size Standard_D2s_v5 --admin-username azureuser --ssh-key-values ~/.ssh/id_ed25519.pub --vnet-name vnet-lab --subnet snet-vms --public-ip-address "" --nsg "" --os-disk-delete-option Delete --nic-delete-option Delete
+```
+
+**List VMs With State and Addresses**
+
+```console
+$ az vm list --resource-group rg-lab --show-details --query "[].{Name:name, Power:powerState, Private:privateIps, Public:publicIps}" --output table
+```
+
+**Show a VM's Addresses**
+
+```console
+$ az vm list-ip-addresses --resource-group rg-lab --name vm-lab-01 --output table
+```
+
+**Print a VM's Power State**
+
+```console
+$ az vm get-instance-view --resource-group rg-lab --name vm-lab-01 --query "instanceView.statuses[?starts_with(code, 'PowerState/')].displayStatus" --output tsv
+```
+
+**Print a VM's Resource ID**
+
+```console
+$ az vm show --resource-group rg-lab --name vm-lab-01 --query id --output tsv
+```
+
+**Show a VM's Managed Identity**
+
+```console
+$ az vm identity show --resource-group rg-lab --name vm-lab-01 --query principalId --output tsv
+```
+
+**Start a VM**
+
+```console
+$ az vm start --resource-group rg-lab --name vm-lab-01
+```
+
+**Restart a VM**
+
+```console
+$ az vm restart --resource-group rg-lab --name vm-lab-01
+```
+
+**Stop the Guest, Keep Billing**
+
+```console
+$ az vm stop --resource-group rg-lab --name vm-lab-01
+```
+
+**Stop Paying for Compute**
+
+```console
+$ az vm deallocate --resource-group rg-web --name vm-web-01
+```
+
+**List Resize Options**
+
+```console
+$ az vm list-vm-resize-options --resource-group rg-lab --name vm-lab-01 --output table
+```
+
+**Resize a VM**
+
+Warning: The VM restarts to apply the new size.
+
+```console
+$ az vm resize --resource-group rg-lab --name vm-lab-01 --size Standard_D4s_v5
+```
+
+**Open a Port on a VM**
+
+```console
+$ az vm open-port --resource-group rg-lab --name vm-lab-01 --port 443 --priority 1010
+```
+
+#### Get Into a VM
+
+**Run a Command Without SSH**
+
+```console
+$ az vm run-command invoke --resource-group rg-lab --name vm-lab-01 --command-id RunShellScript --scripts "uptime"
+```
+
+**Print Only the Command Output**
+
+```console
+$ az vm run-command invoke --resource-group rg-lab --name vm-lab-01 --command-id RunShellScript --scripts "journalctl -u nginx -n 50 --no-pager" --query "value[0].message" --output tsv
+```
+
+**Run a Local Script in a VM**
+
+```console
+$ az vm run-command invoke --resource-group rg-lab --name vm-lab-01 --command-id RunShellScript --scripts @check.sh
+```
+
+**Turn On Boot Diagnostics**
+
+```console
+$ az vm boot-diagnostics enable --resource-group rg-lab --name vm-lab-01
+```
+
+**Read the Boot Log**
+
+```console
+$ az vm boot-diagnostics get-boot-log --resource-group rg-lab --name vm-lab-01 | tail -n 50
+```
+
+**Open the Serial Console**
+
+```console
+$ az serial-console connect --resource-group rg-lab --name vm-lab-01
+```
+
+**Reset a User's SSH Key**
+
+Warning: Replaces the user's authorized key.
+
+```console
+$ az vm user update --resource-group rg-lab --name vm-lab-01 --username azureuser --ssh-key-value ~/.ssh/id_ed25519.pub
+```
+
+**Turn On Bastion Native Client**
+
+```console
+$ az network bastion update --resource-group rg-hub --name <bastion-name> --enable-tunneling true
+```
+
+**SSH Through Bastion**
+
+```console
+$ az network bastion ssh --resource-group rg-hub --name <bastion-name> --target-resource-id <vm-id> --auth-type ssh-key --username azureuser --ssh-key ~/.ssh/id_ed25519
+```
+
+**Tunnel a Port Through Bastion**
+
+```console
+$ az network bastion tunnel --resource-group rg-hub --name <bastion-name> --target-resource-id <vm-id> --resource-port 22 --port 50022
+```
+
+**Show Effective Routes**
+
+```console
+$ az network nic show-effective-route-table --resource-group rg-lab --name <nic-name> --output table
+```
+
+**Show Effective NSG Rules**
+
+```console
+$ az network nic list-effective-nsg --resource-group rg-lab --name <nic-name>
+```
+
+#### Disks and Custom Images
+
+**List Disks With State**
+
+```console
+$ az disk list --resource-group rg-lab --query "[].{Name:name, State:diskState, SizeGB:diskSizeGb}" --output table
+```
+
+**List Unattached Disks**
+
+```console
+$ az disk list --resource-group rg-lab --query "[?diskState=='Unattached'].name" --output tsv
+```
+
+**Delete a Disk**
+
+Warning: Deletes the disk and its data permanently.
+
+```console
+$ az disk delete --resource-group rg-lab --name <disk-name> --yes
+```
+
+**Convert a Raw Image to a Fixed VHD**
+
+```console
+$ qemu-img convert -f raw -o subformat=fixed,force_size -O vpc image.raw image.vhd
+```
+
+**Upload a VHD as a Page Blob**
+
+```console
+$ az storage blob upload --account-name <account> --container-name vhds --name image.vhd --file ./image.vhd --auth-mode login
+```
+
+**Create a Disk From a VHD**
+
+```console
+$ az disk create --resource-group rg-lab --name disk-custom-os --source https://<account>.blob.core.windows.net/vhds/image.vhd --os-type Linux --hyper-v-generation V2 --sku Standard_LRS
+```
+
+**Boot a VM From a Disk**
+
+```console
+$ az vm create --resource-group rg-lab --name vm-custom-01 --attach-os-disk disk-custom-os --os-type linux --size Standard_D2s_v5 --vnet-name vnet-lab --subnet snet-vms --public-ip-address "" --nsg ""
+```
+
+**Make an Image From a Disk**
+
+```console
+$ az image create --resource-group rg-lab --name img-custom --source disk-custom-os --os-type Linux --hyper-v-generation V2
+```
+
+#### Blob Storage
+
+**Create a Locked-Down Storage Account**
+
+```console
+$ az storage account create --resource-group rg-lab --name <account> --location westeurope --sku Standard_LRS --kind StorageV2 --min-tls-version TLS1_2 --allow-blob-public-access false
+```
+
+**Grant Yourself Blob Data Access**
+
+```console
+$ az role assignment create --assignee "$(az ad signed-in-user show --query id --output tsv)" --role "Storage Blob Data Contributor" --scope "$(az storage account show --resource-group rg-lab --name <account> --query id --output tsv)"
+```
+
+**Create a Container**
+
+```console
+$ az storage container create --account-name <account> --name backups --auth-mode login
+```
+
+**Upload a File**
+
+```console
+$ az storage blob upload --account-name <account> --container-name backups --name app/app-2026-12-18.tar.gz --file ./app.tar.gz --auth-mode login
+```
+
+**List Blobs Under a Prefix**
+
+```console
+$ az storage blob list --account-name <account> --container-name backups --prefix app/ --auth-mode login --query "[].{Name:name, Bytes:properties.contentLength}" --output table
+```
+
+**Download a Blob**
+
+Warning: Overwrites a local file of the same name.
+
+```console
+$ az storage blob download --account-name <account> --container-name backups --name app/app-2026-12-18.tar.gz --file ./restore/app.tar.gz --auth-mode login
+```
+
+**Delete a Blob**
+
+Warning: Without soft delete, the blob cannot be recovered.
+
+```console
+$ az storage blob delete --account-name <account> --container-name backups --name app/app-2026-12-18.tar.gz --auth-mode login
+```
+
+**Make a Read-Only Link**
+
+```console
+$ az storage blob generate-sas --account-name <account> --container-name backups --name app/app-2026-12-18.tar.gz --permissions r --expiry 2026-12-20T00:00Z --https-only --as-user --auth-mode login --full-uri --output tsv
+```
+
+**Copy a Blob Server Side**
+
+```console
+$ az storage blob copy start --account-name <account> --destination-container vhds --destination-blob image.vhd --source-uri "<source-url-with-sas>" --auth-mode login
+```
+
+**Check a Copy's Status**
+
+```console
+$ az storage blob show --account-name <account> --container-name vhds --name image.vhd --auth-mode login --query properties.copy.status --output tsv
+```
+
+#### Container Instances
+
+**Run a Public Container**
+
+```console
+$ az container create --resource-group rg-lab --name aci-hello --image mcr.microsoft.com/azuredocs/aci-helloworld --os-type Linux --cpu 1 --memory 1.5 --ports 80 --ip-address Public --dns-name-label <label>
+```
+
+**List Container Groups**
+
+```console
+$ az container list --resource-group rg-lab --query "[].{Name:name, State:provisioningState}" --output table
+```
+
+**Print a Container's State**
+
+```console
+$ az container show --resource-group rg-lab --name aci-hello --query instanceView.state --output tsv
+```
+
+**Stream Container Logs**
+
+```console
+$ az container logs --resource-group rg-lab --name aci-hello --follow
+```
+
+**Open a Shell in a Container**
+
+```console
+$ az container exec --resource-group rg-lab --name aci-hello --exec-command "/bin/sh"
+```
+
+**Restart a Container Group**
+
+```console
+$ az container restart --resource-group rg-lab --name aci-hello
+```
+
+**Delete a Container Group**
+
+Warning: Removes the group and anything written inside it.
+
+```console
+$ az container delete --resource-group rg-lab --name aci-hello --yes
+```
+
 #### Everyday Jobs and Raw APIs
 
 **Read a Secret Into a Variable**
@@ -8698,6 +18220,36 @@ $ az rest --method get --url "/subscriptions/{subscriptionId}/resourcegroups?api
 
 ```console
 $ az cloud set --name AzureUSGovernment
+```
+
+#### Clean Up
+
+**List Everything in a Group**
+
+```console
+$ az resource list --resource-group rg-lab --output table
+```
+
+**Delete a Resource Group**
+
+Warning: Deletes every resource in the group, with its data, and cannot be undone.
+
+```console
+$ az group delete --name rg-lab --yes --no-wait
+```
+
+**Wait for a Group to Be Gone**
+
+```console
+$ az group wait --name rg-lab --deleted
+```
+
+**Delete One Side of a Peering**
+
+Warning: Removes the connection between the two networks.
+
+```console
+$ az network vnet peering delete --resource-group rg-hub --vnet-name vnet-hub --name hub-to-lab
 ```
 
 ## Data and Storage
@@ -8890,6 +18442,36 @@ $ mc alias set <alias> https://s3.example.test <access-key> <secret-key>
 $ mc ls <alias>
 ```
 
+**Register an Endpoint and Prompt for Keys**
+
+```console
+$ mc alias set lab https://s3.example.test
+```
+
+**List Registered Aliases**
+
+```console
+$ mc alias list
+```
+
+**Remove an Alias**
+
+```console
+$ mc alias remove lab
+```
+
+**Check That an Endpoint Answers**
+
+```console
+$ mc ping --count 3 lab
+```
+
+**See the HTTP Requests mc Sends**
+
+```console
+$ mc ls --debug lab/<bucket>
+```
+
 #### Buckets and Objects
 
 **Create a Bucket**
@@ -8930,6 +18512,200 @@ $ aws s3api head-object --bucket <bucket> --key <name> --checksum-mode ENABLED -
 $ aws s3api list-objects-v2 --bucket <bucket> --prefix <name> --max-items 100 --endpoint-url https://s3.example.test
 ```
 
+#### Objects With mc
+
+**List a Prefix Recursively**
+
+```console
+$ mc ls --recursive lab/<bucket>/<prefix>/
+```
+
+**List Versions and Delete Markers**
+
+```console
+$ mc ls --recursive --versions lab/<bucket>/<prefix>/
+```
+
+**List Objects as JSON Lines**
+
+```console
+$ mc ls --recursive --json lab/<bucket>/<prefix>/
+```
+
+**Show Space Used Including Old Versions**
+
+```console
+$ mc du --versions lab/<bucket>
+```
+
+**Show One Object's Metadata**
+
+```console
+$ mc stat lab/<bucket>/<key>
+```
+
+**Print an Object**
+
+```console
+$ mc cat lab/<bucket>/<key>
+```
+
+**Upload a File**
+
+```console
+$ mc cp <file> lab/<bucket>/<prefix>/
+```
+
+**Upload a Directory**
+
+```console
+$ mc cp --recursive <dir> lab/<bucket>/<prefix>/
+```
+
+**Download an Object**
+
+```console
+$ mc cp lab/<bucket>/<key> ./
+```
+
+**Compare a Directory With a Prefix**
+
+```console
+$ mc diff <dir> lab/<bucket>/<prefix>
+```
+
+**Preview a One-Time Mirror**
+
+```console
+$ mc mirror --dry-run <dir> lab/<bucket>/<prefix>
+```
+
+**Mirror and Remove Extra Objects**
+
+Warning: Overwrites differing objects and deletes target objects that are not in the source.
+
+```console
+$ mc mirror --overwrite --remove <dir> lab/<bucket>/<prefix>
+```
+
+**Create a One-Hour Download Link**
+
+```console
+$ mc share download --expire 1h lab/<bucket>/<key>
+```
+
+**Preview a Recursive Delete**
+
+```console
+$ mc rm --recursive --force --dry-run lab/<bucket>/<prefix>/
+```
+
+**Delete Everything Under a Prefix**
+
+Warning: Deletes every object under the prefix; without versioning the data is gone for good.
+
+```console
+$ mc rm --recursive --force lab/<bucket>/<prefix>/
+```
+
+**Remove an Empty Bucket**
+
+```console
+$ mc rb lab/<bucket>
+```
+
+#### Bucket Rules With mc
+
+**Create a Bucket With Object Lock**
+
+```console
+$ mc mb --with-lock lab/<bucket>
+```
+
+**Create a Bucket Only if Missing**
+
+```console
+$ mc mb --with-lock --ignore-existing lab/<bucket>
+```
+
+**Create a Versioned Bucket**
+
+```console
+$ mc mb --with-versioning lab/<bucket>
+```
+
+**Turn On Versioning**
+
+```console
+$ mc version enable lab/<bucket>
+```
+
+**Set a Default Compliance Retention**
+
+Warning: No one can delete versions written under compliance retention until it ends.
+
+```console
+$ mc retention set --default compliance 365d lab/<bucket>
+```
+
+**Show the Default Retention**
+
+```console
+$ mc retention info --default lab/<bucket>
+```
+
+**Add an Expiry Lifecycle Rule**
+
+```console
+$ mc ilm rule add --expire-days 400 --noncurrent-expire-days 30 lab/<bucket>
+```
+
+**List Lifecycle Rules**
+
+```console
+$ mc ilm rule list lab/<bucket>
+```
+
+**Export Lifecycle Rules to a File**
+
+```console
+$ mc ilm rule export lab/<bucket> > <file>
+```
+
+**Import Lifecycle Rules From a File**
+
+Warning: Replaces the bucket's whole lifecycle configuration.
+
+```console
+$ mc ilm rule import lab/<bucket> < <file>
+```
+
+**Remove One Lifecycle Rule**
+
+```console
+$ mc ilm rule remove --id <rule-id> lab/<bucket>
+```
+
+**Remove All Lifecycle Rules**
+
+Warning: Removes every lifecycle rule; nothing expires on its own afterward.
+
+```console
+$ mc ilm rule remove --all --force lab/<bucket>
+```
+
+**Set a Bucket Quota**
+
+```console
+$ mc quota set lab/<bucket> --size 500GiB
+```
+
+**Show a Bucket Quota**
+
+```console
+$ mc quota info lab/<bucket>
+```
+
 #### Policies, Versioning and Sharing
 
 **Set a Bucket Policy**
@@ -8960,6 +18736,50 @@ $ aws s3api list-object-versions --bucket <bucket> --prefix <name> --endpoint-ur
 
 ```console
 $ aws s3 presign s3://<bucket>/<name> --expires-in 3600 --endpoint-url https://s3.example.test
+```
+
+#### Users and Policies With mc admin
+
+**Show Server Health and Drives**
+
+```console
+$ mc admin info lab
+```
+
+**Add a User and Prompt for Keys**
+
+```console
+$ mc admin user add lab
+```
+
+**Create a Policy From a File**
+
+```console
+$ mc admin policy create lab <policy> <file>
+```
+
+**Attach a Policy to a User**
+
+```console
+$ mc admin policy attach lab <policy> --user <access-key>
+```
+
+**Show a User's Status and Policies**
+
+```console
+$ mc admin user info lab <access-key>
+```
+
+**List Users**
+
+```console
+$ mc admin user list lab
+```
+
+**List Policies**
+
+```console
+$ mc admin policy list lab
 ```
 
 ### Backup and Recovery
@@ -10330,6 +20150,92 @@ $ systemctl --failed --no-pager
 $ chronyc tracking
 ```
 
+#### Processes and Ports
+
+**List Listening TCP Sockets With Their Processes**
+
+```console
+$ sudo ss -ltnp
+```
+
+**Show the Socket on One Port**
+
+```console
+$ sudo ss -ltnp 'sport = :443'
+```
+
+**List Listening UDP Sockets**
+
+```console
+$ sudo ss -lunp
+```
+
+**Find the Process Listening on a Port With lsof**
+
+```console
+$ sudo lsof -nP -iTCP:443 -sTCP:LISTEN
+```
+
+**Show When a Process Started and Its Command Line**
+
+```console
+$ ps -o pid,ppid,user,lstart,args -p <pid>
+```
+
+**Show Which Binary a Process Runs**
+
+```console
+$ sudo readlink /proc/<pid>/exe
+```
+
+**Find Processes With Their Full Command Lines**
+
+```console
+$ pgrep -af <pattern>
+```
+
+**Show a Service's Main PID, Start Time and Unit Files**
+
+```console
+$ systemctl show -p MainPID,ActiveEnterTimestamp,FragmentPath,DropInPaths <service>
+```
+
+**List Containers With Images, Status and Ports**
+
+```console
+$ docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'
+```
+
+**Show the Image a Container Runs and When It Started**
+
+```console
+$ docker inspect -f '{{.Image}} {{.State.StartedAt}}' <container>
+```
+
+**Show the Image ID a Tag Points At**
+
+```console
+$ docker image inspect -f '{{.Id}}' <image>:<tag>
+```
+
+**List the Image Digests Pods Really Run**
+
+```console
+$ kubectl -n <namespace> get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.containerStatuses[*].imageID}{"\n"}{end}'
+```
+
+**Test a TCP Port With Bash**
+
+```console
+$ timeout 3 bash -c '</dev/tcp/192.0.2.10/5432' && echo open || echo closed
+```
+
+**Test a TCP Port With netcat**
+
+```console
+$ nc -vz -w 3 192.0.2.10 5432
+```
+
 #### Nodes and Cluster Status
 
 **List Node Status**
@@ -10722,12 +20628,154 @@ $ kubectl logs -n <namespace> <pod-name> --previous
 
 The full [Bash manual](/docs/bash/) explains each of these.
 
+#### Expansion and Arithmetic
+
+**Strip Path Parts with Parameter Expansion**
+
+```console
+$ path=/srv/backups/db-2026-12-12.tar.gz; echo "${path##*/} ${path%/*} ${path%%.*}"
+```
+
+**Force Base 10 for a Leading Zero**
+
+```console
+$ m=08; echo $(( 10#$m + 1 ))
+```
+
+#### Retry and Wait
+
+**Wait for a TCP Port with a Deadline**
+
+```console
+$ timeout 30 bash -c 'until (exec 3<>/dev/tcp/127.0.0.1/8080) 2>/dev/null; do sleep 1; done'
+```
+
+#### Run Scripts on Remote Hosts
+
+**Run a Local Script on a Remote Host**
+
+```console
+$ ssh <user>@<host> 'bash -s' < check-disk.sh
+```
+
+**Pass Arguments to a Remote Script**
+
+```console
+$ ssh <user>@<host> 'bash -s -- -v /var' < check-disk.sh
+```
+
+**Run a Remote Script as Root**
+
+```console
+$ ssh <user>@<host> 'sudo -n bash -s' < check-disk.sh
+```
+
+**Send a Block of Commands to a Remote Host**
+
+```console
+$ ssh <user>@<host> bash -s <<'EOF'
+```
+
+#### Trace and Inspect
+
+**Check Syntax Without Running**
+
+```console
+$ bash -n script.sh
+```
+
+**Trace with File and Line Numbers**
+
+```console
+$ PS4='+ ${BASH_SOURCE}:${LINENO}: ' bash -x script.sh
+```
+
+**Save a Trace to a File**
+
+```console
+$ bash -x script.sh 2> trace.log
+```
+
+**Show a Variable Exactly**
+
+```console
+$ declare -p hosts
+```
+
+**Show Hidden Characters in a Value**
+
+```console
+$ printf '%q\n' "$line"
+```
+
+**Show What a Name Runs**
+
+```console
+$ type -a ls
+```
+
+**Run in a Bare Environment**
+
+```console
+$ env -i PATH=/usr/bin:/bin bash script.sh
+```
+
+**Run Under the macOS Bash 3.2**
+
+```console
+$ docker run --rm -v "$PWD:/w" bash:3.2 bash /w/script.sh
+```
+
 #### Linting and Testing
 
 **Lint a Script with ShellCheck**
 
 ```console
 $ shellcheck <file>
+```
+
+**Lint and Follow Sourced Files**
+
+```console
+$ shellcheck -x scripts/check-endpoints.sh
+```
+
+**Report Only Warnings and Errors**
+
+```console
+$ shellcheck -S warning scripts/*.sh
+```
+
+**Lint a POSIX sh Script**
+
+```console
+$ shellcheck --shell=sh install.sh
+```
+
+**Lint Every Script in a Tree**
+
+```console
+$ find . -name '*.sh' -type f -print0 | xargs -0 shellcheck
+```
+
+**Count Findings by Code**
+
+```console
+$ shellcheck -f gcc scripts/*.sh | grep -oE 'SC[0-9]+' | sort | uniq -c | sort -rn
+```
+
+**Apply ShellCheck's Fixes**
+
+Warning: Changes the script in place; commit or copy it first.
+
+```console
+$ shellcheck -f diff scripts/check-endpoints.sh | patch -p1
+```
+
+**Run ShellCheck from a Pinned Image**
+
+```console
+$ docker run --rm -v "$PWD:/mnt" koalaman/shellcheck:v0.12.0 scripts/check-endpoints.sh
 ```
 
 **Install Bats-core**
@@ -10742,12 +20790,42 @@ $ brew install bats-core
 $ bats test/
 ```
 
+**Run Only Matching Tests**
+
+```console
+$ bats -f 'URL that failed' test/
+```
+
+**Print Output of Failing Tests**
+
+```console
+$ bats --print-output-on-failure test/
+```
+
+**Time Each Test**
+
+```console
+$ bats -T test/
+```
+
+**Write a JUnit Report**
+
+```console
+$ bats --report-formatter junit --output reports/ test/
+```
+
 #### Kubernetes Jobs and CronJobs
 
 **Create a Namespace**
 
 ```console
 $ kubectl create namespace <namespace>
+```
+
+**Store a Script in a ConfigMap**
+
+```console
+$ kubectl create configmap check-endpoints -n ops-scripts --from-file=scripts/check-endpoints.sh --from-file=scripts/urls.txt
 ```
 
 **Apply a Kubernetes Manifest**
@@ -10840,6 +20918,24 @@ $ findmnt -T <file> -o TARGET,OPTIONS
 
 ```console
 $ bash -x <script> -f <file>
+```
+
+**Reproduce a Cron Failure**
+
+```console
+$ cd ~ && env -i HOME="$HOME" PATH=/usr/bin:/bin /bin/sh -c '/opt/scripts/job.sh'
+```
+
+**Prevent Overlapping Runs with a Lock**
+
+```console
+$ flock -n /run/lock/job.lock /opt/scripts/job.sh
+```
+
+**Show Each Pipeline Stage's Status**
+
+```console
+$ bash -c 'yes | grep -q y; echo "${PIPESTATUS[@]}"'
 ```
 
 ### Python
@@ -11042,6 +21138,224 @@ $ go get <module>@<version>
 $ go mod vendor
 ```
 
+**List Modules in the Build**
+
+```console
+$ go list -m all
+```
+
+**List Modules With Available Upgrades**
+
+```console
+$ go list -m -u all
+```
+
+**List Every Version of a Module**
+
+```console
+$ go list -m -versions <module>
+```
+
+**Explain Why a Module Is Needed**
+
+```console
+$ go mod why -m <module>
+```
+
+**Show Who Requires a Module**
+
+```console
+$ go mod graph | grep <module>
+```
+
+**Verify the Module Cache**
+
+```console
+$ go mod verify
+```
+
+**Show Needed Tidy Changes Without Writing**
+
+```console
+$ go mod tidy -diff
+```
+
+**Upgrade All Dependencies**
+
+Warning: Rewrites go.mod and go.sum with newer minor and patch releases.
+
+```console
+$ go get -u ./...
+```
+
+**Take Only Patch Upgrades**
+
+```console
+$ go get -u=patch ./...
+```
+
+**Read Documentation in the Terminal**
+
+```console
+$ go doc net/http.Client
+```
+
+**Delete the Module Cache**
+
+Warning: Deletes every downloaded module; the next build needs the module proxy.
+
+```console
+$ go clean -modcache
+```
+
+#### Format and Test
+
+**List Unformatted Files**
+
+```console
+$ gofmt -l .
+```
+
+**Show a Formatting Diff**
+
+```console
+$ gofmt -d <file>
+```
+
+**Format Files in Place**
+
+```console
+$ gofmt -w .
+```
+
+**Format Every Package**
+
+```console
+$ go fmt ./...
+```
+
+**Run Every Test**
+
+```console
+$ go test ./...
+```
+
+**Hide Packages With No Tests**
+
+```console
+$ go test ./... 2>&1 | grep -v 'no test files'
+```
+
+**Run Tests Without the Cache**
+
+```console
+$ go test -count=1 ./...
+```
+
+**Run Race-Checked Tests Without the Cache**
+
+```console
+$ go test -race -count=1 ./...
+```
+
+**Run Matching Tests Verbosely**
+
+```console
+$ go test -run 'TestParse|TestValidate' -v ./internal/<package>
+```
+
+**Show Test Coverage**
+
+```console
+$ go test -cover ./...
+```
+
+**Write a Coverage Profile**
+
+```console
+$ go test -coverprofile=cover.out ./...
+```
+
+**Show Coverage per Function**
+
+```console
+$ go tool cover -func=cover.out
+```
+
+**Profile One Test**
+
+```console
+$ go test -run '^TestSlowPath$' -count=5 -cpuprofile cpu.out ./internal/<package>
+```
+
+**Expire Cached Test Results**
+
+```console
+$ go clean -testcache
+```
+
+#### Build and Cross-Compile
+
+**Compile Every Package**
+
+```console
+$ go build ./...
+```
+
+**Build the Current Package**
+
+```console
+$ go build -o bin/<name> .
+```
+
+**Run the Current Package**
+
+```console
+$ go run . --help
+```
+
+**Run a Command Package**
+
+```console
+$ go run ./cmd/<name>
+```
+
+**Stamp a Version at Build Time**
+
+```console
+$ go build -ldflags "-X main.version=v0.1.0" -o bin/trackd ./cmd/trackd
+```
+
+**List Supported Targets**
+
+```console
+$ go tool dist list
+```
+
+**Build a Windows Binary**
+
+```console
+$ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o bin/<name>.exe ./cmd/<name>
+```
+
+**Vet Code as Built for Linux**
+
+```console
+$ GOOS=linux CGO_ENABLED=0 go vet ./...
+```
+
+**List Packages a Target Build Pulls In**
+
+```console
+$ GOOS=windows CGO_ENABLED=0 go list -deps -f '{{.ImportPath}}' ./cmd/<name>
+```
+
+**Show a Binary's Build Information**
+
+```console
+$ go version -m ./bin/trackd
+```
+
 #### Build, Test and Troubleshooting
 
 **Vet Code for Suspicious Constructs**
@@ -11080,6 +21394,24 @@ $ go tool pprof -top -nodecount=5 cpu.out
 $ curl -s 'http://127.0.0.1:6060/debug/pprof/goroutine?debug=1' | head -40
 ```
 
+**Scan Once Without Changing go.mod**
+
+```console
+$ go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+```
+
+**Scan a Built Binary**
+
+```console
+$ go tool govulncheck -mode=binary ./bin/<name>
+```
+
+**Lint With golangci-lint**
+
+```console
+$ golangci-lint run ./...
+```
+
 ### Rust
 
 The full [Rust manual](/docs/rust/) explains each of these.
@@ -11108,6 +21440,48 @@ $ rustup update
 
 ```console
 $ cargo new <project>
+```
+
+**Show the Active Toolchain**
+
+```console
+$ rustup show
+```
+
+**Install an Exact Toolchain**
+
+```console
+$ rustup toolchain install 1.100.1
+```
+
+**Run Cargo With a Specific Toolchain**
+
+```console
+$ cargo +1.100.1 build --locked
+```
+
+**Add Clippy and Rustfmt**
+
+```console
+$ rustup component add clippy rustfmt
+```
+
+**Add a Cross-Compile Target**
+
+```console
+$ rustup target add aarch64-unknown-linux-gnu
+```
+
+**List Installed Targets**
+
+```console
+$ rustup target list --installed
+```
+
+**Build for Another Target**
+
+```console
+$ cargo build --release --target aarch64-unknown-linux-gnu
 ```
 
 #### Dependencies and Code Quality
@@ -11140,6 +21514,184 @@ $ cargo fmt
 
 ```console
 $ cargo clippy --all-targets -- -D warnings
+```
+
+**Check Formatting Across the Workspace**
+
+```console
+$ cargo fmt --all -- --check
+```
+
+**Lint the Workspace as CI Does**
+
+```console
+$ cargo clippy --workspace --all-targets --locked -- -D warnings
+```
+
+**Build the Workspace**
+
+```console
+$ cargo build --workspace --locked
+```
+
+**Show Build Times per Crate**
+
+```console
+$ cargo build --release --timings
+```
+
+**Show What Depends on a Crate**
+
+```console
+$ cargo tree -i <crate>
+```
+
+**Show Direct Dependents Only**
+
+```console
+$ cargo tree -i <crate> --depth 1
+```
+
+**Show Dependents on Every Platform**
+
+```console
+$ cargo tree --locked --target all -i <crate>
+```
+
+**Show Which Features Are On**
+
+```console
+$ cargo tree --locked --target all -e features -i <crate>
+```
+
+**List Duplicate Crates**
+
+```console
+$ cargo tree -d
+```
+
+#### Focused Test Runs
+
+**Test the Workspace as CI Does**
+
+```console
+$ cargo test --workspace --locked
+```
+
+**Test One Package**
+
+```console
+$ cargo test --locked -p <package>
+```
+
+**Run Tests Matching a Name**
+
+```console
+$ cargo test --locked -p <package> <filter>
+```
+
+**Run One Integration Test File**
+
+```console
+$ cargo test --locked -p <package> --test <name>
+```
+
+**Run Library Unit Tests Only**
+
+```console
+$ cargo test --locked -p <package> --lib
+```
+
+**Skip a Test**
+
+```console
+$ cargo test --locked -- --skip <test-name>
+```
+
+**Show Test Output**
+
+```console
+$ cargo test --locked -p <package> <test-name> -- --nocapture
+```
+
+**Print One Character per Test**
+
+```console
+$ cargo test --locked -q
+```
+
+**Test in a Separate Target Directory**
+
+```console
+$ CARGO_TARGET_DIR=/tmp/<project>-target cargo test --locked
+```
+
+#### Audit Dependencies
+
+**Install cargo-audit**
+
+```console
+$ cargo install cargo-audit --locked
+```
+
+**Check for Advisories**
+
+```console
+$ cargo audit
+```
+
+**Check Another Lock File**
+
+```console
+$ cargo audit -f <path>/Cargo.lock
+```
+
+**Report Advisories as JSON**
+
+```console
+$ cargo audit --json
+```
+
+**Accept One Advisory**
+
+```console
+$ cargo audit --ignore <advisory-id>
+```
+
+**Update One Crate**
+
+```console
+$ cargo update <crate>
+```
+
+**Pin One Crate to a Version**
+
+```console
+$ cargo update <crate> --precise <version>
+```
+
+**Install cargo-deny**
+
+```console
+$ cargo install cargo-deny --locked
+```
+
+**Write a Starting deny.toml**
+
+```console
+$ cargo deny init
+```
+
+**Run All cargo-deny Checks**
+
+```console
+$ cargo deny check
+```
+
+**Check Licenses and Advisories**
+
+```console
+$ cargo deny check licenses advisories
 ```
 
 #### Test, Run and Offline Build
@@ -11222,6 +21774,12 @@ $ cpanm JSON::PP Path::Tiny
 $ cpanm --installdeps .
 ```
 
+**Check That a Module Loads**
+
+```console
+$ perl -MJSON::PP -e 1
+```
+
 #### One-liners for Text Processing
 
 **Grep Lines Matching a Pattern**
@@ -11252,6 +21810,270 @@ $ perl -ne '$sum += $1 if /latency_ms=(\d+)/; END { print "$sum\n" }' app.log
 
 ```console
 $ perl -i.bak -pe 's/^(\w+\s+)127\.0\.0\.1$/${1}host.example.test/' *.conf
+```
+
+**Split on a Comma Like Awk -F**
+
+```console
+$ perl -F, -lane 'print "$F[0] -> $F[4]"' tracks.csv
+```
+
+**Count Lines by a Field Value**
+
+```console
+$ perl -lane '$c{$F[1]}++; END { print "$_ $c{$_}" for sort keys %c }' app.log
+```
+
+**Join Indented Continuation Lines**
+
+```console
+$ perl -0777 -pe 's/\n\s+/ /g' app.log
+```
+
+#### Target Lines and Ranges
+
+**Print Matching Lines with Line Numbers**
+
+```console
+$ perl -ne 'print "$.: $_" if /TODO/' app.conf
+```
+
+**Edit Only One Line by Number**
+
+```console
+$ perl -i.bak -pe 's/^port=.*/port=8443/ if $. == 12' app.conf
+```
+
+**Delete One Line by Number**
+
+Warning: Removes line 12 from the file; check the number first.
+
+```console
+$ perl -i.bak -ne 'print unless $. == 12' app.conf
+```
+
+**Print Every Block Between Two Markers**
+
+```console
+$ perl -ne 'print if /^-----BEGIN CERTIFICATE-----/ .. /^-----END CERTIFICATE-----/' bundle.pem
+```
+
+#### Edit Config Files
+
+**Print Only the Live Lines of a Config**
+
+```console
+$ perl -ne 'print unless /^\s*(#|$)/' sshd_config
+```
+
+**Insert a Line Before a Section Header**
+
+```console
+$ perl -i.bak -pe 'print "# managed by ops\n" if /^\[server\]/' app.ini
+```
+
+**Insert a Line After a Section Header**
+
+```console
+$ perl -i.bak -pe '$_ .= "timeout=30\n" if /^\[server\]/' app.ini
+```
+
+**Set a Directive Whether Commented or Not**
+
+```console
+$ sudo perl -i.bak -pe 's/^#?\s*(PermitRootLogin)\s.*/$1 no/' /etc/ssh/sshd_config
+```
+
+**Change a YAML Value and Keep Its Indent**
+
+```console
+$ perl -i.bak -pe 's/^(\s*replicas:\s*)\d+/${1}3/' deployment.yaml
+```
+
+**Remove Trailing Whitespace**
+
+```console
+$ perl -i.bak -pe 's/[ \t]+$//' notes.md
+```
+
+#### Edit Across Lines
+
+**Delete a Multi-Line Block**
+
+Warning: Deletes the whole matched block from the file.
+
+```console
+$ perl -0777 -i.bak -pe 's/^variable "old_name" \{\n.*?^\}\n\n?//ms' variables.tf
+```
+
+**Comment Out a Multi-Line Block**
+
+```console
+$ perl -0777 -i.bak -pe 's/^(variable "old_name" \{\n.*?^\}\n)/$1 =~ s{^}{# }gmr/mse' variables.tf
+```
+
+#### Edit Many Files at Once
+
+**Replace Text in Every File That Contains It**
+
+```console
+$ grep -rl --null 'old\.example\.test' . | xargs -0 perl -pi.bak -e 's/old\.example\.test/new.example.test/g'
+```
+
+**Replace Text in Files Found by ripgrep**
+
+```console
+$ rg -l -0 'old\.example\.test' | xargs -0 perl -pi.bak -e 's/old\.example\.test/new.example.test/g'
+```
+
+**Replace Text in Files Selected by Name**
+
+```console
+$ find . -name '*.conf' -type f -exec perl -pi.bak -e 's/old\.example\.test/new.example.test/g' {} +
+```
+
+**Count the Replacements an Edit Made**
+
+```console
+$ perl -i.bak -pe '$n += s/old\.example\.test/new.example.test/g; END { print STDERR "$n replacements\n" }' *.conf
+```
+
+**Remove the Backup Files**
+
+Warning: Deletes every .bak file under the current directory, including older backups.
+
+```console
+$ find . -name '*.bak' -type f -delete
+```
+
+#### Count, Deduplicate and Extract
+
+**Remove Repeated Lines and Keep the Order**
+
+```console
+$ perl -ne 'print unless $seen{$_}++' hosts.txt
+```
+
+**Print Every Match on Each Line**
+
+```console
+$ perl -lne 'print $1 while /href="([^"]+)"/g' page.html
+```
+
+**Print Named Captures in a New Order**
+
+```console
+$ perl -nE 'say "$+{user} $+{ip}" if /user=(?<user>\S+) from (?<ip>[\d.]+)/' auth.log
+```
+
+**Filter Records by a Numeric Field**
+
+```console
+$ perl -F: -lane 'print $F[0] if $F[2] >= 1000' /etc/passwd
+```
+
+**Print Paragraphs That Match**
+
+```console
+$ perl -00 -ne 'print if /ERROR/' app.log
+```
+
+#### Find Hidden Characters
+
+**List Lines with En or Em Dashes**
+
+```console
+$ perl -CSD -ne 'print "$ARGV:$.: $_" if /[\x{2013}\x{2014}]/; close ARGV if eof' *.md
+```
+
+**List Lines with Non-ASCII Characters**
+
+```console
+$ perl -ne 'print "$ARGV:$.: $_" if /[^\x00-\x7F]/; close ARGV if eof' *.md
+```
+
+**Fail When a File Holds a Dash**
+
+```console
+$ perl -CSD -ne 'exit 1 if /[\x{2013}\x{2014}]/' *.md
+```
+
+**List Files That Start with a Byte-Order Mark**
+
+```console
+$ perl -ne 'print "$ARGV\n" if $. == 1 && /^\xEF\xBB\xBF/; close ARGV if eof' *.yaml
+```
+
+**Remove a Byte-Order Mark**
+
+```console
+$ perl -i.bak -pe 's/^\xEF\xBB\xBF// if $. == 1' config.yaml
+```
+
+**Redact IPv4 Addresses**
+
+```console
+$ perl -pe 's/\b(?:\d{1,3}\.){3}\d{1,3}\b/<ip>/g' app.log
+```
+
+**Restart Line Numbers for Each File**
+
+```console
+$ perl -ne 'print "$ARGV:$.: $_" if /TODO/; close ARGV if eof' *.conf
+```
+
+#### Portable Helpers for Linux and macOS
+
+**Sleep for a Fraction of a Second**
+
+```console
+$ perl -e 'select(undef, undef, undef, 0.25)'
+```
+
+**Run a Command with a Time Limit**
+
+```console
+$ perl -e 'alarm shift; exec @ARGV' 5 nc -z 192.0.2.10 22
+```
+
+**Print the Current Epoch Time**
+
+```console
+$ perl -le 'print time'
+```
+
+**Convert an Epoch Time to ISO 8601**
+
+```console
+$ perl -MPOSIX -le 'print strftime("%Y-%m-%dT%H:%M:%SZ", gmtime(1700000000))'
+```
+
+**Read a JSON Field Without jq**
+
+```console
+$ perl -MJSON::PP -0777 -ne 'print decode_json($_)->{name}, "\n"' service.json
+```
+
+**Replace Spaces in File Names**
+
+```console
+$ perl -e 'for (@ARGV) { (my $n = $_) =~ s/ /_/g; next if $n eq $_; if (-e $n) { warn "skip $_: $n exists\n"; next } rename $_, $n or warn "$_: $!\n" }' *
+```
+
+#### Fix Common Failures
+
+**Show a Script's First Line Byte by Byte**
+
+```console
+$ head -1 script.pl | od -c
+```
+
+**Strip Windows Line Endings**
+
+Warning: Edits the file in place with no backup.
+
+```console
+$ perl -pi -e 's/\r$//' script.pl
 ```
 
 ### YAML
@@ -11360,10 +22182,70 @@ $ grep -E 'status=(429|5[0-9]{2})' app.log
 $ grep -oE 'status=[0-9]+' app.log | sort | uniq -c
 ```
 
+**Match a Repeat Count in BRE**
+
+```console
+$ echo caaat | grep -o 'a\{2\}'
+```
+
+**Match a Repeat Count in ERE**
+
+```console
+$ echo caaat | grep -oE 'a{2}'
+```
+
+**Extract Links from a Page**
+
+```console
+$ grep -oE 'https?://[^"<>[:space:]]+' page.html | sort -u
+```
+
+**Match Any Pattern from a File**
+
+```console
+$ grep -E -f patterns.txt app.log
+```
+
+**Print Lines That Are Not Comments or Blank**
+
+```console
+$ grep -vE '^[[:space:]]*(#|$)' app.conf
+```
+
+**Drop Health Checks with a Second grep**
+
+```console
+$ grep 'status=' app.log | grep -v 'path=/health'
+```
+
 **Count Matching Fields with awk**
 
 ```console
 $ awk '$2 ~ /^(WARN|ERROR)$/ { n++ } END { print n }' app.log
+```
+
+**Extract a Value with awk match**
+
+```console
+$ awk '{ if (match($0, /ms=[0-9]+/)) print substr($0, RSTART + 3, RLENGTH - 3) }' app.log
+```
+
+**Split Fields on a Regex in awk**
+
+```console
+$ echo 'a=1,b=2' | awk -F '[=,]' '{ print $2, $4 }'
+```
+
+**Match Case-Insensitively in awk**
+
+```console
+$ echo 'ERROR: disk full' | awk 'tolower($0) ~ /error/'
+```
+
+**Print One INI Section**
+
+```console
+$ awk '/^\[server\]/ { f = 1; next } /^\[/ { f = 0 } f' app.ini
 ```
 
 **Strip Carriage Returns When grep Finds Nothing**
@@ -11386,6 +22268,18 @@ $ echo '2026-10-28' | sed -E 's/([0-9]+)-([0-9]+)-([0-9]+)/\3.\2.\1/'
 $ sed -n -E 's/.*status=([0-9]+).*/\1/p' app.log
 ```
 
+**Redact Secrets in a Log Line**
+
+```console
+$ echo 'GET /login?user=bob&token=abc123 password=hunter2 ok' | sed -E 's/(password|token)=[^&[:space:]]+/\1=REDACTED/g'
+```
+
+**Replace IPv4 Addresses**
+
+```console
+$ sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/<ip>/g' app.log
+```
+
 #### Search and Extract with Ripgrep and `jq`
 
 **Extract Text After a Marker**
@@ -11406,6 +22300,72 @@ $ rg -N 'status=5\d\d' app.log
 $ rg -N -o -P '(?<=status=)5\d\d' app.log
 ```
 
+**Preview a Replacement with Ripgrep**
+
+```console
+$ rg -N -o 'id=(\w+)' -r '$1' app.log
+```
+
+**Exclude Lines with a Negative Lookahead**
+
+```console
+$ rg -N -P '^(?!.*path=/health).*status=' app.log
+```
+
+**Match Across Two Lines**
+
+```console
+$ rg -N -U 'status=429.*\n.*ERROR' app.log
+```
+
+**Search Only YAML Files**
+
+```console
+$ rg -t yaml 'image:'
+```
+
+**Search Only Files Matching a Glob**
+
+```console
+$ rg -g '*.tf' 'source\s*='
+```
+
+**Skip a Directory**
+
+```console
+$ rg -g '!vendor/' 'image:'
+```
+
+**Search Ignored and Hidden Files Too**
+
+```console
+$ rg -uu 'image:'
+```
+
+**List Files That Match**
+
+```console
+$ rg -l 'deprecated'
+```
+
+**Count Matching Lines per File**
+
+```console
+$ rg -c 'ERROR'
+```
+
+**Show Context Around Whole-Word Matches**
+
+```console
+$ rg -w -C 1 'ERROR' app.log
+```
+
+**Show Why Ripgrep Skipped Files**
+
+```console
+$ rg --debug 'pattern' . 2>&1 | grep 'ignoring'
+```
+
 **Test a String Against a Pattern**
 
 ```console
@@ -11416,6 +22376,46 @@ $ echo '{"name":"web-01.example.test"}' | jq '.name | test("^web-"; "i")'
 
 ```console
 $ echo '{"name":"web-01.example.test"}' | jq '.name | capture("^(?<role>[a-z]+)-(?<n>\\d+)")'
+```
+
+#### Find Invisible Characters
+
+**Find En and Em Dashes**
+
+```console
+$ rg -n '[\x{2013}\x{2014}]' docs/
+```
+
+**Find Non-Breaking Spaces**
+
+```console
+$ rg -n '\x{00A0}' docs/
+```
+
+**Find Any Non-ASCII Character**
+
+```console
+$ rg -n '[^\x00-\x7F]' docs/
+```
+
+**Fail When a File Holds a Dash**
+
+```console
+$ ! rg -q '[\x{2013}\x{2014}]' docs/
+```
+
+#### Test Patterns in Bash and Python
+
+**Capture Groups in a Bash Test**
+
+```console
+$ v=v1.24.3; re='^v([0-9]+)\.([0-9]+)\.([0-9]+)$'; [[ $v =~ $re ]] && echo "minor=${BASH_REMATCH[2]}"
+```
+
+**Time a Pattern on Growing Input**
+
+```console
+$ python3 -c "import re, timeit; [print(n, round(timeit.timeit(lambda: re.search(r'(a+)+\$', 'a' * n + '!'), number=1), 4)) for n in (16, 18, 20, 22)]"
 ```
 
 ### `jq` and `yq`
@@ -11512,6 +22512,180 @@ $ jq empty response.json
 $ kubectl get pods -n <ns> -o json | jq -r '.items[].metadata.name'
 ```
 
+#### Shape Results for People and Scripts
+
+**Print One Readable Line per Record**
+
+```console
+$ jq -r '.[] | "\(.name): \(.id)"' repos.json
+```
+
+**Count Records That Match**
+
+```console
+$ jq '[.[] | select(.state == "open")] | length' repos.json
+```
+
+**Write CSV Rows**
+
+```console
+$ jq -r '.[] | [.name, .id, .state] | @csv' repos.json
+```
+
+**Join Values into One Line**
+
+```console
+$ jq -r '[.[].name] | join(",")' repos.json
+```
+
+**Join Mixed Values and Keep Nulls Visible**
+
+```console
+$ jq -r '.[] | [.id, .state, .name] | map(tostring) | join(" ")' repos.json
+```
+
+**Select by a String Prefix**
+
+```console
+$ jq -r '.[] | select(.name | startswith("web-")) | .name' repos.json
+```
+
+**Count Records per Value**
+
+```console
+$ jq -c 'group_by(.owner) | map({owner: .[0].owner, count: length})' repos.json
+```
+
+**Find the Largest Record**
+
+```console
+$ jq -c 'max_by(.size) | {name, size}' repos.json
+```
+
+**Sum a Field**
+
+```console
+$ jq '[.[].size] | add' repos.json
+```
+
+**List Distinct Values**
+
+```console
+$ jq -c '[.[].owner] | unique' repos.json
+```
+
+**Build a Lookup Object from an Array**
+
+```console
+$ jq -c 'map({(.name): .id}) | add' repos.json
+```
+
+**Keep Records Newer Than 14 Days**
+
+```console
+$ jq -r '.[] | select(.created_at | fromdateiso8601 > (now - 14 * 86400)) | .name' repos.json
+```
+
+**Keep Keys with a Prefix**
+
+```console
+$ echo '{"APP_PORT":"80","HOME":"/root","APP_ENV":"prod"}' | jq -c 'with_entries(select(.key | startswith("APP_")))'
+```
+
+**Remove a Prefix from a String**
+
+```console
+$ echo '{"ref":"refs/heads/main"}' | jq -r '.ref | ltrimstr("refs/heads/")'
+```
+
+**Print Every Path as Dotted Text**
+
+```console
+$ echo '{"a":{"b":[{"c":1},{"d":"x"}]}}' | jq -r 'paths(scalars) | map(tostring) | join(".")'
+```
+
+**Turn Lines of Text into a JSON Array**
+
+```console
+$ printf 'web-1\nweb-2\n' | jq -R -n -c '[inputs]'
+```
+
+#### Build, Change and Merge JSON
+
+**Build a Request Body from Shell Values**
+
+```console
+$ jq -n -c --arg name 'web "blue"' --argjson port 8080 '{name: $name, port: $port}'
+```
+
+**Put a File's Text into a Field**
+
+```console
+$ jq -n --rawfile body notes.md '{title: "Release notes", body: $body}'
+```
+
+**Update Matching Array Elements**
+
+```console
+$ jq '.items |= map(if .name == "web" then .replicas = 3 else . end)' config.json
+```
+
+**Strip Server-Managed Fields**
+
+```console
+$ kubectl get deployment <name> -n <ns> -o json | jq 'del(.metadata.managedFields, .metadata.uid, .status)'
+```
+
+**Delete a Key at Every Depth**
+
+```console
+$ echo '{"id":1,"a":{"id":2,"b":[{"id":3,"k":"v"}]}}' | jq -c 'del(.. | .id?)'
+```
+
+**Add or Replace Top-Level Keys**
+
+```console
+$ jq '. + {"enabled": true}' settings.json
+```
+
+**Deep-Merge Two Files**
+
+```console
+$ jq -s '.[0] * .[1]' base.json override.json
+```
+
+**Back Up a File Before Editing**
+
+```console
+$ cp settings.json settings.json.bak
+```
+
+**Edit a JSON File Safely**
+
+Warning: Replaces settings.json with the edited copy.
+
+```console
+$ jq '.log_level = "debug"' settings.json > settings.json.tmp && mv settings.json.tmp settings.json
+```
+
+**Compare JSON While Ignoring a Field**
+
+```console
+$ diff <(jq -S 'del(.updated)' old.json) <(jq -S 'del(.updated)' new.json)
+```
+
+**Decode a Base64 Field**
+
+```console
+$ jq -r '.content | gsub("\n"; "") | @base64d' file-response.json
+```
+
+**Fail When a List Is Empty**
+
+```console
+$ jq -e '.items | length > 0' response.json > /dev/null
+```
+
 #### Work with YAML via `yq`
 
 **Read a Value from YAML**
@@ -11544,6 +22718,126 @@ $ yq -p=yaml -o=json '.' <file>
 
 ```console
 $ yq -p=json -o=yaml '.' <file>
+```
+
+#### More Everyday `yq` Edits
+
+**Remove a List Element by Name**
+
+```console
+$ yq -i '.spec.template.spec.containers |= map(select(.name != "debug"))' deployment.yaml
+```
+
+**Remove One Environment Variable**
+
+```console
+$ yq -i '(.spec.template.spec.containers[] | select(.name == "app") | .env) |= map(select(.name != "DEBUG"))' deployment.yaml
+```
+
+**Set a Key That Holds Dots and Slashes**
+
+```console
+$ yq -i '.metadata.annotations["example.com/owner"] = "team-a"' deployment.yaml
+```
+
+**Find Every Image at Any Depth**
+
+```console
+$ yq '.. | select(has("image")) | .image' deployment.yaml
+```
+
+**Create a YAML File from Nothing**
+
+```console
+$ yq -n '.server.port = 8080 | .server.host = "0.0.0.0"' > server.yaml
+```
+
+**Rewrite Flow Style as Block YAML**
+
+```console
+$ yq -P '.' flow.yaml
+```
+
+**Sort Keys at Every Depth**
+
+```console
+$ yq -P 'sort_keys(..)' values.yaml
+```
+
+**Print YAML Without Comments**
+
+```console
+$ yq '... comments=""' values.yaml
+```
+
+**Expand Anchors and Aliases**
+
+```console
+$ yq 'explode(.)' ci.yaml
+```
+
+**Load a File into a ConfigMap Key**
+
+```console
+$ yq -i '.data["app.conf"] = load_str("app.conf")' configmap.yaml
+```
+
+**Print YAML Rows as TSV**
+
+```console
+$ yq -r '.[] | [.name, .port] | @tsv' services.yaml
+```
+
+**Read Markdown Front Matter**
+
+```console
+$ yq --front-matter=extract '.title' page.md
+```
+
+**Edit Markdown Front Matter**
+
+```console
+$ yq -i --front-matter=process '.draft = false' page.md
+```
+
+**Fail When a YAML Condition Is False**
+
+```console
+$ yq -e '.spec.replicas >= 2' deployment.yaml
+```
+
+#### Multi-Document Manifests
+
+**List Document Kinds in a Manifest**
+
+```console
+$ yq '[document_index, .kind] | @tsv' manifests.yaml
+```
+
+**Print Only One Kind**
+
+```console
+$ yq 'select(.kind == "Deployment")' manifests.yaml
+```
+
+**List Images in Every Deployment**
+
+```console
+$ yq 'select(.kind == "Deployment") | .spec.template.spec.containers[].image' manifests.yaml
+```
+
+**Split a Manifest into One File per Object**
+
+Warning: Overwrites files with the same names in the current directory.
+
+```console
+$ yq -s '.kind + "-" + .metadata.name' manifests.yaml
+```
+
+**Deep-Merge a Base and an Overlay**
+
+```console
+$ yq eval-all '. as $item ireduce ({}; . * $item)' base.yaml overlay.yaml
 ```
 
 ## Linux and the Shell
@@ -11610,6 +22904,42 @@ $ systemctl cat <unit>
 $ systemctl list-units --failed
 ```
 
+**Check Whether a Unit Is Running**
+
+```console
+$ systemctl is-active <unit>
+```
+
+**Check Whether a Unit Starts at Boot**
+
+```console
+$ systemctl is-enabled <unit>
+```
+
+**List Units That Start at Boot**
+
+```console
+$ systemctl list-unit-files --state=enabled
+```
+
+**Show a Unit's Restart Count and Last Result**
+
+```console
+$ systemctl show <unit> -p ActiveState -p SubState -p Result -p NRestarts
+```
+
+**Show What a Unit Pulls In**
+
+```console
+$ systemctl list-dependencies <unit>
+```
+
+**List Local Overrides of Packaged Configuration**
+
+```console
+$ systemd-delta
+```
+
 #### Unit Lifecycle Management
 
 **Start a Unit**
@@ -11648,6 +22978,38 @@ $ sudo systemctl edit <unit>
 $ sudo systemctl daemon-reload
 ```
 
+**Disable and Stop a Unit**
+
+```console
+$ sudo systemctl disable --now <unit>
+```
+
+**Mask a Unit So Nothing Can Start It**
+
+```console
+$ sudo systemctl mask <unit>
+```
+
+**Unmask a Unit**
+
+```console
+$ sudo systemctl unmask <unit>
+```
+
+**Return a Unit to Its Packaged Definition**
+
+Warning: Deletes your drop-ins and overrides for the unit and unmasks it.
+
+```console
+$ sudo systemctl revert <unit>
+```
+
+**Clear a Unit's Failure and Start Limit**
+
+```console
+$ sudo systemctl reset-failed <unit>
+```
+
 #### Logs
 
 **Read a Unit's Logs**
@@ -11674,6 +23036,148 @@ $ journalctl -p warning
 $ journalctl -b
 ```
 
+**Read a Unit's Log After a Failed Start**
+
+```console
+$ journalctl -xeu <unit>
+```
+
+**Read Several Units Together**
+
+```console
+$ journalctl -u <unit> -u <other-unit> --since "-1h"
+```
+
+**Print Log Messages Only, for Scripts**
+
+```console
+$ journalctl -u <unit> -o cat --no-pager
+```
+
+**Read the Previous Boot**
+
+```console
+$ journalctl -b -1
+```
+
+**Read the Previous Boot's Kernel Warnings**
+
+```console
+$ journalctl -b -1 -k -p warning
+```
+
+**List the Boots the Journal Holds**
+
+```console
+$ journalctl --list-boots
+```
+
+**Show Journal Disk Usage**
+
+```console
+$ journalctl --disk-usage
+```
+
+**Shrink the Journal to a Size Cap**
+
+Warning: Permanently deletes the oldest log entries.
+
+```console
+$ sudo journalctl --rotate --vacuum-size=500M
+```
+
+#### Timers and Transient Jobs
+
+**List Timers and Their Next Run**
+
+```console
+$ systemctl list-timers --all
+```
+
+**Test a Calendar Expression**
+
+```console
+$ systemd-analyze calendar "Mon *-*-* 02:00:00"
+```
+
+**Run a Job With a Time Limit**
+
+```console
+$ sudo systemd-run --unit=<name> -p RuntimeMaxSec=12h <command>
+```
+
+**Arm an Automatic Rollback Timer**
+
+```console
+$ sudo systemd-run --on-active=5min --unit=rollback /usr/local/sbin/rollback.sh
+```
+
+**Check the Rollback Timer**
+
+```console
+$ systemctl list-timers rollback.timer
+```
+
+**Cancel the Rollback**
+
+```console
+$ sudo systemctl stop rollback.timer
+```
+
+#### Remove a Service Completely
+
+**List Unit Files Matching a Name**
+
+```console
+$ systemctl list-unit-files '<pattern>*'
+```
+
+**Find the Package That Owns a Unit File**
+
+```console
+$ dpkg -S /usr/lib/systemd/system/<unit>
+```
+
+**Find the Package That Owns a Unit File on RHEL**
+
+```console
+$ rpm -qf /usr/lib/systemd/system/<unit>
+```
+
+**Remove a Package and Its Configuration**
+
+Warning: Deletes the package's configuration files as well as the package.
+
+```console
+$ sudo apt purge <package>
+```
+
+**Delete a Hand-Installed Unit File**
+
+Warning: Deletes the unit file; confirm it belongs to the product you are removing.
+
+```console
+$ sudo rm /etc/systemd/system/<unit>
+```
+
+**Clear Every Failed Unit Record**
+
+```console
+$ sudo systemctl reset-failed
+```
+
+**Confirm No Matching Units Remain**
+
+```console
+$ systemctl list-units --all '<pattern>*'
+```
+
+**List Removed Packages That Left Configuration**
+
+```console
+$ dpkg -l | grep '^rc'
+```
+
 #### Processes
 
 **List All Processes**
@@ -11692,6 +23196,148 @@ $ pgrep -af '<pattern>'
 
 ```console
 $ kill -TERM <pid>
+```
+
+#### Disks and Filesystems
+
+**Show Filesystems, Labels and UUIDs**
+
+```console
+$ lsblk -f
+```
+
+**Print a Filesystem's UUID**
+
+```console
+$ sudo blkid -s UUID -o value /dev/<partition>
+```
+
+**List Signatures on a Disk**
+
+```console
+$ sudo wipefs /dev/<device>
+```
+
+**Erase Old Signatures From a Disk**
+
+Warning: Destroys the partition table and filesystem signatures on the device.
+
+```console
+$ sudo wipefs -a /dev/<device>
+```
+
+**Create a GPT Partition Filling a Disk**
+
+Warning: Replaces the partition table and everything on the device.
+
+```console
+$ sudo parted -s /dev/<device> mklabel gpt mkpart data ext4 0% 100%
+```
+
+**Format a Partition as ext4**
+
+Warning: Destroys any data on the partition.
+
+```console
+$ sudo mkfs.ext4 -L data /dev/<partition>
+```
+
+**Check fstab Before Rebooting**
+
+```console
+$ sudo findmnt --verify
+```
+
+**Mount a Filesystem From fstab**
+
+```console
+$ sudo mount /var/lib/data
+```
+
+**Show One Mount's Source and Options**
+
+```console
+$ findmnt /var/lib/data
+```
+
+**Preview Growing a Partition**
+
+```console
+$ sudo growpart -N /dev/<device> <partition-number>
+```
+
+**Grow a Partition Into Free Space**
+
+```console
+$ sudo growpart /dev/<device> <partition-number>
+```
+
+**Grow an ext4 Filesystem**
+
+```console
+$ sudo resize2fs /dev/<partition>
+```
+
+**Grow an XFS Filesystem**
+
+```console
+$ sudo xfs_growfs /
+```
+
+**Grow an LVM Physical Volume**
+
+```console
+$ sudo pvresize /dev/<partition>
+```
+
+**Grow a Logical Volume and Its Filesystem**
+
+```console
+$ sudo lvextend -r -l +100%FREE /dev/<volume-group>/<logical-volume>
+```
+
+**Find Processes Holding Deleted Files**
+
+```console
+$ sudo lsof +L1
+```
+
+#### Kernel Modules and Parameters
+
+**Check Whether a Module Is Loaded**
+
+```console
+$ lsmod | grep br_netfilter
+```
+
+**Show a Module's Details**
+
+```console
+$ modinfo br_netfilter
+```
+
+**Load a Kernel Module**
+
+```console
+$ sudo modprobe br_netfilter
+```
+
+**Read a Kernel Parameter**
+
+```console
+$ sysctl net.ipv4.ip_forward
+```
+
+**Set a Kernel Parameter Until Reboot**
+
+```console
+$ sudo sysctl -w net.ipv4.ip_forward=1
+```
+
+**Apply Every sysctl File**
+
+```console
+$ sudo sysctl --system
 ```
 
 #### Network and DNS
@@ -11718,6 +23364,228 @@ $ sudo ss -tulpn
 
 ```console
 $ resolvectl status
+```
+
+#### Users and Machine Identity
+
+**Create a User With a Home Directory**
+
+```console
+$ sudo useradd -m -s /bin/bash <user>
+```
+
+**Set a User's Password**
+
+```console
+$ sudo passwd <user>
+```
+
+**Add a User to a Group**
+
+```console
+$ sudo usermod -aG <group> <user>
+```
+
+**Check Every sudoers File**
+
+```console
+$ sudo visudo -c
+```
+
+**Show Hostname and Machine ID**
+
+```console
+$ hostnamectl
+```
+
+**Set the Hostname**
+
+```console
+$ sudo hostnamectl set-hostname <new-hostname>
+```
+
+**Print the Machine ID**
+
+```console
+$ cat /etc/machine-id
+```
+
+**Delete a Cloned Machine ID**
+
+Warning: The machine then looks like a different system to anything keyed on the old ID.
+
+```console
+$ sudo rm /etc/machine-id
+```
+
+**Generate a New Machine ID**
+
+```console
+$ sudo systemd-machine-id-setup
+```
+
+#### First Boot and Time
+
+**Check cloud-init Status**
+
+```console
+$ cloud-init status --long
+```
+
+**Wait for cloud-init to Finish**
+
+```console
+$ cloud-init status --wait
+```
+
+**Read cloud-init Command Output**
+
+```console
+$ sudo tail -n 50 /var/log/cloud-init-output.log
+```
+
+**Validate the Received User Data**
+
+```console
+$ sudo cloud-init schema --system --annotate
+```
+
+**Validate a User Data File**
+
+```console
+$ cloud-init schema --config-file user-data
+```
+
+**Show Slow First-Boot Stages**
+
+```console
+$ sudo cloud-init analyze blame
+```
+
+**Rerun First Boot From Scratch**
+
+Warning: Reboots and reapplies user data, which can recreate users and replace SSH host keys.
+
+```console
+$ sudo cloud-init clean --logs --reboot
+```
+
+**Check Whether the Clock Is Synchronized**
+
+```console
+$ timedatectl show -p NTPSynchronized --value
+```
+
+**Set the Time Zone**
+
+```console
+$ sudo timedatectl set-timezone Etc/UTC
+```
+
+**List Chrony Time Sources**
+
+```console
+$ chronyc sources -v
+```
+
+**Show chrony Tracking**
+
+```console
+$ chronyc tracking
+```
+
+**Step a Skewed Clock**
+
+Warning: Moves the clock at once, which can disturb databases and running jobs.
+
+```console
+$ sudo chronyc makestep
+```
+
+#### Package Repair and Holds
+
+**List Pending Upgrades**
+
+```console
+$ apt list --upgradable
+```
+
+**Show Candidate Versions and Pins**
+
+```console
+$ apt-cache policy <package>
+```
+
+**Hold a Package at Its Version**
+
+```console
+$ sudo apt-mark hold <package>
+```
+
+**List Held Packages**
+
+```console
+$ apt-mark showhold
+```
+
+**Release a Held Package**
+
+```console
+$ sudo apt-mark unhold <package>
+```
+
+**Lock a Package Version on RHEL**
+
+```console
+$ sudo dnf versionlock add <package>
+```
+
+**Show a Package's Install State**
+
+```console
+$ dpkg -l <package>
+```
+
+**Reinstall a Package**
+
+```console
+$ sudo apt install --reinstall <package>
+```
+
+**Find Who Holds the dpkg Lock**
+
+```console
+$ sudo lsof /var/lib/dpkg/lock-frontend
+```
+
+**Finish Interrupted Package Installs**
+
+```console
+$ sudo dpkg --configure -a
+```
+
+**Fix Broken Package Dependencies**
+
+```console
+$ sudo apt --fix-broken install
+```
+
+**Install Without Interactive Prompts**
+
+```console
+$ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y <package>
+```
+
+**Find Which Package Owns a File**
+
+```console
+$ dpkg -S /usr/sbin/sshd
+```
+
+**Clear dnf Cached Metadata**
+
+```console
+$ sudo dnf clean all
 ```
 
 #### System Info, Packages and Boot
@@ -11794,6 +23662,20 @@ $ echo 'net.ipv4.ip_forward = 1' | sudo tee /etc/sysctl.d/90-forward.conf
 $ echo "Deploying $app_name to $(hostname)"
 ```
 
+**Write a Root-Owned Config File from a Heredoc**
+
+Warning: Replaces the file if it already exists.
+
+```console
+$ sudo tee /etc/systemd/journald.conf.d/50-size.conf > /dev/null <<'EOF'
+```
+
+**Print a Value Exactly**
+
+```console
+$ printf '%s\n' "$value"
+```
+
 #### Reading Files
 
 **Show the First Lines of a File**
@@ -11820,6 +23702,24 @@ $ tail -F app.log
 $ wc -l app.log
 ```
 
+**Show the First Bytes of a File**
+
+```console
+$ head -c 300 response.json
+```
+
+**Skip a Header Line**
+
+```console
+$ tail -n +2 data.csv
+```
+
+**Print a File's Size in Bytes**
+
+```console
+$ wc -c < image.img
+```
+
 #### Finding and Deleting Files
 
 **Find Files by Name**
@@ -11838,6 +23738,54 @@ $ find /var/log -type f -mtime +7
 
 ```console
 $ find . -name '*.sh' -exec chmod +x {} \;
+```
+
+**Find Files Outside a Directory**
+
+```console
+$ find . -type f -name '*.yaml' -not -path '*/.git/*'
+```
+
+**Find Files Changed in the Last Hour**
+
+```console
+$ find /etc -type f -mmin -60
+```
+
+**Find Files Changed After a Date**
+
+```console
+$ find . -type f -newermt '2026-12-01 09:00'
+```
+
+**Find Files Newer Than a Reference File**
+
+```console
+$ find /usr/local -type f -newer /tmp/before-install
+```
+
+**Find Empty Files and Directories**
+
+```console
+$ find . -empty
+```
+
+**List Only a Directory's Direct Children**
+
+```console
+$ find /srv/releases -mindepth 1 -maxdepth 1
+```
+
+**List Recently Changed Files Newest First**
+
+```console
+$ find . -type f -mmin -1440 -print0 | xargs -0 ls -lt | head
+```
+
+**Run a Shell Snippet on Batches of Files**
+
+```console
+$ find . -type f -name '*.conf' -exec sh -c 'for f do printf "%s: %s lines\n" "$f" "$(wc -l < "$f")"; done' sh {} +
 ```
 
 **Delete Matching Files**
@@ -11886,6 +23834,42 @@ $ grep -C 3 'panic' app.log
 $ sed -n '/ERROR/p' app.log
 ```
 
+**Print Only the Live Lines of a Config**
+
+```console
+$ grep -vE '^[[:space:]]*(#|$)' /etc/ssh/sshd_config
+```
+
+**List Files That Lack a Pattern**
+
+```console
+$ grep -L 'set -euo pipefail' *.sh
+```
+
+**Stop at the First Match**
+
+```console
+$ grep -m 1 'ERROR' app.log
+```
+
+**Search for Many Fixed Strings from a File**
+
+```console
+$ grep -F -f blocklist.txt access.log
+```
+
+**Count Every Occurrence**
+
+```console
+$ grep -o 'ERROR' app.log | wc -l
+```
+
+**Tally Matches Across Files**
+
+```console
+$ grep -rhoE 'timeout-minutes: [0-9]+' .github/workflows | sort | uniq -c | sort -rn
+```
+
 #### Editing and Extracting with sed and awk
 
 **Replace Every Match on Each Line**
@@ -11904,6 +23888,56 @@ $ sed -i.bak 's/foo/bar/g' config.ini
 
 ```console
 $ sed -n '10,20p' app.log
+```
+
+**Print One Line by Number**
+
+```console
+$ sed -n '42p' app.conf
+```
+
+**Print the Last Line**
+
+```console
+$ sed -n '$p' app.log
+```
+
+**Delete a Line in Place**
+
+Warning: Removes line 3 from the file; the original stays in hosts.bak.
+
+```console
+$ sed -i.bak '3d' hosts
+```
+
+**Remove Trailing Whitespace**
+
+```console
+$ sed -E 's/[[:space:]]+$//' notes.txt
+```
+
+**Change the Interpreter Line**
+
+```console
+$ sed -i.bak '1s|^#!/usr/bin/python$|#!/usr/bin/env python3|' tool.py
+```
+
+**Redact Values in a KEY=value File**
+
+```console
+$ sed 's/=.*/=<redacted>/' app.env
+```
+
+**Append a Line After a Match with GNU sed**
+
+```console
+$ sed '/^\[server\]/a timeout=30' app.ini
+```
+
+**Edit Every File That Contains a String**
+
+```console
+$ grep -rl --null 'old\.example\.test' . | xargs -0 sed -i.bak 's/old\.example\.test/new.example.test/g'
 ```
 
 **Print Specific Columns**
@@ -11956,10 +23990,348 @@ $ cut -d: -f1,3 /etc/passwd
 $ echo 'Hello World' | tr '[:lower:]' '[:upper:]'
 ```
 
+**Sort Version Strings**
+
+```console
+$ sort -V versions.txt
+```
+
 **Diff the Sorted Output of Two Commands**
 
 ```console
 $ diff <(sort file1.txt) <(sort file2.txt)
+```
+
+#### Comparing Files and Directories
+
+**Show Differences in Unified Format**
+
+```console
+$ diff -u app.conf.bak app.conf
+```
+
+**Save Differences as a Patch**
+
+```console
+$ diff -u app.conf.orig app.conf > app.conf.patch
+```
+
+**Apply a Patch**
+
+Warning: Changes app.conf in place; try --dry-run first.
+
+```console
+$ patch app.conf < app.conf.patch
+```
+
+**List Which Files Differ Between Trees**
+
+```console
+$ diff -rq release-1.4/ release-1.5/
+```
+
+**Show Every Difference Between Trees**
+
+```console
+$ diff -r release-1.4/ release-1.5/
+```
+
+**Check Two Files Are Identical**
+
+```console
+$ cmp -s image-a.img image-b.img && echo same
+```
+
+**Print Lines Only in the First List**
+
+```console
+$ comm -23 <(sort inventory.txt) <(sort monitored.txt)
+```
+
+**Print Lines Only in the Second List**
+
+```console
+$ comm -13 <(sort inventory.txt) <(sort monitored.txt)
+```
+
+**Print Lines in Both Lists**
+
+```console
+$ comm -12 <(sort inventory.txt) <(sort monitored.txt)
+```
+
+#### Archives with tar
+
+**Create a Compressed Archive**
+
+```console
+$ tar -czf app-backup.tar.gz app/
+```
+
+**Create an Archive Without Some Files**
+
+```console
+$ tar -czf app-backup.tar.gz --exclude='*.log' app/
+```
+
+**List an Archive's Contents**
+
+```console
+$ tar -tzf app-backup.tar.gz
+```
+
+**Extract into a Chosen Directory**
+
+Warning: Replaces files with the same names in the target directory.
+
+```console
+$ tar -xzf app-backup.tar.gz -C /srv/restore
+```
+
+**Extract One File**
+
+```console
+$ tar -xzf app-backup.tar.gz app/conf/app.conf
+```
+
+**Print One File from an Archive**
+
+```console
+$ tar -xzf app-backup.tar.gz -O app/conf/app.conf
+```
+
+**Extract Without the Top Directory**
+
+```console
+$ tar -xzf tool-1.2.3-linux-amd64.tar.gz --strip-components=1 -C /opt/tool
+```
+
+**Create an xz Archive**
+
+```console
+$ tar -cJf app-backup.tar.xz app/
+```
+
+**Create a zstd Archive**
+
+```console
+$ tar --zstd -cf app-backup.tar.zst app/
+```
+
+**Archive the Files find Selects**
+
+```console
+$ find /etc -name '*.conf' -print0 | tar --null -T - -czf conf-backup.tar.gz
+```
+
+**Copy a Directory Tree over SSH**
+
+```console
+$ tar -C /srv/app -cf - . | ssh <user>@<host> 'tar -C /srv/app -xf -'
+```
+
+**Decompress a zstd Image**
+
+```console
+$ zstd -d image.img.zst
+```
+
+**Decompress an xz Image and Keep It**
+
+```console
+$ xz -dk image.img.xz
+```
+
+**Test a gzip Archive**
+
+```console
+$ gzip -t app-backup.tar.gz
+```
+
+**Create a Clean Archive on macOS**
+
+```console
+$ COPYFILE_DISABLE=1 tar --no-xattrs -czf app-backup.tar.gz app/
+```
+
+#### Checksums and base64
+
+**Print a SHA-256 Checksum on Linux**
+
+```console
+$ sha256sum ubuntu.iso
+```
+
+**Print a SHA-256 Checksum on macOS**
+
+```console
+$ shasum -a 256 ubuntu.iso
+```
+
+**Record Checksums for Many Files**
+
+```console
+$ sha256sum *.tar.gz > SHA256SUMS
+```
+
+**Verify a Checksum List**
+
+```console
+$ sha256sum -c SHA256SUMS
+```
+
+**Verify a Checksum List on macOS**
+
+```console
+$ shasum -a 256 -c SHA256SUMS
+```
+
+**Verify Only the Files You Have**
+
+```console
+$ sha256sum -c --ignore-missing SHA256SUMS
+```
+
+**Verify One File Against a Published Checksum**
+
+```console
+$ echo '<sha256>  tool-1.2.3-linux-amd64.tar.gz' | sha256sum -c -
+```
+
+**Print Only the Checksum**
+
+```console
+$ sha256sum ubuntu.iso | cut -d' ' -f1
+```
+
+**Hash a String Without a Newline**
+
+```console
+$ printf '%s' 'hello' | sha256sum
+```
+
+**Verify an Image Written to a Disk**
+
+```console
+$ sudo head -c "$(wc -c < image.img)" /dev/<disk> | sha256sum
+```
+
+**Encode a File as base64**
+
+```console
+$ base64 < ca.pem > ca.pem.b64
+```
+
+**Encode as One Line on Linux**
+
+```console
+$ base64 -w 0 < ca.pem
+```
+
+**Decode a base64 File**
+
+```console
+$ base64 -d < ca.pem.b64 > ca.pem
+```
+
+**Decode a base64 String**
+
+```console
+$ printf '%s' 'aGVsbG8=' | base64 -d
+```
+
+**Decode a base64 API Field**
+
+```console
+$ jq -r '.content' file-response.json | base64 -d
+```
+
+#### Disk Usage
+
+**Show Free Space on Every Filesystem**
+
+```console
+$ df -h
+```
+
+**Show Free Space for One Path**
+
+```console
+$ df -h /var
+```
+
+**Show the Largest Directories**
+
+```console
+$ sudo du -xh -d 1 /var 2>/dev/null | sort -h | tail -15
+```
+
+**Find Files Larger Than 1 GiB**
+
+```console
+$ sudo find / -xdev -type f -size +1G -exec ls -lh {} +
+```
+
+**Show a File's Apparent Size**
+
+```console
+$ du -h --apparent-size disk.qcow2
+```
+
+**Check Inode Use**
+
+```console
+$ df -i /var
+```
+
+**Find Deleted Files Still Held Open**
+
+```console
+$ sudo lsof +L1
+```
+
+#### Time Limits and Retries
+
+**Stop a Command After 30 Seconds**
+
+```console
+$ timeout 30 ./healthcheck.sh
+```
+
+**Kill a Command That Ignores SIGTERM**
+
+```console
+$ timeout -k 5 30 ./job.sh
+```
+
+**Retry a Command with Backoff**
+
+```console
+$ for i in 1 2 3 4 5; do curl -fsS -o /dev/null https://example.com/health && break; echo "attempt $i failed" >&2; sleep $((i * 2)); done
+```
+
+**Wait Until a Service Answers**
+
+```console
+$ until curl -fsS -o /dev/null http://127.0.0.1:8080/healthz; do sleep 2; done
+```
+
+**Wait for a Service with a Deadline**
+
+```console
+$ timeout 120 sh -c 'until curl -fsS -o /dev/null http://127.0.0.1:8080/healthz; do sleep 2; done'
+```
+
+**Wait for SSH After a Reboot**
+
+```console
+$ until nc -z 192.0.2.10 22; do sleep 2; done
+```
+
+**Wait for a Host to Answer Ping**
+
+```console
+$ until ping -c 1 192.0.2.10 > /dev/null 2>&1; do sleep 2; done
 ```
 
 #### Process and Job Control
@@ -11968,6 +24340,14 @@ $ diff <(sort file1.txt) <(sort file2.txt)
 
 ```console
 $ xargs -I{} ssh {} uptime < hosts.txt
+```
+
+**Stop the Process on a Port**
+
+Warning: Stops every process listening on that port.
+
+```console
+$ lsof -ti tcp:8080 | xargs kill
 ```
 
 **List Background Jobs**
@@ -11986,6 +24366,124 @@ $ nohup ./long-task.sh > task.log 2>&1 &
 
 ```console
 $ bash -x <script>.sh
+```
+
+#### Linux and macOS Differences
+
+**Print UTC Time in ISO 8601**
+
+```console
+$ date -u +%Y-%m-%dT%H:%M:%SZ
+```
+
+**Print the Epoch Time**
+
+```console
+$ date +%s
+```
+
+**Convert Epoch to Date with GNU date**
+
+```console
+$ date -u -d @1700000000 +%Y-%m-%dT%H:%M:%SZ
+```
+
+**Convert Epoch to Date with BSD date**
+
+```console
+$ date -u -r 1700000000 +%Y-%m-%dT%H:%M:%SZ
+```
+
+**Convert a Date to Epoch with GNU date**
+
+```console
+$ date -u -d '2026-12-01 10:00:00' +%s
+```
+
+**Convert a Date to Epoch with BSD date**
+
+```console
+$ date -u -j -f '%Y-%m-%d %H:%M:%S' '2026-12-01 10:00:00' +%s
+```
+
+**Print Yesterday with GNU date**
+
+```console
+$ date -d yesterday +%F
+```
+
+**Print Yesterday with BSD date**
+
+```console
+$ date -v-1d +%F
+```
+
+**Show File Details with GNU stat**
+
+```console
+$ stat -c '%a %U:%G %s %n' app.conf
+```
+
+**Show File Details with BSD stat**
+
+```console
+$ stat -f '%Lp %Su:%Sg %z %N' app.conf
+```
+
+**Print Modification Epoch with GNU stat**
+
+```console
+$ stat -c %Y app.conf
+```
+
+**Print Modification Epoch with BSD stat**
+
+```console
+$ stat -f %m app.conf
+```
+
+**Resolve a Path Through Symlinks**
+
+```console
+$ readlink -f /srv/app/current
+```
+
+**Run a Script with GNU Tools on macOS**
+
+```console
+$ PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH" ./build.sh
+```
+
+**Edit in Place on GNU sed Only**
+
+```console
+$ sed -i 's/foo/bar/g' config.ini
+```
+
+**Edit in Place with GNU sed on macOS**
+
+```console
+$ gsed -i 's/foo/bar/' file.txt
+```
+
+#### zsh Fixes
+
+**Quote a URL with Query Parameters**
+
+```console
+$ curl 'https://example.com/api?page=2&per_page=100'
+```
+
+**Allow Comments at the zsh Prompt**
+
+```console
+$ setopt interactivecomments
+```
+
+**Loop over a List in zsh and Bash**
+
+```console
+$ hosts=(web-1 web-2); for h in "${hosts[@]}"; do ssh -n "$h" uptime; done
 ```
 
 #### Script Checks
@@ -12106,6 +24604,74 @@ $ tmux kill-server
 
 The full [PR Review manual](/docs/pr_review/) explains each of these.
 
+#### Triage a Backlog
+
+**Fetch Every Pull Request Head**
+
+```console
+$ git fetch origin main '+refs/pull/*/head:refs/pr/*'
+```
+
+**List Pull Requests Waiting on You**
+
+```console
+$ gh pr list -R <owner>/<repo> --search "review-requested:@me"
+```
+
+**List Unreviewed Pull Requests Oldest First**
+
+```console
+$ gh pr list -R <owner>/<repo> --search "review:none sort:created-asc"
+```
+
+**List Dependency Bot Pull Requests**
+
+```console
+$ gh pr list -R <owner>/<repo> --app dependabot
+```
+
+**List Pull Requests With a Label**
+
+```console
+$ gh pr list -R <owner>/<repo> --label <label>
+```
+
+**List Pull Requests Into Another Branch**
+
+```console
+$ gh pr list -R <owner>/<repo> --base <branch>
+```
+
+**Find the Pull Request for a Branch**
+
+```console
+$ gh pr list -R <owner>/<repo> --head <branch> --state all
+```
+
+**Search Merged Pull Requests Across an Org**
+
+```console
+$ gh search prs "<keywords>" --owner <org> --merged --limit 20
+```
+
+**Test-Merge a Pull Request in Memory**
+
+```console
+$ git merge-tree --write-tree origin/main refs/pr/<n>
+```
+
+**Compare Two Pull Requests Commit by Commit**
+
+```console
+$ git range-diff origin/main..refs/pr/23 origin/main..refs/pr/27
+```
+
+**Retarget a Stacked Pull Request**
+
+```console
+$ gh pr edit <upper> -R <owner>/<repo> --base main
+```
+
 #### Review a Pull Request
 
 **View a Pull Request's Details**
@@ -12142,6 +24708,246 @@ $ git grep -n '<symbol>' origin/main
 
 ```console
 $ git worktree add --detach ../pr-<n>-merged origin/main
+```
+
+**Read a Diff Without Cloning**
+
+```console
+$ gh pr diff <n> -R <owner>/<repo>
+```
+
+**List Changed Files Without Cloning**
+
+```console
+$ gh pr diff <n> -R <owner>/<repo> --name-only
+```
+
+**Read the Conversation**
+
+```console
+$ gh pr view <n> -R <owner>/<repo> --comments
+```
+
+**List Inline Review Comments**
+
+```console
+$ gh api --paginate repos/<owner>/<repo>/pulls/<n>/comments --jq '.[] | [.path, (.line // .original_line), .user.login, .body[0:80]] | @tsv'
+```
+
+**Compare Two Refs on GitHub**
+
+```console
+$ gh api repos/<owner>/<repo>/compare/<base>...<head> --jq '{ahead_by, behind_by, files: [.files[].filename]}'
+```
+
+**List Reviews and Their Commits**
+
+```console
+$ gh api --paginate repos/<owner>/<repo>/pulls/<n>/reviews --jq '.[] | [.submitted_at, .user.login, .state, .commit_id[0:10]] | @tsv'
+```
+
+**List Failing Checks With Links**
+
+```console
+$ gh pr checks <n> -R <owner>/<repo> --json name,bucket,link --jq '.[] | select(.bucket == "fail") | [.name, .link] | @tsv'
+```
+
+**List Checks on an Older Commit**
+
+```console
+$ gh api repos/<owner>/<repo>/commits/<sha>/check-runs --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'
+```
+
+**List Commit Statuses**
+
+```console
+$ gh api repos/<owner>/<repo>/commits/<sha>/status --jq '.statuses[] | [.context, .state] | @tsv'
+```
+
+**Read Why a Check Failed**
+
+```console
+$ gh run view <run-id> -R <owner>/<repo> --log-failed | tail -40
+```
+
+**Search Other Repositories for Callers**
+
+```console
+$ gh search code "<symbol>" --owner <org> --json repository,path --jq '.[] | [.repository.nameWithOwner, .path] | @tsv'
+```
+
+**Check Out the Head in a Worktree**
+
+```console
+$ gh pr checkout <n> -R <owner>/<repo> --worktree ../pr-<n>-head
+```
+
+**Diff Whole Functions**
+
+```console
+$ git diff -W origin/main...refs/pr/<n> -- <file>
+```
+
+**See Changes Since Your Last Review**
+
+```console
+$ git range-diff origin/main <old-head> refs/pr/<n>
+```
+
+**Scan the Pull Request for Secrets**
+
+```console
+$ gitleaks git --no-banner --log-opts="origin/main..refs/pr/<n>" .
+```
+
+#### Post the Review
+
+**Show the Account gh Posts As**
+
+```console
+$ gh api user --jq .login
+```
+
+**Switch gh Accounts**
+
+```console
+$ gh auth switch --user <login>
+```
+
+**Post a Comment Review From a File**
+
+```console
+$ gh pr review <n> -R <owner>/<repo> --comment --body-file review.md
+```
+
+**Request Changes From a File**
+
+```console
+$ gh pr review <n> -R <owner>/<repo> --request-changes --body-file review.md
+```
+
+**Approve With Review Text**
+
+```console
+$ gh pr review <n> -R <owner>/<repo> --approve --body-file review.md
+```
+
+**Comment From a File**
+
+```console
+$ gh pr comment <n> -R <owner>/<repo> --body-file reply.md
+```
+
+**Edit Your Last Comment**
+
+```console
+$ gh pr comment <n> -R <owner>/<repo> --edit-last --body-file reply.md
+```
+
+**Close With a Reason**
+
+```console
+$ gh pr close <n> -R <owner>/<repo> --comment "<reason>"
+```
+
+#### Merge
+
+**Check Merge State and Head**
+
+```console
+$ gh pr view <n> -R <owner>/<repo> --json mergeable,mergeStateStatus,reviewDecision,headRefOid
+```
+
+**Merge Only the Reviewed Head**
+
+```console
+$ gh pr merge <n> -R <owner>/<repo> --squash --delete-branch --match-head-commit <sha>
+```
+
+**Merge When the Rules Are Met**
+
+```console
+$ gh pr merge <n> -R <owner>/<repo> --auto --squash
+```
+
+**Turn Off Auto-Merge**
+
+```console
+$ gh pr merge <n> -R <owner>/<repo> --disable-auto
+```
+
+**Confirm a Merge**
+
+```console
+$ gh pr view <n> -R <owner>/<repo> --json state,mergedAt,mergedBy,mergeCommit --jq '[.state, .mergedAt, .mergedBy.login, .mergeCommit.oid] | @tsv'
+```
+
+**Check a Merge Commit Is on Main**
+
+```console
+$ git merge-base --is-ancestor <merge-sha> origin/main && echo "on main"
+```
+
+**Update a Branch That Is Behind**
+
+```console
+$ gh pr update-branch <n> -R <owner>/<repo>
+```
+
+#### Open Your Own Pull Request
+
+**Open a Pull Request From a File**
+
+```console
+$ gh pr create -R <owner>/<repo> --base main --head <branch> --title "<title>" --body-file pr.md --assignee @me
+```
+
+**Open a Draft Pull Request**
+
+```console
+$ gh pr create -R <owner>/<repo> --base main --head <branch> --title "<title>" --body-file pr.md --draft
+```
+
+**Open a Pull Request From the Commit**
+
+```console
+$ gh pr create --fill
+```
+
+**Mark a Draft Ready**
+
+```console
+$ gh pr ready <n> -R <owner>/<repo>
+```
+
+**Turn a Pull Request Back Into a Draft**
+
+```console
+$ gh pr ready <n> -R <owner>/<repo> --undo
+```
+
+**Replace the Title and Body**
+
+```console
+$ gh pr edit <n> -R <owner>/<repo> --title "<title>" --body-file pr.md
+```
+
+**Request a Reviewer and Label**
+
+```console
+$ gh pr edit <n> -R <owner>/<repo> --add-reviewer <login> --add-label <label> --add-assignee <login>
+```
+
+**List Linked Issues**
+
+```console
+$ gh pr view <n> -R <owner>/<repo> --json closingIssuesReferences --jq '.closingIssuesReferences[] | [.number, .title] | @tsv'
+```
+
+**Rebase the Branch on GitHub**
+
+```console
+$ gh pr update-branch <n> -R <owner>/<repo> --rebase
 ```
 
 ### Executable Standards
@@ -12216,6 +25022,554 @@ $ go test -coverprofile=cover.out ./...
 $ terraform validate
 ```
 
+**Run Go Tests Without the Test Cache**
+
+```console
+$ go test -count=1 ./...
+```
+
+#### Work in a Throwaway Place
+
+**Create a Private Temporary Directory**
+
+```console
+$ work=$(mktemp -d)
+```
+
+**Copy Test Data Into the Temporary Directory**
+
+```console
+$ cp -a <data-dir> "$work/"
+```
+
+**Make a Consistent Copy of a Live SQLite Database**
+
+```console
+$ sqlite3 <app>.db ".backup '$work/<app>.db'"
+```
+
+**Record Checksums of Your Real Settings Files**
+
+```console
+$ shasum -a 256 ~/.gitconfig ~/.kube/config > "$work/real-config.sha256"
+```
+
+**Run a Tool With a Fake Home Directory**
+
+```console
+$ HOME="$work/home" git config --global user.name "Test User"
+```
+
+**Run a Tool With an Empty Environment**
+
+```console
+$ env -i HOME="$work/home" PATH=/usr/bin:/bin <tool> --version
+```
+
+**Check Your Real Settings Files Are Unchanged**
+
+```console
+$ shasum -a 256 -c "$work/real-config.sha256"
+```
+
+**Open a Shell in a Disposable Container With Work Mounted Read-Only**
+
+```console
+$ docker run --rm -it -v "$PWD":/src:ro -w /src <image> sh
+```
+
+**Run a Command in a Container With No Network**
+
+```console
+$ docker run --rm --network none -v "$PWD":/src:ro -w /src <image> <command>
+```
+
+**Read a Tool's Help From Its Image Without Installing It**
+
+```console
+$ docker run --rm --entrypoint <binary> <image> --help
+```
+
+**Start a Labeled Test Container in the Background**
+
+```console
+$ docker run -d --label purpose=test --name <test-name> <image>
+```
+
+**List Labeled Test Containers**
+
+```console
+$ docker ps -a --filter label=purpose=test
+```
+
+#### Disposable Local Clusters
+
+**Create a k3d Cluster Without Changing Your Kubeconfig**
+
+```console
+$ k3d cluster create <test-name> --kubeconfig-update-default=false
+```
+
+**Write a k3d Cluster's Kubeconfig to a File**
+
+```console
+$ k3d kubeconfig get <test-name> > "$work/kubeconfig"
+```
+
+**Point kubectl at the Test Kubeconfig**
+
+```console
+$ export KUBECONFIG="$work/kubeconfig"
+```
+
+**Create a kind Cluster With Its Own Kubeconfig**
+
+```console
+$ kind create cluster --name <test-name> --kubeconfig "$work/kubeconfig" --wait 120s
+```
+
+**Load a Local Image Into a kind Cluster**
+
+```console
+$ kind load docker-image <image>:<tag> --name <test-name>
+```
+
+**Import a Local Image Into a k3d Cluster**
+
+```console
+$ k3d image import <image>:<tag> -c <test-name>
+```
+
+**Delete a k3d Cluster**
+
+Warning: Destroys the cluster and every workload and volume in it.
+
+```console
+$ k3d cluster delete <test-name>
+```
+
+**Delete a kind Cluster**
+
+Warning: Destroys the cluster and every workload and volume in it.
+
+```console
+$ kind delete cluster --name <test-name> --kubeconfig "$work/kubeconfig"
+```
+
+**List k3d Clusters**
+
+```console
+$ k3d cluster list
+```
+
+**List kind Clusters**
+
+```console
+$ kind get clusters
+```
+
+#### Background Test Servers
+
+**Check Whether a Port Is Free**
+
+```console
+$ lsof -nP -iTCP:18080 -sTCP:LISTEN
+```
+
+**Start a Server in the Background With a Log**
+
+```console
+$ ./<server> --port 18080 > "$work/server.log" 2>&1 &
+```
+
+**Save the Background Process ID**
+
+```console
+$ pid=$!
+```
+
+**Wait Up to 30 Seconds for a Server to Answer**
+
+```console
+$ timeout 30 sh -c 'until curl -fs -o /dev/null http://127.0.0.1:18080/healthz; do sleep 1; done'
+```
+
+**Read the End of the Server Log**
+
+```console
+$ tail -n 50 "$work/server.log"
+```
+
+**Check the Started Process Is Still Running**
+
+```console
+$ kill -0 "$pid"
+```
+
+**Stop Exactly the Process You Started**
+
+```console
+$ kill "$pid"
+```
+
+**Wait for the Stopped Process to Exit**
+
+```console
+$ wait "$pid"
+```
+
+**Start a Server That Survives Closing the Terminal**
+
+```console
+$ nohup ./<server> --port 18080 > "$work/server.log" 2>&1 &
+```
+
+**Write the Background Process ID to a File**
+
+```console
+$ echo "$!" > "$work/server.pid"
+```
+
+**Stop a Server by the Process ID in a File**
+
+```console
+$ kill "$(cat "$work/server.pid")"
+```
+
+#### Ask a Service With curl
+
+**Print Only the HTTP Status Code**
+
+```console
+$ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18080/
+```
+
+**Fail on HTTP Errors**
+
+```console
+$ curl -fsS http://127.0.0.1:18080/healthz
+```
+
+**Follow Redirects and Print the Final URL**
+
+```console
+$ curl -sSL -o /dev/null -w '%{http_code} %{url_effective}\n' http://example.com/
+```
+
+**Show Response Headers Only**
+
+```console
+$ curl -sS -D - -o /dev/null https://example.com/
+```
+
+**Send a Browser Origin Header**
+
+```console
+$ curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Origin: https://example.org' http://127.0.0.1:18080/<form-path>
+```
+
+**Post JSON to an API**
+
+```console
+$ curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name": "test-item"}' http://127.0.0.1:18080/api/items
+```
+
+**Time Each Phase of a Request**
+
+```console
+$ curl -s -o /dev/null -w 'dns %{time_namelookup} connect %{time_connect} tls %{time_appconnect} first-byte %{time_starttransfer} total %{time_total}\n' https://example.com/
+```
+
+**Test a Name Against a Chosen Address**
+
+```console
+$ curl -sS -o /dev/null -w '%{http_code}\n' --resolve app.example.com:443:192.0.2.20 https://app.example.com/healthz
+```
+
+#### Wait With a Limit
+
+**Poll a Check With a Time Limit and Report the Result**
+
+```console
+$ timeout 60 sh -c 'until curl -fs -o /dev/null http://127.0.0.1:18080/healthz; do sleep 2; done'; echo "exit status: $?"
+```
+
+**Wait for a Ready Line in a Log**
+
+```console
+$ timeout 60 sh -c 'until grep -q "listening on" <log-file>; do sleep 1; done'
+```
+
+**Wait for Another Process to Finish**
+
+```console
+$ timeout 600 sh -c 'while kill -0 <pid> 2>/dev/null; do sleep 5; done'
+```
+
+**Wait for a PostgreSQL Container to Accept Connections**
+
+```console
+$ timeout 60 sh -c 'until docker exec <container> pg_isready -q; do sleep 1; done'
+```
+
+**Read a Container's Health Status**
+
+```console
+$ docker inspect -f '{{.State.Health.Status}}' <container>
+```
+
+**Wait for a Rollout With a Timeout**
+
+```console
+$ kubectl -n <namespace> rollout status deployment/<deployment> --timeout=120s
+```
+
+**Wait for Labeled Pods to Be Ready**
+
+```console
+$ kubectl -n <namespace> wait --for=condition=Ready pod -l app=<app> --timeout=120s
+```
+
+**Wait for a Job to Complete**
+
+```console
+$ kubectl -n <namespace> wait --for=condition=Complete job/<job> --timeout=300s
+```
+
+**Wait for a Field to Reach a Value**
+
+```console
+$ kubectl -n <namespace> wait --for=jsonpath='{.status.phase}'=Ready <kind>/<name> --timeout=120s
+```
+
+**Wait for an Object to Be Deleted**
+
+```console
+$ kubectl -n <namespace> wait --for=delete pod/<pod> --timeout=60s
+```
+
+#### Compare Before and After
+
+**Save a Copy of a File Before Editing It**
+
+```console
+$ cp -p /etc/<app>/config.yaml "$work/config.yaml.before"
+```
+
+**Show What Changed in a File**
+
+```console
+$ diff -u "$work/config.yaml.before" /etc/<app>/config.yaml
+```
+
+**List Files That Differ Between Two Trees**
+
+```console
+$ diff -rq <dir-a> <dir-b>
+```
+
+**Compare Two JSON Files by Content**
+
+```console
+$ diff <(jq -S . before.json) <(jq -S . after.json)
+```
+
+**Prove Two Files Are Identical**
+
+```console
+$ cmp -s <file-a> <file-b> && echo identical || echo different
+```
+
+**Write a Checksum Manifest of a Directory**
+
+```console
+$ (cd <source-dir> && find . -type f -exec shasum -a 256 {} + | sort -k 2) > "$work/manifest.sha256"
+```
+
+**Check a Copy Against a Checksum Manifest**
+
+```console
+$ (cd <copy-dir> && shasum -a 256 -c "$work/manifest.sha256")
+```
+
+**Count Rows in a Table**
+
+```console
+$ psql 'service=<service-name>' -At -c 'SELECT count(*) FROM <table>'
+```
+
+**Count Files in a Tree**
+
+```console
+$ find <dir> -type f | wc -l
+```
+
+**Archive a Configuration Directory**
+
+```console
+$ sudo tar -czf "$work/<app>-config.tar.gz" -C /etc <app>
+```
+
+**List an Archive's Contents**
+
+```console
+$ tar -tzf "$work/<app>-config.tar.gz"
+```
+
+**Restore an Archive Into a Scratch Directory**
+
+```console
+$ mkdir "$work/restore" && tar -xzf "$work/<app>-config.tar.gz" -C "$work/restore"
+```
+
+**Compare a Restored Copy With the Original**
+
+```console
+$ sudo diff -r /etc/<app> "$work/restore/<app>"
+```
+
+**Record an Archive's Checksum**
+
+```console
+$ shasum -a 256 "$work/<app>-config.tar.gz" > "$work/<app>-config.tar.gz.sha256"
+```
+
+#### Read Structured Output
+
+**List Pods That Are Not Running**
+
+```console
+$ kubectl -n <namespace> get pods -o json | jq -r '.items[] | select(.status.phase != "Running") | .metadata.name'
+```
+
+**Turn a JSON Field Into a Pass or Fail**
+
+```console
+$ curl -fsS http://127.0.0.1:18080/healthz | jq -e '.status == "ok"'
+```
+
+**Count JSON Items With Python**
+
+```console
+$ curl -fsS http://127.0.0.1:18080/api/items | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))'
+```
+
+**List Filesystems More Than 80 Percent Full**
+
+```console
+$ df -P | awk 'NR > 1 && $5+0 > 80 {print $6, $5}'
+```
+
+**Print a Time Window From a Log**
+
+```console
+$ sed -n '/2026-12-01T10:00/,/2026-12-01T10:05/p' <app>.log
+```
+
+**Print a Range of Lines**
+
+```console
+$ sed -n '130,150p' <file>
+```
+
+**Count Responses by HTTP Status**
+
+```console
+$ awk '{print $9}' access.log | sort | uniq -c | sort -rn
+```
+
+**Count Matching Lines**
+
+```console
+$ grep -c 'ERROR' <app>.log
+```
+
+#### Make It Fail and Repeat It
+
+**Print a Command's Exit Status**
+
+```console
+$ bash archive.sh; echo "exit status: $?"
+```
+
+**Check a Failure Prints the Expected Message**
+
+```console
+$ bash archive.sh 2>&1 | grep -F 'usage:'
+```
+
+**Check a Read-Only Identity Is Refused a Write**
+
+```console
+$ curl -s -o /dev/null -w '%{http_code}\n' -X PUT --data test --netrc-file "$work/read-only.netrc" https://api.example.test/items/<id>
+```
+
+**Stop a Dependency on Purpose**
+
+```console
+$ docker stop <dependency-container>
+```
+
+**Request With a Time Limit While a Dependency Is Down**
+
+```console
+$ curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 http://127.0.0.1:18080/api/items
+```
+
+**Start the Dependency Again**
+
+```console
+$ docker start <dependency-container>
+```
+
+**Run a Command on Each CPU Architecture**
+
+```console
+$ for p in linux/amd64 linux/arm64; do docker run --rm --platform "$p" <image> uname -m; done
+```
+
+**Apply a Manifest a Second Time to Prove It Settles**
+
+```console
+$ kubectl apply -f <manifest>.yaml
+```
+
+**Run a Playbook a Second Time to Prove It Settles**
+
+```console
+$ ansible-playbook -i <inventory> site.yml
+```
+
+#### Clean Up
+
+**Find Processes You Started by Command Line**
+
+```console
+$ pgrep -f '<server> --port 18080'
+```
+
+**Remove All Labeled Test Containers**
+
+Warning: Stops and deletes every container that carries the test label.
+
+```console
+$ docker rm -f $(docker ps -aq --filter label=purpose=test)
+```
+
+**Print the Work Directory Path**
+
+```console
+$ echo "$work"
+```
+
+**Remove the Work Directory**
+
+Warning: Deletes the work directory and every copy and backup in it.
+
+```console
+$ rm -rf -- "$work"
+```
+
 ### Software Teams
 
 The full [Software Teams manual](/docs/software_teams/) explains each of these.
@@ -12231,6 +25585,60 @@ $ git shortlog -sn --since="12 months ago" HEAD -- <path>
 ### Open Source Repos
 
 The full [Open Source Repos manual](/docs/open_source_repos/) explains each of these.
+
+#### Create and Open the Repository
+
+**Create a Private Repository From a Local One**
+
+```console
+$ gh repo create <owner>/<repo> --private --description "<one-line description>" --source . --remote origin --push
+```
+
+**Set Description, Home Page and Topics**
+
+```console
+$ gh repo edit <owner>/<repo> --description "<one-line description>" --homepage https://example.com --add-topic <topic>
+```
+
+**Review Settings Before Going Public**
+
+```console
+$ gh repo view <owner>/<repo> --json visibility,defaultBranchRef,licenseInfo,isSecurityPolicyEnabled
+```
+
+**Make a Repository Public**
+
+Warning: Exposes the full history to anyone, and copies cannot be recalled.
+
+```console
+$ gh repo edit <owner>/<repo> --visibility public --accept-visibility-change-consequences
+```
+
+**List Public Repositories of an Organization**
+
+```console
+$ gh repo list <org> --visibility public --limit 200 --json name,pushedAt,isArchived --jq '.[] | [.name, .pushedAt, .isArchived] | @tsv'
+```
+
+**Archive a Repository**
+
+Warning: Makes the repository read-only until an owner unarchives it.
+
+```console
+$ gh repo archive <owner>/<repo> --yes
+```
+
+**Write the Apache-2.0 License Text**
+
+```console
+$ gh repo license view Apache-2.0 > LICENSE
+```
+
+**Check the Community Health Score**
+
+```console
+$ gh api repos/<owner>/<repo>/community/profile --jq '{health_percentage, files: (.files | map_values(. != null))}'
+```
 
 #### Signing and Releases
 
@@ -12268,6 +25676,340 @@ $ gh attestation verify <file> --repo <owner>/<repo>
 
 ```console
 $ git log -1 --show-signature
+```
+
+**Sign and Sign Off a Commit**
+
+```console
+$ git commit -S -s -m "fix: handle empty input in the parser"
+```
+
+**Add a Missing Sign-Off to Every Commit**
+
+```console
+$ git rebase --signoff origin/main
+```
+
+**Register an SSH Signing Key**
+
+```console
+$ gh ssh-key add ~/.ssh/id_ed25519.pub --type signing --title "<title>"
+```
+
+**Register a GPG Key**
+
+```console
+$ gh gpg-key add <key-id>.asc
+```
+
+**Show GitHub's Signature Verdict**
+
+```console
+$ gh api repos/<owner>/<repo>/commits/<sha> --jq '.commit.verification | {verified, reason}'
+```
+
+**Verify a Tag Signature**
+
+```console
+$ git tag -v v1.4.0
+```
+
+**List Recent Releases**
+
+```console
+$ gh release list -R <owner>/<repo> --limit 5
+```
+
+**Create a Release With Assets and Notes**
+
+```console
+$ gh release create v1.4.0 dist/* --verify-tag --title "v1.4.0" --notes-file <file>
+```
+
+**Publish a Prerelease**
+
+```console
+$ gh release create v1.5.0-rc.1 --verify-tag --prerelease --generate-notes
+```
+
+**Replace Release Notes**
+
+```console
+$ gh release edit v1.4.0 --notes-file <file>
+```
+
+**Download Release Assets by Pattern**
+
+```console
+$ gh release download v1.4.0 -R <owner>/<repo> --pattern '<glob>' --dir <dir>
+```
+
+**Verify a Release Attestation**
+
+```console
+$ gh release verify v1.4.0 -R <owner>/<repo>
+```
+
+**Verify a Downloaded Release Asset**
+
+```console
+$ gh release verify-asset v1.4.0 <file> -R <owner>/<repo>
+```
+
+**Verify Provenance From the Release Workflow**
+
+```console
+$ gh attestation verify <file> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml
+```
+
+**Check Downloads Against the Manifest**
+
+```console
+$ sha256sum --check --ignore-missing SHA256SUMS
+```
+
+#### Security Reports and Advisories
+
+**Turn On Private Vulnerability Reporting**
+
+```console
+$ gh api -X PUT repos/<owner>/<repo>/private-vulnerability-reporting
+```
+
+**List Security Advisories**
+
+```console
+$ gh api repos/<owner>/<repo>/security-advisories --jq '.[] | [.ghsa_id, .state, .severity, .summary] | @tsv'
+```
+
+**Request a CVE for an Advisory**
+
+```console
+$ gh api -X POST repos/<owner>/<repo>/security-advisories/<ghsa-id>/cve
+```
+
+**Publish an Advisory**
+
+Warning: Makes the advisory public at once; it cannot be made private again.
+
+```console
+$ gh api -X PATCH repos/<owner>/<repo>/security-advisories/<ghsa-id> -f state=published
+```
+
+#### Rules on Main
+
+**List Rulesets**
+
+```console
+$ gh ruleset list -R <owner>/<repo>
+```
+
+**Show One Ruleset**
+
+```console
+$ gh ruleset view <ruleset-id> -R <owner>/<repo>
+```
+
+**Show Every Rule on a Branch**
+
+```console
+$ gh ruleset check main -R <owner>/<repo>
+```
+
+**Check the Ruleset Bypass List**
+
+```console
+$ gh api repos/<owner>/<repo>/rulesets/<ruleset-id> --jq '.bypass_actors'
+```
+
+**Save a Ruleset Before Editing**
+
+```console
+$ gh api repos/<owner>/<repo>/rulesets/<ruleset-id> > ruleset-before.json
+```
+
+**Replace a Ruleset From a File**
+
+Warning: Replaces the whole rule list; a missing rule is removed.
+
+```console
+$ gh api -X PUT repos/<owner>/<repo>/rulesets/<ruleset-id> --input ruleset-new.json
+```
+
+**Allow Squash Merges Only**
+
+```console
+$ gh repo edit <owner>/<repo> --enable-squash-merge --enable-merge-commit=false --enable-rebase-merge=false --delete-branch-on-merge
+```
+
+**Check CODEOWNERS for Errors**
+
+```console
+$ gh api repos/<owner>/<repo>/codeowners/errors --jq '.errors'
+```
+
+#### Issues and Labels
+
+**List Labels**
+
+```console
+$ gh label list -R <owner>/<repo>
+```
+
+**Create a Label**
+
+```console
+$ gh label create "kind/bug" -R <owner>/<repo> --color d73a4a --description "Something does not work as documented"
+```
+
+**Copy Labels From Another Repository**
+
+```console
+$ gh label clone <source-owner>/<source-repo> -R <owner>/<repo>
+```
+
+**List Starter Issues**
+
+```console
+$ gh issue list -R <owner>/<repo> --label "good first issue"
+```
+
+**List Unassigned Issues Oldest First**
+
+```console
+$ gh issue list -R <owner>/<repo> --search "no:assignee sort:created-asc" --limit 50
+```
+
+**File an Issue From a File**
+
+```console
+$ gh issue create -R <owner>/<repo> --title "<title>" --body-file issue.md --label <label> --assignee <login>
+```
+
+**Assign and Label an Issue**
+
+```console
+$ gh issue edit <n> -R <owner>/<repo> --add-assignee <login> --add-label <label>
+```
+
+**Close an Issue as Not Planned**
+
+```console
+$ gh issue close <n> -R <owner>/<repo> --reason "not planned" --comment "<why>"
+```
+
+#### Harden CI and Scanning
+
+**Show Default Token Permissions**
+
+```console
+$ gh api repos/<owner>/<repo>/actions/permissions/workflow
+```
+
+**Make the Default Token Read-Only**
+
+```console
+$ gh api -X PUT repos/<owner>/<repo>/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
+```
+
+**Show Code Scanning Default Setup**
+
+```console
+$ gh api repos/<owner>/<repo>/code-scanning/default-setup --jq '{state, languages}'
+```
+
+**Turn On Code Scanning Default Setup**
+
+```console
+$ gh api -X PATCH repos/<owner>/<repo>/code-scanning/default-setup -f state=configured
+```
+
+**List Open Code Scanning Alerts**
+
+```console
+$ gh api --paginate "repos/<owner>/<repo>/code-scanning/alerts?state=open&per_page=100" --jq '.[] | [.number, .rule.id, (.rule.security_severity_level // .rule.severity), .most_recent_instance.location.path, .most_recent_instance.location.start_line] | @tsv'
+```
+
+**Dismiss a Code Scanning Alert**
+
+```console
+$ gh api -X PATCH repos/<owner>/<repo>/code-scanning/alerts/<number> -f state=dismissed -f dismissed_reason="false positive" -f dismissed_comment="<why it is safe>"
+```
+
+**Turn On Secret Scanning**
+
+```console
+$ gh repo edit <owner>/<repo> --enable-secret-scanning
+```
+
+**Turn On Push Protection**
+
+```console
+$ gh repo edit <owner>/<repo> --enable-secret-scanning-push-protection
+```
+
+**List Open Secret Scanning Alerts**
+
+```console
+$ gh api --paginate "repos/<owner>/<repo>/secret-scanning/alerts?state=open" --jq '.[] | [.number, .secret_type_display_name, .created_at] | @tsv'
+```
+
+**Resolve a Secret Scanning Alert**
+
+```console
+$ gh api -X PATCH repos/<owner>/<repo>/secret-scanning/alerts/<number> -f state=resolved -f resolution=revoked -f resolution_comment="<what you rotated>"
+```
+
+**Turn On Dependabot Alerts**
+
+```console
+$ gh api -X PUT repos/<owner>/<repo>/vulnerability-alerts
+```
+
+**Turn On Dependabot Security Updates**
+
+```console
+$ gh api -X PUT repos/<owner>/<repo>/automated-security-fixes
+```
+
+**List Open Dependabot Alerts**
+
+```console
+$ gh api --paginate "repos/<owner>/<repo>/dependabot/alerts?state=open&per_page=100" --jq '.[] | [.number, .security_advisory.severity, .dependency.package.name, .dependency.manifest_path, (.security_vulnerability.first_patched_version.identifier // "no fix")] | @tsv'
+```
+
+**Scan Workflows With Scorecard**
+
+```console
+$ scorecard --local=. --checks=Pinned-Dependencies,Token-Permissions,Dangerous-Workflow --show-details
+```
+
+#### Access and Governance
+
+**List Direct Collaborators and Roles**
+
+```console
+$ gh api --paginate "repos/<owner>/<repo>/collaborators?affiliation=direct" --jq '.[] | [.login, .role_name] | @tsv'
+```
+
+**List Outside Collaborators**
+
+```console
+$ gh api --paginate "repos/<owner>/<repo>/collaborators?affiliation=outside" --jq '.[].login'
+```
+
+**List Teams With Access**
+
+```console
+$ gh api repos/<owner>/<repo>/teams --jq '.[] | [.slug, .permission] | @tsv'
+```
+
+**Remove a Collaborator**
+
+Warning: Removes their access at once.
+
+```console
+$ gh api -X DELETE repos/<owner>/<repo>/collaborators/<login>
 ```
 
 ### CNCF Landscape

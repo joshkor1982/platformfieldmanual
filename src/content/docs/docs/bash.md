@@ -348,6 +348,61 @@ sleep 300 &
 wait $!
 ```
 
+## Retry and Wait With a Deadline
+
+Platform scripts wait on other things: a service that takes a few seconds to start, a network call that fails now and then, a machine coming back from a reboot. A retry hides a passing failure, and a deadline turns an endless wait into a clear error. Every wait needs both.
+
+This function runs a command up to a set number of times, doubling the pause after each failure, and returns the command's last status when every attempt fails, so `set -e` or an `if` sees the failure:
+
+```bash
+retry() {
+  local attempts=$1 delay=$2
+  shift 2
+  local n=1
+  until "$@"; do
+    local status=$?
+    if (( n >= attempts )); then
+      log "giving up after $n attempts: $*"
+      return "$status"
+    fi
+    log "attempt $n failed with status $status, retrying in ${delay}s"
+    sleep "$delay"
+    n=$((n + 1))
+    delay=$((delay * 2))
+  done
+}
+
+retry 5 2 curl --silent --fail --output /dev/null https://example.com/health
+```
+
+`"$@"` keeps each argument of the command whole, so arguments with spaces survive. `local status=$?` comes first inside the loop body, before any other command replaces `$?`.
+
+This function waits for a TCP port to accept connections, up to a deadline in seconds. `SECONDS` is a Bash variable that counts the seconds since the shell started, so the loop needs no external clock. Opening `/dev/tcp/<host>/<port>` makes Bash itself connect to that port; it is a Bash feature, not a real file, and dash and zsh do not have it:
+
+```bash
+wait_for_port() {
+  local host=$1 port=$2 limit=${3:-60}
+  local deadline=$((SECONDS + limit))
+  until (exec 3<>"/dev/tcp/$host/$port") 2>/dev/null; do
+    if (( SECONDS >= deadline )); then
+      log "timed out after ${limit}s waiting for $host:$port"
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+wait_for_port 127.0.0.1 5432 30
+```
+
+The connection opens in a subshell, `( ... )`, so the file descriptor closes when the subshell exits. At the prompt, the same check with the `timeout` command waits up to 30 seconds for a port and exits `124` if it never opens:
+
+```console
+$ timeout 30 bash -c 'until (exec 3<>/dev/tcp/127.0.0.1/8080) 2>/dev/null; do sleep 1; done'
+```
+
+[The Shell and Coreutils manual](/docs/shell_coreutils/#run-commands-with-a-time-limit-and-retry) has the one-line forms of these waits with `curl`, `nc` and `ping`.
+
 ## Parse Arguments With `getopts`
 
 This section puts the earlier sections together in one complete script. A script with options needs named flags, a help message and clear errors. `getopts` is a **builtin**, a command built into the shell (POSIX `sh` has it too), that parses short options such as `-f file -v`.
@@ -477,6 +532,40 @@ A **here-string**, `<<<`, feeds one string to stdin without a pipe, so it runs i
 read -r major minor _ <<< "${version//./ }"
 ```
 
+## Run a Local Script on a Remote Host
+
+Here-documents and standard input also carry whole scripts to other machines. You often need to run a check or a fix on a host where the script is not installed. `bash -s` reads the script from standard input, and `ssh` passes your local standard input to the remote command, so the script runs there without being copied first. [The SSH manual](/docs/ssh/) covers connecting and keys.
+
+Run a local script on a remote host:
+
+```console
+$ ssh <user>@<host> 'bash -s' < check-disk.sh
+```
+
+Pass arguments to the script. Everything after `--` becomes `$1`, `$2` and so on inside it:
+
+```console
+$ ssh <user>@<host> 'bash -s -- -v /var' < check-disk.sh
+```
+
+Run the script as root. The script itself is standard input, so `sudo` cannot read a password from it; `-n` makes `sudo` fail at once instead of waiting for a password that never comes, which works when the remote account may run `sudo` without one:
+
+```console
+$ ssh <user>@<host> 'sudo -n bash -s' < check-disk.sh
+```
+
+Send a few commands without a script file. The quoted `'EOF'` stops your local shell from expanding `$` in the block, so every expansion happens on the remote host:
+
+```console
+$ ssh <user>@<host> bash -s <<'EOF'
+set -euo pipefail
+df -h /
+systemctl is-active nginx
+EOF
+```
+
+With an unquoted `EOF`, variables in the block expand on your machine before the text is sent, which is what you want only when you mean to send local values.
+
 ## Know When You Are in a Subshell
 
 A variable that loses its value after a pipe is the most common subshell problem. A **subshell** is a copy of the shell that runs as a separate process; it starts with copies of every variable, and its changes are discarded when it exits. These run in a subshell:
@@ -539,6 +628,66 @@ fi
 
 Differences between GNU and BSD commands are in [the Shell and Coreutils manual](/docs/shell_coreutils/#sed--i-works-on-linux-but-fails-on-macos).
 
+Run a script under the Bash 3.2 that macOS ships, in the official image, to catch Bash 4 features before a Mac user does:
+
+```console
+$ docker run --rm -v "$PWD:/w" bash:3.2 bash /w/script.sh
+```
+
+## Trace and Inspect a Script
+
+When a script misbehaves, look at what it does before you change it. These commands show a script's structure, each command as it runs, and the exact contents of a variable.
+
+Check a script for syntax errors without running any of it. `-n` reads and parses the file and reports the first error with its line number:
+
+```console
+$ bash -n script.sh
+```
+
+Trace every command with the file name and line number in front of it. Bash prints the `PS4` prompt before each traced command, and the default `+ ` does not say where the command came from:
+
+```console
+$ PS4='+ ${BASH_SOURCE}:${LINENO}: ' bash -x script.sh
+```
+
+Save the trace to a file and keep the script's normal output on the terminal. The trace goes to standard error, along with the script's own error messages:
+
+```console
+$ bash -x script.sh 2> trace.log
+```
+
+To trace only the part of a script you suspect, turn tracing on and off around it:
+
+```bash
+set -x
+rsync -a -- "$src/" "$dest/"
+set +x
+```
+
+Show a variable exactly, including an array's elements and an associative array's keys. `declare -p` prints the variable as the Bash code that would recreate it:
+
+```console
+$ declare -p hosts
+```
+
+Show hidden characters in a value, such as a trailing carriage return or a tab. `%q` prints the value quoted so that every character is visible:
+
+```console
+$ printf '%q\n' "$line"
+```
+
+Find out what a name runs: an alias, a function, a builtin or a file on `PATH`, in the order Bash would try them:
+
+```console
+$ type -a ls
+```
+
+Reproduce the bare environment that cron and some CI runners give a script. `env -i` starts the script with no inherited variables except those you set:
+
+```console
+$ env -i PATH=/usr/bin:/bin bash script.sh
+```
+
 ## Lint Every Script With ShellCheck
 
 Quoting bugs pass review because the script works in the one test its author ran. To **lint** a script is to check it for likely bugs without running it. ShellCheck is the standard linter for shell scripts: it reports each problem with a code, such as SC2086, and a wiki page explaining it.
@@ -553,6 +702,42 @@ Run the pinned official image to get the same version everywhere, including cont
 
 ```console
 $ docker run --rm -v "$PWD:/mnt" koalaman/shellcheck:v0.12.0 scripts/check-endpoints.sh
+```
+
+Follow the files a script loads with `source` or `.`, so ShellCheck checks the variables and functions they define instead of reporting them as missing:
+
+```console
+$ shellcheck -x scripts/check-endpoints.sh
+```
+
+Report only warnings and errors, skipping style and information notes, which is a sensible first gate for an older code base:
+
+```console
+$ shellcheck -S warning scripts/*.sh
+```
+
+Check a script written for POSIX `sh` against the rules of `sh`, not Bash:
+
+```console
+$ shellcheck --shell=sh install.sh
+```
+
+Lint every shell script under the current directory. `-print0` and `xargs -0` keep file names with spaces whole:
+
+```console
+$ find . -name '*.sh' -type f -print0 | xargs -0 shellcheck
+```
+
+Count findings by code across a set of scripts, to see which mistakes a code base makes most. `-f gcc` prints one finding per line:
+
+```console
+$ shellcheck -f gcc scripts/*.sh | grep -oE 'SC[0-9]+' | sort | uniq -c | sort -rn
+```
+
+ShellCheck can write the fixes it knows, such as adding quotes, as a patch. The next command changes the script in place; commit or copy it first and review the diff afterward:
+
+```console
+$ shellcheck -f diff scripts/check-endpoints.sh | patch -p1
 ```
 
 | Code | Meaning | Fix |
@@ -633,6 +818,30 @@ $ bats test/
 ok 1 prints usage and exits 2 without -f
 ok 2 exits 0 when every URL answers, skipping comments and blanks
 ok 3 exits 1 and names the URL that failed
+```
+
+Run only the tests whose names match a regular expression, while you work on one behavior:
+
+```console
+$ bats -f 'URL that failed' test/
+```
+
+Print the captured `$output` of every failing test, so you see what the script said without adding `echo` lines to the test:
+
+```console
+$ bats --print-output-on-failure test/
+```
+
+Add the time each test took, to find the slow ones:
+
+```console
+$ bats -T test/
+```
+
+Write a JUnit XML report for a CI system to display, alongside the normal output. The report directory must exist:
+
+```console
+$ bats --report-formatter junit --output reports/ test/
 ```
 
 Two 1.14.0 changes affect older suites. `run` now honors `set -e` inside the functions it calls, so a function that used to carry on past a failure now stops. And `bats` fails when it finds no tests, unless you pass `--allow-empty-suite`. [The Testing manual](/docs/testing/) covers where script tests fit in a test strategy.
@@ -928,6 +1137,12 @@ Causes, most likely first: cron's `PATH` is minimal (typically `/usr/bin:/bin`);
 * * * * * env > /tmp/cron-env.txt 2>&1
 ```
 
+Then reproduce the failure at your prompt by running the script with only cron's `PATH` and from your home directory:
+
+```console
+$ cd ~ && env -i HOME="$HOME" PATH=/usr/bin:/bin /bin/sh -c '/opt/scripts/job.sh'
+```
+
 Fix it in the script: set `PATH` near the top, `cd "$(dirname "$0")"` before using relative paths, keep the Bash shebang, and log output with `>> /var/log/job.log 2>&1`. For new scheduled work, a systemd timer ([the Linux and systemd manual](/docs/linux_systemd/)) or a CronJob records failures for you.
 
 ### Script Stops Partway Through With No Error Message
@@ -1019,7 +1234,11 @@ Runs take longer than the interval, and `concurrencyPolicy` is the default `Allo
 $ kubectl get jobs -n ops-scripts
 ```
 
-Set `concurrencyPolicy: Forbid` and bound each run with `activeDeadlineSeconds`. Under plain cron, take a lock: `flock -n /run/lock/job.lock /opt/scripts/job.sh` exits at once while another copy holds it.
+Set `concurrencyPolicy: Forbid` and bound each run with `activeDeadlineSeconds`. Under plain cron, take a lock: `flock -n /run/lock/job.lock /opt/scripts/job.sh` exits at once while another copy holds it. `flock` is part of util-linux, so it is on Linux hosts but not on macOS. Use the same command in the crontab line:
+
+```console
+$ flock -n /run/lock/job.lock /opt/scripts/job.sh
+```
 
 ## Quick Reference
 
@@ -1042,6 +1261,16 @@ Set `concurrencyPolicy: Forbid` and bound each run with `activeDeadlineSeconds`.
 | Lint, test | `shellcheck script.sh`, `bats test/` |
 | Run once on Kubernetes | `kubectl apply -f job.yaml` |
 | Trigger a CronJob now | `kubectl create job --from=cronjob/<name> <name>-manual` |
+| Syntax check only | `bash -n script.sh` |
+| Trace with file and line | `PS4='+ ${BASH_SOURCE}:${LINENO}: ' bash -x script.sh` |
+| Show a variable exactly | `declare -p var`, `printf '%q\n' "$var"` |
+| Cron-like environment | `env -i PATH=/usr/bin:/bin bash script.sh` |
+| Retry with backoff | `retry 5 2 <cmd>` (function in [Retry and Wait With a Deadline](#retry-and-wait-with-a-deadline)) |
+| Wait for a TCP port | `timeout 30 bash -c 'until (exec 3<>/dev/tcp/<host>/<port>) 2>/dev/null; do sleep 1; done'` |
+| Run a local script remotely | `ssh <host> 'bash -s -- <args>' < script.sh` |
+| Lint, following `source` | `shellcheck -x script.sh` |
+| Warnings and errors only | `shellcheck -S warning *.sh` |
+| Run matching tests, show output | `bats -f '<regex>' test/`, `bats --print-output-on-failure test/` |
 
 | Exit status | Meaning |
 | --- | --- |
@@ -1059,6 +1288,8 @@ Set `concurrencyPolicy: Forbid` and bound each run with `activeDeadlineSeconds`.
 - [ShellCheck v0.12.0 release](https://github.com/koalaman/shellcheck/releases/tag/v0.12.0) and [ShellCheck wiki](https://www.shellcheck.net/wiki/): release date, SC2337, every SC code, directives and `.shellcheckrc`.
 - [bats-core v1.14.0 release](https://github.com/bats-core/bats-core/releases/tag/v1.14.0) and [bats-core documentation](https://bats-core.readthedocs.io/): release date, `run` and `set -e`, `--allow-empty-suite`, `setup`, `$BATS_TEST_TMPDIR` and installation.
 - [POSIX.1-2024 Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): what portable `sh` guarantees, including `set -o pipefail`.
+- [ShellCheck manual page](https://github.com/koalaman/shellcheck/blob/master/shellcheck.1.md): `-x`, `-S`, `--shell`, and the `gcc` and `diff` output formats.
+- [flock(1) manual page](https://man7.org/linux/man-pages/man1/flock.1.html): `flock -n` and its util-linux origin.
 - [findmnt(8) manual page](https://man7.org/linux/man-pages/man8/findmnt.8.html): `findmnt -T` and the `noexec` mount option.
 - [Kubernetes Jobs](https://kubernetes.io/docs/concepts/workloads/controllers/job/) and [CronJob](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/): `backoffLimit`, `activeDeadlineSeconds`, `ttlSecondsAfterFinished`, `timeZone`, `concurrencyPolicy` and `startingDeadlineSeconds`.
 - [Compose file reference: services](https://docs.docker.com/reference/compose-file/services/) and [interpolation](https://docs.docker.com/reference/compose-file/interpolation/): `command`, `healthcheck`, `read_only`, `tmpfs`, `restart` and `$$`.

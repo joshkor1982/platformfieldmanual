@@ -321,6 +321,245 @@ Unlike `sed -i`, Perl's `-i` flag behaves the same on Linux and macOS, so a scri
 Use `-p` when every line passes through, edited or not. Use `-n` when you decide which lines to print. The only difference is the automatic `print` after each line.
 :::
 
+## Do Text Surgery With One-Liners
+
+The one-liners above answer questions about a file. Most of the time on a real machine you need to change one: fix a setting on line 40, comment out a block, add a line after a section header, or rename a host in thirty files. These recipes do that with the same flags. Each edit that uses `-i.bak` keeps the original next to the file, so you can compare and restore. Test every edit without `-i` first and read the output.
+
+### Target One Line or a Range of Lines
+
+The variable `$.` holds the current line number, so a condition on it limits an edit to one line. Print every line that mentions `TODO` with its line number first, to find the line you want:
+
+```console
+$ perl -ne 'print "$.: $_" if /TODO/' app.conf
+```
+
+Change a setting only on line 12, and leave the same text elsewhere in the file alone. The original stays in `app.conf.bak`:
+
+```console
+$ perl -i.bak -pe 's/^port=.*/port=8443/ if $. == 12' app.conf
+```
+
+The next command removes line 12 from the file. Check the line number with the command above first, because a wrong number deletes the wrong line:
+
+```console
+$ perl -i.bak -ne 'print unless $. == 12' app.conf
+```
+
+The range operator `..` is true from a line that matches its left pattern through the next line that matches its right pattern. Print every certificate block from a file that mixes certificates with other text, such as a log or a bundle:
+
+```console
+$ perl -ne 'print if /^-----BEGIN CERTIFICATE-----/ .. /^-----END CERTIFICATE-----/' bundle.pem
+```
+
+### Add, Change and Remove Lines in Config Files
+
+Configuration files hide their live settings among comments. Print only the lines that take effect, dropping comments, indented comments and blank lines:
+
+```console
+$ perl -ne 'print unless /^\s*(#|$)/' sshd_config
+```
+
+Insert a line before a section header. With `-p`, anything you `print` comes out before the current line:
+
+```console
+$ perl -i.bak -pe 'print "# managed by ops\n" if /^\[server\]/' app.ini
+```
+
+Insert a line after a section header instead, by appending to `$_` before `-p` prints it:
+
+```console
+$ perl -i.bak -pe '$_ .= "timeout=30\n" if /^\[server\]/' app.ini
+```
+
+Set a directive whether the file has it commented out or not. The pattern `^#?\s*` accepts `PermitRootLogin`, `#PermitRootLogin` and `# PermitRootLogin`, and the replacement writes one live line. Edit a root-owned file with `sudo`, and check the result with the service's own test before you reload it (for this file, `sudo sshd -t`):
+
+```console
+$ sudo perl -i.bak -pe 's/^#?\s*(PermitRootLogin)\s.*/$1 no/' /etc/ssh/sshd_config
+```
+
+Change one value in a YAML file and keep its indentation. The capture keeps everything up to the number, so the line stays at the same depth:
+
+```console
+$ perl -i.bak -pe 's/^(\s*replicas:\s*)\d+/${1}3/' deployment.yaml
+```
+
+This is safe only when the key appears once. When the file has several documents or the same key at several depths, use yq, which understands the structure; [the jq and yq manual](/docs/jq_yq/) shows how.
+
+Remove trailing spaces and tabs from every line, a common review and lint complaint:
+
+```console
+$ perl -i.bak -pe 's/[ \t]+$//' notes.md
+```
+
+### Edit Across Lines With `-0777`
+
+A line-by-line loop cannot see a block that spans lines. With `-0777`, Perl reads the whole file into `$_` at once, so one substitution can match a block. Two modifiers matter: `m` lets `^` match at the start of every line, and `s` lets `.` match newlines. The examples use a Terraform file with a block to remove:
+
+```hcl
+variable "old_name" {
+  description = "Old"
+  type        = string
+}
+```
+
+The next command deletes that whole block, from its first line to the closing brace at the start of a line, plus one blank line after it. The lazy `.*?` stops at the first such brace, so the following block survives:
+
+```console
+$ perl -0777 -i.bak -pe 's/^variable "old_name" \{\n.*?^\}\n\n?//ms' variables.tf
+```
+
+Comment the block out instead of deleting it. The `e` modifier runs the replacement as code: an inner `s{^}{# }gmr` puts `# ` at the start of every line of the captured block and returns the changed copy:
+
+```console
+$ perl -0777 -i.bak -pe 's/^(variable "old_name" \{\n.*?^\}\n)/$1 =~ s{^}{# }gmr/mse' variables.tf
+```
+
+Read the result with `diff variables.tf.bak variables.tf` before you run anything that uses the file.
+
+### Edit Many Files at Once
+
+A rename across a repository needs the list of files that contain the old text, passed safely to one Perl process. Null-separated names survive spaces and newlines in file names. `--null` makes `grep` end each file name with a null byte, and `xargs -0` reads that list. Write `--null` in full: GNU `grep` also accepts `-Z`, but on macOS and the BSDs `-Z` means "decompress", not "null". Replace a host name in every file that contains it, keeping a `.bak` of each changed file:
+
+```console
+$ grep -rl --null 'old\.example\.test' . | xargs -0 perl -pi.bak -e 's/old\.example\.test/new.example.test/g'
+```
+
+ripgrep produces the same list with `-0` and skips files that `.gitignore` excludes:
+
+```console
+$ rg -l -0 'old\.example\.test' | xargs -0 perl -pi.bak -e 's/old\.example\.test/new.example.test/g'
+```
+
+`find` selects files by name instead of by content. Every file it passes to `perl -i.bak` gets a backup, including files where nothing matched:
+
+```console
+$ find . -name '*.conf' -type f -exec perl -pi.bak -e 's/old\.example\.test/new.example.test/g' {} +
+```
+
+Count how many replacements an edit made. `s///g` returns the number of substitutions, the `END` block runs after the last file, and the total goes to standard error because `-i` redirects standard output into the file being edited:
+
+```console
+$ perl -i.bak -pe '$n += s/old\.example\.test/new.example.test/g; END { print STDERR "$n replacements\n" }' *.conf
+```
+
+After you have compared the results, remove the backups. This deletes every file ending in `.bak` under the current directory, including backups you made earlier for other reasons, so list them first by running the command without `-delete`:
+
+```console
+$ find . -name '*.bak' -type f -delete
+```
+
+### Count, Deduplicate and Extract
+
+Print each line the first time it appears and drop later repeats, keeping the original order, which `sort -u` does not. `$seen{$_}++` is 0 (false) the first time a line appears and true after:
+
+```console
+$ perl -ne 'print unless $seen{$_}++' hosts.txt
+```
+
+Print every match on a line, not only the first. A `//g` match in a `while` loop returns each match in turn, here every link target in an HTML page:
+
+```console
+$ perl -lne 'print $1 while /href="([^"]+)"/g' page.html
+```
+
+Pull named fields out of log lines and print them in a new order. `-E` enables `say`, and `%+` holds the named captures:
+
+```console
+$ perl -nE 'say "$+{user} $+{ip}" if /user=(?<user>\S+) from (?<ip>[\d.]+)/' auth.log
+```
+
+Combine `-F` with a numeric test on a field. This prints the regular user accounts, those with a user ID of 1000 or more, from `/etc/passwd`:
+
+```console
+$ perl -F: -lane 'print $F[0] if $F[2] >= 1000' /etc/passwd
+```
+
+`-00` turns on paragraph mode: each record is a block of lines separated by blank lines. Print every paragraph that mentions `ERROR`, such as a multi-line stack trace in a log:
+
+```console
+$ perl -00 -ne 'print if /ERROR/' app.log
+```
+
+### Find Characters You Cannot See
+
+Some characters look like others or do not show at all: a typographic dash in place of a hyphen, a non-breaking space, a byte-order mark. They break scripts, YAML and command lines pasted from documents. Perl reads bytes unless you tell it the input is UTF-8, so a pattern for a Unicode character needs `-CSD`: `S` sets UTF-8 on standard input, output and error, and `D` sets it on every file Perl opens, including the files `-n` reads.
+
+List every line that holds an en dash (U+2013) or an em dash (U+2014), with the file name and line number. `$.` does not restart for each file on its own; `close ARGV if eof` resets it at the end of each file:
+
+```console
+$ perl -CSD -ne 'print "$ARGV:$.: $_" if /[\x{2013}\x{2014}]/; close ARGV if eof' *.md
+```
+
+List every line that holds any character outside ASCII. Every byte of a multi-byte character is above `\x7F`, so this test works on bytes and needs no `-C`:
+
+```console
+$ perl -ne 'print "$ARGV:$.: $_" if /[^\x00-\x7F]/; close ARGV if eof' *.md
+```
+
+Use the same test as a gate in a script or a continuous integration (CI) job. The command exits with status 1 at the first file that holds an en or em dash, and 0 when none does:
+
+```console
+$ perl -CSD -ne 'exit 1 if /[\x{2013}\x{2014}]/' *.md
+```
+
+A byte-order mark (BOM) is three invisible bytes, `EF BB BF`, that some Windows editors put at the start of a UTF-8 file. It breaks shebang lines and makes some YAML and JSON parsers reject the first key. List the files that start with one:
+
+```console
+$ perl -ne 'print "$ARGV\n" if $. == 1 && /^\xEF\xBB\xBF/; close ARGV if eof' *.yaml
+```
+
+Remove the mark from the first line of a file, keeping a backup:
+
+```console
+$ perl -i.bak -pe 's/^\xEF\xBB\xBF// if $. == 1' config.yaml
+```
+
+Replace every IPv4 address in a log with a placeholder before you share it:
+
+```console
+$ perl -pe 's/\b(?:\d{1,3}\.){3}\d{1,3}\b/<ip>/g' app.log
+```
+
+### Use Perl Where Linux and macOS Tools Differ
+
+Perl behaves the same on Linux and macOS, and it is installed on nearly every Unix machine, so it fills gaps where the GNU and BSD tools disagree or a tool is missing. [The Shell and Coreutils manual](/docs/shell_coreutils/) covers the native forms of each tool.
+
+Sleep for a fraction of a second. `select` with three undefined sets and a timeout waits for that many seconds, fractions included:
+
+```console
+$ perl -e 'select(undef, undef, undef, 0.25)'
+```
+
+Run a command with a time limit on a machine without `timeout`, such as a stock Mac. `alarm` sets a timer, and `exec` replaces Perl with the command, which keeps the timer. When it fires, the command is killed by `SIGALRM` and the exit status is 142 (128 plus signal 14):
+
+```console
+$ perl -e 'alarm shift; exec @ARGV' 5 nc -z 192.0.2.10 22
+```
+
+Print the current time as seconds since the Unix epoch (1970-01-01 UTC):
+
+```console
+$ perl -le 'print time'
+```
+
+Turn an epoch timestamp into an ISO 8601 date in UTC, the same way on every system. GNU `date` and BSD `date` need different flags for this:
+
+```console
+$ perl -MPOSIX -le 'print strftime("%Y-%m-%dT%H:%M:%SZ", gmtime(1700000000))'
+```
+
+Read one field from a JSON file on a host that has no `jq`. `JSON::PP` ships with Perl, and `-0777` reads the whole file into one string:
+
+```console
+$ perl -MJSON::PP -0777 -ne 'print decode_json($_)->{name}, "\n"' service.json
+```
+
+Rename every file in the current directory so spaces become underscores. The `rename` command differs between distributions, so this uses Perl's built-in `rename`, and it skips any file whose new name already exists instead of overwriting it:
+
+```console
+$ perl -e 'for (@ARGV) { (my $n = $_) =~ s/ /_/g; next if $n eq $_; if (-e $n) { warn "skip $_: $n exists\n"; next } rename $_, $n or warn "$_: $!\n" }' *
+```
+
 ## Read, Reshape and Write Files
 
 One-liners cover single questions. When a job needs several steps, you write a short script that opens files, reshapes records and writes a report. This section covers the file and string operations those scripts use.
@@ -1045,6 +1284,24 @@ Perl warns `Wide character in print at script.pl line 8`, and the output may sho
 
 After `perl -i -pe '...'`, the file is empty or is missing content you needed. The pattern matched the whole line instead of the part you intended, and with no backup suffix the original is gone. If you used `-i.bak`, restore it with `mv file.bak file`. Then make the pattern more specific, test it without `-i` first, and use `-i.bak` until the edit is proven.
 
+### A Check for a Unicode Character Passes When the Character Is There
+
+A one-liner such as `perl -ne 'exit 1 if /[\x{2013}\x{2014}]/' file.md` exits 0, and `print if` prints nothing, although the file plainly contains an em dash. Without a `-C` flag, Perl reads the file as bytes. The em dash is the three bytes `E2 80 94` in UTF-8, and no single byte equals the character U+2014, so the pattern can never match. A gate built this way passes every file. Confirm it by adding `-CSD` and running the check again:
+
+```console
+$ perl -CSD -ne 'print "$.: $_" if /[\x{2013}\x{2014}]/' file.md
+```
+
+Keep `-CSD` on every one-liner that names a character above `\x7F`, as [Find Characters You Cannot See](#find-characters-you-cannot-see) shows.
+
+### Line Numbers Keep Counting Across Files
+
+A one-liner over several files reports line 240 in a file with 30 lines. `$.` counts lines read through the `<>` loop and does not reset when the loop moves to the next file. Add `close ARGV if eof` at the end of the program, which closes each file at its end and resets `$.`:
+
+```console
+$ perl -ne 'print "$ARGV:$.: $_" if /TODO/; close ARGV if eof' *.conf
+```
+
 ## Quick Reference
 
 | Idiom | What it does |
@@ -1081,6 +1338,18 @@ After `perl -i -pe '...'`, the file is empty or is missing content you needed. T
 | `cpanm --installdeps .` | Install everything a `cpanfile` lists |
 | `docker compose up -d` | Build the image and start the service |
 | `kubectl apply -f manifests.yaml` | Apply the Namespace, Deployment and Service |
+| `perl -i.bak -pe 's/a/b/ if $. == 12' f` | Edit only line 12 |
+| `perl -ne 'print if /BEGIN/ .. /END/' f` | Print every block between two markers |
+| `perl -pe '$_ .= "x\n" if /^\[s\]/' f` | Insert a line after a match |
+| `perl -0777 -pe 's/^block \{.*?^\}\n//ms' f` | Delete a multi-line block |
+| `grep -rl --null 'a' . \| xargs -0 perl -pi.bak -e 's/a/b/g'` | Replace text in every file that contains it |
+| `perl -ne 'print unless $seen{$_}++'` | Remove repeated lines, keep the order |
+| `perl -lne 'print $1 while /re(x)/g'` | Print every match on each line |
+| `perl -CSD -ne '... /[\x{2014}]/ ...'` | Match a Unicode character in UTF-8 files |
+| `close ARGV if eof` | Restart `$.` for each file |
+| `perl -e 'alarm shift; exec @ARGV' 5 cmd` | Run a command with a time limit |
+| `perl -e 'select(undef, undef, undef, 0.25)'` | Sleep for a fraction of a second |
+| `perl -MPOSIX -le 'print strftime(...)'` | Format an epoch time the same on every system |
 
 ## Sources
 

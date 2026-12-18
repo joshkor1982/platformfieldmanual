@@ -344,6 +344,60 @@ $ aws configure export-credentials --profile dev --format env
 
 Other formats include `process`, `powershell`, `windows-cmd` and `fish`.
 
+### Keep Long-Term Keys in the Keychain With aws-vault
+
+When an account gives you only IAM user keys, **aws-vault** keeps them out of `~/.aws/credentials`. It is an open source helper, not part of the AWS CLI: it stores the keys in your operating system's keychain, and for each command it asks STS for temporary credentials and passes them to that one process as environment variables. The original project is no longer updated; the community fork at `github.com/ByteNess/aws-vault` carries new releases, and Homebrew installs that fork. The profile still lives in `~/.aws/config`, without keys.
+
+Store a profile's keys in the keychain. It prompts for the access key ID and secret, so neither reaches your shell history:
+
+```console
+$ aws-vault add dev
+```
+
+List the profiles, which of them hold stored keys and which have a live session:
+
+```console
+$ aws-vault list
+```
+
+Run one command with temporary credentials for the profile:
+
+```console
+$ aws-vault exec dev -- aws sts get-caller-identity
+```
+
+By default `exec` trades the keys for a session token with STS `GetSessionToken`. Those session credentials cannot call IAM unless the session included MFA, so IAM calls fail with them. `--no-session` passes the stored keys instead, still only to that one process:
+
+```console
+$ aws-vault exec dev --no-session -- aws iam list-access-keys
+```
+
+Run any tool that reads the standard AWS variables, such as Terraform or Ansible, the same way:
+
+```console
+$ aws-vault exec dev -- terraform plan
+```
+
+Check which AWS variable names a process receives, without printing any value:
+
+```console
+$ aws-vault exec dev -- env | grep -o '^AWS_[A-Z_]*'
+```
+
+Replace the stored key with a new one; aws-vault creates the new key, saves it and deletes the old one:
+
+```console
+$ aws-vault rotate dev
+```
+
+Open the AWS console in a browser as the profile:
+
+```console
+$ aws-vault login dev
+```
+
+On macOS, aws-vault keeps its own keychain named `aws-vault`, which the `--keychain` flag or `AWS_VAULT_KEYCHAIN_NAME` changes. Prefer IAM Identity Center or `aws login` where you can; aws-vault makes long-term keys safer to hold, not short-lived.
+
 ### Where Credentials Live on Disk
 
 Every method leaves something in your home directory. Treat these paths as secrets and never commit them:
@@ -641,12 +695,144 @@ Print only the account number:
 $ aws sts get-caller-identity --query Account --output text
 ```
 
+Print the full ARN, which names the role or user, for one profile without changing your shell:
+
+```console
+$ AWS_PROFILE=dev aws sts get-caller-identity --query Arn --output text
+```
+
+Test whether a profile still has a live session before a long script starts. A nonzero exit means sign in again:
+
+```console
+$ aws sts get-caller-identity --profile dev --query Account --output text
+```
+
+### Identity and Access Basics
+
+IAM (Identity and Access Management) holds the users, roles and policies that decide what each identity may do. These read-only commands answer most "why can this identity do that" questions; [the AWS manual](/docs/aws/) explains the policy model.
+
+List the IAM users in the account:
+
+```console
+$ aws iam list-users --query 'Users[].[UserName,CreateDate]' --output table
+```
+
+List a user's access keys with their status and age:
+
+```console
+$ aws iam list-access-keys --user-name <user> --query 'AccessKeyMetadata[].[AccessKeyId,Status,CreateDate]' --output table
+```
+
+List the managed policies attached to a role:
+
+```console
+$ aws iam list-attached-role-policies --role-name <role> --query 'AttachedPolicies[].PolicyArn' --output text
+```
+
+Show who may assume a role, from its trust policy:
+
+```console
+$ aws iam get-role --role-name <role> --query Role.AssumeRolePolicyDocument
+```
+
+Ask IAM whether an identity's policies allow an action on a resource, without trying it. The result is `allowed`, `explicitDeny` or `implicitDeny`:
+
+```console
+$ aws iam simulate-principal-policy --policy-source-arn arn:aws:iam::111122223333:role/<role> --action-names s3:GetObject --resource-arns 'arn:aws:s3:::amzn-s3-demo-bucket/*' --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output text
+```
+
+To rotate a long-term key by hand, create the new key first. The secret appears only in this response, so send it straight to where it belongs:
+
+```console
+$ aws iam create-access-key --user-name <user>
+```
+
+After every system uses the new key, deactivate the old one as in [Sign Out and Revoke](#sign-out-and-revoke). This makes the old key unusable for good. Delete it:
+
+```console
+$ aws iam delete-access-key --user-name <user> --access-key-id <old-access-key-id>
+```
+
 ### Compute
 
 Open a shell on an instance through Systems Manager, with no SSH key or open port. It needs the Session Manager plugin locally; [the AWS manual](/docs/aws/#compute) lists the instance side:
 
 ```console
 $ aws ssm start-session --target i-0123456789abcdef0
+```
+
+Find an instance from its public IP address, for example when a log or alert gives you only the address:
+
+```console
+$ aws ec2 describe-instances --region eu-west-1 --filters Name=ip-address,Values=203.0.113.10 --query 'Reservations[].Instances[].[InstanceId,State.Name,LaunchTime]' --output text
+```
+
+Use `Name=private-ip-address` for a private address. Start a stopped instance:
+
+```console
+$ aws ec2 start-instances --instance-ids i-0123456789abcdef0
+```
+
+Stop an instance. Anything on its instance store volumes is lost; EBS volumes keep their data:
+
+```console
+$ aws ec2 stop-instances --instance-ids i-0123456789abcdef0
+```
+
+Read the security group rules that apply to an instance's traffic:
+
+```console
+$ aws ec2 describe-security-groups --group-ids sg-0123456789abcdef0 --query 'SecurityGroups[].IpPermissions'
+```
+
+### See Why an Instance Will Not Boot
+
+When an instance runs but never answers, its console output shows the boot messages, as a serial console on a physical server would. `--latest` asks for the most recent output, which Nitro-based instances support:
+
+```console
+$ aws ec2 get-console-output --instance-id i-0123456789abcdef0 --latest --output text
+```
+
+### Run Commands on Instances With Systems Manager
+
+**Systems Manager Run Command** sends a command to the SSM Agent on one or many instances and keeps the output, with no SSH and no open port. The instance needs the agent, an instance role that allows Systems Manager, and a route to the Systems Manager endpoints. List the instances that the service sees, with `Online` meaning the agent is checking in:
+
+```console
+$ aws ssm describe-instance-information --query 'InstanceInformationList[].[InstanceId,PingStatus,PlatformName]' --output table
+```
+
+Send a shell command and keep the command ID it returns. `--comment` is stored with the command, so the history says why it ran:
+
+```console
+$ aws ssm send-command --instance-ids i-0123456789abcdef0 --document-name AWS-RunShellScript --parameters 'commands=["systemctl is-active nginx","uptime"]' --comment "check web service" --query Command.CommandId --output text
+```
+
+Read the output once the command finishes:
+
+```console
+$ aws ssm get-command-invocation --instance-id i-0123456789abcdef0 --command-id <command-id> --query StandardOutputContent --output text
+```
+
+The response holds at most 24,000 characters of output; for more, have `send-command` write to an S3 bucket with `--output-s3-bucket-name`. See what has been run on an instance and why:
+
+```console
+$ aws ssm list-commands --instance-id i-0123456789abcdef0 --query 'Commands[].[RequestedDateTime,Status,Comment]' --output text
+```
+
+To target a fleet, replace `--instance-ids` with `--targets Key=tag:env,Values=dev` and limit the blast with `--max-concurrency` and `--max-errors`.
+
+### Forward a Port Through Session Manager
+
+Session Manager can also carry a TCP port, so you reach a database or web console on a private instance without a bastion host. Forward local port 15432 to port 5432 on the instance; the session stays open until you press Ctrl+C:
+
+```console
+$ aws ssm start-session --target i-0123456789abcdef0 --document-name AWS-StartPortForwardingSession --parameters 'portNumber=["5432"],localPortNumber=["15432"]'
+```
+
+Reach a host behind the instance, such as a managed database endpoint, through the instance:
+
+```console
+$ aws ssm start-session --target i-0123456789abcdef0 --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters 'host=["db.internal.example.com"],portNumber=["5432"],localPortNumber=["15432"]'
 ```
 
 ### Storage: `aws s3` Versus `aws s3api`
@@ -657,6 +843,42 @@ List the objects under a prefix with readable sizes:
 
 ```console
 $ aws s3 ls s3://amzn-s3-demo-bucket/logs/ --recursive --human-readable --summarize
+```
+
+Create a bucket. Bucket names are global across all accounts, so pick one nobody else has:
+
+```console
+$ aws s3 mb s3://amzn-s3-demo-bucket --region eu-west-1
+```
+
+Upload one file. `cp` replaces an object of the same key without asking:
+
+```console
+$ aws s3 cp ./backup.tar.gz s3://amzn-s3-demo-bucket/backups/backup.tar.gz
+```
+
+Download one object to the current directory:
+
+```console
+$ aws s3 cp s3://amzn-s3-demo-bucket/backups/backup.tar.gz .
+```
+
+Upload a whole directory, keeping its layout:
+
+```console
+$ aws s3 cp ./logs s3://amzn-s3-demo-bucket/logs/ --recursive
+```
+
+Preview a recursive delete, which lists what would go:
+
+```console
+$ aws s3 rm s3://amzn-s3-demo-bucket/tmp/ --recursive --dryrun
+```
+
+This deletes every object under the prefix; in a bucket without versioning they cannot be recovered. Delete them:
+
+```console
+$ aws s3 rm s3://amzn-s3-demo-bucket/tmp/ --recursive
 ```
 
 Preview a directory sync, which copies new and changed files only:
@@ -870,6 +1092,14 @@ $ date -u
 
 Check the identity before the policy. If `aws sts get-caller-identity` shows the wrong account or role, fix the profile. `is not authorized to perform: sts:AssumeRole` means the target role's trust policy does not accept you. Otherwise a policy denies the action; [the AWS manual](/docs/aws/#access-denied-on-a-call-that-should-work) shows how to decode and simulate it.
 
+### `TargetNotConnected` From `aws ssm start-session`
+
+Session Manager cannot reach the instance's agent. Check `aws ssm describe-instance-information`: if the instance is missing or not `Online`, the agent is stopped, the instance role lacks Systems Manager permissions, or the instance has no route to the Systems Manager endpoints. If the message is `SessionManagerPlugin is not found`, install the Session Manager plugin on your machine.
+
+### IAM Calls Fail Under aws-vault
+
+A call such as `aws iam list-users` fails with `InvalidClientTokenId` while `aws sts get-caller-identity` works. aws-vault passed session credentials from `GetSessionToken` without MFA, which IAM refuses. Add `--no-session` to `aws-vault exec`, or configure `mfa_serial` for the profile.
+
 ### `CERTIFICATE_VERIFY_FAILED`
 
 The message is `[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed`. A proxy is re-signing TLS with a company CA; set `AWS_CA_BUNDLE` to a PEM file containing it. `SSL validation failed ... No such file or directory` means the bundle path is wrong.
@@ -906,6 +1136,11 @@ Remove all but one and open a new terminal.
 | Sign in | `aws sso login --profile <profile>` or `aws login --profile <profile>` |
 | Sign out | `aws sso logout`, `aws logout --all` |
 | Who am I | `aws sts get-caller-identity` |
+| Run a command on instances | `aws ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --parameters 'commands=["<command>"]'` |
+| Read its output | `aws ssm get-command-invocation --instance-id <id> --command-id <command-id> --query StandardOutputContent --output text` |
+| Forward a port | `aws ssm start-session --target <id> --document-name AWS-StartPortForwardingSession --parameters 'portNumber=["<port>"],localPortNumber=["<local-port>"]'` |
+| Copy a file to S3 | `aws s3 cp <file> s3://<bucket>/<key>` |
+| Run a tool with keychain keys | `aws-vault exec <profile> -- <command>` |
 | Where settings come from | `aws configure list --profile <profile>` |
 | Credentials for another tool | `aws configure export-credentials --profile <profile> --format env` |
 | Help for one operation | `aws <service> <operation> help` |
@@ -942,5 +1177,8 @@ Remove all but one and open a new terminal.
 - [Troubleshooting](https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-troubleshooting.html): `--debug` contents and common errors.
 - [Migration guide](https://docs.aws.amazon.com/cli/latest/userguide/cliv2-migration.html) and [breaking changes](https://docs.aws.amazon.com/cli/latest/userguide/cliv2-migration-changes.html): version 1 to 2.
 - [AWS CLI command reference](https://docs.aws.amazon.com/cli/latest/reference/): every command and flag, waiter intervals, `--dry-run` results, the ECR token lifetime.
+- [Systems Manager Run Command](https://docs.aws.amazon.com/systems-manager/latest/userguide/run-command.html) and [Session Manager port forwarding](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html): `send-command`, output limits and the port forwarding documents.
+- [GetSessionToken](https://docs.aws.amazon.com/STS/latest/APIReference/API_GetSessionToken.html): why session credentials without MFA cannot call IAM.
+- [aws-vault](https://github.com/ByteNess/aws-vault): the maintained fork and its commands.
 - [Opening the AWS European Sovereign Cloud](https://aws.amazon.com/blogs/aws/opening-the-aws-european-sovereign-cloud/): the `aws-eusc` partition and its Region.
 - [curl manual](https://curl.se/docs/manpage.html#--aws-sigv4): `--aws-sigv4`, added in 7.75.0.

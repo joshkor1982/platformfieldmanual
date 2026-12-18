@@ -14,6 +14,41 @@ Editions use semantic versioning, applied to a library:
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-18
+
+The command list more than doubles, from 1,810 to 3,993 commands, each with
+the reason to run it.
+
+### Added
+
+- 38 manuals gain commands taken from real work: bringing machines up,
+  automating them, and testing a change before it ships. Each command has its
+  own lead-in that says why you run it and what to expect.
+- UDS, Zarf and Pepr: the everyday commands of each tool, and the checks to run
+  on a cluster after a deploy.
+- Git, pipelines, PR review and open source repos: more of the everyday Git and
+  GitHub commands.
+- SSH, networking, DNS, NetBird, WireGuard, Linux and systemd, edge hardware,
+  bare metal hypervisors, out-of-band management and node hardening: the
+  commands that get a machine on the network and keep it there.
+- Ansible, Terraform, the automation layer and secrets: check, plan, apply and
+  encrypt.
+- Perl, `jq` and `yq`, shell, Bash and regular expressions: one-liners that
+  search and change text.
+- Azure CLI, AWS CLI, Google Cloud CLI, Docker, Podman, object storage, Go and
+  Rust: more of each tool's everyday commands.
+- Testing, platform triage and delivery discipline: how to prove a change
+  works, with throwaway containers, spare ports, checksums and background jobs.
+- Command Bible and `pfm`: 2,183 more commands, so `pfm` finds them offline.
+- UDS: a note on the UDS Registry, which needs an account and a read token.
+
+### Fixed
+
+- Docker: the warning on `docker system prune` now names everything the
+  command deletes.
+- Networking and WireGuard: example addresses use the ranges reserved for
+  documentation.
+
 ## [1.9.0] - 2026-12-17
 
 The library becomes a terminal program, with five new manuals.

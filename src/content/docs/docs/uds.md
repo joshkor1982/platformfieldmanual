@@ -89,6 +89,32 @@ Confirm the version. It prints `v0.43.0`:
 $ uds version
 ```
 
+### Set Up Your Shell
+
+Three small changes save typing for the rest of this manual. Tab completion lists subcommands and flags, so you do not have to remember them. Load completion for zsh in the current session:
+
+```console
+$ source <(uds completion zsh)
+```
+
+Install it for every new zsh session by writing the script into the first directory on your `fpath`, then open a new shell. `uds completion bash` and `uds completion fish` produce the same script for those shells:
+
+```console
+$ uds completion zsh > "${fpath[1]}/_uds"
+```
+
+The CLI carries its own `kubectl`, built into the binary, as `uds zarf tools kubectl`. Give it a short alias so a machine without a separate `kubectl` install works the same way:
+
+```console
+$ alias k='uds zarf tools kubectl'
+```
+
+This manual spells the full command out so you can copy it anywhere. Every command lists its own flags with `--help`. Read the deploy options:
+
+```console
+$ uds deploy --help
+```
+
 ### Deploy UDS Core on a Lab Cluster
 
 UDS Core publishes ready-made lab bundles to GitHub's container registry. Each one starts with a `uds-k3d` package that creates a local k3d cluster named `uds` with MetalLB (a load balancer for clusters without a cloud provider), a local storage provisioner, MinIO (an S3-compatible object store), and an NGINX front end. It then deploys Zarf's init package (which sets up Zarf's in-cluster registry) and UDS Core on top. The lab needs Docker, k3d (a tool that runs the k3s Kubernetes distribution inside Docker containers), and a machine that can give containers 4 CPU cores, 10 GiB of RAM, and 40 GiB of disk. Keep this cluster running through the application, `Package`, SSO and policy exercises that follow; [Delete the Lab Cluster](#delete-the-lab-cluster) removes it when you finish. Two sizes exist:
@@ -212,6 +238,14 @@ These steps are a lab starting point. For production:
 - Keep credentials out of the bundle, as [the Secrets manual](/docs/secrets/) describes.
 - Restrict the admin gateway, as [Secure the Platform](#secure-the-platform) explains.
 
+:::note
+The official production guide for UDS Core 1.19.0 pulls the same package from the UDS Registry at `registry.defenseunicorns.com/public/core`. That registry needs a free account and a read token, and it refuses anonymous pulls. The `ghcr.io` path above still served `1.19.0-upstream` without a sign-in when this was checked on 2026-12-18. If you follow the official guide, sign in first:
+:::
+
+```console
+$ printf '%s' "$UDS_REGISTRY_TOKEN" | uds zarf tools registry login registry.defenseunicorns.com --username <username> --password-stdin
+```
+
 ## Write a Bundle
 
 The podinfo bundle showed the shape; this section is the reference you write from. A bundle is entirely declarative: `uds deploy` never stops to ask about optional Zarf components, so everything the deploy needs is in the file or in deploy-time configuration.
@@ -297,6 +331,156 @@ $ uds remove uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --confirm
 ```
 
 Add `--packages <name>` to remove only some packages from the bundle. Removal always needs `--confirm`.
+
+This removes only the podinfo package and leaves the rest of the bundle in place. It uninstalls that package's workloads, so back up its data first:
+
+```console
+$ uds remove uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --packages podinfo --confirm
+```
+
+Build and publish in one step when the bundle goes straight to a registry:
+
+```console
+$ uds create . -o oci://registry.example.test/bundles --confirm
+```
+
+Deploy a published bundle by its reference. UDS pulls each package from the registry as it deploys it:
+
+```console
+$ uds deploy oci://registry.example.test/bundles/podinfo-app:0.1.0 --confirm
+```
+
+### Inspect a Bundle Before You Carry It
+
+A bundle is easiest to fix before it leaves the connected network. `uds inspect` reads a bundle tarball, an OCI reference, or the `uds-bundle.yaml` file itself, and it never touches a cluster. With no flags it verifies the package signatures and prints the bundle definition, with every `ref` pinned to its digest:
+
+```console
+$ uds inspect uds-bundle-podinfo-app-amd64-0.1.0.tar.zst
+```
+
+List every container image the bundle will carry, straight from the definition file, before you build anything. Use the list to confirm the images an accreditor or a registry mirror expects:
+
+```console
+$ uds inspect uds-bundle.yaml --list-images
+```
+
+Read the variables of a published bundle without downloading the whole artifact:
+
+```console
+$ uds inspect oci://registry.example.test/bundles/podinfo-app:0.1.0 --list-variables
+```
+
+A software bill of materials (SBOM) lists every package inside every image, which security reviewers ask for. Write the SBOMs from every Zarf package in the bundle into one tarball in the current directory:
+
+```console
+$ uds inspect uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --sbom
+```
+
+Add `--extract` to get a folder of the SBOM files instead of a tarball. `--extract` only works together with `--sbom`:
+
+```console
+$ uds inspect uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --sbom --extract
+```
+
+### Choose What a Deploy Does
+
+`uds deploy` installs every package in list order unless you narrow it. These flags change that, and you use them most during upgrades and recovery.
+
+Deploy only some packages by name. List them comma separated in one `--packages` flag; UDS reads only the first `--packages` value, so a second flag is ignored:
+
+```console
+$ uds deploy uds-bundle-platform-amd64-0.2.0.tar.zst --packages init,core --confirm
+```
+
+After a failed deploy, skip the packages that already deployed and continue from the one that failed:
+
+```console
+$ uds deploy uds-bundle-platform-amd64-0.2.0.tar.zst --resume --confirm
+```
+
+Raise the retry count for every package on a slow or unreliable cluster. The default is 3:
+
+```console
+$ uds deploy uds-bundle-platform-amd64-0.2.0.tar.zst --retries 5 --confirm
+```
+
+When someone changed a deployed resource by hand, Helm's server-side apply can refuse to take the field back. `--force-conflicts` makes Helm take ownership of the conflicting fields, which overwrites the hand edits:
+
+```console
+$ uds deploy uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --force-conflicts --confirm
+```
+
+Point the deploy at one site's configuration with `UDS_CONFIG`, so one bundle serves several sites, each with its own `uds-config.yaml`:
+
+```console
+$ UDS_CONFIG=./site-a/uds-config.yaml uds deploy uds-bundle-platform-amd64-0.2.0.tar.zst --confirm
+```
+
+### Set CLI Options Once
+
+Some flags belong to every `uds` command: `-l` (`--log-level`, one of `warn`, `info`, `debug`, `trace`), `-a` (`--architecture`), `--no-log-file`, `--no-progress`, `--no-color`, `--uds-cache` (default `~/.uds-cache`), `--tmpdir`, `--oci-concurrency` (default 3), `--insecure`, and `--skip-signature-validation`. Set them on the command line, or once in an `options` block of `uds-config.yaml`, where the key uses underscores. A flag you type wins over the file. Without `UDS_CONFIG`, UDS CLI looks for `uds-config.yaml` in the current directory and then in `~/.uds`:
+
+```yaml
+# uds-config.yaml
+options:
+  log_level: debug
+  architecture: amd64
+  oci_concurrency: 6
+  no_progress: true
+variables:
+  podinfo:
+    ui_message: "configured in uds-config.yaml"
+```
+
+The same options also read from `UDS_`-prefixed environment variables, such as `UDS_LOG_LEVEL`. Turn on debug logging for one deploy when the default output does not say why a package failed:
+
+```console
+$ uds deploy uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --confirm --log-level debug
+```
+
+In a CI job, spinners and color codes clutter the log. Turn both off:
+
+```console
+$ uds deploy uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --confirm --no-progress --no-color
+```
+
+On a shared build host, keep the cache, the scratch files, and the output inside the job's workspace, and skip the log file. The cache keeps bundle layers by digest between runs, so a persistent cache directory speeds up the next build. `uds logs` reads its log from the cache directory, so it has nothing to show after a run with `--no-log-file`:
+
+```console
+$ uds create . --confirm --output ./build --uds-cache ./cache --tmpdir ./tmp --no-log-file
+```
+
+Raise the number of layers fetched at once on a fast link:
+
+```console
+$ uds pull oci://registry.example.test/bundles/platform:0.2.0 -o ./transfer --oci-concurrency 6
+```
+
+### Iterate With Dev Deploy
+
+Building a tarball and deploying it is slow when you change a package many times an hour. `uds dev deploy` (beta) shortens the loop for a lab cluster. Given a bundle directory, it builds any local Zarf package that has no tarball yet, builds the bundle, and deploys it without a prompt. It skips Zarf init packages and deploys in connected mode, so images come straight from their source registries instead of the in-cluster registry. Never point it at production. From the bundle directory:
+
+```console
+$ uds dev deploy .
+```
+
+Rebuild the local Zarf packages even when their tarballs already exist, after you change a `zarf.yaml`:
+
+```console
+$ uds dev deploy . --force-create
+```
+
+Try another version of one package without editing `uds-bundle.yaml`. The key is the package name in the bundle:
+
+```console
+$ uds dev deploy . --ref podinfo=<tag>
+```
+
+Choose the flavor of the local Zarf packages being built, for example `upstream`. `--flavor` and `--force-create` only work with a local bundle directory, not an OCI reference:
+
+```console
+$ uds dev deploy . --flavor upstream
+```
 
 ## Plug an Application Into UDS Core
 
@@ -456,6 +640,48 @@ $ uds run build
 
 Task variables declared under a top-level `variables` key take defaults and can be overridden with `UDS_`-prefixed environment variables (`UDS_VERSION=0.2.0 uds run build`). An `includes` block pulls tasks from other files or URLs, and `uds run --list-all` shows them; many UDS repositories include shared tasks from the `uds-common` repository. Pin remote includes to a tag rather than a branch, and vendor them for disconnected builds.
 
+List the tasks in this file and in every included file. Included tasks appear as `<include>:<task>`:
+
+```console
+$ uds run --list-all
+```
+
+Print the task list as a Markdown table, ready to paste into a README:
+
+```console
+$ uds run --list=md
+```
+
+Run a task straight from an included file by its prefixed name:
+
+```console
+$ uds run <include>:<task>
+```
+
+Run a task from a file other than `tasks.yaml` in the current directory:
+
+```console
+$ uds run --file tasks/release.yaml publish
+```
+
+Set a task variable on the command line. `--set` wins over the `UDS_` environment variable and the default in the file:
+
+```console
+$ uds run build --set PACKAGE_VERSION=0.2.0
+```
+
+Check what a task would do without running it. The runner prints the commands instead of executing them:
+
+```console
+$ uds run deploy --dry-run
+```
+
+A task can also declare `inputs`, named parameters that a calling task passes with `with`. To call such a task directly, pass the input with `--with`, which Maru marks experimental:
+
+```console
+$ uds run <task> --with <input>=<value>
+```
+
 Package maintainers add **UDS Package Kit** (`uds-pk`, from `defenseunicorns/uds-pk`; version 0.3.2 was released 2026-12-10), a separate CLI for the release side of package work:
 
 - `uds-pk release check`, `update-yaml`, and `github` or `gitlab` automate version bumps, tags, and releases from a `releaser.yaml` file.
@@ -463,6 +689,156 @@ Package maintainers add **UDS Package Kit** (`uds-pk`, from `defenseunicorns/uds
 - `uds-pk stig` produces STIG (Security Technical Implementation Guide) checklists, which [the STIGs manual](/docs/stigs/) explains.
 
 The UDS Core documentation's "Create a UDS Package" guide starts from the `uds-packages/template` repository, which wires these tools together.
+
+## Use the Embedded Zarf Tools
+
+On a UDS cluster you need more than bundle commands: you check which Zarf packages are installed, read Helm releases, look inside the in-cluster registry, and wait for resources. The `uds` binary contains the whole Zarf v1.1.0 command line under `uds zarf` (short form `uds z`), and Zarf in turn carries `kubectl`, Helm, `yq`, a registry client built on crane, the Syft SBOM scanner, and the k9s terminal dashboard under `uds zarf tools`. Everything in this section works on a disconnected workstation with only the `uds` binary. [The Zarf manual](/docs/zarf/) teaches Zarf itself; this section covers the commands an operator reaches for on a UDS cluster.
+
+Print the version of the embedded Zarf:
+
+```console
+$ uds zarf version
+```
+
+### Read Deployed Zarf Packages
+
+A bundle deploys as a set of Zarf packages, and Zarf records each one in the cluster. `uds list` groups them by bundle; this lists every Zarf package, including those deployed outside any bundle:
+
+```console
+$ uds zarf package list
+```
+
+List the images inside a package, from a tarball, an OCI reference, or the name of a deployed package:
+
+```console
+$ uds zarf package inspect images oci://ghcr.io/defenseunicorns/uds-cli/podinfo:0.0.2
+```
+
+Write a package's SBOMs into a directory:
+
+```console
+$ uds zarf package inspect sbom oci://ghcr.io/defenseunicorns/uds-cli/podinfo:0.0.2 --output ./sbom
+```
+
+Render the manifests and charts a package would install, to review them before a deploy:
+
+```console
+$ uds zarf package inspect manifests oci://ghcr.io/defenseunicorns/uds-cli/podinfo:0.0.2
+```
+
+Removing a Zarf package directly uninstalls its components in reverse order and deletes their workloads, outside any bundle bookkeeping. Prefer `uds remove` for bundle packages, and back up data first:
+
+```console
+$ uds zarf package remove podinfo --confirm
+```
+
+### Look Inside the In-Cluster Registry
+
+On a disconnected cluster, Zarf's init package runs a registry in the `zarf` namespace, and the Zarf Agent, a mutating webhook, rewrites every pod's image to point at it. Check that the registry is running:
+
+```console
+$ uds zarf tools kubectl get pods -n zarf
+```
+
+Read the images a pod really pulls. After the Agent rewrites them they start with the in-cluster registry address, `127.0.0.1:31999` by default:
+
+```console
+$ uds zarf tools kubectl get pod <pod> -n <namespace> -o jsonpath='{.spec.containers[*].image}'
+```
+
+When a pod shows `ImagePullBackOff` with the original image name, the Agent skipped it. Read the namespace labels and look for `zarf.dev/agent=ignore`, which turns the rewrite off:
+
+```console
+$ uds zarf tools kubectl get namespace <namespace> --show-labels
+```
+
+List the repositories in the in-cluster registry. With no address, Zarf reads the registry location from the cluster and opens a tunnel to it:
+
+```console
+$ uds zarf tools registry catalog
+```
+
+Read the digest of an image in the in-cluster registry, to confirm it matches the digest the bundle pinned:
+
+```console
+$ uds zarf tools registry digest 127.0.0.1:31999/stefanprodan/podinfo:6.6.2
+```
+
+List the tags of a repository on an outside registry:
+
+```console
+$ uds zarf tools registry ls registry.example.test/stefanprodan/podinfo
+```
+
+Print the credentials Zarf created for its registry. The output contains passwords, so do not run it where the screen is recorded or shared:
+
+```console
+$ uds zarf tools get-creds registry
+```
+
+### Read Helm Releases
+
+Zarf installs each chart as a Helm release, so Helm shows what was rendered and with which values. Use these to read, not to change: a `helm upgrade` by hand is undone by the next bundle deploy. List every release:
+
+```console
+$ uds zarf tools helm list -A
+```
+
+Show the values a release was installed with, which is where bundle overrides end up:
+
+```console
+$ uds zarf tools helm get values <release> -n <namespace>
+```
+
+Show a release's revision history, to see when each deploy changed it:
+
+```console
+$ uds zarf tools helm history <release> -n <namespace>
+```
+
+### Wait, Watch, and Query
+
+`wait-for` blocks until a resource is reconciled, which is what scripts and tasks need between steps. Wait for the podinfo Deployment:
+
+```console
+$ uds zarf tools wait-for resource deployment podinfo -n podinfo
+```
+
+Wait for a condition written as a JSONPath expression, here a `Package` reaching `Ready`, with a longer timeout than the 5 minute default:
+
+```console
+$ uds zarf tools wait-for resource package podinfo '{.status.phase}'=Ready -n podinfo --timeout 10m
+```
+
+Open k9s, a terminal dashboard of the cluster, for watching a deploy come up:
+
+```console
+$ uds zarf tools monitor
+```
+
+Open it across all namespaces in read-only mode, so a stray keystroke cannot delete a pod:
+
+```console
+$ uds zarf tools monitor -A --readonly
+```
+
+`yq` reads YAML and JSON. List the package names in a bundle definition:
+
+```console
+$ uds zarf tools yq '.packages[].name' uds-bundle.yaml
+```
+
+Scan an image from its registry and print the packages it contains, without a container runtime:
+
+```console
+$ uds zarf tools sbom scan registry:ghcr.io/stefanprodan/podinfo:6.6.2
+```
+
+Clearing Zarf's cache deletes the cached images and Git repositories in Zarf's cache directory (`~/.zarf-cache` by default), so the next package build downloads them again. Run it when the cache disk fills:
+
+```console
+$ uds zarf tools clear-cache
+```
 
 ## Admission Policy and Exemptions
 
@@ -555,7 +931,177 @@ List active exemptions:
 $ uds zarf tools kubectl get exemptions -n uds-policy-exemptions
 ```
 
+When `ClusterConfig` allows exemptions outside that namespace, search every namespace so none is missed in a review:
+
+```console
+$ uds zarf tools kubectl get exemptions -A
+```
+
+Read one exemption in full, to see exactly which policies it waives and which resources it matches:
+
+```console
+$ uds zarf tools kubectl get exemption node-agent -n uds-policy-exemptions -o yaml
+```
+
 Each exempted pod carries an annotation of the form `uds-core.pepr.dev/uds-core-policies.<POLICY>: exempted`, which gives an auditor a searchable trail. Exemptions that must exist before the Policy Engine starts, such as those for a storage driver installed before Core, go in through bundle overrides on the Core package or through the separate `core-crds` layer deployed first.
+
+## Inspect What UDS Core Built
+
+The `Package` resource is a request; the operator answers it by creating Kubernetes and Istio objects. When an application misbehaves, read both sides: what the `Package` asked for, and what the operator generated from it. Everything in this section only reads the cluster unless a step says otherwise.
+
+### Read a Package
+
+List every `Package` with its phase. `pkg` is the short name the CRD registers:
+
+```console
+$ uds zarf tools kubectl get pkg -A
+```
+
+Print what an application asked for, as readable YAML. `jsonpath` prints the spec as JSON, and `yq -P` turns it into YAML. Name the `Package`: without a name, `kubectl` returns a list and the path prints nothing:
+
+```console
+$ uds zarf tools kubectl get package podinfo -n podinfo -o jsonpath='{.spec}' | uds zarf tools yq -P
+```
+
+Narrow it to the traffic rules when you debug a blocked connection. Read the `allow` list on both sides, the caller's egress and the receiver's ingress, because a flow needs both:
+
+```console
+$ uds zarf tools kubectl get package podinfo -n podinfo -o jsonpath='{.spec.network.allow}' | uds zarf tools yq -P
+```
+
+Read what the operator reports back: the phase, the conditions, the endpoints, the SSO clients and monitors it created, and how many network and authorization policies it wrote:
+
+```console
+$ uds zarf tools kubectl get package podinfo -n podinfo -o jsonpath='{.status}' | uds zarf tools yq -P
+```
+
+Read the spec, status, and recent events together:
+
+```console
+$ uds zarf tools kubectl describe package podinfo -n podinfo
+```
+
+### See the Objects the Operator Generated
+
+The operator turns `expose` into an Istio `VirtualService` and `AuthorizationPolicy`, and `allow` into Kubernetes `NetworkPolicy` objects. List them:
+
+```console
+$ uds zarf tools kubectl get virtualservice,authorizationpolicy,networkpolicy -n podinfo
+```
+
+Every generated object names the `Package` as its owner. That is why you never edit them: the operator rewrites them on its next pass, and deleting the `Package` deletes them. Show each policy with its owner:
+
+```console
+$ uds zarf tools kubectl get networkpolicy -n podinfo -o custom-columns=POLICY:.metadata.name,OWNER_KIND:.metadata.ownerReferences[*].kind,OWNER:.metadata.ownerReferences[*].name
+```
+
+Generated network policies also carry the label `uds/package=<name>`. The default-deny policy starts with `deny-podinfo-` and each declared flow with `allow-podinfo-`. Select them by label:
+
+```console
+$ uds zarf tools kubectl get networkpolicy -n podinfo -l uds/package=podinfo
+```
+
+Istio encrypts traffic between workloads with mutual TLS (mTLS), where both sides prove their identity with certificates. UDS Core sets mesh-wide `STRICT` mode in a `PeerAuthentication` resource, so plain-text connections into the mesh are refused. List the mTLS policies:
+
+```console
+$ uds zarf tools kubectl get peerauthentication -A
+```
+
+List the Prometheus monitors the operator created from `monitor` entries. The command fails with an unknown resource type when the cluster has no Prometheus monitor CRDs:
+
+```console
+$ uds zarf tools kubectl get podmonitor,servicemonitor -n podinfo
+```
+
+An `sso` entry produces a Secret named `sso-client-<clientId>` in the application's namespace, holding the client ID, the client secret, and the redirect URIs. Print the non-secret fields without ever showing the client secret on screen:
+
+```console
+$ uds zarf tools kubectl get secret sso-client-uds-core-podinfo -n podinfo -o go-template='{{index .data "clientId" | base64decode}} {{index .data "redirectUris" | base64decode}}{{"\n"}}'
+```
+
+List the keys the Secret holds, without their values:
+
+```console
+$ uds zarf tools kubectl get secret sso-client-uds-core-podinfo -n podinfo -o go-template='{{range $k, $v := .data}}{{$k}}{{"\n"}}{{end}}'
+```
+
+### Prove a Connection Works
+
+A rule in a `Package` is a claim; a request is the proof. Test a flow from inside the calling pod, so the request carries that pod's identity and passes through the same policies the application does. This asks a `backend` Service in the `backend` namespace from podinfo, and needs `wget` in the container. A refused or timed-out request means a rule is missing on one side:
+
+```console
+$ uds zarf tools kubectl exec -n podinfo deploy/podinfo -- wget -T 3 -qO- http://backend.backend.svc.cluster.local:8080
+```
+
+When a pod has several containers, add `-c <container>` to pick the one with a shell and `wget`. Compare the labels a rule selects with the real pod and Service labels:
+
+```console
+$ uds zarf tools kubectl get pods,svc -n podinfo --show-labels
+```
+
+### Reach an App Through the Gateway
+
+Before DNS exists, you can still send a real HTTPS request through the tenant gateway. Read the gateway's load balancer address into a variable:
+
+```console
+$ gateway_ip=$(uds zarf tools kubectl get service tenant-ingressgateway -n istio-tenant-gateway -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+```
+
+`curl --resolve` sends the request to that address while keeping the real host name, so the gateway routes it and the certificate name check still runs. `--cacert` names the CA that signed the gateway certificate. Expect the application's page:
+
+```console
+$ curl --fail --silent --show-error --max-time 15 --resolve "podinfo.example.com:443:$gateway_ip" --cacert root.pem https://podinfo.example.com/
+```
+
+### Check the Platform Components
+
+Each platform service runs in its own namespace, so a symptom points at a namespace. When no application host name answers, check the tenant gateway pods first:
+
+```console
+$ uds zarf tools kubectl get pods -n istio-tenant-gateway
+```
+
+Read the gateway's recent log. Requests that reach it but find no route show here:
+
+```console
+$ uds zarf tools kubectl logs -n istio-tenant-gateway -l app=tenant-ingressgateway --tail=50
+```
+
+When users reach the sign-in page but cannot log in, check Keycloak:
+
+```console
+$ uds zarf tools kubectl get pods -n keycloak
+```
+
+Read its recent log, which shows login and database errors:
+
+```console
+$ uds zarf tools kubectl logs -n keycloak -l app.kubernetes.io/name=keycloak --tail=50
+```
+
+When users sign in but a protected application still refuses them, read the Authservice log:
+
+```console
+$ uds zarf tools kubectl logs -n authservice -l app.kubernetes.io/name=authservice --tail=50
+```
+
+List pods oldest first, which shows the order in which the bundle's packages came up:
+
+```console
+$ uds zarf tools kubectl get pods -A --sort-by=.metadata.creationTimestamp
+```
+
+Restarting a Deployment replaces its pods according to the Deployment's rollout strategy, for example after a Secret it reads at startup changed. It interrupts sessions held by the old pods:
+
+```console
+$ uds zarf tools kubectl rollout restart deployment/podinfo -n podinfo
+```
+
+Wait for the restart to finish:
+
+```console
+$ uds zarf tools kubectl rollout status deployment/podinfo -n podinfo --timeout=120s
+```
 
 ## Watch the Operator and Policy Engine
 
@@ -580,6 +1126,66 @@ $ uds monitor pepr denied --since 5m
 ```
 
 The `-n` (`--namespace`) flag of `uds monitor` limits monitoring to one namespace. In Next mode the same command is `uds core operator monitor`.
+
+The streams come from two Pepr controllers in the `pepr-system` namespace: `pepr-uds-core` pods handle admission (mutate and validate), and `pepr-uds-core-watcher` pods run the operator that reconciles `Package` resources. Confirm both are running before you trust an empty stream:
+
+```console
+$ uds zarf tools kubectl get pods -n pepr-system
+```
+
+Show every admission decision, allowed, denied, and mutated, in one stream:
+
+```console
+$ uds monitor pepr policies
+```
+
+Show only the admissions that passed, to confirm a pod you expected to be checked was checked:
+
+```console
+$ uds monitor pepr allowed
+```
+
+Show denials together with operator errors, the quickest view of everything that went wrong:
+
+```console
+$ uds monitor pepr failed
+```
+
+Keep the stream open and print a time on every line, for watching a deploy as it happens:
+
+```console
+$ uds monitor pepr --follow --timestamps
+```
+
+Print the raw JSON log lines, to feed them to `jq` or a log search tool:
+
+```console
+$ uds monitor pepr --json
+```
+
+Show the last hour of denials in one application's namespace only:
+
+```console
+$ uds monitor pepr denied -n podinfo --since 1h
+```
+
+The stream summarizes the operator's log. Read the full recent log of the operator controller when the summary does not explain a reconcile error:
+
+```console
+$ uds zarf tools kubectl logs -n pepr-system -l app=pepr-uds-core-watcher --tail=50
+```
+
+The Policy Engine reaches the API server through admission webhook configurations, which tell Kubernetes to send each matching request to Pepr before it is stored. List them:
+
+```console
+$ uds zarf tools kubectl get mutatingwebhookconfigurations,validatingwebhookconfigurations
+```
+
+A webhook's failure policy decides what happens when Pepr does not answer: `Fail` refuses the request, and `Ignore` admits it unchecked. UDS Core configures its Pepr module to reject on error, so its webhooks read `Fail`: while the admission pods are down, the requests they cover, such as new pods, are refused. Read the policy of each webhook:
+
+```console
+$ uds zarf tools kubectl get validatingwebhookconfigurations -o custom-columns=NAME:.metadata.name,POLICY:.webhooks[*].failurePolicy
+```
 
 A `Package` moves through a small set of phases: `Pending` while the operator works, `Ready` on success, `Retrying` or `Failed` on errors, and `Removing` or `RemovalFailed` during deletion. Its status also carries `observedGeneration`. When that number trails the resource's `metadata.generation`, the operator has not caught up with your latest change. Read both:
 
@@ -687,6 +1293,222 @@ $ CLI_FEATURES=NextMode=true uds bundle inspect uds-bundle-podinfo-next-amd64-0.
 
 The UDS CLI documentation includes a Legacy to Next migration guide for when the format reaches beta.
 
+## Check a Cluster Before You Deploy UDS Core
+
+The lab bundle brings its own cluster. In production you deploy UDS Core onto a cluster someone else built, and a deploy that fails halfway through on a missing prerequisite costs far more time than checking first. Each check below is cheap and read-only, and each matches a requirement in the UDS Core 1.19.0 production prerequisites. Run them against the real cluster, not against the design document that describes it.
+
+The UDS Core documentation states these requirements:
+
+| Area | Requirement |
+|---|---|
+| Kubernetes | Any CNCF-conformant distribution that has not reached end of life, such as RKE2, K3s, EKS, or AKS |
+| Capacity | At least 12 vCPUs and 32 GiB of memory across the worker nodes, and at least 100 GiB of persistent storage through the default storage class, as conservative minimums |
+| Load balancer | A provisioner that gives `LoadBalancer` Services an external address, such as a cloud controller, MetalLB, or kube-vip; no other ingress controller competing with Istio |
+| DNS | Wildcard records for the tenant domain (`*.example.com`) and the admin domain (`*.admin.example.com`) |
+| TLS | A certificate and key for each gateway, with the full chain |
+| Network policy | A CNI that enforces `NetworkPolicy` |
+| Istio | Kernel modules loaded on every node, including `br_netfilter` |
+| Falco | Kernel 5.8 or later, with BPF ring buffer support and BTF (BPF Type Format) exposed |
+| Vector | Raised file and inotify limits: `fs.inotify.max_user_instances` 1024, `fs.inotify.max_user_watches` 1048576, and `fs.nr_open` and `fs.file-max` 13181250 |
+| Time | NTP configured on every worker node |
+| External services | Object storage for Loki and Velero, and an external PostgreSQL database for Keycloak |
+
+### Capacity and Storage
+
+Several Core components need persistent volumes, and without a default storage class their claims stay `Pending`. List the storage classes; one must show `(default)` after its name:
+
+```console
+$ uds zarf tools kubectl get storageclass
+```
+
+Read each node's CPU and memory, and add the worker rows to compare with the minimums:
+
+```console
+$ uds zarf tools kubectl get nodes -o custom-columns=NAME:.metadata.name,CPU:.status.capacity.cpu,MEMORY:.status.capacity.memory
+```
+
+### Load Balancer, Ingress, and DNS
+
+The Istio gateways are `LoadBalancer` Services, so the cluster must hand them an address. If other `LoadBalancer` Services already have external addresses, a provisioner is working:
+
+```console
+$ uds zarf tools kubectl get svc -A --field-selector spec.type=LoadBalancer
+```
+
+Look for an ingress controller the distribution installed, such as the `ingress-nginx` that RKE2 ships. Disable it before you deploy Core:
+
+```console
+$ uds zarf tools kubectl get ingressclass
+```
+
+Prove each wildcard resolves. Any name under the domain works, because a wildcard record answers for all of them. Check the tenant domain:
+
+```console
+$ dig +short test.example.com
+```
+
+Check the admin domain:
+
+```console
+$ dig +short test.admin.example.com
+```
+
+After Core deploys, both gateway Services must show an `EXTERNAL-IP`; `<pending>` means the provisioner is not assigning addresses. The wildcard records point at these addresses:
+
+```console
+$ uds zarf tools kubectl get svc -n istio-tenant-gateway tenant-ingressgateway
+```
+
+[The How DNS Works manual](/docs/how_dns_works/) explains records and resolution.
+
+### Build and Check the Gateway Certificates
+
+Each gateway needs a certificate and key in PEM format. The certificate value must be the full chain: the server certificate first, then each intermediate in order, then the root CA. A gateway that sends only the server certificate fails the handshake with every client that lacks your intermediate. Build the tenant chain. This writes `tenant-fullchain.pem` and overwrites any file with that name:
+
+```console
+$ cat tenant.pem intermediate.pem root.pem > tenant-fullchain.pem
+```
+
+Count the certificates in the chain. This one prints `3`:
+
+```console
+$ grep -c 'BEGIN CERTIFICATE' tenant-fullchain.pem
+```
+
+Verify the chain against the root and check that it is valid for a host name under the wildcard. The command prints `OK`; a missing intermediate or a wrong name prints an error instead:
+
+```console
+$ openssl verify -CAfile root.pem -untrusted tenant-fullchain.pem -verify_hostname podinfo.example.com <(openssl x509 -in tenant-fullchain.pem)
+```
+
+Prove the key belongs to the certificate. The two public keys match only for a real pair, and the message prints only then:
+
+```console
+$ diff <(openssl x509 -in tenant.pem -pubkey -noout) <(openssl pkey -in tenant.key -pubout) && echo "tenant key matches"
+```
+
+Read the certificate's name, issuer, covered names, and expiry:
+
+```console
+$ openssl x509 -in tenant.pem -noout -subject -issuer -ext subjectAltName -enddate
+```
+
+The bundle variables for the gateway certificates (`tenant_tls_cert` and `admin_tls_cert`, with the keys in `tenant_tls_key` and `admin_tls_key`) take base64-encoded values on one line. Encode the chain. This works with both the GNU and macOS `base64`, and it overwrites `tenant-fullchain.b64`:
+
+```console
+$ base64 < tenant-fullchain.pem | tr -d '\n' > tenant-fullchain.b64
+```
+
+Repeat the steps for the admin chain, and encode both keys the same way. Keep the key files and their encoded copies out of version control. [The TLS Certificates manual](/docs/tls_certificates/) covers issuing and renewing them.
+
+### Node Kernel and Limits
+
+Istio, Falco, and Vector each depend on the node's kernel, and a node image built for another purpose often misses one setting. Run these checks on every node. Print the kernel version; Falco's modern eBPF probe needs 5.8 or later:
+
+```console
+$ uname -r
+```
+
+Check that the `br_netfilter` module is loaded. It prints the module name when it is:
+
+```console
+$ awk '$1 == "br_netfilter" {print $1}' /proc/modules
+```
+
+Empty output can also mean the kernel has the module compiled in, which works as well. Check the list of built-in modules:
+
+```console
+$ grep -E '/br_netfilter\.ko(\.(xz|zst|gz))?$' /lib/modules/"$(uname -r)"/modules.builtin
+```
+
+The other modules Istio needs, such as `xt_REDIRECT`, `xt_owner`, and `iptable_nat`, are checked the same way. Falco needs the kernel's type information exposed as BTF. The file exists when it is:
+
+```console
+$ ls -l /sys/kernel/btf/vmlinux
+```
+
+Falco also needs the BPF ring buffer. Look for `ringbuf` reported as available:
+
+```console
+$ sudo bpftool feature probe | grep -i ringbuf
+```
+
+Vector watches every container's log file and needs raised file and inotify limits. Read all four values and compare them with the table:
+
+```console
+$ sysctl fs.inotify.max_user_watches fs.inotify.max_user_instances fs.nr_open fs.file-max
+```
+
+### Node Time
+
+Keycloak tokens and Loki's ring membership depend on agreeing clocks, so a node with drifting time causes short sessions and token failures that look like identity bugs. Ask systemd whether the clock is synchronized. It prints `yes`:
+
+```console
+$ timedatectl show --property=NTPSynchronized --value
+```
+
+Find which time service runs. The unit is `chronyd` on Red Hat family systems and `chrony` on Debian family systems:
+
+```console
+$ systemctl is-active chronyd chrony systemd-timesyncd
+```
+
+With chrony, list its time sources by address. The line starting `^*` is the source the clock follows; check that it is your approved server:
+
+```console
+$ chronyc -n sources -v
+```
+
+Read the current offset from that source:
+
+```console
+$ chronyc tracking
+```
+
+With systemd-timesyncd, read the server it uses:
+
+```console
+$ timedatectl show-timesync --property=ServerName --property=ServerAddress
+```
+
+[The Linux Hardening manual](/docs/linux_hardening/#time-sync-as-a-security-control) covers configuring time sync, and [the Linux and systemd manual](/docs/linux_systemd/) the services.
+
+### Metrics Access
+
+Prometheus scrapes the API server's `/metrics` endpoint with its own service account, not with your admin credentials, so a check run as admin proves nothing. Ask the API server whether that identity may read the endpoint. It prints `yes` or `no`:
+
+```console
+$ uds zarf tools kubectl auth can-i get /metrics --as=system:serviceaccount:<namespace>:<serviceaccount>
+```
+
+Read one real metric line as that identity, which proves the permission end to end. A `403 Forbidden` means the role binding is missing:
+
+```console
+$ uds zarf tools kubectl get --raw=/metrics --as=system:serviceaccount:<namespace>:<serviceaccount> | grep -m 1 '^apiserver_request_total'
+```
+
+[The Prometheus manual](/docs/prometheus/) covers scrape configuration.
+
+### External Database
+
+Production Keycloak keeps its state in an external PostgreSQL database with its own database and user. Test the exact login Keycloak will use, over TLS that checks the server's certificate and host name, before you hand the values to the bundle. `PGSSLMODE=verify-full` refuses a server whose certificate does not match, `PGSSLROOTCERT` names the CA that signed it, and `PGPASSFILE` reads the password from a file so it never appears in the command. `-w` fails instead of prompting. The query prints the user name:
+
+```console
+$ PGPASSFILE=./keycloak.pgpass PGSSLMODE=verify-full PGSSLROOTCERT=./db-ca.pem psql -X -w -h db.example.test -U keycloak -d keycloak -c 'SELECT current_user;'
+```
+
+Run it from a machine on the same network path as the cluster nodes; a test from your laptop proves nothing about the cluster's route. [The Databases manual](/docs/databases/) covers PostgreSQL itself.
+
+### Identify the Cluster
+
+When one bundle and several configuration files serve several clusters, confirm which cluster you are about to change. The `kube-system` namespace is created with the cluster and never deleted, so its unique ID (UID) works as a stable cluster identifier:
+
+```console
+$ uds zarf tools kubectl get namespace kube-system -o jsonpath='{.metadata.uid}{"\n"}'
+```
+
+Record the UID beside each site's `uds-config.yaml`, and compare before every production deploy.
+
 ## Operate UDS Core
 
 The platform is running and applications are plugged in. Operating it means knowing where cluster-wide settings live, upgrading on a two-week cadence, keeping backups you have test-restored, keeping the platform secure, and doing all of it without a network.
@@ -699,6 +1521,30 @@ Read the current settings:
 
 ```console
 $ uds zarf tools kubectl get clusterconfig uds-cluster-config -o yaml
+```
+
+Read one part at a time when you only need an answer. The tenant and admin domains that every route is built on:
+
+```console
+$ uds zarf tools kubectl get clusterconfig uds-cluster-config -o jsonpath='{.spec.expose}{"\n"}'
+```
+
+The cluster's identity, its `clusterName` and `tags`:
+
+```console
+$ uds zarf tools kubectl get clusterconfig uds-cluster-config -o jsonpath='{.spec.attributes}{"\n"}'
+```
+
+The CA bundle settings that decide which certificate authorities platform components trust:
+
+```console
+$ uds zarf tools kubectl get clusterconfig uds-cluster-config -o jsonpath='{.spec.caBundle}{"\n"}'
+```
+
+A JSON merge patch changes only the fields you name and keeps every other setting; a list you name, such as `tags`, is replaced whole. The `ClusterConfig` is rendered from the Core package's `cluster` values, so the next deploy of Core overwrites a live patch. Use a patch to test a change in a lab, then make it lasting through a bundle override. This sets the cluster's name and tags:
+
+```console
+$ uds zarf tools kubectl patch clusterconfig uds-cluster-config --type=merge -p '{"spec":{"attributes":{"clusterName":"edge-01","tags":["edge","staging"]}}}'
 ```
 
 ### Upgrade
@@ -910,6 +1756,22 @@ UDS fits when you deliver a full, secured Kubernetes platform and its applicatio
 | `uds zarf tools kubectl get packages -A` | Every `Package` and its phase |
 | `uds zarf tools kubectl get exemptions -n uds-policy-exemptions` | Active policy exemptions |
 | `uds zarf tools kubectl get clusterconfig uds-cluster-config -o yaml` | Cluster-wide domains, CA certificates, and policy settings |
+| `uds inspect uds-bundle.yaml --list-images` | Images a bundle will carry, before you build it |
+| `uds inspect <bundle> --sbom --extract` | Write the bundle's SBOMs into a folder |
+| `uds deploy <bundle> --packages init,core` | Deploy only the named packages (comma separated, one flag) |
+| `uds dev deploy .` | Build and deploy a bundle directory to a lab cluster (beta) |
+| `uds run --list-all` | Tasks including those from included files |
+| `uds monitor pepr --follow --timestamps` | Live operator and policy stream with times |
+| `uds completion zsh` | Shell completion script |
+| `uds zarf package list` | Zarf packages deployed in the cluster |
+| `uds zarf tools helm list -A` | Helm releases Zarf installed |
+| `uds zarf tools registry catalog` | Repositories in the in-cluster registry |
+| `uds zarf tools wait-for resource <kind> <name> -n <namespace>` | Wait until a resource is reconciled |
+| `uds zarf tools monitor` | k9s terminal dashboard |
+| `uds zarf tools kubectl get package <name> -n <namespace> -o jsonpath='{.spec}' \| uds zarf tools yq -P` | A `Package` spec as YAML |
+| `uds zarf tools kubectl get networkpolicy -n <namespace> -l uds/package=<name>` | Network policies generated from a `Package` |
+| `uds zarf tools kubectl get validatingwebhookconfigurations` | Admission webhooks and their failure policy |
+| `uds zarf tools kubectl get namespace kube-system -o jsonpath='{.metadata.uid}'` | Stable cluster identifier |
 
 | Setting | Meaning |
 |---|---|
@@ -946,3 +1808,14 @@ UDS fits when you deliver a full, secured Kubernetes platform and its applicatio
 - [UDS Identity Config](https://github.com/defenseunicorns/uds-identity-config): the Keycloak configuration image and its UDS-only support scope.
 - [compose-bridge-uds](https://github.com/defenseunicorns/compose-bridge-uds): the experimental Compose converter and its unsupported status.
 - [CNCF landscape data](https://github.com/cncf/landscape/blob/master/landscape.yml): UDS and Pepr are not listed as CNCF projects.
+- [UDS CLI v0.43.0 Legacy command source](https://github.com/defenseunicorns/uds-cli/tree/v0.43.0/internal/legacy/cli): the `options` keys of `uds-config.yaml`, the `~/.uds` search path, `UDS_` option variables, the comma-separated `--packages` list, `uds dev deploy` behavior, `uds inspect --sbom` and `--extract`, and the `uds z` alias.
+- [Monitor a cluster](https://docs.defenseunicorns.com/cli/how-to-guides/monitor-cluster/): the two Pepr controllers, the `uds monitor pepr` streams, and `--follow`, `--json`, `--since`, and `--timestamps`.
+- [maru-runner v0.7.0](https://github.com/defenseunicorns/maru-runner/tree/v0.7.0): `uds run` flags `--list=md`, `--list-all`, `--file`, `--set`, `--dry-run`, and `--with`, and running included tasks by prefixed name.
+- [Zarf v1.1.0 command reference](https://github.com/zarf-dev/zarf/tree/v1.1.0/site/src/content/docs/commands): `package list`, `package inspect`, `package remove`, and the `tools` commands for `registry`, `helm`, `get-creds`, `wait-for`, `monitor`, `yq`, `sbom`, and `clear-cache`.
+- [UDS Core production prerequisites](https://docs.defenseunicorns.com/core/getting-started/production/prerequisites/): capacity minimums, default storage class, load balancer, DNS, TLS, time sync, network policy, Istio kernel modules, Falco kernel requirements, and Vector limits.
+- [Provision external services](https://docs.defenseunicorns.com/core/getting-started/production/provision-services/) and [configure TLS certificates](https://docs.defenseunicorns.com/core/how-to-guides/networking/configure-tls-certificates/): the full chain order, base64 encoding, the gateway TLS variables, and the external Keycloak database.
+- [Deploy to production](https://docs.defenseunicorns.com/core/getting-started/production/deploy/): gateway `EXTERNAL-IP` checks, wildcard records, and the Keycloak and storage log checks.
+- [ClusterConfig CR reference](https://docs.defenseunicorns.com/core/reference/operator-and-crds/clusterconfig-v1alpha1-cr/): `attributes`, `expose`, `caBundle`, `networking`, and `policy`.
+- [UDS Core v1.19.0 operator source](https://github.com/defenseunicorns/uds-core/tree/v1.19.0/src/pepr/operator): generated object names, `uds/package` labels, owner references, the `sso-client-<clientId>` Secret, and the `pkg` short name.
+- [Pepr webhook generation](https://github.com/defenseunicorns/pepr/blob/main/src/lib/assets/webhooks.ts): how `onError: reject` becomes `failurePolicy: Fail`.
+- [Kubernetes field selectors](https://kubernetes.io/docs/concepts/overview/working-with-objects/field-selectors/): `spec.type` as a supported Service field.

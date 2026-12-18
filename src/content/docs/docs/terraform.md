@@ -203,6 +203,26 @@ Pass that file at init:
 $ terraform init -backend-config=prod.backend.hcl
 ```
 
+Pass one backend setting inline as `key=value` instead of from a file. Repeat the flag for each setting:
+
+```console
+$ terraform init -backend-config="key=staging/terraform.tfstate"
+```
+
+Switch the same directory from one environment's backend to another's. Without `-reconfigure`, init sees that the saved backend settings differ and stops with `Backend configuration changed`, asking you to choose between leaving the state where it is and migrating it. `-reconfigure` is the right choice when you switch environments: it points the directory at the other state and copies nothing:
+
+```console
+$ terraform init -reconfigure -backend-config=staging.backend.hcl
+```
+
+After a switch, run `terraform state list` and check that the resources belong to the environment you meant to select before you plan.
+
+Run any command against another directory without changing into it. `-chdir` goes before the subcommand, and is how scripts and CI drive several root modules from one place:
+
+```console
+$ terraform -chdir=environments/prod init
+```
+
 Run init non-interactively in automation, failing instead of prompting:
 
 ```console
@@ -289,6 +309,12 @@ Dump a saved plan as JSON for policy checks and tooling:
 $ terraform show -json release.tfplan
 ```
 
+A long plan is hard to scan. List only the resources the saved plan changes, one line each with its actions, such as `update` or `delete,create` for a replacement:
+
+```console
+$ terraform show -json release.tfplan | jq -r '.resource_changes[] | select(.change.actions != ["no-op"]) | "\(.change.actions | join(",")) \(.address)"'
+```
+
 Gate CI on whether changes are pending:
 
 ```console
@@ -328,6 +354,14 @@ Set a single variable inline:
 $ terraform plan -var 'instance_count=3'
 ```
 
+Plan one environment from its variables file into a saved plan, so the apply uses the same values the reviewer saw:
+
+```console
+$ terraform plan -var-file=prod.tfvars -out=prod.tfplan
+```
+
+Every command that evaluates the configuration needs the same variables as plan, including `import`, `console` and `apply` without a saved plan. A required variable you forget makes the command prompt for it, or fail with `-input=false`.
+
 Terraform also reads variables from the environment, named `TF_VAR_` followed by the variable name, such as `TF_VAR_instance_count`. When the same variable is set in several places, the highest entry in this list wins:
 
 1. `-var` and `-var-file` on the command line, in the order you give them (the last one wins).
@@ -357,6 +391,24 @@ Limit a plan to one resource and its dependencies:
 
 ```console
 $ terraform plan -target=<addr>
+```
+
+Replace one resource as part of an apply. `-replace` took over from `terraform taint`, which marked a resource for replacement in state before any plan; `-replace` shows the replacement in the plan you approve instead:
+
+```console
+$ terraform apply -replace=<addr>
+```
+
+Apply only one resource and its dependencies, for example to create a network before the rest of a configuration that cannot plan without it. The caution above applies here too:
+
+```console
+$ terraform apply -target=<addr>
+```
+
+Addresses with a `for_each` key or a `count` index contain brackets and quotes. Quote the whole address in single quotes, because zsh and bash treat brackets as wildcard characters and strip the inner double quotes. Repeat `-target` to name several resources:
+
+```console
+$ terraform plan -target='module.network.aws_subnet.this["app"]' -target=module.network.aws_route_table.main
 ```
 
 ### Apply the Changes
@@ -431,6 +483,14 @@ For a fleet that changes often, prefer Ansible's cloud inventory plugins, which 
 
 An output marked `sensitive = true` prints as `<sensitive>` in the plain listing, but `-raw` and `-json` print the real value. Handle that output with the same care as the state.
 
+Some configurations generate a credential and publish it as a sensitive output, such as a private key for a deploy user. To write it to a file only you can read, set the file mode in the same step. The `umask 077` in the subshell makes the new file readable by you alone, and the `>` overwrites any file of that name:
+
+```console
+$ (umask 077 && terraform output -raw <output-name> > <keyfile>.pem)
+```
+
+Delete the file when the job that needed it is done. The value also stays in the state, as [A Secret Appears in Plan Output or State](#a-secret-appears-in-plan-output-or-state) explains.
+
 Console is an interactive prompt that evaluates expressions against the current configuration and state. Use it to test a `for` expression, a function call, or what a resource attribute contains, without running a plan.
 
 Open the console:
@@ -444,6 +504,12 @@ Evaluate one expression non-interactively:
 ```console
 $ echo 'cidrsubnet("10.20.0.0/16", 8, 4)' | terraform console
 "10.20.4.0/24"
+```
+
+Open the console with one environment's variables, so `var.` references resolve to the values that environment's plan uses:
+
+```console
+$ terraform console -var-file=prod.tfvars
 ```
 
 ## Read the State
@@ -466,6 +532,24 @@ Show one resource's attributes as recorded in state:
 
 ```console
 $ terraform state show <addr>
+```
+
+Show a resource created with `for_each`, whose address carries its key in brackets. Single quotes keep the shell from treating the brackets as a wildcard and from removing the inner double quotes:
+
+```console
+$ terraform state show 'module.network.aws_subnet.this["app"]'
+```
+
+Find which address manages a real object when you know only its ID, for example an instance ID from the cloud console:
+
+```console
+$ terraform state list -id=<provider-specific-id>
+```
+
+Print every resource in the state with its recorded attributes, in the same human form as a plan:
+
+```console
+$ terraform show
 ```
 
 Export the current state to standard output, in the state format the installed Terraform supports. The export suits inspection and most recovery tasks, but it is not necessarily a byte-for-byte copy of the backend object; when exact historical snapshots matter, keep the backend's own object versions as well:
@@ -512,6 +596,18 @@ Move a resource into a module the same way:
 $ terraform state mv aws_instance.web module.app.aws_instance.web
 ```
 
+Preview a move before you make it. `-dry-run` prints what would move and changes nothing:
+
+```console
+$ terraform state mv -dry-run 'aws_subnet.this["app"]' 'aws_subnet.this["application"]'
+```
+
+Rename one `for_each` key, for example after you rename an entry in the map the resource iterates over. Without the move, the plan destroys the subnet under the old key and creates a new one under the new key:
+
+```console
+$ terraform state mv 'aws_subnet.this["app"]' 'aws_subnet.this["application"]'
+```
+
 Prefer a `moved` block (Terraform 1.1) when the refactor ships in code. It goes through plan like any change and applies to every copy of the state, including other workspaces:
 
 ```hcl
@@ -535,6 +631,14 @@ Drop a resource from state while leaving it running:
 $ terraform state rm <addr>
 ```
 
+Preview which addresses a removal would drop, without changing the state:
+
+```console
+$ terraform state rm -dry-run 'module.network.aws_subnet.this["app"]'
+```
+
+The same `state rm` warning applies to a module path: removing `module.network` forgets every resource inside that module at once.
+
 The declarative equivalent is a `removed` block (Terraform 1.7, OpenTofu 1.7), which records the intent in code. Delete the resource block and add:
 
 ```hcl
@@ -557,12 +661,32 @@ Adopt an existing resource into state from the command line:
 $ terraform import <addr> <provider-specific-id>
 ```
 
+The import command evaluates the configuration, so it needs the same variables as your plan. Import into a resource created with `for_each` inside a module, quoting the address in single quotes:
+
+```console
+$ terraform import -var-file=prod.tfvars 'module.network.aws_subnet.this["app"]' <provider-specific-id>
+```
+
 Prefer an `import` block (Terraform 1.5), which goes through plan and review like any other change. Since Terraform 1.16, import blocks also work inside modules:
 
 ```hcl
 import {
   to = aws_instance.web
   id = "i-0abc123def456"
+}
+```
+
+When you adopt many objects of the same kind, one `import` block with `for_each` (Terraform 1.7) replaces a long run of import commands. This block adopts one subnet per entry in a map of names to subnet IDs:
+
+```hcl
+variable "existing_subnet_ids" {
+  type = map(string)
+}
+
+import {
+  for_each = var.existing_subnet_ids
+  to       = aws_subnet.this[each.key]
+  id       = each.value
 }
 ```
 
@@ -573,6 +697,18 @@ $ terraform plan -generate-config-out=generated.tf
 ```
 
 After the apply that imports the object, run `terraform plan` again. It reports no changes when your resource block matches the real object.
+
+### Point Resources at a Different Provider Source
+
+State records, for every resource, the full source address of the provider that manages it, such as `registry.terraform.io/hashicorp/aws`. When a provider moves to a new namespace, or you switch to a fork or a private registry that serves the same provider, the configuration's `required_providers` changes but the state still names the old source, and Terraform keeps asking for that old provider until you change the state.
+
+Change the provider source recorded in state, for every resource that uses it. The command lists the affected resources and asks for confirmation:
+
+```console
+$ terraform state replace-provider registry.terraform.io/<old-namespace>/<type> registry.terraform.io/<new-namespace>/<type>
+```
+
+Run `terraform init` and `terraform plan` afterwards. A clean switch shows no changes.
 
 ### Upload a Repaired State File
 
@@ -737,6 +873,12 @@ Lock Info:
 
 The `Error message` line depends on the backend; the block below it is the same for all of them. `ID` identifies this lock. `Operation` says what the holder was doing, `Who` names the user and host, and `Created` says when it started. A lock that is a few minutes old and belongs to a running CI job is normal contention: wait. A lock that is hours old and belongs to a CI job that was cancelled, or to a laptop that went to sleep, is a stuck lock.
 
+While you wait for a held lock, you can still read a plan without taking the lock. Plan writes no state, so this is safe for looking, but the result can be out of date the moment the other run finishes. Never combine `-lock=false` with `apply` or a `state` command, because two runs could then write the state at once:
+
+```console
+$ terraform plan -lock=false
+```
+
 To read a stuck DynamoDB lock directly, fetch its item. Replace the bucket and key with your own:
 
 ```console
@@ -759,7 +901,13 @@ Then release it with the ID from the error message:
 $ terraform force-unlock <lock-id>
 ```
 
-The command asks for confirmation; `-force` skips the question. The lock ID works as a one-time token: the backend releases only the lock with that ID, so an ID copied from an old error does not release a newer lock.
+The command asks for confirmation; `-force` skips the question, for use in a script after it has made the same three checks:
+
+```console
+$ terraform force-unlock -force <lock-id>
+```
+
+The lock ID works as a one-time token: the backend releases only the lock with that ID, so an ID copied from an old error does not release a newer lock.
 
 `force-unlock` does not work on the local backend from another process. The operating system releases a local lock when the process that holds it exits. If a local state stays locked, find and stop that process.
 
@@ -1149,6 +1297,12 @@ Render the dependency graph and find the loop (`-format=mermaid` produces a Merm
 $ terraform graph
 ```
 
+Render the graph as an image when the text is too long to follow. The `dot` program comes with Graphviz, which you install separately; the `>` overwrites any existing `graph.svg`:
+
+```console
+$ terraform graph | dot -Tsvg > graph.svg
+```
+
 The usual causes: two resources referencing each other's attributes, or a `depends_on` pointing back up a chain. Break the loop by moving the shared value into a variable, a `locals` entry, or a third resource both can depend on.
 
 ### A Helm Release Is Stuck Pending
@@ -1192,6 +1346,8 @@ A secret that reached a state file others could read is leaked: rotate it. [The 
 | Prepare a directory | `terraform init` |
 | Init for CI | `terraform init -input=false -lockfile=readonly` |
 | Change backend and keep state | `terraform init -migrate-state` |
+| Switch to another environment's backend | `terraform init -reconfigure -backend-config=<file>` |
+| Run in another directory | `terraform -chdir=<dir> <command>` |
 | Format and validate | `terraform fmt -recursive -check`, `terraform validate` |
 | Plan and save | `terraform plan -out=release.tfplan` |
 | Plan with a variables file | `terraform plan -var-file=<file>.tfvars` |
@@ -1202,6 +1358,9 @@ A secret that reached a state file others could read is leaked: rotate it. [The 
 | Scheduled drift check (exit 2 = drift) | `terraform plan -refresh-only -detailed-exitcode -lock-timeout=10m` |
 | Wait for a held lock instead of failing | add `-lock-timeout=<duration>` |
 | Replace one resource | `terraform plan -replace=<addr>` |
+| Apply one resource and its dependencies | `terraform apply -target=<addr>` |
+| List what a saved plan changes | `terraform show -json <plan> \| jq -r '.resource_changes[] \| ...'` |
+| Plan without taking the lock (read only) | `terraform plan -lock=false` |
 | Preview a destroy | `terraform plan -destroy` |
 | Read an output in a script | `terraform output -raw <name>` |
 | All outputs as JSON | `terraform output -json` |
@@ -1209,7 +1368,11 @@ A secret that reached a state file others could read is leaked: rotate it. [The 
 | List and show state | `terraform state list`, `terraform state show <addr>` |
 | Forget a resource, keep it running | `terraform state rm <addr>` or a `removed` block |
 | Rename an address | `terraform state mv` or a `moved` block |
+| Preview a state change | `terraform state mv -dry-run`, `terraform state rm -dry-run` |
+| Find the address of a real object | `terraform state list -id=<id>` |
 | Adopt an existing resource | an `import` block, then `terraform plan` |
+| Import into a keyed resource | `terraform import -var-file=<file> '<addr>["<key>"]' <id>` |
+| Change a provider's source in state | `terraform state replace-provider <old> <new>` |
 | Current workspace | `terraform workspace show` |
 | Switch workspace | `terraform workspace select <name>` |
 | Lock checksums for all platforms | `terraform providers lock -platform=<os_arch>` |

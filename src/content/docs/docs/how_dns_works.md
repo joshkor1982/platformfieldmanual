@@ -172,6 +172,86 @@ Some caches keep records longer or shorter than the TTL:
 - **Open connections.** A program keeps using an existing connection, and connection pools can keep connections open for hours. DNS is asked again only for a new connection.
 - **Hosts files.** An `/etc/hosts` entry wins over DNS on most systems and never expires.
 
+## Check Records Before and After a Change
+
+Most DNS work is a record change at a DNS provider, followed by the question "is it live yet?". The answer comes in three steps: ask the authoritative servers, which show what the zone now says; ask a resolver, which shows what clients get; and compare the two. These commands use `+short`, which prints only the record data. Drop it when you also want the status and the TTL.
+
+Ask for one record type by name. A `CNAME` lookup shows whether a name is an alias, and for which name:
+
+```console
+$ dig +short CNAME www.example.org
+```
+
+Read a domain's TXT records, which hold mail sender policies and domain verification codes from cloud services:
+
+```console
+$ dig +short TXT example.org
+```
+
+Read the mail servers for a domain, with their priorities:
+
+```console
+$ dig +short MX example.org
+```
+
+Read the CAA records before you request a public certificate. No output means any certificate authority may issue:
+
+```console
+$ dig +short CAA example.org
+```
+
+Look up the name for an address, the reverse (PTR) record:
+
+```console
+$ dig +short -x 192.0.2.10
+```
+
+### Confirm Every Authoritative Server Has the Change
+
+A zone has several authoritative servers, and a change reaches them one by one. Ask one of them directly for the record you changed. Its answer is the zone's current data, with no cache in between:
+
+```console
+$ dig +short A www.example.org @<authoritative-server>
+```
+
+Every zone change raises the SOA serial. Print the SOA record from each authoritative server. Each line shows the server, then its SOA record, where the serial is the number after the contact address. When every server prints the same serial, every server has the change:
+
+```console
+$ for ns in $(dig +short NS example.org); do echo "$ns $(dig +short SOA example.org @"$ns")"; done
+```
+
+Check a DNS-01 challenge record before you let a certificate client continue. The record lives at `_acme-challenge.` in front of the name the certificate covers:
+
+```console
+$ dig +short TXT _acme-challenge.www.example.org @<authoritative-server>
+```
+
+Then ask the resolver your clients use. If it still prints the old data, the second column of a full answer shows how many seconds its cached copy has left:
+
+```console
+$ dig +noall +answer A www.example.org @<resolver>
+```
+
+### Test a Resolver From a Script
+
+A script that checks DNS must not hang for the default 5 seconds and 3 tries on a dead server. Give up after 2 seconds and one try:
+
+```console
+$ dig +short +timeout=2 +tries=1 @<resolver> www.example.org
+```
+
+When an answer does not fit in a UDP reply, the server marks it truncated and the client asks again over TCP on port 53. A firewall that allows only UDP breaks those large answers. Force the query over TCP to test that path:
+
+```console
+$ dig +tcp @<resolver> www.example.org
+```
+
+Container images often ship `nslookup` and not `dig`. Ask one server with `nslookup` by naming it after the query:
+
+```console
+$ nslookup www.example.org <resolver>
+```
+
 ## DNS Inside Kubernetes
 
 Pods use the same chain, with the cluster DNS server, usually CoreDNS, as their recursive resolver. Two settings make pods different: a list of search domains, and `ndots`, which decides when the list is used.
@@ -216,6 +296,20 @@ spec:
 
 - **Run NodeLocal DNSCache**, a cache on every node. It answers the extra queries locally, which removes most of the delay and the connection tracking drops behind lookup timeouts. See [Scaling and NodeLocal DNSCache](/docs/coredns/#scaling-and-nodelocal-dnscache).
 
+### Test Lookups From Inside the Cluster
+
+Many application images have no DNS tools, so start a short-lived pod that has them. This pod runs `nslookup` for the cluster's own API Service, prints the result and deletes itself. An answer proves that pods reach the cluster DNS server and that it serves Service names:
+
+```console
+$ kubectl run dnstest --rm -it --restart=Never --image=busybox:1.37 -- nslookup kubernetes.default.svc.cluster.local
+```
+
+Look up an outside name from the same kind of pod. If the Service name works and this fails, the cluster DNS server cannot reach its upstream resolver:
+
+```console
+$ kubectl run dnstest --rm -it --restart=Never --image=busybox:1.37 -- nslookup www.example.org
+```
+
 ## Private Names, Split DNS and Secure DNS
 
 Internal networks often need different answers from the public internet, and protection for the answers. The linked CoreDNS sections show the configuration for each idea here.
@@ -233,6 +327,18 @@ DNSSEC proves that an answer came from the zone owner unchanged, and it can prov
 ### Encrypted DNS: DoT and DoH
 
 Classic DNS is plain text over UDP or TCP port 53. **DNS over TLS** (DoT, RFC 7858) carries it inside TLS (Transport Layer Security) on port 853. **DNS over HTTPS** (DoH, RFC 8484) carries it inside HTTPS, normally on port 443. Both hide queries from the network between client and resolver, and authenticate the resolver with a certificate; neither hides them from the resolver. An application with its own DoH setting, such as some browsers, may skip the system resolver, so private names fail in that application only. See [Forward Over DNS over TLS](/docs/coredns/#forward-over-dns-over-tls) and [Names Resolve With `dig` but Not in the Browser](/docs/coredns/#names-resolve-with-dig-but-not-in-the-browser).
+
+`dig` 9.20, the version this manual uses, speaks both. Query a resolver over DNS over TLS on port 853. Without `+tls-ca`, `dig` encrypts the query but does not check the server's certificate:
+
+```console
+$ dig +tls @<resolver> www.example.org
+```
+
+Query a resolver over DNS over HTTPS. `dig` sends the query to `https://<resolver>/dns-query` on port 443:
+
+```console
+$ dig +https @<resolver> www.example.org
+```
 
 ## Deploy a DNS Lab
 
@@ -583,10 +689,17 @@ Compare the SOA owner name, serial and response with direct answers from the exp
 | `dig +cd @<resolver> <name>` | The answer with DNSSEC validation off |
 | `dig +short NS <zone>` | A zone's authoritative servers |
 | `dig -x <address>` | Reverse lookup (PTR) |
+| `dig +short CNAME <name>`, `TXT`, `MX`, `CAA` | One record type only |
+| `dig +short A <name> @<authoritative-server>` | What the zone says now, with no cache in between |
+| `dig +short SOA <zone> @<server>` | The zone serial a server holds |
+| `dig +short +timeout=2 +tries=1 @<resolver> <name>` | A quick answer or a quick failure, for scripts |
+| `dig +tcp @<resolver> <name>` | Whether DNS over TCP gets through |
+| `dig +tls @<resolver> <name>`, `dig +https @<resolver> <name>` | DNS over TLS and DNS over HTTPS |
 | `getent hosts <name>` | What Linux applications get, including `/etc/hosts` |
 | `resolvectl query <name>` | What systemd-resolved returns |
 | `dscacheutil -q host -a name <name>` | What macOS applications get |
 | `kubectl exec -n <namespace> <pod> -- cat /etc/resolv.conf` | A pod's nameserver, search list and `ndots` |
+| `kubectl run dnstest --rm -it --restart=Never --image=busybox:1.37 -- nslookup <name>` | A lookup from a throwaway pod |
 | `sudo resolvectl flush-caches` | Empty the systemd-resolved cache |
 | `sudo dscacheutil -flushcache` then `sudo killall -HUP mDNSResponder` | Empty the macOS caches |
 
@@ -611,6 +724,7 @@ Compare the SOA owner name, serial and response with direct answers from the exp
 - [RFC 3596](https://www.rfc-editor.org/rfc/rfc3596): AAAA records, and that the queried address family is independent of the DNS transport.
 - [RFC 8767](https://www.rfc-editor.org/rfc/rfc8767): resolvers serving stale cached data when authoritative servers cannot be reached.
 - [RFC 8914](https://www.rfc-editor.org/rfc/rfc8914): Extended DNS Errors, the `EDE` codes `dig` prints.
+- [dig (BIND 9 manual pages)](https://bind9.readthedocs.io/en/latest/manpages.html): `+short`, `+timeout`, `+tries`, `+tcp`, `+tls`, `+tls-ca` and `+https`, and the default timeout and tries.
 - [IANA root servers](https://www.iana.org/domains/root/servers): the 13 named root server authorities.
 - [Kubernetes: DNS for Services and Pods](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/): Service names, the pod `resolv.conf`, DNS policies and `dnsConfig`.
 - [Kubernetes: Using NodeLocal DNSCache](https://kubernetes.io/docs/tasks/administer-cluster/nodelocaldns/): the per-node cache and its conntrack motivation.

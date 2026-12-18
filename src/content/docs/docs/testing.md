@@ -10,7 +10,7 @@ Download the [Testing PDF](/field-manuals/testing.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers testing for platform engineers who write Go, Python, shell or infrastructure code: unit, integration and end-to-end tests, test doubles, property-based and mutation testing, coverage, infrastructure and container image tests, static analysis, ordering checks in CI, and flaky tests. It leaves out load testing, security testing and front-end browser testing. You should be comfortable with [Git](/docs/git/) and know what a [CI pipeline](/docs/pipelines/) is. To plan a new suite, start at [What Makes a Good Test](#what-makes-a-good-test). If a test fails and then passes on a rerun, go to [Flaky Test Triage](#flaky-test-triage).
+This manual covers testing for platform engineers who write Go, Python, shell or infrastructure code: unit, integration and end-to-end tests, test doubles, property-based and mutation testing, coverage, infrastructure and container image tests, static analysis, ordering checks in CI, and flaky tests. It leaves out load testing, security testing and front-end browser testing. You should be comfortable with [Git](/docs/git/) and know what a [CI pipeline](/docs/pipelines/) is. To plan a new suite, start at [What Makes a Good Test](#what-makes-a-good-test). If a test fails and then passes on a rerun, go to [Flaky Test Triage](#flaky-test-triage). To prove a change that has no suite in front of it, such as a new service release, a configuration edit or a migration, go to [Prove a Change by Hand Before You Trust It](#prove-a-change-by-hand-before-you-trust-it).
 
 Versions and commands were checked on 2026-12-09 against each project's official documentation and release pages, for Go 1.27, pytest 9.2, Hypothesis 6.170, rapid 1.3.0, mutmut 3.10, Gremlins 0.8, bats-core 1.14.0, ShellCheck 0.12, hadolint 2.16, yamllint 1.38, Terraform 1.17, OpenTofu 1.13, Molecule 26.12 and container-structure-test 1.22. Go ships a major release every six months, in February and August; Go 1.27.0 shipped on 2026-08-19.
 
@@ -678,6 +678,670 @@ Run one pytest test 100 times (needs the pytest-repeat plugin):
 $ pytest --count=100 -k test_name
 ```
 
+## Prove a Change by Hand Before You Trust It
+
+A test suite proves what it covers. Much platform work has no suite in front of it: a new release of a service, an edited configuration file, a data migration, a script you wrote this morning, a binary you downloaded. You still need proof before you trust the change, and you need to be able to produce it on your own. This section gives the working habits that produce that proof: try the change somewhere disposable, start what you need and stop it cleanly, ask the system instead of assuming, wait with a limit, compare before and after, read output with a tool, make the check fail on purpose, and leave nothing running.
+
+Each technique follows the rule from [A Green Build Proves Only What Could Have Failed](#a-green-build-proves-only-what-could-have-failed): a check counts only if it could have failed. For each one, the text says what a pass proves and what it does not.
+
+### Try It in a Throwaway Directory First
+
+You want to run a script, an installer or a migration for the first time, and you do not yet know what it writes or deletes. Run it first in a directory that exists only for this test. A pass proves the tool works from a clean start and shows you every file it creates. It does not prove the tool behaves the same against your real data, which may be larger or older.
+
+Create a private temporary directory and keep its path in a variable. `mktemp -d` makes a new, empty directory with a random name that only your user can open, so two test runs never collide:
+
+```console
+$ work=$(mktemp -d)
+```
+
+Run `echo "$work"` to see the path, so you can find the files later.
+
+Copy the data you want to test against into the directory. Test on a copy, never on the original. `cp -a` keeps permissions, timestamps and symbolic links, so the copy behaves like the source:
+
+```console
+$ cp -a <data-dir> "$work/"
+```
+
+Do not copy a database file while the database is running. A plain copy of a live SQLite file can catch a half-written page, and the test then fails for a reason your change did not cause. Ask SQLite for a consistent copy instead:
+
+```console
+$ sqlite3 <app>.db ".backup '$work/<app>.db'"
+```
+
+In a script, remove the directory on every exit, including a failure halfway through. `trap ... EXIT` runs the cleanup when the script ends for any reason:
+
+```bash
+#!/bin/bash
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+```
+
+A pass: the tool finishes, and the directory holds only the files you expected. A cheap failure: the tool writes outside the directory, or expects a settings file that does not exist yet. The next technique stops it from touching your real settings while you find out.
+
+### Keep a Tool Away From Your Real Settings With a Fake HOME
+
+The tool under test reads or writes settings in your home directory, such as `~/.gitconfig`, `~/.kube/config` or `~/.config/<tool>/`. A test run that edits those files changes how every later command behaves, and you may not notice for days. Most command-line tools find their settings through the `HOME` environment variable, so pointing `HOME` at an empty directory gives the tool a clean, separate home. A pass proves the tool works on a first run with no settings. It does not protect files the tool finds through an absolute path or through another variable, such as `KUBECONFIG`; set those too.
+
+Record checksums of your real settings files first, so you can prove later that the test did not change them. On Linux, `sha256sum` takes the same file arguments without `-a 256`:
+
+```console
+$ shasum -a 256 ~/.gitconfig ~/.kube/config > "$work/real-config.sha256"
+```
+
+Create the fake home:
+
+```console
+$ mkdir -p "$work/home"
+```
+
+Run the tool with `HOME` set for that one command. This example writes a global Git setting, which lands in `$work/home/.gitconfig` instead of your own file:
+
+```console
+$ HOME="$work/home" git config --global user.name "Test User"
+```
+
+To go further, start the tool with an empty environment. `env -i` clears every variable, so no token, profile or proxy setting from your shell reaches the tool, and you pass back only what it needs. Give the tool's full path if it is not in `/usr/bin` or `/bin`:
+
+```console
+$ env -i HOME="$work/home" PATH=/usr/bin:/bin <tool> --version
+```
+
+When you finish, check the real files against the checksums you recorded:
+
+```console
+$ shasum -a 256 -c "$work/real-config.sha256"
+```
+
+A pass prints `OK` after each file. `FAILED` means the test changed a real file: find out what changed before you run anything else.
+
+### Run It in a Disposable Container
+
+You want to try a tool, a package install or a build on a clean operating system, or on one your laptop does not run. A container started with `--rm` is deleted when it exits, so each run starts from the same image and leaves nothing behind. Mount your work read-only, so a mistake inside the container cannot change your files. A pass proves the work runs on that image with only what you gave it. It does not prove it runs on a real host, where the kernel, systemd and hardware differ. The [Docker manual](/docs/docker/) covers images and mounts.
+
+Open an interactive shell in a fresh container, with the current directory mounted read-only at `/src`:
+
+```console
+$ docker run --rm -it -v "$PWD":/src:ro -w /src <image> sh
+```
+
+Run one command with no network at all. `--network none` proves the work needs nothing from the internet, which is the check that matters before you carry it to a disconnected site:
+
+```console
+$ docker run --rm --network none -v "$PWD":/src:ro -w /src <image> <command>
+```
+
+Read the help of a tool from its published image without installing it on your machine. `--entrypoint` replaces the program the image runs by default:
+
+```console
+$ docker run --rm --entrypoint <binary> <image> --help
+```
+
+Label anything you start in the background, so you can find and remove it later without touching other containers. `-d` runs the container detached:
+
+```console
+$ docker run -d --label purpose=test --name <test-name> <image>
+```
+
+List every container that carries the label, running or stopped:
+
+```console
+$ docker ps -a --filter label=purpose=test
+```
+
+A pass: the command exits 0 and the read-only mount was enough. A `Read-only file system` error is useful too: it shows you exactly where the work tries to write, so you can give it a writable scratch mount such as `-v "$work":/out`.
+
+### Test Against a Disposable Local Cluster
+
+You want to try a manifest, a Helm chart, an operator or an admission policy before it reaches a shared cluster. k3d (k3s, a small Kubernetes distribution, running in Docker containers) and kind (Kubernetes in Docker) each build a throwaway cluster on your machine. Create one, test, and delete it. A pass proves the manifests apply and the workload starts on that Kubernetes version. It does not prove the same on your real cluster, which has its own storage classes, network policies, admission webhooks and node sizes. The [Kubernetes manual](/docs/kubernetes/) covers the objects you test.
+
+Keep the test cluster's credentials out of your real kubeconfig, so a later command cannot reach the wrong cluster by accident. Create a k3d cluster without changing the default kubeconfig:
+
+```console
+$ k3d cluster create <test-name> --kubeconfig-update-default=false
+```
+
+Write its kubeconfig into your work directory:
+
+```console
+$ k3d kubeconfig get <test-name> > "$work/kubeconfig"
+```
+
+Point `kubectl` at that file for the rest of this shell session:
+
+```console
+$ export KUBECONFIG="$work/kubeconfig"
+```
+
+Confirm the cluster answers and its node is `Ready`:
+
+```console
+$ kubectl get nodes
+```
+
+With kind, give the kubeconfig path when you create the cluster. `--wait` holds until the control plane is ready, up to the time you give:
+
+```console
+$ kind create cluster --name <test-name> --kubeconfig "$work/kubeconfig" --wait 120s
+```
+
+Load an image you built locally into the kind nodes, so you can test it without pushing it to a registry:
+
+```console
+$ kind load docker-image <image>:<tag> --name <test-name>
+```
+
+k3d does the same with its own import command:
+
+```console
+$ k3d image import <image>:<tag> -c <test-name>
+```
+
+When you finish, delete the clusters. Deleting a cluster destroys every workload and volume in it. Delete the k3d cluster:
+
+```console
+$ k3d cluster delete <test-name>
+```
+
+Delete the kind cluster:
+
+```console
+$ kind delete cluster --name <test-name> --kubeconfig "$work/kubeconfig"
+```
+
+Confirm no k3d cluster with that name is left:
+
+```console
+$ k3d cluster list
+```
+
+Confirm the same for kind. With no clusters left, it prints `No kind clusters found.`:
+
+```console
+$ kind get clusters
+```
+
+### Start a Service in the Background and Stop Exactly That Process
+
+You need a running server to test against: a new build of your own service, a stand-in for a dependency, or a preview of a site. Starting it in the background frees your terminal. The risk is in the cleanup: `pkill <name>`, or killing whatever holds a port, can stop a real instance that happens to match. Capture the process ID (PID) of the process you started, and stop that PID and nothing else.
+
+Pick a port nothing uses. No output means no process listens on port 18080:
+
+```console
+$ lsof -nP -iTCP:18080 -sTCP:LISTEN
+```
+
+Start the server in the background on that port, with its output in a log file. The trailing `&` returns your prompt at once:
+
+```console
+$ ./<server> --port 18080 > "$work/server.log" 2>&1 &
+```
+
+Save its PID straight away. `$!` holds the PID of the most recent background command, and the next background command replaces it:
+
+```console
+$ pid=$!
+```
+
+Wait until the server answers, for 30 seconds at most. The loop retries quietly; `timeout` stops it and exits with status 124 if the server never answers. `timeout` is part of GNU coreutils: Linux distributions include it, and on macOS the Homebrew coreutils package installs it as `gtimeout`.
+
+```console
+$ timeout 30 sh -c 'until curl -fs -o /dev/null http://127.0.0.1:18080/healthz; do sleep 1; done'
+```
+
+If the wait fails, read the end of the log before you try anything else. The reason is usually there:
+
+```console
+$ tail -n 50 "$work/server.log"
+```
+
+Check that the process you started is still running. `kill -0` sends no signal; it only reports, through its exit status, whether the PID exists and you may signal it:
+
+```console
+$ kill -0 "$pid"
+```
+
+Run your tests. Then stop the server by its PID:
+
+```console
+$ kill "$pid"
+```
+
+Wait for it to exit. `wait` works only in the shell that started the process. Exit status 143 is normal here: it means the process ended on the `SIGTERM` signal that `kill` sent (128 plus signal number 15).
+
+```console
+$ wait "$pid"
+```
+
+Confirm the port is free again. No output is a pass:
+
+```console
+$ lsof -nP -iTCP:18080 -sTCP:LISTEN
+```
+
+To keep a server running after you close the terminal, start it with `nohup`. It makes the process ignore the hangup signal the terminal sends when it closes:
+
+```console
+$ nohup ./<server> --port 18080 > "$work/server.log" 2>&1 &
+```
+
+A new shell does not know `$!`, so write the PID to a file as soon as the server starts:
+
+```console
+$ echo "$!" > "$work/server.pid"
+```
+
+Stop it later, from any shell, by the PID in that file:
+
+```console
+$ kill "$(cat "$work/server.pid")"
+```
+
+In a script, put the whole pattern together, with a `trap` that stops the server and removes the work directory on every exit:
+
+```bash
+#!/bin/bash
+set -euo pipefail
+work=$(mktemp -d)
+./server --port 18080 > "$work/server.log" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null; rm -rf -- "$work"' EXIT
+if ! timeout 30 sh -c 'until curl -fs -o /dev/null http://127.0.0.1:18080/healthz; do sleep 1; done'; then
+  tail -n 50 "$work/server.log"
+  exit 1
+fi
+curl -fsS http://127.0.0.1:18080/healthz
+```
+
+### Ask the Service With curl Instead of Assuming
+
+A deploy reported success, a container shows `Up`, a port is open. None of those proves the service answers correctly. Send it the request a user sends and read the answer. curl is the command-line HTTP client on nearly every system. The [Platform Triage manual](/docs/platform_triage/#find-which-proxy-returned-the-error) uses the same tool to find which proxy returned an error.
+
+Before each request, write down the answer you expect. A `200` you did not predict is not evidence.
+
+Print only the HTTP status code. `-o /dev/null` throws the body away, and `-w` prints the variables you name once the transfer ends. A `000` means curl got no HTTP response at all, because the connection failed first:
+
+```console
+$ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18080/
+```
+
+Make an HTTP error fail the command. Without `--fail` (`-f`), curl exits 0 on a 404 or a 500, so a script carries on as if all is well. With it, curl exits 22 on any status of 400 or above. `-sS` hides the progress meter but still prints errors:
+
+```console
+$ curl -fsS http://127.0.0.1:18080/healthz
+```
+
+Follow redirects and print where you ended up. A moved path or a login page often answers `301` or `302`, and the status of the final page is the one that matters:
+
+```console
+$ curl -sSL -o /dev/null -w '%{http_code} %{url_effective}\n' http://example.com/
+```
+
+Show the response headers and discard the body. `-D -` writes the headers to standard output. Prefer it to `-I`, which sends a `HEAD` request that some servers handle differently from the `GET` your users send:
+
+```console
+$ curl -sS -D - -o /dev/null https://example.com/
+```
+
+Send the headers a browser sends, to reproduce a refusal that only browsers see. Protection against cross-site form posts, for example, often depends on the `Origin` header:
+
+```console
+$ curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Origin: https://example.org' http://127.0.0.1:18080/<form-path>
+```
+
+Send JSON to an API, the way a client does:
+
+```console
+$ curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name": "test-item"}' http://127.0.0.1:18080/api/items
+```
+
+Time each phase of a request, to see whether slowness is in the name lookup, the connection, the TLS handshake or the server. Each value is seconds since the request started:
+
+```console
+$ curl -s -o /dev/null -w 'dns %{time_namelookup} connect %{time_connect} tls %{time_appconnect} first-byte %{time_starttransfer} total %{time_total}\n' https://example.com/
+```
+
+Test a new server under its real name before you change DNS. `--resolve` sends this one request to the address you give, while the request still carries the real host name for TLS and routing:
+
+```console
+$ curl -sS -o /dev/null -w '%{http_code}\n' --resolve app.example.com:443:192.0.2.20 https://app.example.com/healthz
+```
+
+Add `--max-time 10` to any request a script makes, so a silent server cannot hang the script; [Make the Check Fail on Purpose](#make-the-check-fail-on-purpose) uses it.
+
+### Wait With a Limit Instead of Sleeping Blindly
+
+You started something that takes time to become ready: a container, a database, a rollout. `sleep 30` is wrong both ways. When the thing is ready in five seconds you wait 25 for nothing, and when it needs 40 your next command fails for a reason unrelated to your change. That is how a flaky check is born (see [Flaky Test Triage](#flaky-test-triage)). Instead, poll for the ready state and give up after a stated limit. A pass proves the condition became true within the limit. A timeout proves only that it did not, so read the logs to learn why.
+
+Poll until a condition is true, then report how the wait ended. Exit status 0 means the condition came true; 124 means `timeout` stopped the wait:
+
+```console
+$ timeout 60 sh -c 'until curl -fs -o /dev/null http://127.0.0.1:18080/healthz; do sleep 2; done'; echo "exit status: $?"
+```
+
+Wait for the log line a service writes when it is ready:
+
+```console
+$ timeout 60 sh -c 'until grep -q "listening on" <log-file>; do sleep 1; done'
+```
+
+Wait for a process you did not start in this shell, such as a long copy, to finish. `kill -0` succeeds for as long as the process exists:
+
+```console
+$ timeout 600 sh -c 'while kill -0 <pid> 2>/dev/null; do sleep 5; done'
+```
+
+Wait for a PostgreSQL container to accept connections. `pg_isready` is PostgreSQL's own readiness check:
+
+```console
+$ timeout 60 sh -c 'until docker exec <container> pg_isready -q; do sleep 1; done'
+```
+
+When an image defines a health check, read the state Docker computed. It prints `starting`, `healthy` or `unhealthy`:
+
+```console
+$ docker inspect -f '{{.State.Health.Status}}' <container>
+```
+
+In Kubernetes, use the waits built into `kubectl` instead of a loop. Each one exits nonzero with a `timed out waiting for the condition` error when the limit passes. Wait for a Deployment's rollout to finish, or fail after two minutes:
+
+```console
+$ kubectl -n <namespace> rollout status deployment/<deployment> --timeout=120s
+```
+
+Wait until every pod with a label is Ready:
+
+```console
+$ kubectl -n <namespace> wait --for=condition=Ready pod -l app=<app> --timeout=120s
+```
+
+Wait for a Job to complete:
+
+```console
+$ kubectl -n <namespace> wait --for=condition=Complete job/<job> --timeout=300s
+```
+
+Wait until a field reaches a value, for an object that has no Ready condition. This waits for a custom resource's phase:
+
+```console
+$ kubectl -n <namespace> wait --for=jsonpath='{.status.phase}'=Ready <kind>/<name> --timeout=120s
+```
+
+Wait until an object is gone, before you create it again:
+
+```console
+$ kubectl -n <namespace> wait --for=delete pod/<pod> --timeout=60s
+```
+
+### Compare Before and After
+
+You are about to change a configuration, migrate data or copy files, and afterward you will need to say what changed. Memory is not evidence. Save the state before, make the change, look at the state after, and let a tool show the difference. A clean comparison proves the files match; it says nothing about whether a running process has loaded the new file.
+
+Save a copy of the file you are about to edit. `cp -p` keeps its timestamp and permissions:
+
+```console
+$ cp -p /etc/<app>/config.yaml "$work/config.yaml.before"
+```
+
+After the edit, show exactly what changed, in unified format with context lines:
+
+```console
+$ diff -u "$work/config.yaml.before" /etc/<app>/config.yaml
+```
+
+Compare two directory trees and list only the files that differ or exist on one side. `-r` recurses, and `-q` names the files instead of printing their differences:
+
+```console
+$ diff -rq <dir-a> <dir-b>
+```
+
+Compare two JSON documents by content, not by layout. `jq -S` sorts the keys, so two files that differ only in key order compare equal:
+
+```console
+$ diff <(jq -S . before.json) <(jq -S . after.json)
+```
+
+Prove two files are byte for byte identical. `cmp -s` prints nothing and sets only its exit status, which suits a script:
+
+```console
+$ cmp -s <file-a> <file-b> && echo identical || echo different
+```
+
+For a copy of many files, write a checksum manifest of the source, with paths relative to its top and sorted so the manifest itself is stable:
+
+```console
+$ (cd <source-dir> && find . -type f -exec shasum -a 256 {} + | sort -k 2) > "$work/manifest.sha256"
+```
+
+Check the copy against the manifest. Every line must end in `OK`; one `FAILED`, or a file that cannot be read, means the copy is not complete:
+
+```console
+$ (cd <copy-dir> && shasum -a 256 -c "$work/manifest.sha256")
+```
+
+Count rows before and after a database migration, and compare the two numbers. Equal counts do not prove the data is right, but unequal counts prove it is wrong, cheaply. This uses a `psql` connection service entry, as the [Platform Triage manual](/docs/platform_triage/#inspect-the-database-without-changing-state) describes; `-At` prints the bare number:
+
+```console
+$ psql 'service=<service-name>' -At -c 'SELECT count(*) FROM <table>'
+```
+
+Count the files in a tree, before and after a copy or a cleanup:
+
+```console
+$ find <dir> -type f | wc -l
+```
+
+### Back Up and Prove the Restore Before You Change Anything
+
+The change can lose data: a migration, an upgrade, a cleanup. A backup file that exists proves nothing until you have read it back. Make the backup, list it, restore it to a scratch location, and compare. Only then make the change. A matching restore proves the archive is complete and readable today. It does not prove the application can start from it. For a database, use the database's own backup tool and a restore drill, as the [Backup and Recovery manual](/docs/backup_recovery/) describes.
+
+Archive the application's configuration directory. `-C /etc` makes the paths inside the archive relative to `/etc`:
+
+```console
+$ sudo tar -czf "$work/<app>-config.tar.gz" -C /etc <app>
+```
+
+List the archive, to prove it is readable and holds what you expect:
+
+```console
+$ tar -tzf "$work/<app>-config.tar.gz"
+```
+
+Restore it into a scratch directory:
+
+```console
+$ mkdir "$work/restore" && tar -xzf "$work/<app>-config.tar.gz" -C "$work/restore"
+```
+
+Compare the restored copy with the original. No output is a pass:
+
+```console
+$ sudo diff -r /etc/<app> "$work/restore/<app>"
+```
+
+Record the archive's checksum beside it, so you can prove later that the archive has not changed:
+
+```console
+$ shasum -a 256 "$work/<app>-config.tar.gz" > "$work/<app>-config.tar.gz.sha256"
+```
+
+The work directory is temporary, so copy the archive and its checksum file somewhere durable before you make the change.
+
+### Read Structured Output With a Tool, Not Your Eyes
+
+A command prints a page of JSON, a table or a log, and you need one fact from it. Reading by eye misses the one failed item in fifty. Extract the fact with a tool, and the check becomes repeatable and scriptable. The [jq and yq manual](/docs/jq_yq/) and the [Shell and Coreutils manual](/docs/shell_coreutils/) cover these tools in depth.
+
+Print the names of pods that are not running:
+
+```console
+$ kubectl -n <namespace> get pods -o json | jq -r '.items[] | select(.status.phase != "Running") | .metadata.name'
+```
+
+Turn a JSON answer into a pass or a fail. `jq -e` sets its exit status from the result: 0 for true, 1 for false or null:
+
+```console
+$ curl -fsS http://127.0.0.1:18080/healthz | jq -e '.status == "ok"'
+```
+
+When `jq` is not installed, Python usually is. Count the items in a JSON array:
+
+```console
+$ curl -fsS http://127.0.0.1:18080/api/items | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))'
+```
+
+For a check longer than one line, give Python a short script as a here-document. The quoted `'EOF'` stops the shell from expanding anything inside it. This script reads a test report, prints the failed entries, and exits 1 if there are any:
+
+```console
+$ python3 - <<'EOF'
+import json
+with open("report.json") as f:
+    data = json.load(f)
+failed = [r["name"] for r in data["results"] if r["status"] != "pass"]
+print(f"{len(failed)} failed: {failed}")
+raise SystemExit(1 if failed else 0)
+EOF
+```
+
+Print the mount points of filesystems more than 80 percent full. `df -P` prints one line per filesystem in a fixed format, and `$5+0` turns `85%` into the number 85:
+
+```console
+$ df -P | awk 'NR > 1 && $5+0 > 80 {print $6, $5}'
+```
+
+Print one time window from a log. `sed -n '/start/,/end/p'` prints from the first line that matches the start pattern through the next line that matches the end pattern, or to the end of the file if nothing matches it:
+
+```console
+$ sed -n '/2026-12-01T10:00/,/2026-12-01T10:05/p' <app>.log
+```
+
+Print a range of lines by number, such as the lines around an error that a tool reported at line 140:
+
+```console
+$ sed -n '130,150p' <file>
+```
+
+Count how often each value occurs. In the common web server access log format, field 9 is the HTTP status, so this counts responses by status, most frequent first:
+
+```console
+$ awk '{print $9}' access.log | sort | uniq -c | sort -rn
+```
+
+Count matching lines, a number you can compare before and after a change:
+
+```console
+$ grep -c 'ERROR' <app>.log
+```
+
+### Make the Check Fail on Purpose
+
+Your check passes, and you need to know it would have failed if the change were wrong. The rule from [What Makes a Good Test](#what-makes-a-good-test) applies to every check you run by hand: break the thing on purpose, confirm the check fails with the error you expect, then restore it.
+
+Read the exit status of a command right after it runs. Zero means success and anything else is a failure. The `archive.sh` script from the [bats example](#shell-scripts-with-shellcheck-and-bats) must exit 2 when you give it no host name:
+
+```console
+$ bash archive.sh; echo "exit status: $?"
+```
+
+Check that the failure prints the message you expect, not some other error that also exits nonzero. `grep -F` matches the text literally:
+
+```console
+$ bash archive.sh 2>&1 | grep -F 'usage:'
+```
+
+Prove that a permission refuses what it should. Send a write as an identity that must not be allowed to write, and expect `403`. `--netrc-file` reads the user name and password from a file, so they stay out of your shell history. A `200` here is a failed test, even though the request succeeded:
+
+```console
+$ curl -s -o /dev/null -w '%{http_code}\n' -X PUT --data test --netrc-file "$work/read-only.netrc" https://api.example.test/items/<id>
+```
+
+Break a dependency and watch how your service handles it. Stop the dependency's container:
+
+```console
+$ docker stop <dependency-container>
+```
+
+Repeat the request. Expect a quick error status that your service documents for a missing dependency, such as `503`. A `000` after ten seconds means the service hung instead of failing:
+
+```console
+$ curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 http://127.0.0.1:18080/api/items
+```
+
+Start the dependency again and confirm the service recovers on its own:
+
+```console
+$ docker start <dependency-container>
+```
+
+### Test on Every Target and Run It Twice
+
+The work must run on more than one kind of system, or more than once. A script that passes on your laptop's CPU architecture can fail on an ARM board, and an install that works on a clean machine can fail when it runs a second time on the same one. Test each target you ship to, and rerun to prove the result repeats.
+
+Run the same command on each CPU architecture you ship to. Docker runs an image built for another architecture under QEMU emulation, which Docker Desktop includes and a Linux host needs installed. `uname -m` proves which architecture ran; a pass prints `x86_64` and then `aarch64`:
+
+```console
+$ for p in linux/amd64 linux/arm64; do docker run --rm --platform "$p" <image> uname -m; done
+```
+
+Emulation is slow and is not real hardware, so finish with one run on a real device of each kind.
+
+Apply a manifest twice. The first run reports `created` or `configured`; the second must report `unchanged` for every object. Anything else means something in the manifest, such as a generated name or a timestamp, changes on every apply:
+
+```console
+$ kubectl apply -f <manifest>.yaml
+```
+
+Run the Go tests again without the test cache. `go test` reuses earlier results for unchanged packages and prints `(cached)`, which proves nothing about this run; `-count=1` forces a real run:
+
+```console
+$ go test -count=1 ./...
+```
+
+Run an Ansible playbook twice against a test host. The second run's recap must show `changed=0`. [Ansible Molecule, in Brief](#ansible-molecule-in-brief) automates this as its idempotence step:
+
+```console
+$ ansible-playbook -i <inventory> site.yml
+```
+
+### Clean Up and Prove Nothing Is Left Running
+
+You have finished testing. Leftover servers hold ports and confuse the next test, leftover clusters and containers use memory and disk, and credentials left in temporary files are a leak. Remove what you created, by name, label or PID, and then check.
+
+Look for processes you started, by a distinctive part of their command line. `pgrep -f` matches the full command line and prints PIDs. No output means none are left:
+
+```console
+$ pgrep -f '<server> --port 18080'
+```
+
+List the labeled test containers. The list should be empty:
+
+```console
+$ docker ps -a --filter label=purpose=test
+```
+
+If any remain, remove them. This stops and deletes every container that carries the label, so read the list above first:
+
+```console
+$ docker rm -f $(docker ps -aq --filter label=purpose=test)
+```
+
+Confirm that no test cluster remains with `k3d cluster list` or `kind get clusters`, as in [Test Against a Disposable Local Cluster](#test-against-a-disposable-local-cluster), and that the test port is free with `lsof`. Then prove your real settings are unchanged, using the checksum file from [Keep a Tool Away From Your Real Settings With a Fake HOME](#keep-a-tool-away-from-your-real-settings-with-a-fake-home):
+
+```console
+$ shasum -a 256 -c "$work/real-config.sha256"
+```
+
+Print the work directory's path, so you know exactly what you are about to remove:
+
+```console
+$ echo "$work"
+```
+
+Remove the work directory. This deletes everything in it, including the data copies and any backup you have not moved somewhere durable:
+
+```console
+$ rm -rf -- "$work"
+```
+
 ## When It Breaks
 
 Each entry below starts from what you see, gives the likely causes, the command that tells them apart, and the fix.
@@ -811,6 +1475,30 @@ $ jq -r '.resource_changes[] | select(.change.actions | index("delete")) | .addr
 
 Gate every plan with the deny policy in [Terraform Plan Checks](#terraform-plan-checks), so a replacement fails CI instead of relying on a reviewer to notice it. After apply, run a smoke test in a lower environment before you promote the change.
 
+### Address Already in Use When You Start a Test Server
+
+Symptom: a test server exits at once with an error such as `bind: address already in use`.
+
+The likely causes, in order: an earlier test run left its server running; a real service uses that port; another user's process holds it. Find the process that listens on the port:
+
+```console
+$ lsof -nP -iTCP:18080 -sTCP:LISTEN
+```
+
+Read that process's full command line and start time, to tell a leftover test server from a real service:
+
+```console
+$ ps -o pid,lstart,args -p <pid>
+```
+
+If it is your own leftover, stop it by that PID, and add the cleanup from [Start a Service in the Background and Stop Exactly That Process](#start-a-service-in-the-background-and-stop-exactly-that-process) to your script so it cannot happen again. If it is a real service, leave it alone and choose another port.
+
+### A Check Passed, but It Tested the Old Version
+
+Symptom: you shipped a fix, your check passed, and users still see the bug.
+
+The check reached something other than the new version. The likely causes: the process never restarted and still runs the old binary, the container still runs the old image, `go test` printed `(cached)` and reran nothing, or the name you tested resolves to an old server. Rerun Go tests with `-count=1` as shown in [Test on Every Target and Run It Twice](#test-on-every-target-and-run-it-twice). For a running service, compare the start time and image of what is running with what you deployed, using the checks in [Find What Is Really Running and Listening](/docs/platform_triage/#find-what-is-really-running-and-listening) in the Platform Triage manual. Then test the exact address with `curl --resolve`, as in [Ask the Service With curl Instead of Assuming](#ask-the-service-with-curl-instead-of-assuming).
+
 ## Quick Reference
 
 Use this section before you call a suite done, or when you need a command.
@@ -864,10 +1552,33 @@ Use this section before you call a suite done, or when you need a command.
 | Rego unit tests | `opa test policy/ -v` |
 | Full Ansible role test sequence | `molecule test` |
 | Test a built container image | `container-structure-test test --image <image-ref> --config image-test.yaml` |
+| Private temporary directory | `work=$(mktemp -d)` |
+| Run a tool with a fake home directory | `HOME="$work/home" <tool> <command>` |
+| Disposable container, work mounted read-only | `docker run --rm -it -v "$PWD":/src:ro -w /src <image> sh` |
+| Disposable kind cluster, then delete it | `kind create cluster --name <test-name> --kubeconfig "$work/kubeconfig" --wait 120s` then `kind delete cluster --name <test-name> --kubeconfig "$work/kubeconfig"` |
+| Is anything listening on a port | `lsof -nP -iTCP:<port> -sTCP:LISTEN` |
+| Stop exactly the background process you started | `pid=$!` after starting it, then `kill "$pid"` |
+| HTTP status code only | `curl -s -o /dev/null -w '%{http_code}\n' <url>` |
+| Fail on HTTP errors | `curl -fsS <url>` |
+| Wait for a condition, with a limit | `timeout 60 sh -c 'until <check>; do sleep 2; done'` |
+| Wait for a rollout | `kubectl -n <namespace> rollout status deployment/<deployment> --timeout=120s` |
+| Show what changed in a file | `diff -u <before> <after>` |
+| Prove two files are identical | `cmp -s <file-a> <file-b>` |
+| Check a copy against a checksum manifest | `shasum -a 256 -c <manifest>` |
+| Run Go tests without the cache | `go test -count=1 ./...` |
 
 ## Sources
 
 - [Go release history](https://go.dev/doc/devel/release): Go 1.27 release date and the release cadence.
+- [curl man page](https://curl.se/docs/manpage.html): `--fail`, `--resolve`, `--max-time`, `--netrc-file`, `-D` and the `--write-out` variables.
+- [GNU coreutils, timeout invocation](https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html): exit status 124 when the time limit passes.
+- [GNU coreutils, mktemp invocation](https://www.gnu.org/software/coreutils/manual/html_node/mktemp-invocation.html): private temporary directories with `-d`.
+- [Bash reference manual, special parameters](https://www.gnu.org/software/bash/manual/html_node/Special-Parameters.html) and [Bourne shell builtins](https://www.gnu.org/software/bash/manual/html_node/Bourne-Shell-Builtins.html): `$!`, `trap` and `wait`.
+- [Docker run reference](https://docs.docker.com/reference/cli/docker/container/run/): `--rm`, read-only mounts, `--network none`, `--entrypoint`, `--label` and `--platform`.
+- [k3d documentation](https://k3d.io/) and [kind quick start](https://kind.sigs.k8s.io/docs/user/quick-start/): creating, loading images into and deleting local clusters.
+- [kubectl wait](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_wait/) and [kubectl rollout status](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_status/): conditions, JSONPath and deletion waits with a timeout.
+- [jq manual](https://jqlang.org/manual/): `-r`, `-S` and the `-e` exit status.
+- [SQLite command line shell](https://sqlite.org/cli.html): the `.backup` command for a consistent copy of a database.
 - [Go race detector](https://go.dev/doc/articles/race_detector): what `-race` detects and its time and memory cost.
 - [Go fuzzing](https://go.dev/doc/security/fuzz/): `FuzzXxx` functions and `go test -fuzz`.
 - [Go testing flags](https://pkg.go.dev/cmd/go#hdr-Testing_flags): `-run`, `-list`, `-shuffle`, `-count`, `-timeout` and its 10-minute default, and the one-package rule for `-fuzz`.

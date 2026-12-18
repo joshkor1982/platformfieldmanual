@@ -315,6 +315,28 @@ Start it:
 $ sudo netbird service start
 ```
 
+The same `service` command runs the daemon's life cycle on any install. Show whether the service is installed and running:
+
+```console
+$ sudo netbird service status
+```
+
+Restart the daemon with its saved settings, for example after a configuration change or when the CLI stops getting answers:
+
+```console
+$ sudo netbird service restart
+```
+
+:::caution
+Stopping the service removes the `wt0` interface and every mesh path through it. Do not stop it over a session that runs through the mesh.
+:::
+
+Stop the daemon:
+
+```console
+$ sudo netbird service stop
+```
+
 ### Decide Who May Control the Daemon
 
 The daemon runs as root, and by default any local user can connect to its socket. Since
@@ -441,6 +463,82 @@ For reusable keys, record how many machines should enroll and compare that with 
 inventory. Rotation is complete only when the replacement key works, the old key is revoked,
 and you can explain every unexpected enrollment.
 
+:::caution
+The next command deletes this machine's peer record from management. The machine loses its
+mesh address and needs a new enrollment to come back.
+:::
+
+When you retire a machine, remove its peer record from the machine itself, so no stale record
+stays behind in the dashboard:
+
+```console
+$ sudo netbird deregister
+```
+
+## Switch Between Accounts With Profiles
+
+An engineer often belongs to more than one mesh, for example a test account and a production
+account, each with its own management URL. A **profile** is one saved connection
+configuration: the management URL, the machine's key for that account and its settings. One
+client keeps several profiles and connects with one at a time. The rules in
+[Decide Who May Control the Daemon](#decide-who-may-control-the-daemon) apply: on a server
+where root runs the connection, put `sudo` in front of these commands.
+
+List the profiles and see which one is active:
+
+```console
+$ netbird profile list
+```
+
+Add a profile for a second account:
+
+```console
+$ netbird profile add <profile-name>
+```
+
+Connect with that profile. The first connection enrolls it against its management server, the
+same way as in [Enroll a Human-Operated Peer](#enroll-a-human-operated-peer):
+
+```console
+$ netbird up --profile <profile-name> --management-url https://netbird.example.com
+```
+
+Switching profiles moves the machine to a different mesh, so disconnect the current one first:
+
+```console
+$ netbird down
+```
+
+Select the other profile as the active one:
+
+```console
+$ netbird profile select <profile-name>
+```
+
+Then connect with it:
+
+```console
+$ netbird up
+```
+
+Confirm that the client uses the profile you selected, on its `Profile` line, and that
+`Management` shows `Connected`:
+
+```console
+$ netbird status
+```
+
+:::caution
+Removing a profile deletes its saved configuration and its machine key for that account. The
+peer record stays in that account's dashboard until you delete it there.
+:::
+
+Remove a profile you no longer need:
+
+```console
+$ netbird profile remove <profile-name>
+```
+
 ## Read the Connection State
 
 With two peers enrolled, you can see a real tunnel. Every change in the rest of this manual
@@ -476,6 +574,95 @@ summary does not prove that policy allows the target port.
 
 Run the same observation on both ends. If one person records an IP address while the other
 tests a DNS name, they may be examining different paths.
+
+### Narrow the Status to the Peers You Care About
+
+On a large mesh the detailed status runs long, with a block for every peer. The `--filter-by-*` flags cut
+it down, and you can combine them. Show only the peers that are connected:
+
+```console
+$ netbird status --detail --filter-by-status connected
+```
+
+Show one peer by its name, as the dashboard lists it:
+
+```console
+$ netbird status --detail --filter-by-names <peer-name>
+```
+
+Show one peer by its overlay address:
+
+```console
+$ netbird status --detail --filter-by-ips 100.64.0.12
+```
+
+Show only the peers that go through a relay, to find the paths that may be slow:
+
+```console
+$ netbird status --detail --filter-by-connection-type Relayed
+```
+
+Hide addresses and private domain names before you paste the status into a ticket or a chat.
+`--anonymize` replaces them with stand-in values:
+
+```console
+$ netbird status --detail --anonymize
+```
+
+### Use the Status in Scripts
+
+Scripts need values, not a report. Print only this peer's overlay IPv4 address:
+
+```console
+$ netbird status --ipv4
+```
+
+Print the full status as JSON, for a monitoring tool or `jq`:
+
+```console
+$ netbird status --json
+```
+
+Run a health probe that prints nothing and sets the exit code: 0 when it passes, 1 when it
+fails. `live` passes when the daemon answers, `ready` when the client is idle, connecting or
+connected rather than waiting for a login, and `startup` when management and signal are
+connected and at least one configured relay is available:
+
+```console
+$ netbird status --check startup
+```
+
+Wait for the mesh after a boot or a `netbird up`, before a script uses it:
+
+```console
+$ until netbird status --check startup; do sleep 5; done
+```
+
+### See the Routes and the Tunnel From Linux
+
+The client changes the host's routing, and those changes explain many "connected but cannot
+reach it" cases. NetBird can install its routes in a routing table of its own, so `ip route
+show` alone may not list them. Print the routes from every table that use the tunnel:
+
+```console
+$ ip route show table all | grep wt0
+```
+
+Then ask which path one destination takes, as in
+[the Networking manual](/docs/networking/#routing):
+
+```console
+$ ip route get 100.64.0.12
+```
+
+The `Interface type` field of `netbird status --detail` says whether the tunnel runs in the
+kernel's WireGuard module or in user space. With the kernel module, `wg` from the
+`wireguard-tools` package reads the same interface, with each peer's endpoint, last handshake and transfer
+counters:
+
+```console
+$ sudo wg show wt0
+```
 
 ## Build Access Policies Before Removing the Default
 
@@ -571,6 +758,26 @@ Select one by name:
 
 ```console
 $ netbird networks select <network-name>
+```
+
+`select` replaces the current selection by default. Add one network to the selection and keep
+the others with `-a` (append):
+
+```console
+$ netbird networks select -a <network-name>
+```
+
+Turn one network off on this client:
+
+```console
+$ netbird networks deselect <network-name>
+```
+
+Clear every local choice and accept all networks, including ones that management publishes
+later:
+
+```console
+$ netbird networks select all
 ```
 
 The older `netbird routes` command still works as an alias. Be careful with exit nodes:
@@ -953,6 +1160,19 @@ and nothing else besides whitespace; this client version strips a normal trailin
 wrong key copied produces the same error, so compare it with the dashboard value through your
 secret process before you replace the key.
 
+### The Client Connects to the Wrong Account
+
+The machine joins a mesh, but not the one you expected: the peers, networks and names belong to
+another account. The client keeps one profile per account, and `netbird up` connects the active
+one. Show which profile is active:
+
+```console
+$ netbird profile list
+```
+
+Disconnect, select the right profile with `netbird profile select <profile-name>`, and connect
+again, as in [Switch Between Accounts With Profiles](#switch-between-accounts-with-profiles).
+
 ### The Dashboard Shows Two Peers for One Machine
 
 A reinstalled client with a fresh profile registers as a new peer with a new key, and the old
@@ -978,6 +1198,40 @@ Review the bundle before you share it. Logs, addresses, host names and configura
 systems, and anonymization does not replace that review. Uploading requires the explicit
 `--upload-bundle` flag.
 
+To read the logs yourself instead, raise the daemon's log level for the current session. The
+level returns to the configured default when the daemon restarts:
+
+```console
+$ netbird debug log level debug
+```
+
+Follow the client log while you reproduce the fault:
+
+```console
+$ sudo tail -f /var/log/netbird/client.log
+```
+
+Follow the service's journal at the same time, which also holds start and stop messages:
+
+```console
+$ sudo journalctl -u netbird -f
+```
+
+Set the level back when you are done:
+
+```console
+$ netbird debug log level info
+```
+
+On macOS and Windows, the client filters packets in user space, and `debug trace` runs a
+simulated packet through that filter and prints the verdict of each stage. Use `self` for this
+peer's own address. On Linux the kernel firewall does the filtering by default, so the trace
+helps less there. Test whether an inbound SSH connection from another peer would pass:
+
+```console
+$ netbird debug trace in 100.64.0.12 self -p tcp --dport 22 --syn
+```
+
 ## Quick Reference
 
 These commands show which layer to inspect next. Commands that change enrollment, network
@@ -992,7 +1246,17 @@ selection or service state need the preparation in their sections.
 | Give a profile to one user | `sudo netbird profile claim <profile> --owner <user>` |
 | Connect this machine | `sudo netbird up --management-url https://netbird.example.com` |
 | Disconnect this machine | `sudo netbird down` |
+| Which profile is active? | `netbird profile list` |
+| Switch to another account | `netbird down`, `netbird profile select <profile-name>`, `netbird up` |
+| Only the connected peers | `netbird status --detail --filter-by-status connected` |
+| One peer only | `netbird status --detail --filter-by-names <peer-name>` |
+| This peer's overlay address, for a script | `netbird status --ipv4` |
+| Is the client up, as an exit code? | `netbird status --check startup` |
+| Which routes use the tunnel? | `ip route show table all \| grep wt0` |
 | Which networks are selected? | `netbird networks list` |
+| Add a network without dropping others | `netbird networks select -a <network-name>` |
+| Restart the daemon | `sudo netbird service restart` |
+| Raise the log level for this session | `netbird debug log level debug` |
 | Select a network | `netbird networks select <network-name>` |
 | Which unit starts it? | `systemctl cat netbird` |
 | Why did it stop? | `sudo journalctl -u netbird -n 100 --no-pager` |

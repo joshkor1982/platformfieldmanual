@@ -125,7 +125,8 @@ func TestQuit(t *testing.T) {
 
 func TestEmptyEverydayFilterWidens(t *testing.T) {
 	a := begin(t, Options{})
-	press(a, "2", "/", "delete pod")
+	// A phrase the manuals teach but the everyday list does not carry.
+	press(a, "2", "/", "gremlins unleash")
 	if _, scope, n := a.top().title(); scope != "all" || n == 0 {
 		t.Errorf("scope %s with %d rows", scope, n)
 	}

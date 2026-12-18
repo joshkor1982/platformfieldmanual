@@ -292,6 +292,90 @@ Provenance is the record of how the image was made: template commit, base image 
 
 The point of an image is that you replace nodes instead of repairing them. When the baseline, a package or the kubelet changes, build a new version, then for each node add a replacement, drain the old node and delete it. Cluster API machine deployments (Cluster API is the Kubernetes project that manages machines as cluster objects), cloud autoscaling groups with instance refresh, and Terraform with a new image ID all automate this loop. A replaced node cannot carry drift, and rollback means pointing at the previous version. In-place patching still covers security updates between builds and nodes you cannot replace; [Patch the Fleet and Coordinate Reboots](#patch-the-fleet-and-coordinate-reboots) covers it. Rebuild at least as often as you patch, so the two never diverge for long.
 
+## Prove Each New Node Is Unique and Ready
+
+A golden image only helps if each node built from it comes up as itself. A clone that kept the image's machine ID or SSH host keys looks like another node to DHCP, monitoring and every SSH client, and a node that joins before first-boot setup finished can miss its hardening. Run these checks on each new node, or across a batch, before it takes work.
+
+Wait for cloud-init to finish and print its result. `status: done` with no errors means the user data applied:
+
+```console
+$ cloud-init status --wait --long
+```
+
+Confirm the node runs the image version you expect, from the file the Packer template writes:
+
+```console
+$ cat /etc/node-image-version
+```
+
+### Check That Clones Do Not Share an Identity
+
+Compare the machine IDs across a batch from your admin workstation. The loop prints any ID that two or more nodes share, so empty output means every node is unique:
+
+```console
+$ for host in node-01 node-02 node-03; do ssh "$host" cat /etc/machine-id; done | sort | uniq -d
+```
+
+Compare the SSH host keys the same way. `ssh-keyscan` reads each node's public host key without logging in, and the loop prints any key that two nodes present:
+
+```console
+$ for host in node-01 node-02 node-03; do ssh-keyscan -t ed25519 "$host" 2>/dev/null; done | awk '{print $3}' | sort | uniq -d
+```
+
+A shared machine ID is fixed on the node as [the Linux and systemd manual](/docs/linux_systemd/#give-a-cloned-machine-its-own-identity) shows. Fix shared host keys by generating new ones on each affected node, then fix the image so the next batch starts clean.
+
+:::caution
+The SSH server cannot accept new connections between the next two commands. Run them in one session, from the console or from an SSH session you keep open, and do not disconnect until the restart succeeds.
+:::
+
+Delete the copied host keys:
+
+```console
+$ sudo rm -f /etc/ssh/ssh_host_*
+```
+
+Generate a new host key of every default type that is missing:
+
+```console
+$ sudo ssh-keygen -A
+```
+
+Restart the SSH server so it loads the new keys. The unit is `ssh` on Debian and Ubuntu and `sshd` on RHEL:
+
+```console
+$ sudo systemctl restart ssh
+```
+
+Clients that connected before now see a changed host key; [SSH Warns That a Rebuilt Node's Host Key Changed](#ssh-warns-that-a-rebuilt-nodes-host-key-changed) covers clearing the old entry.
+
+### Check Accounts and `sudo` Rules
+
+A baseline fixes accounts in the image, but user data and hand changes add more. List every account with user ID 0, which has root's power whatever its name; only `root` should print:
+
+```console
+$ awk -F: '$3 == 0 {print $1}' /etc/passwd
+```
+
+List the members of the groups that grant full `sudo`: `sudo` on Debian and Ubuntu, `wheel` on RHEL:
+
+```console
+$ getent group sudo wheel
+```
+
+Show exactly what one account may run through `sudo`, including rules from every file under `/etc/sudoers.d/`:
+
+```console
+$ sudo -l -U <user>
+```
+
+Check every sudoers file for syntax errors; a broken file can stop `sudo` for every account on the node:
+
+```console
+$ sudo visudo -c
+```
+
+[The Linux Hardening manual](/docs/linux_hardening/#lock-down-accounts-and-sudo) covers what the rules should say. At fleet scale, these checks belong in the nightly drift scan, so a hand-added account shows up the next morning.
+
 ## Automate STIG and CIS Baselines at Scale
 
 The image carries the baseline at boot; runtime tooling keeps it there. You need content that encodes the baseline, a tool that applies it, and a scheduled check for drift. The [Compliance Field Manual](/docs/compliance/) explains what the rules are and how results become evidence, and the [STIGs in Practice Field Manual](/docs/stigs/) covers STIG scans and checklists; this section runs them across a fleet.
@@ -683,6 +767,34 @@ Show which node holds the kured lock, if any:
 $ kubectl -n kured get daemonset kured -o jsonpath='{.metadata.annotations.weave\.works/kured-node-lock}'
 ```
 
+### See What One Node Is Waiting For
+
+When a node looks out of step with the rest, check its own view of updates before you reach for the fleet tools. List the upgrades waiting on a Debian or Ubuntu node:
+
+```console
+$ apt list --upgradable
+```
+
+Show when the automatic update jobs last ran and next run. `apt-daily.timer` refreshes the package lists and `apt-daily-upgrade.timer` runs unattended-upgrades:
+
+```console
+$ systemctl list-timers 'apt-daily*'
+```
+
+List the packages that asked for the pending reboot. The file exists only while a reboot is pending, which is the same file kured watches:
+
+```console
+$ cat /var/run/reboot-required.pkgs
+```
+
+On RHEL, ask whether the updated packages need a reboot; it exits 1 and names them when one is needed:
+
+```console
+$ sudo needs-restarting -r
+```
+
+To keep one package at a tested version during routine updates, such as a container runtime the cluster version depends on, hold it as [the Linux and systemd manual](/docs/linux_systemd/#hold-inspect-and-repair-packages) shows, and record the hold in the baseline so the drift scan knows it is deliberate.
+
 ## Unattended Disk Decryption and Boot Integrity
 
 Patching protects the running node; disk encryption protects data when the node stops. The [Linux Hardening Field Manual](/docs/linux_hardening/) shows LUKS (Linux Unified Key Setup) on one host with a TPM (Trusted Platform Module) binding. At fleet scale the questions are how hundreds of encrypted nodes boot with nobody to type a passphrase, and what each method defends against.
@@ -714,6 +826,44 @@ $ sudo dracut -fv --regenerate-all
 ```
 
 Rotate Tang keys on a schedule: generate new keys, rename the old ones with a leading dot so the server stops advertising them while still answering old bindings, run `clevis luks regen` on each node, and delete the old keys only when no node uses them. Back up the key directory (`/var/db/tang` by default) as a secret; losing every Tang server's keys means passphrases on every node.
+
+### Type the Passphrase Over SSH When There Is No TPM or Tang
+
+Some nodes have neither a TPM nor a reachable Tang server: single-board computers, older hardware, a site whose network comes up after the nodes. On Debian and Ubuntu, which build the initramfs with initramfs-tools, `dropbear-initramfs` puts a small SSH server, Dropbear, into the initramfs. At boot the node brings up its network, starts Dropbear and waits; you connect and type the passphrase from anywhere you can reach it. Someone still types the passphrase at every boot, but nobody has to stand at the console. On RHEL, use Clevis with Tang instead.
+
+Install the package:
+
+```console
+$ sudo apt install dropbear-initramfs
+```
+
+Put the public keys allowed to connect, one per line, in `/etc/dropbear/initramfs/authorized_keys`. Then set Dropbear's options in `/etc/dropbear/initramfs/dropbear.conf`. This line listens on port 2222, refuses passwords (`-s`) and turns off port forwarding (`-j -k`):
+
+```text
+DROPBEAR_OPTIONS="-p 2222 -s -j -k"
+```
+
+Dropbear has its own host key, different from the node's normal one. The separate port makes your SSH client record that key on its own, as `[<node-address>]:2222`, instead of warning that the node's key changed.
+
+The initramfs needs an address before Dropbear can answer. By default it asks DHCP; for a static address or a specific interface, set the `ip=` kernel parameter (in `GRUB_CMDLINE_LINUX` in `/etc/default/grub`, followed by `sudo update-grub`, on a GRUB system). The network card's driver must be in the initramfs too: if the node never answers on port 2222, add the driver's module name to `/etc/initramfs-tools/modules`. Rebuild every installed kernel's initramfs so it includes Dropbear, your keys and the settings:
+
+```console
+$ sudo update-initramfs -u -k all
+```
+
+At the next boot, connect and answer the prompt. `cryptroot-unlock` asks for the passphrase and hands it to the waiting boot:
+
+```console
+$ ssh -t -p 2222 root@<node-address> cryptroot-unlock
+```
+
+The connection closes as the boot continues, and the node's normal SSH server comes up on port 22. Before you rely on this path, confirm on the running node that the passphrase you will type still opens the volume. `--test-passphrase` checks it without opening anything:
+
+```console
+$ sudo cryptsetup open --test-passphrase /dev/<device>
+```
+
+Know the limit. The initramfs and Dropbear's host key sit on the unencrypted boot partition, so anyone who can change that partition can replace the pre-boot server and record the passphrase you type. This protects a disk that is taken away; it does not protect a node an attacker can tamper with and return. Treat a host key warning on port 2222 as a reason to stop and inspect the node, not to clear the entry.
 
 ### Secure Boot and Measured Boot
 
@@ -790,6 +940,12 @@ cloud-init configures a VM at first boot from **user data** supplied at launch, 
 - Anything a script prints lands in `/var/log/cloud-init-output.log`.
 
 Keep secrets out. Give the VM an identity, such as a cloud IAM role (an identity in the cloud's Identity and Access Management service), a workload identity or a short-lived bootstrap token, and fetch secrets from the secret store at boot, as the [Secrets Management Field Manual](/docs/secrets/) describes. A Kubernetes join token in user data is tolerable only because a kubeadm bootstrap token expires after 24 hours by default. The Packer template above already runs `cloud-init clean --logs --seed --machine-id`, so no build-time data ships in the image.
+
+Check a running node for secrets that slipped into its user data. The copy cloud-init keeps is readable only by root; any match is a credential to rotate:
+
+```console
+$ sudo grep -inE 'password|passwd|token|secret' /var/lib/cloud/instance/user-data.txt
+```
 
 ### Protect Instance Metadata
 
@@ -982,6 +1138,24 @@ $ sudo fapolicyd-cli --dump-db | grep /opt/cni/bin
 
 Install from RPM where you can; otherwise run `fapolicyd-cli --file add <path> --trust-file <name>` and `fapolicyd-cli --update`. With `integrity` set to `sha256` or `ima`, the next upgrade of those files breaks again, so put the trust update in the same change as the upgrade.
 
+### SSH Warns That a Rebuilt Node's Host Key Changed
+
+Symptom: after you replace or reimage a node that kept its name or address, `ssh` stops with `WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!` and refuses to connect.
+
+The new node generated new host keys, as it should, and your client still holds the old node's key for that name. The warning is also exactly what an attacker in the path would cause, so confirm the change was yours: compare the fingerprint the warning prints with the one the new node reports from its console or first-boot log:
+
+```console
+$ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+When they match, remove the old entry from your known hosts file:
+
+```console
+$ ssh-keygen -R <node-name>
+```
+
+Connect again and accept the new key. If the node is also reached by address, remove that entry too. For a fleet, publish host keys from the build or first boot into your inventory, or sign them with an SSH certificate authority as [the SSH manual](/docs/ssh/#host-certificates) describes, so clients trust new nodes without a prompt. [Fix Host Keys After a Machine Is Rebuilt](/docs/ssh/#fix-host-keys-after-a-machine-is-rebuilt) in the same manual covers the client side in more detail.
+
 ### Pods Lose Cloud Credentials After Requiring IMDSv2
 
 Symptom: right after requiring IMDSv2 or lowering the hop limit, a pod that calls the cloud API times out or finds no credentials.
@@ -1055,6 +1229,15 @@ A common split: an immutable OS for workers that run only pods, and RHEL or Ubun
 | Trust unpackaged binaries | `fapolicyd-cli --file add <path> --trust-file <name>`, then `fapolicyd-cli --update` |
 | Read fapolicyd denials | `ausearch -m FANOTIFY -ts recent -i` |
 | Require IMDSv2 | `aws ec2 modify-instance-metadata-options --instance-id <id> --http-tokens required --http-put-response-hop-limit 1 --http-endpoint enabled` |
+| First boot finished on a new node | `cloud-init status --wait --long` |
+| Find shared machine IDs in a batch | `for host in <hosts>; do ssh "$host" cat /etc/machine-id; done \| sort \| uniq -d` |
+| Find shared SSH host keys in a batch | `for host in <hosts>; do ssh-keyscan -t ed25519 "$host" 2>/dev/null; done \| awk '{print $3}' \| sort \| uniq -d` |
+| Regenerate host keys on a clone | `sudo rm -f /etc/ssh/ssh_host_*`, `sudo ssh-keygen -A`, restart the SSH server |
+| Accounts with user ID 0 | `awk -F: '$3 == 0 {print $1}' /etc/passwd` |
+| What one account may run with `sudo` | `sudo -l -U <user>` |
+| Packages that need a reboot | `cat /var/run/reboot-required.pkgs`, `sudo needs-restarting -r` |
+| Enter a disk passphrase over SSH at boot | `ssh -t -p 2222 root@<node-address> cryptroot-unlock` |
+| Test a disk passphrase | `sudo cryptsetup open --test-passphrase /dev/<device>` |
 
 ## Sources
 
@@ -1082,6 +1265,9 @@ A common split: an immutable OS for workers that run only pods, and RHEL or Ubun
 - [Clevis](https://github.com/latchset/clevis) and [Tang](https://github.com/latchset/tang) (pins, `sss` thresholds, Tang socket and key rotation)
 - [RHEL 10 policy-based decryption](https://docs.redhat.com/en/documentation/Red_Hat_Enterprise_Linux/10/html/security_hardening/configuring-automated-unlocking-of-encrypted-volumes-by-using-policy-based-decryption) (`clevis-dracut`, `hostonly_cmdline`, `rd.neednet=1`)
 - [Keylime on cncf.io](https://www.cncf.io/projects/keylime/) (remote attestation, Sandbox status)
+- [Debian `dropbear-initramfs` README](https://salsa.debian.org/debian/dropbear/-/blob/master/debian/dropbear-initramfs.README.Debian) and [cryptsetup(8)](https://man7.org/linux/man-pages/man8/cryptsetup.8.html) (pre-boot SSH server, `cryptroot-unlock`, `--test-passphrase`)
+- [ssh-keygen(1)](https://man.openbsd.org/ssh-keygen.1) and [ssh-keyscan(1)](https://man.openbsd.org/ssh-keyscan.1) (`-A` host key generation, `-R`, scanning host keys)
+- [machine-id(5)](https://www.freedesktop.org/software/systemd/man/latest/machine-id.html) (why each clone needs its own ID)
 - [fapolicyd](https://github.com/linux-application-whitelisting/fapolicyd) (trust sources, debugging, `fapolicyd-cli`, `watch_fs` and `integrity`)
 - [EC2 instance metadata options](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-IMDS-existing-instances.html) and [accessing instance metadata](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html) (IMDSv2, hop limit, containers, `MetadataNoToken`)
 - [EC2 Serial Console access](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configure-access-to-serial-console.html) (off by default, IAM scoping, password-based user)

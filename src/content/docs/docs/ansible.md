@@ -10,7 +10,7 @@ Download the [Ansible PDF](/field-manuals/ansible.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers the Ansible you use at a shell: installing it, project configuration, inventory, ad hoc commands, writing and running playbooks, variables, vault, collections on a disconnected network, managing a Helm release from a playbook, linting, upgrades, debugging, and the failures you meet most. It leaves out writing your own modules and Ansible Automation Platform (the commercial web console that runs Ansible for a team). You need SSH access to the machines you manage (see [the SSH manual](/docs/ssh/)) and your playbooks in version control (see [the Git manual](/docs/git/)). If you are new to Ansible, read [What It Is](#what-it-is), then [Install](#install) and [Inventory](#inventory). If a run failed, go to [When It Breaks](#when-it-breaks), where each entry is named by the error you see. For a command you used before, go to [Quick Reference](#quick-reference).
+This manual covers the Ansible you use at a shell: installing it, project configuration, inventory, ad hoc commands, writing and running playbooks, bringing a freshly installed machine under management, variables, vault, collections on a disconnected network, managing a Helm release from a playbook, linting, upgrades, debugging, and the failures you meet most. It leaves out writing your own modules and Ansible Automation Platform (the commercial web console that runs Ansible for a team). You need SSH access to the machines you manage (see [the SSH manual](/docs/ssh/)) and your playbooks in version control (see [the Git manual](/docs/git/)). If you are new to Ansible, read [What It Is](#what-it-is), then [Install](#install) and [Inventory](#inventory). If a run failed, go to [When It Breaks](#when-it-breaks), where each entry is named by the error you see. For a command you used before, go to [Quick Reference](#quick-reference).
 
 It was written against **ansible-core 2.22** (2.22.1, released 2026-11-30), the **Ansible 15** community package (15.1.0, released 2026-12-01), **ansible-lint 26.11.1** (2026-11-25) and **Molecule 26.12.0** (2026-12-02), and checked against their official documentation on 2026-12-09. The Manage a Helm Release From Ansible section pins the **kubernetes.core 7.0.0** collection, checked against the Galaxy collection index on 2026-12-12. Nearly every command here works unchanged on older ansible-core releases; [Upgrading ansible-core](#upgrading-ansible-core) lists the changes that break older playbooks. Placeholders sit in angle brackets: `<pattern>` is a host pattern such as `all`, a group name, or `web*`, and `<host>` is one inventory host. Examples pass an inventory file named `inventory.ini` with `-i`; drop the flag where `ansible.cfg` already names your inventory.
 
@@ -192,6 +192,18 @@ Print every variable one host ends up with:
 $ ansible-inventory -i inventory.ini --host <host>
 ```
 
+Print only one group's branch of the tree, which keeps a large inventory readable:
+
+```console
+$ ansible-inventory -i inventory.ini --graph web
+```
+
+Print the merged inventory as YAML instead of JSON, which is easier to read when you check what a host inherits:
+
+```console
+$ ansible-inventory -i inventory.ini --list --yaml
+```
+
 Print which hosts a pattern matches, without running anything:
 
 ```console
@@ -293,6 +305,68 @@ Gather one subset instead of everything, which is much faster:
 
 ```console
 $ ansible <host> -i inventory.ini -m ansible.builtin.setup -a 'gather_subset=!all,network'
+```
+
+The `filter` argument also takes a shell-style wildcard. Print every fact whose name starts with `ansible_distribution`, which answers "which OS release is this host on" in one line per fact:
+
+```console
+$ ansible <pattern> -i inventory.ini -m ansible.builtin.setup -a 'filter=ansible_distribution*'
+```
+
+Collect a file from every host to the control node, for example to compare configuration or gather logs after an incident. Ansible saves each copy under `<dest>/<host>/<full source path>`, so copies from different hosts never overwrite each other:
+
+```console
+$ ansible <pattern> -i inventory.ini -m ansible.builtin.fetch -a 'src=/etc/os-release dest=./collected/'
+```
+
+Run a command as a service account instead of root, for example to check what that account can read. `--become-user` names the account, and `-b` turns on become:
+
+```console
+$ ansible <host> -i inventory.ini -m ansible.builtin.command -a 'whoami' -b --become-user <user>
+```
+
+A long task, such as a full package upgrade, can outlast the SSH connection. `-B` runs the task in the background on each host for up to that many seconds, and `-P` checks on it at that interval, so the connection does not have to stay open. Upgrade every package on Debian and Ubuntu hosts this way:
+
+```console
+$ ansible <pattern> -i inventory.ini -m ansible.builtin.apt -a 'upgrade=dist update_cache=true' -b -B 1800 -P 30
+```
+
+Wait until every host in a pattern accepts connections and can run a module, for example after you power on new machines or reimage them. The command fails for any host that is not ready within 600 seconds:
+
+```console
+$ ansible <pattern> -i inventory.ini -m ansible.builtin.wait_for_connection -a 'timeout=600'
+```
+
+:::caution
+The `reboot` module restarts every host the pattern matches. Check the pattern with `--list-hosts` first.
+:::
+
+Reboot hosts one at a time and wait for each to come back before moving to the next. The `reboot` module waits until the host answers again, and `--forks 1` keeps Ansible from rebooting the next host before the current one returns:
+
+```console
+$ ansible <pattern> -i inventory.ini -m ansible.builtin.reboot -b --forks 1
+```
+
+### Choose the User, Key and Path for One Run
+
+The inventory and `ansible.cfg` normally decide how Ansible logs in. When you need something different for one run, such as a new key, a host outside the inventory, or a bastion host in the way, set it on the command line.
+
+Log in as a different remote user with a specific private key:
+
+```console
+$ ansible <pattern> -i inventory.ini -u <user> --private-key ~/.ssh/<keyfile> -m ansible.builtin.ping
+```
+
+Reach hosts that sit behind a jump host. `--ssh-common-args` passes options to every `ssh`, `scp` and `sftp` call Ansible makes; set `ansible_ssh_common_args` in `group_vars` to make it permanent for a group:
+
+```console
+$ ansible <pattern> -i inventory.ini --ssh-common-args='-o ProxyJump=<user>@<jump-host>' -m ansible.builtin.ping
+```
+
+Run against a host that is in no inventory file. The trailing comma makes Ansible read the argument as a list of hosts instead of a file name:
+
+```console
+$ ansible all -i '192.0.2.50,' -u <user> -m ansible.builtin.ping
 ```
 
 ## Write Playbooks With Templates, Handlers, Conditionals and Roles
@@ -451,7 +525,104 @@ Raise the number of hosts handled in parallel from the default of 5:
 $ ansible-playbook -i inventory.ini site.yml --forks 25
 ```
 
+Preview which hosts a run would touch. Ansible combines each play's `hosts:` line with your limit and prints the result without connecting to anything:
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --limit web1 --list-hosts
+```
+
+Limit a run to a few named hosts, separated by commas:
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --limit 'web1,db1'
+```
+
+The safest first run against a production host combines the limit with check mode, so you read the changes for one host before any host changes:
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --limit web1 --check --diff
+```
+
+Apply the changes and print each file's diff as it changes, without check mode:
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --diff
+```
+
+Connect as a different user with a specific key for this run only:
+
+```console
+$ ansible-playbook -i inventory.ini site.yml -u <user> --private-key ~/.ssh/<keyfile>
+```
+
+Test a playbook on the control node itself, with no inventory file and no SSH. `localhost,` with its trailing comma is a one-host inventory, and `-c local` runs tasks directly instead of over SSH. A play whose `hosts:` line is a variable, such as `hosts: "{{ target }}"`, needs that variable too:
+
+```console
+$ ansible-playbook -i 'localhost,' -c local site.yml -e target=localhost --check
+```
+
 At the end of every run, the `PLAY RECAP` lines give a count per host: `ok`, `changed`, `unreachable`, `failed`, `skipped`, `rescued` and `ignored`. Any host with `unreachable` or `failed` above zero needs attention, and the command exits with a non-zero status.
+
+## Bring Up a Fresh Machine
+
+A newly installed or reimaged machine is not ready for a playbook. SSH has never seen its host key, your public key is not on it yet, and a minimal image may have no Python. Ansible modules need Python on the managed node, with one exception: the `ansible.builtin.raw` module sends a single command over SSH and needs only a shell. The steps below take a new host from first login to a normal playbook run. [The SSH manual](/docs/ssh/) covers keys and the `known_hosts` file in depth.
+
+Add the new host to the inventory first, in a group of its own such as `new`, so every step below can name it.
+
+Record the new host's SSH host key in your `known_hosts` file, so the first run does not stop at the "Are you sure you want to continue connecting" prompt. This step trusts whatever answers at that address; on a network you do not trust, compare the fingerprint with the one shown on the machine's console:
+
+```console
+$ ssh-keyscan -H 192.0.2.50 >> ~/.ssh/known_hosts
+```
+
+Install Python with the `raw` module while you still log in with the account's password. `-k` prompts for the SSH password and needs the `sshpass` program on the control node, and `-K` prompts for the sudo password. This command is for Debian and Ubuntu; use `dnf install -y python3` on Red Hat family systems:
+
+```console
+$ ansible new -i inventory.ini -u <user> -k -K -b -m ansible.builtin.raw -a 'apt-get update && apt-get install -y python3'
+```
+
+Install your public key for that user, so later runs need no password. The `lookup` reads the key file on the control node, and the module comes from the `ansible.posix` collection, which the community package includes:
+
+```console
+$ ansible new -i inventory.ini -u <user> -k -m ansible.posix.authorized_key -a "user=<user> key={{ lookup('ansible.builtin.file', '~/.ssh/id_ed25519.pub') }}"
+```
+
+Confirm that key login and Python both work. The host answers `pong` with no password prompt:
+
+```console
+$ ansible new -i inventory.ini -u <user> -m ansible.builtin.ping
+```
+
+Dry run the site playbook against the new hosts only, then run it for real once the diff looks right:
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --limit new --check --diff
+```
+
+To make the Python step repeatable, put it in its own play. The play turns off fact gathering, because gathering facts is itself a module that needs Python:
+
+```yaml
+# bootstrap.yml
+- name: Make new hosts manageable
+  hosts: new
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Install Python when it is missing
+      ansible.builtin.raw: test -e /usr/bin/python3 || (apt-get update && apt-get install -y python3)
+```
+
+Run the bootstrap play, prompting for the SSH and sudo passwords:
+
+```console
+$ ansible-playbook -i inventory.ini bootstrap.yml -u <user> -k -K
+```
+
+On an isolated lab network where you reimage the same machines many times a day, the old host keys in `known_hosts` stop matching after each reimage. Remove them with `ssh-keygen -R <address>`, as [Host Unreachable Over SSH](#host-unreachable-over-ssh) shows. Or turn off host key checking for one run; this accepts any key, including an impostor's, so never do it on a network you do not control:
+
+```console
+$ ANSIBLE_HOST_KEY_CHECKING=False ansible new -i inventory.ini -m ansible.builtin.ping
+```
 
 ## Variables and Facts
 
@@ -566,6 +737,18 @@ Change the password on an encrypted file:
 $ ansible-vault rekey group_vars/prod/secrets.yml
 ```
 
+Change the password on many files at once without prompts, for example after someone who knew the old password leaves the team. The old password comes from one file and the new one from another:
+
+```console
+$ ansible-vault rekey --vault-password-file ~/.vault_pass_old --new-vault-password-file ~/.vault_pass_new group_vars/*/secrets.yml
+```
+
+Encrypt a file under a labeled vault ID, so its header records which environment's password opens it:
+
+```console
+$ ansible-vault encrypt --vault-id prod@prompt host_vars/db1/secrets.yml
+```
+
 Encrypt a single value to paste into an otherwise plain YAML file:
 
 ```console
@@ -637,6 +820,24 @@ $ ansible-galaxy collection install -r requirements.yml
 ```
 
 `ansible-galaxy collection install` installs only collections. To install the roles in the same file too, use `ansible-galaxy install -r requirements.yml`.
+
+Install the roles and the collections the requirements file declares in one step:
+
+```console
+$ ansible-galaxy install -r requirements.yml
+```
+
+Install only the roles, into the project's `roles/` directory instead of your home directory:
+
+```console
+$ ansible-galaxy role install -r requirements.yml -p roles
+```
+
+Upgrade installed collections to the newest versions the requirements file allows. Without `--upgrade`, an installed collection that already satisfies its constraint stays at its current version:
+
+```console
+$ ansible-galaxy collection install -r requirements.yml --upgrade
+```
 
 List installed collections and their versions, across every search path:
 
@@ -756,6 +957,24 @@ List every rule:
 $ ansible-lint -L
 ```
 
+Lint one playbook instead of the whole project:
+
+```console
+$ ansible-lint site.yml
+```
+
+Bringing an older project under the linter usually produces hundreds of findings at once. Record every current finding in a `.ansible-lint-ignore` file, so the linter fails only on new problems while you fix the old ones over time:
+
+```console
+$ ansible-lint --generate-ignore
+```
+
+Lint without contacting Galaxy. `--offline` stops the linter from installing the collections in `requirements.yml` and from refreshing its schemas, which a disconnected control node cannot do:
+
+```console
+$ ansible-lint --offline
+```
+
 Molecule tests roles and playbooks against disposable instances (containers or virtual machines it creates for the test and deletes afterward), including an idempotence check that fails if a second run reports changes. [The Testing manual](/docs/testing/#ansible-molecule-in-brief) owns that topic and the full test sequence. The daily loop: `molecule converge` to apply your role, `molecule verify` to run the assertions, `molecule login` to inspect an instance, and `molecule test` for the full create-to-destroy run that your continuous integration (CI) pipeline executes.
 
 ## Upgrading `ansible-core`
@@ -792,6 +1011,18 @@ Print the `ansible.cfg` in effect (it errors when no configuration file is found
 
 ```console
 $ ansible-config view
+```
+
+Include plugin settings in the dump, such as the SSH connection and callback options, which the plain dump leaves out:
+
+```console
+$ ansible-config dump --only-changed -t all
+```
+
+Check `ansible.cfg` and your `ANSIBLE_` environment variables for settings Ansible does not recognize, such as a misspelled key. It prints `All configurations seem valid!` when it finds none:
+
+```console
+$ ansible-config validate
 ```
 
 Render task results as readable YAML instead of one-line JSON:
@@ -833,6 +1064,24 @@ List every module Ansible can see, including installed collections:
 
 ```console
 $ ansible-doc -l
+```
+
+List only the modules in one collection:
+
+```console
+$ ansible-doc -l ansible.posix
+```
+
+List the connection plugins, the ways Ansible can reach a host besides SSH:
+
+```console
+$ ansible-doc -t connection -l
+```
+
+Read the documentation of a plugin that is not a module, such as a lookup. `-t` names the plugin type:
+
+```console
+$ ansible-doc -t lookup ansible.builtin.file
 ```
 
 ## When It Breaks
@@ -1080,6 +1329,16 @@ ssh_args = -o ControlMaster=auto -o ControlPersist=60s
 | Show one host's variables | `ansible-inventory -i inventory.ini --host <host>` |
 | Test connectivity | `ansible all -i inventory.ini -m ansible.builtin.ping` |
 | Which hosts match | `ansible <pattern> -i inventory.ini --list-hosts` |
+| Which hosts a run would touch | `ansible-playbook site.yml --limit <pattern> --list-hosts` |
+| Run against a host not in inventory | `ansible all -i '<address>,' -u <user> -m ansible.builtin.ping` |
+| Filter facts by wildcard | `-m ansible.builtin.setup -a 'filter=ansible_distribution*'` |
+| Collect a file from every host | `-m ansible.builtin.fetch -a 'src=<path> dest=./collected/'` |
+| Wait for hosts to come up | `-m ansible.builtin.wait_for_connection -a 'timeout=600'` |
+| Reboot one host at a time | `-m ansible.builtin.reboot -b --forks 1` |
+| Install Python on a bare host | `-m ansible.builtin.raw -a 'apt-get update && apt-get install -y python3' -b` |
+| Push your SSH key with a password login | `-k -m ansible.posix.authorized_key -a "user=<user> key=..."` |
+| Reach hosts through a jump host | `--ssh-common-args='-o ProxyJump=<user>@<jump-host>'` |
+| Test a play on the control node | `ansible-playbook -i 'localhost,' -c local site.yml --check` |
 | Create a role skeleton | `ansible-galaxy role init --init-path roles <role>` |
 | Syntax check | `ansible-playbook site.yml --syntax-check` |
 | Dry run with diff | `ansible-playbook site.yml --check --diff` |
@@ -1090,14 +1349,19 @@ ssh_args = -o ControlMaster=auto -o ControlPersist=60s
 | Pass typed variables | `-e '{"replicas": 3}'` |
 | Edit or view a secret file | `ansible-vault edit <file>`, `ansible-vault view <file>` |
 | Encrypt one value | `ansible-vault encrypt_string --stdin-name <name>` |
+| Rekey many files without prompts | `ansible-vault rekey --vault-password-file <old> --new-vault-password-file <new> <files>` |
 | Config in effect | `ansible-config dump --only-changed` |
+| Find misspelled settings | `ansible-config validate` |
 | Readable results | `ANSIBLE_CALLBACK_RESULT_FORMAT=yaml` |
 | Install pinned collections | `ansible-galaxy collection install -r requirements.yml` |
+| Install roles and collections together | `ansible-galaxy install -r requirements.yml` |
+| Upgrade collections within constraints | `ansible-galaxy collection install -r requirements.yml --upgrade` |
 | Install the Helm collection | `ansible-galaxy collection install kubernetes.core` |
 | Deploy a chart from a playbook | `ansible-playbook -i inventory.ini deploy_podinfo.yml` |
 | Bundle collections for offline use | `ansible-galaxy collection download -r requirements.yml -p <dir>` |
 | Remove a changed host key | `ssh-keygen -R <address>` |
 | Lint | `ansible-lint --profile production` |
+| Accept current lint findings, fail on new ones | `ansible-lint --generate-ignore` |
 | Full role test | `molecule test` |
 | Profile slow tasks | `ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks` |
 

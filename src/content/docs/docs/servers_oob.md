@@ -96,11 +96,61 @@ Read the System Event Log:
 $ ipmitool -I lanplus -H 192.0.2.10 -U operator -E sel elist
 ```
 
+List only one kind of sensor, such as temperatures or fans, when the full list is long:
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E sdr type Temperature
+```
+
+Print the field replaceable unit (FRU) data: the board, chassis and product model and serial numbers, which a vendor support case asks for:
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E fru print
+```
+
+Print the BMC's own firmware revision and the IPMI version it supports:
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E mc info
+```
+
+Print the chassis state in one view: power, the power restore policy, the last power event and fault flags such as a cooling or drive fault:
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E chassis status
+```
+
+Light the server's locate LED for 60 seconds, so the person at the rack pulls the right machine:
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E chassis identify 60
+```
+
+List the BMC accounts on LAN channel 1 with their privilege levels, to audit who can log in:
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E user list 1
+```
+
 Set the next boot, and only the next boot, to PXE in UEFI mode:
 
 ```console
 $ ipmitool -I lanplus -H 192.0.2.10 -U operator -E chassis bootdev pxe options=efiboot
 ```
+
+Set the next boot to the CD or DVD drive instead, which includes an ISO image attached as virtual media:
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E chassis bootdev cdrom options=efiboot
+```
+
+Read the boot flags back to confirm the BMC stored the override; parameter 5 holds the boot device and whether the setting is for one boot or every boot:
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E chassis bootparam get 5
+```
+
+`bootdev` also takes `disk` to boot the local disk and `bios` to stop in the firmware setup screen on the next boot.
 
 Attach to the serial console. Type `~.` at the start of a line to leave. If you run ipmitool inside an SSH session, type `~~.` instead, because SSH takes a single `~.` for itself and closes your SSH connection:
 
@@ -168,7 +218,73 @@ $ curl -s --cacert bmc-ca.pem -u operator -X PATCH -H 'Content-Type: application
 
 `BootSourceOverrideEnabled` takes `Disabled`, `Once` or `Continuous`; `BootSourceOverrideTarget` takes values such as `Pxe`, `Cd`, `Hdd`, `Usb`, `BiosSetup` and `UefiHttp`. Some BMCs answer a `PATCH` with HTTP 428 (Precondition Required) unless an `If-Match` header carries the resource's current `@odata.etag`; read it and send it back.
 
+Power on a host that is off. `ForceRestart` resets a running host at once, the same as `chassis power reset`:
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator -X POST -H 'Content-Type: application/json' \
+    -d '{"ResetType": "On"}' \
+    https://bmc01.example.test/redfish/v1/Systems/<system-id>/Actions/ComputerSystem.Reset
+```
+
+A `Continuous` override boots the same target on every boot until you clear it, so a host left on `Cd` or `Pxe` reinstalls itself at its next reboot. Clear any override and return to the normal boot order:
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator -X PATCH -H 'Content-Type: application/json' \
+    -d '{"Boot": {"BootSourceOverrideEnabled": "Disabled"}}' \
+    https://bmc01.example.test/redfish/v1/Systems/<system-id>
+```
+
+Set the host to power on whenever power returns after an outage:
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator -X PATCH -H 'Content-Type: application/json' \
+    -d '{"PowerRestorePolicy": "AlwaysOn"}' \
+    https://bmc01.example.test/redfish/v1/Systems/<system-id>
+```
+
+List the host's network interfaces, to find the MAC address of the port cabled to the provisioning network for a DHCP reservation:
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Systems/<system-id>/EthernetInterfaces | jq -r '.Members[]."@odata.id"'
+```
+
+Read one interface's MAC address and link state:
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Systems/<system-id>/EthernetInterfaces/<interface-id> | jq '{Id, MACAddress, LinkStatus}'
+```
+
+Light the locate LED from Redfish. Current schemas use the `LocationIndicatorActive` property on the chassis; older BMCs offer only the deprecated `IndicatorLED`:
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator -X PATCH -H 'Content-Type: application/json' \
+    -d '{"LocationIndicatorActive": true}' \
+    https://bmc01.example.test/redfish/v1/Chassis/<chassis-id>
+```
+
 Sensors live under the chassis. Chassis schema 1.15 deprecated `Thermal` and `Power` in favor of `ThermalSubsystem` and `PowerSubsystem`, but many BMCs in service offer only the older pair, so check which links yours returns. Long operations such as firmware updates answer `202 Accepted` and return a task resource; read the task until its `TaskState` reads `Completed`, as [Roll Out in Stages: Lab, Canary, Then Waves](#roll-out-in-stages-lab-canary-then-waves) shows.
+
+### Find the BMCs on a New Management Network
+
+A new rack arrives with BMCs that took addresses from DHCP, and you need to know which address is which server before you change anything. Start from the DHCP server's lease list when you run it. Otherwise, sweep the management subnet for hosts that answer on HTTPS; `-oG -` prints one greppable line per host, and `awk` keeps the addresses with port 443 open:
+
+```console
+$ nmap -p 443 --open -oG - 192.0.2.0/24 | awk '/443\/open/{print $2}'
+```
+
+Ask each address for its Redfish service root, which needs no credentials. `Vendor` and `Product` identify the maker and model where the BMC reports them. `-k` skips the certificate check, which is acceptable only for this first contact on the isolated management network, as [Use Redfish](#use-redfish) explains:
+
+```console
+$ curl -sk https://192.0.2.10/redfish/v1/ | jq '{Vendor, Product, RedfishVersion}'
+```
+
+Record each BMC's certificate fingerprint at first contact, so you notice later if a different machine answers at that address:
+
+```console
+$ openssl s_client -connect 192.0.2.10:443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
+```
+
+Match addresses to servers by the service tag or serial number from `fru print` or the Redfish `Systems` resource, or by lighting each server's locate LED. Then change the default credentials and replace the certificate as [Secure the BMC](#secure-the-bmc) describes before anything else.
 
 ### Vendor Names for the Same Concepts
 
@@ -464,6 +580,40 @@ $ curl -s --cacert bmc-ca.pem -u operator -X POST -H 'Content-Type: application/
 ```
 
 Set a one-time boot override to `Cd` with the `PATCH` from [Use Redfish](#use-redfish), and reset the host. When the install finishes, call `VirtualMedia.EjectMedia` so the next reboot does not start the installer again.
+
+### Install an Operating System Through Virtual Media, Start to Finish
+
+The pieces above make one task: boot a server from an installer ISO with nobody at the rack. Put the ISO on a web server that the BMC can reach on the management network, open the host console in a second terminal (`sol activate`, or the BMC's graphical console), then work through these steps.
+
+List the virtual media slots. Try the system's collection first; if it does not exist, use the manager's, whose ID you read from `/redfish/v1/Managers`:
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Managers/<manager-id>/VirtualMedia | jq -r '.Members[]."@odata.id"'
+```
+
+Read one slot to find the one whose `MediaTypes` includes `CD` or `DVD`, and confirm nothing is inserted already:
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Managers/<manager-id>/VirtualMedia/<media-id> | jq '{MediaTypes, Inserted, Image}'
+```
+
+Insert the ISO into that slot with the `VirtualMedia.InsertMedia` action shown above, using the slot's own URI. Then set the next boot, and only the next boot, to the virtual CD:
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator -X PATCH -H 'Content-Type: application/json' \
+    -d '{"Boot": {"BootSourceOverrideTarget": "Cd", "BootSourceOverrideEnabled": "Once", "BootSourceOverrideMode": "UEFI"}}' \
+    https://bmc01.example.test/redfish/v1/Systems/<system-id>
+```
+
+Power the host on with `ResetType` `On`, or restart it with `ForceRestart` if it is already running, and watch the installer start on the console. When the installation finishes, eject the ISO. The action takes no parameters, but some BMCs reject a `POST` without a body, so send an empty JSON object:
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator -X POST -H 'Content-Type: application/json' \
+    -d '{}' \
+    https://bmc01.example.test/redfish/v1/Managers/<manager-id>/VirtualMedia/<media-id>/Actions/VirtualMedia.EjectMedia
+```
+
+Read the slot again and confirm `Inserted` is `false`, and read the system's `Boot` object to confirm `BootSourceOverrideEnabled` is back to `Disabled`. If the BMC drops the media when the installer reboots, see [Virtual Media Disconnects After a Reboot](#virtual-media-disconnects-after-a-reboot).
 
 ## Deploy Hardware Monitoring
 
@@ -988,6 +1138,18 @@ $ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/
 
 The lasting fix: provision over PXE and iPXE, where each boot stage fetches what it needs and reboots do not matter. If virtual media is the only option, use an installer that loads into memory in one stage, set `EjectPolicy` to `Persistent` where supported, and update the BMC firmware.
 
+### The Host Starts the Installer Again After the Install
+
+Symptom: the installation finished, but at the next reboot the host boots the installer, or the network installer, again instead of the new system.
+
+Causes, in order: the boot override was set to `Continuous` instead of `Once`; the ISO is still inserted and the firmware's boot order puts the virtual CD before the disk; the PXE server still offers this host an installer. Read the override and the boot order the BMC holds:
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Systems/<system-id> | jq '.Boot'
+```
+
+If `BootSourceOverrideEnabled` reads `Continuous`, clear it with the `Disabled` `PATCH` from [Use Redfish](#use-redfish). Eject the media with `VirtualMedia.EjectMedia`, then reboot. For a PXE install, mark the host as installed in your provisioning system, or remove its entry from the DHCP configuration, so the next network boot falls through to the disk.
+
 ### Large Transfers Stall but Small Ones Work
 
 Symptom: ping works and SSH logs in, but file copies, image pulls, replication or TLS handshakes hang. Often it started when someone enabled jumbo frames, frequently on 25G or faster NICs.
@@ -1045,6 +1207,14 @@ Remote commands take `-I lanplus -H <bmc> -U <user> -E`, with the password in `I
 | Power state | `chassis power status` |
 | Power on, off, hard reset, power cycle, graceful off | `chassis power on`, `off`, `reset`, `cycle`, `soft` |
 | One-time UEFI PXE boot | `chassis bootdev pxe options=efiboot` |
+| One-time boot from virtual CD | `chassis bootdev cdrom options=efiboot` |
+| Confirm the boot override | `chassis bootparam get 5` |
+| Chassis state, restore policy, faults | `chassis status` |
+| Light the locate LED for 60 seconds | `chassis identify 60` |
+| Model and serial numbers | `fru print` |
+| BMC firmware version | `mc info` |
+| One sensor type | `sdr type Temperature` |
+| BMC accounts | `user list 1` |
 | Sensors | `sdr elist` |
 | System Event Log | `sel elist` |
 | Serial console (leave with `~.`, or `~~.` inside SSH) | `sol activate` |
@@ -1064,6 +1234,11 @@ Remote commands take `-I lanplus -H <bmc> -U <user> -E`, with the password in `I
 | Virtual media | `POST .../VirtualMedia/<id>/Actions/VirtualMedia.InsertMedia` or `VirtualMedia.EjectMedia` |
 | Firmware inventory and update | `GET /redfish/v1/UpdateService/FirmwareInventory`; `POST .../UpdateService.SimpleUpdate` with `ImageURI`; read the task at the response body's `@odata.id` until `TaskState` is `Completed` |
 | Turn off IPMI over LAN | `PATCH /redfish/v1/Managers/<id>/NetworkProtocol` with `IPMI.ProtocolEnabled: false` |
+| Clear a boot override | `PATCH /redfish/v1/Systems/<id>` with `Boot.BootSourceOverrideEnabled: Disabled` |
+| Power on after an outage | `PATCH /redfish/v1/Systems/<id>` with `PowerRestorePolicy: AlwaysOn` |
+| Host MAC addresses | `GET /redfish/v1/Systems/<id>/EthernetInterfaces/<nic-id>` |
+| Locate LED | `PATCH /redfish/v1/Chassis/<id>` with `LocationIndicatorActive: true` |
+| Identify an unknown BMC | `GET /redfish/v1/` and read `Vendor`, `Product` |
 
 ### Host Checks
 
@@ -1114,3 +1289,5 @@ Remote commands take `-I lanplus -H <bmc> -U <user> -E`, with the password in `I
 - [Linux kernel bonding documentation](https://docs.kernel.org/networking/bonding.html) and [SR-IOV how-to](https://docs.kernel.org/PCI/pci-iov-howto.html): bond modes and SR-IOV.
 - [Ansible community.general Redfish modules](https://docs.ansible.com/ansible/latest/collections/community/general/redfish_command_module.html): Redfish automation.
 - [fwupd](https://fwupd.org/): Linux firmware updates through the LVFS.
+- [Nmap reference guide](https://nmap.org/book/man.html): port selection, `--open` and greppable output.
+- [OpenSSL `s_client` and `x509` commands](https://docs.openssl.org/master/man1/openssl-s_client/): reading and fingerprinting a server certificate.

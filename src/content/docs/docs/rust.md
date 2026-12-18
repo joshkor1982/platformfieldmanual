@@ -142,6 +142,172 @@ $ cargo test --doc
 A shared `target/` directory and `cargo check` save the most build time. On a small edge board, a cold `cargo build --release` of a networking stack can take minutes. Plan for it.
 :::
 
+### Pin the Toolchain a Project Uses
+
+A project that must build the same way on every machine pins its Rust version. The usual way is a `rust-toolchain.toml` file in the repository root; `rustup` reads it and installs and uses that version whenever you run `cargo` inside the project. This file pins one release and the two components CI needs:
+
+```toml
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+```
+
+Show which toolchain is active in the current directory, and why: the output names the override file or the default it came from:
+
+```console
+$ rustup show
+```
+
+Install one exact release alongside the others, for example to reproduce what CI runs:
+
+```console
+$ rustup toolchain install 1.100.1
+```
+
+Run any `cargo` command with a specific installed toolchain for that one command. The `+<toolchain>` must come right after `cargo`:
+
+```console
+$ cargo +1.100.1 build --locked
+```
+
+Add the linter and formatter to a toolchain that was installed without them, such as one installed with the `minimal` profile:
+
+```console
+$ rustup component add clippy rustfmt
+```
+
+List the cross-compilation targets installed for the active toolchain:
+
+```console
+$ rustup target list --installed
+```
+
+Build a release binary for a target you added with `rustup target add`. The result lands in `target/<triple>/release/`, not `target/release/`:
+
+```console
+$ cargo build --release --target aarch64-unknown-linux-gnu
+```
+
+### Run the Same Checks CI Runs
+
+A change that passes your quick local loop can still fail CI, because CI checks the whole workspace and refuses to touch `Cargo.lock`. Run the same commands before you push. `--locked` makes Cargo fail instead of quietly updating `Cargo.lock` when the lock file does not match `Cargo.toml`, which is what a CI build would see.
+
+Check formatting for every package in the workspace without changing any file. It exits non-zero and prints the differences when something is unformatted:
+
+```console
+$ cargo fmt --all -- --check
+```
+
+Lint every package and target in the workspace, with warnings as errors:
+
+```console
+$ cargo clippy --workspace --all-targets --locked -- -D warnings
+```
+
+Build every package in the workspace:
+
+```console
+$ cargo build --workspace --locked
+```
+
+Run every package's tests:
+
+```console
+$ cargo test --workspace --locked
+```
+
+Print a report of how long each crate took to compile, as an HTML file under `target/cargo-timings/`. Use it when a build is slow and you want to know which crate to blame:
+
+```console
+$ cargo build --release --timings
+```
+
+### Run Only the Tests You Need
+
+A full workspace test run can take minutes. While you work on one piece, narrow the run. Arguments before `--` go to Cargo and choose what to build; arguments after `--` go to the test binary and choose what to run.
+
+Run the tests of one package in the workspace:
+
+```console
+$ cargo test --locked -p <package>
+```
+
+Run only the tests whose names contain a string. The filter matches anywhere in the full test path, such as `parser::tests::rejects_empty_line`:
+
+```console
+$ cargo test --locked -p <package> rejects_empty
+```
+
+Run one integration test file, `tests/<name>.rs`:
+
+```console
+$ cargo test --locked -p <package> --test <name>
+```
+
+Run only the unit tests inside the package's library:
+
+```console
+$ cargo test --locked -p <package> --lib
+```
+
+Skip a test that needs something your machine lacks, such as a network service, and run the rest:
+
+```console
+$ cargo test --locked -- --skip <test-name>
+```
+
+Show what the tests print. By default the test harness captures standard output and shows it only for failing tests:
+
+```console
+$ cargo test --locked -p <package> <test-name> -- --nocapture
+```
+
+Print one character per test instead of one line, so a large suite fits on the screen and failures stand out:
+
+```console
+$ cargo test --locked -q
+```
+
+Build into a separate target directory, so a test run does not invalidate the build cache of another checkout or an editor that is compiling the same project:
+
+```console
+$ CARGO_TARGET_DIR=/tmp/<project>-target cargo test --locked
+```
+
+### Find Why a Crate Is in the Build
+
+A security advisory, a license question or a slow build often comes down to one crate you never added yourself. `cargo tree` shows the dependency graph, and `-i` (invert) turns it around so you see every path that leads to one crate.
+
+Show every crate that depends on a given crate, directly or through others:
+
+```console
+$ cargo tree -i <crate>
+```
+
+Show only the first level, the crates that depend on it directly:
+
+```console
+$ cargo tree -i <crate> --depth 1
+```
+
+By default `cargo tree` shows only dependencies for the machine you are on. Include every platform, so a crate that only a Linux or Windows build pulls in still shows up:
+
+```console
+$ cargo tree --locked --target all -i <crate>
+```
+
+Show which features of a crate are turned on, and which dependency turned each one on:
+
+```console
+$ cargo tree --locked --target all -e features -i <crate>
+```
+
+List crates that appear in more than one version. Each duplicate adds compile time and binary size:
+
+```console
+$ cargo tree -d
+```
+
 ## Ownership, Borrowing, and Lifetimes
 
 Ownership is the idea from [What It Is](#what-it-is) that the rest of the language builds on. This section shows the three rules in code and the compiler error each one produces when you break it.
@@ -1033,6 +1199,78 @@ $ kubectl get deployment -n trackhealth
 
 These steps are a lab starting point. Production needs real TLS instead of a bare HTTP port, secrets kept out of the image and the manifest, and more than a minimal replica count behind a real readiness gate during a rollout. [The TLS Certificates manual](/docs/tls_certificates/) and [the Secrets manual](/docs/secrets/) cover those.
 
+## Audit Dependencies for Advisories and Licenses
+
+A Rust service pulls in dozens to hundreds of crates, and any of them can receive a security advisory after you ship. The RustSec Advisory Database records advisories against crates on crates.io, each with an ID of the form `RUSTSEC-<year>-<number>`. Two community tools read it: `cargo-audit`, which checks `Cargo.lock` against the database, and `cargo-deny`, which adds license, duplicate-crate and source-registry policy on top. Both are Cargo subcommands that you install once per machine.
+
+Install `cargo-audit`. `--locked` builds it with the exact dependency versions its authors tested:
+
+```console
+$ cargo install cargo-audit --locked
+```
+
+Check the project's `Cargo.lock` against the advisory database. The command downloads the current database first and exits non-zero when it finds a vulnerability:
+
+```console
+$ cargo audit
+```
+
+Check a lock file somewhere else, such as one in a subdirectory of a larger repository:
+
+```console
+$ cargo audit -f <path>/Cargo.lock
+```
+
+Print the result as JSON for a CI job or a report:
+
+```console
+$ cargo audit --json
+```
+
+When you have read an advisory and decided it does not affect you, for example because your code never calls the affected function, accept it for one run by ID. To accept it on every run, list the ID under `[advisories]` `ignore` in the project's `.cargo/audit.toml` file with a comment that says why, so the next reader knows the reasoning:
+
+```console
+$ cargo audit --ignore <advisory-id>
+```
+
+Find which of your dependencies pulled in the affected crate, as [Find Why a Crate Is in the Build](#find-why-a-crate-is-in-the-build) shows, then move the crate to a fixed version. The next command changes `Cargo.lock` for that crate only, to the newest version the requirements in `Cargo.toml` allow:
+
+```console
+$ cargo update <crate>
+```
+
+Pin it to one exact version instead, for example the first release that fixed the advisory:
+
+```console
+$ cargo update <crate> --precise <version>
+```
+
+`cargo-deny` checks more than advisories. Install it:
+
+```console
+$ cargo install cargo-deny --locked
+```
+
+Write a starting `deny.toml` configuration in the project root from a commented template:
+
+```console
+$ cargo deny init
+```
+
+Run all four checks: advisories, licenses against the list `deny.toml` allows, banned or duplicate crates, and crates from sources other than the registries you allow:
+
+```console
+$ cargo deny check
+```
+
+Run only one or two of the checks, for example licenses and advisories:
+
+```console
+$ cargo deny check licenses advisories
+```
+
+Both tools need the advisory database, which they download from GitHub. On a disconnected build host, carry a copy of the database across with the code, or run the audit on a connected machine against the same `Cargo.lock`.
+
 ## Build Without Network Access
 
 Cargo downloads crates from crates.io on the first build. A disconnected build host, or a build that must not change, needs every crate source available locally. `cargo vendor` copies the source of every dependency in `Cargo.lock` into a `vendor/` directory that you commit or carry across with the code. Run it from the package root on a connected machine:
@@ -1133,6 +1371,19 @@ Symptom: a patch that passes on your machine fails Zenoh's (or another project's
 | `cargo clippy --all-targets -- -D warnings` | Lint everything, with warnings as errors |
 | `cargo tree -e features` | Show which features pulled in which crates |
 | `cargo vendor`, `cargo build --release --frozen` | Copy crate sources for offline builds, build with no network and no lock changes |
+| `rustup show`, `rustup toolchain install <version>` | Show the active toolchain and why, install an exact release |
+| `cargo +<version> <command>` | Run one command with a specific installed toolchain |
+| `cargo build --release --target <triple>` | Cross-compile; output in `target/<triple>/release/` |
+| `cargo fmt --all -- --check` | Fail on unformatted code anywhere in the workspace, change nothing |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | The CI lint, across the workspace |
+| `cargo test --workspace --locked` | Every package's tests, refusing lock file changes |
+| `cargo test -p <package> <filter> -- --nocapture` | One package, matching tests, with their output |
+| `cargo test -- --skip <name>` | Run everything except matching tests |
+| `cargo tree -i <crate> --target all` | Every path that pulls a crate in, on any platform |
+| `cargo tree -d` | Crates present in more than one version |
+| `cargo audit`, `cargo audit --ignore <advisory-id>` | Check `Cargo.lock` against RustSec, accept one advisory |
+| `cargo update <crate> --precise <version>` | Move one crate to an exact version in `Cargo.lock` |
+| `cargo deny check` | Advisories, licenses, bans and sources in one run |
 | `&T`, `&mut T`, `move` | Shared borrow, exclusive borrow, take ownership into a closure |
 | `Option<T>`, `Result<T, E>`, `?` | No nulls, errors as values, early return |
 | `impl Trait for Type`, `T: Trait`, `dyn Trait` | Implement, bound a generic, dynamic dispatch |
@@ -1151,6 +1402,10 @@ Symptom: a patch that passes on your machine fails Zenoh's (or another project's
 - [The rustup book](https://rust-lang.github.io/rustup/): toolchains, profiles and components, cross-compilation targets, and standalone installers.
 - [Rust release notes](https://doc.rust-lang.org/stable/releases.html) and [releases.rs](https://www.releases.rs/): per-release dates, including the current 1.100.1 stable release.
 - [The Cargo Book](https://doc.rust-lang.org/cargo/): manifests, workspaces, features, the resolver, `--locked` and `--frozen`.
+- [The rustup book: overrides](https://rust-lang.github.io/rustup/overrides.html): `rust-toolchain.toml` and the `+<toolchain>` shorthand.
+- [cargo test](https://doc.rust-lang.org/cargo/commands/cargo-test.html) and [cargo tree](https://doc.rust-lang.org/cargo/commands/cargo-tree.html): test selection, `--` arguments to the test binary, `-i`, `--target all`, `-e features` and `-d`.
+- [RustSec Advisory Database](https://rustsec.org/) and [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit): advisory IDs, `cargo audit` and its `audit.toml` ignore list.
+- [cargo-deny](https://embarkstudios.github.io/cargo-deny/): `cargo deny init`, `cargo deny check` and its four checks.
 - [cargo vendor](https://doc.rust-lang.org/cargo/commands/cargo-vendor.html) and [source replacement](https://doc.rust-lang.org/cargo/reference/source-replacement.html): vendoring crates and the `.cargo/config.toml` that points Cargo at them.
 - [Tokio tutorial](https://tokio.rs/tokio/tutorial): spawning, shared state, channels, I/O, and select.
 - [Tokio shutdown guide](https://tokio.rs/tokio/topics/shutdown): the `ctrl_c`, `CancellationToken`, and `TaskTracker` pattern.
