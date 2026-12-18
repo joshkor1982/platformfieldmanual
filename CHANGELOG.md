@@ -12,7 +12,7 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
-## [Unreleased]
+## [1.12.0] - 2026-12-18
 
 ### Added
 

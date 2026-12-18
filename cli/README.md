@@ -8,9 +8,8 @@ The interface follows your terminal’s light or dark theme.
 [PDF](https://platformfieldmanual.com/field-manuals/pfm_cli.pdf) ·
 [EPUB](https://platformfieldmanual.com/field-manuals/epub/pfm_cli.epub)
 
-The language picker, split shell and custom command editor are in the
-[development build](#build-it-yourself). The downloads below are from the
-latest published edition.
+The language picker, split shell and custom command editor require `pfm` 1.12.0
+or later. Run `pfm --version` to check your copy or [build it yourself](#build-it-yourself).
 
 ## Download
 
