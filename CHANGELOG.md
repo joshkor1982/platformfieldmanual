@@ -12,6 +12,12 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [1.13.1] - 2026-12-20
+
+### Fixed
+
+- A browser that visited this address before the current site could keep showing old images, such as the old logo, on every visit except a forced reload. An earlier site at this address had installed a service worker that served images from its own cache. The site now publishes a small `/sw.js` that removes that worker and its caches on the next visit.
+
 ## [1.13.0] - 2026-12-19
 
 ### Added
