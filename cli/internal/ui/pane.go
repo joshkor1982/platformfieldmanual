@@ -210,16 +210,20 @@ func (a *App) paneKey(msg tea.KeyPressMsg) tea.Cmd {
 
 func (a *App) paneView() []markdown.Line {
 	t, tr, p := a.theme, a.opts.Language.Text, a.shell
-	label, style, keys := tr("Shell"), t.Key, "F2 "+tr("Focus")
+	label, style, keys := tr("Shell"), t.Key, []hint{{"F2", "Focus"}}
 	if p.focused {
-		style, keys = t.CrumbActive, "F2 PFM   ctrl+c "+tr("Interrupt")+"   exit "+tr("Close")
+		style, keys = t.CrumbActive, []hint{{"F2", "PFM"}, {"ctrl+c", "Interrupt"}, {"exit", "Close"}, {"pgup/pgdn", "↑↓"}}
 		label = "● " + label
 	}
-	banner := markdown.Line{Fill: t.Body, Spans: []markdown.Span{
-		span(" "+label+" ", style), span("  "+keys, t.Muted),
-	}}
-	if p.focused && a.width >= 75 {
-		banner.Spans = append(banner.Spans, span("   pgup/pgdn ↑↓", t.Muted))
+	// The keys look like the keys in the header, and the first one is the way
+	// back to the manual. Keys that do not fit are left out whole.
+	banner := markdown.Line{Fill: t.Body, Spans: []markdown.Span{span(" "+label+" ", style), span(" ", t.Body)}}
+	for _, h := range keys {
+		chip := []markdown.Span{span(" ", t.Body), span(" "+h.key+" ", t.Key), span(" "+tr(h.does)+" ", t.Muted)}
+		if banner.Width()+width(chip) > a.width {
+			break
+		}
+		banner.Spans = append(banner.Spans, chip...)
 	}
 	lines := []markdown.Line{banner}
 	for _, line := range p.log.view(a.width-2, a.paneHeight()-1, p.focused, t) {

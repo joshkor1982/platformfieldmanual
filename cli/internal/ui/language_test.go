@@ -183,3 +183,20 @@ func TestCatalogLayouts(t *testing.T) {
 		}
 	}
 }
+
+// A long translated name, such as "Ferramentas", keeps a gap before its
+// description on the start screen.
+func TestStartNamesKeepTheirGap(t *testing.T) {
+	for _, lang := range locale.Languages() {
+		a := launch(t, Options{Language: lang})
+		for _, size := range [][2]int{{80, 24}, {140, 40}} {
+			a.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			text := ansi.Strip(a.render())
+			for _, c := range a.stack[0].(*start).choices {
+				if name := lang.Text(c.name); !strings.Contains(text, " "+c.key+"   "+name+"  ") {
+					t.Errorf("%s %dx%d: %q runs into its description", lang, size[0], size[1], name)
+				}
+			}
+		}
+	}
+}

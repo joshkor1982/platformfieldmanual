@@ -12,6 +12,29 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [1.13.0] - 2026-12-19
+
+### Added
+
+- The Platform Build Checklist Field Manual lists what an organization needs to build an internal developer platform, on premises or off. It covers the questions to ask, the decisions to make first, what a proposal contains, what must be in hand before you build, the order to build in, and every part with its reason, common choices and the manual that covers it.
+- The manual includes a section on environments, layers and promotion: which environments you need, how an application and the platform itself move between them, and how to split the platform into layers.
+
+### Changed
+
+- The site, the turning book and every manual cover use a new logo.
+- The site header fits every language and takes less room on a phone. The logo sits in the same place on every page.
+- The language picker matches the theme control and shows a short language code on a phone.
+- Wide tables scroll sideways on a phone and keep a readable column width.
+- The notice on a manual that is not translated is a neutral box. Commands and code are marked so that a browser's page translation leaves them alone.
+- The CLI page gives the Mac install step as a short lead-in with a note.
+- In `pfm`, the split shell shows which side has the keyboard, and the review screen shows the command and its directory more clearly.
+
+### Fixed
+
+- The `pfm` start screen keeps its columns apart in every language. Long names ran into their descriptions in nine languages.
+- With color turned off, `pfm` shows the cursor in the search box, the command editor and the confirmation field.
+- The language picker draws one focus ring.
+
 ## [1.12.0] - 2026-12-18
 
 ### Added

@@ -76,7 +76,13 @@ func (s *start) key(a *App, key string) tea.Cmd {
 // On small screens, drop the extra space, the logo and finally the guide.
 func (s *start) view(t theme.Theme) []markdown.Line {
 	tr := s.lang.Text
-	w := min(s.width, 42)
+	// Size the name column to the longest name in this language, so a long
+	// translation never runs into its description.
+	nameWidth := 11
+	for _, c := range s.choices {
+		nameWidth = max(nameWidth, ansi.StringWidth(tr(c.name))+2)
+	}
+	w := min(s.width, 31+nameWidth)
 	left := strings.Repeat(" ", (s.width-w)/2)
 	var lines []markdown.Line
 	gap := func() { lines = append(lines, markdown.Line{Fill: t.Body}) }
@@ -104,7 +110,7 @@ func (s *start) view(t theme.Theme) []markdown.Line {
 			description = fmt.Sprintf(description, number(c.count))
 		}
 		row := markdown.Line{Spans: []markdown.Span{
-			span(lead, mark), span(" "+c.emoji+"  ", name), span(" "+c.key+" ", key), span("  "+fit(tr(c.name), 11), name), span(ansi.Truncate(description, w-22, "…"), about),
+			span(lead, mark), span(" "+c.emoji+"  ", name), span(" "+c.key+" ", key), span("  "+fit(tr(c.name), nameWidth), name), span(ansi.Truncate(description, max(w-11-nameWidth, 0), "…"), about),
 		}, Fill: fill}
 		lines = append(lines, markdown.Line{Spans: append([]markdown.Span{span(left, t.Body)}, clip(row, w)...), Fill: t.Body})
 	}
