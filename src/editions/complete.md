@@ -5243,7 +5243,7 @@ $ python3 scripts/fmea.py systems/fmea_backup.csv
 
 This manual is the library with the prose taken out: 3,993 everyday commands from 133 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest. On the site the book is split into 5 volumes, so that each page stays small enough for a phone. The PDF and the EPUB above hold all of them.
 
-Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.13.0, verified against those manuals on 2026-12-18. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
+Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.13.1, verified against those manuals on 2026-12-18. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
 
 #### What Each Entry Gives You
 
@@ -5506,7 +5506,7 @@ Each tool's manual lists the sources for its own commands. These are the officia
 
 This is volume 1 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 868 everyday commands from 36 manuals on these shelves: Start Here; Orchestration and Management; Runtime; Networking. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.0, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.1, verified against its manuals on 2026-12-18.
 
 #### Start Here
 
@@ -11222,7 +11222,7 @@ $ time grpcurl -plaintext -d '<json>' <host>:50051 <service>/<method>
 
 This is volume 2 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 915 everyday commands from 24 manuals on these shelves: Hardware; Provisioning; Identity and Access. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.0, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.1, verified against its manuals on 2026-12-18.
 
 #### Hardware
 
@@ -17178,7 +17178,7 @@ $ age -d -i <identity.key> <file.age>
 
 This is volume 3 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 1,007 everyday commands from 30 manuals on these shelves: Policy and Scanning; App Definition and Delivery; Cloud Providers. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.0, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.1, verified against its manuals on 2026-12-18.
 
 #### Policy and Scanning
 
@@ -23774,7 +23774,7 @@ $ az network vnet peering delete --resource-group rg-hub --vnet-name vnet-hub --
 
 This is volume 4 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 350 everyday commands from 22 manuals on these shelves: Data and Storage; Streaming and Messaging; Observability and Analysis. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.0, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.1, verified against its manuals on 2026-12-18.
 
 #### Data and Storage
 
@@ -26160,7 +26160,7 @@ $ kubectl logs -n <namespace> <pod-name> --previous
 
 This is volume 5 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 853 everyday commands from 21 manuals on these shelves: Languages and Scripting; Linux and the Shell; Engineering Practice; AI and Agents. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.0, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.1, verified against its manuals on 2026-12-18.
 
 #### Languages and Scripting
 
