@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 143 field manuals, one page per tool."
+description: "The online edition of all 144 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 143 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 144 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) lists all 143 manuals in reading order, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) lists all 144 manuals in reading order, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Start Here
 
@@ -16,6 +16,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) lists
 | --- | --- | --- | --- | --- |
 | Platform Engineering | What an internal platform is, how to run it as a product, golden paths, layering, declarative convergence, day-2 operations, build versus buy, and how to tell whether the platform is working | [Read](/docs/platform_engineering/) | [Download](/field-manuals/platform_engineering.pdf) | [Download](/field-manuals/epub/platform_engineering.epub) |
 | Software Factory | What a software factory is, the stations every one needs, and the technology that staffs each function: source, CI, scan and SBOM, signing, registry, GitOps delivery, packaging, runtime, observability, policy and identity. Build it one station at a time, and know which field manual covers each | [Read](/docs/software_factory/) | [Download](/field-manuals/software_factory.pdf) | [Download](/field-manuals/epub/software_factory.epub) |
+| Platform Build Checklist | A checklist for proposing and building an internal developer platform, on premises or off: the questions to ask, the decisions to make, what the proposal contains, what must be in hand before you build, the order to build in, and every part you need. Each part has its reason, common choices and the field manual that covers it | [Read](/docs/platform_build_checklist/) |  |  |
 | Do You Need Kubernetes? | Decide whether a system should run on Kubernetes, on something simpler, or on a small middle ground, and write the decision down with the point at which you will choose again | [Read](/docs/need_kubernetes/) | [Download](/field-manuals/need_kubernetes.pdf) | [Download](/field-manuals/epub/need_kubernetes.epub) |
 | Patterns and Anti-Patterns | Recognize the common platform anti-patterns by their symptoms, pick the pattern that replaces each one, and find the manual section that teaches it in depth | [Read](/docs/platform_patterns/) | [Download](/field-manuals/platform_patterns.pdf) | [Download](/field-manuals/epub/platform_patterns.epub) |
 | ADRs and Design Docs | Record a technical decision so the next engineer knows what was decided, why, and when to decide again: write ADRs and design docs, compare options in a weighted table, supersede old decisions, and check the ADR folder in CI | [Read](/docs/adrs_design_docs/) | [Download](/field-manuals/adrs_design_docs.pdf) | [Download](/field-manuals/epub/adrs_design_docs.epub) |
@@ -24,7 +25,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) lists
 | Command Bible Volume 1 | Command Bible Volume 1, Clusters, Containers and Networks: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_1/) |  |  |
 | Command Bible Volume 2 | Command Bible Volume 2, Machines, Provisioning and Identity: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_2/) |  |  |
 | Command Bible Volume 3 | Command Bible Volume 3, Security, Delivery and Cloud: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_3/) |  |  |
-| Command Bible Volume 4 | Command Bible Volume 4, Data, Messaging and Observability: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_4/) |  |  |
+| Command Bible Volume 4 | Command Bible Volume 4, Data, Messaging and Observability: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_4/) | [Download](/field-manuals/command_bible_volume_4.pdf) | [Download](/field-manuals/epub/command_bible_volume_4.epub) |
 | Command Bible Volume 5 | Command Bible Volume 5, Languages, the Shell and Practice: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_5/) |  |  |
 | PFM CLI | Install pfm, the whole library in one offline program, then search it in plain words, read, copy and run commands, and let scripts and coding agents use it | [Read](/docs/pfm_cli/) | [Download](/field-manuals/pfm_cli.pdf) | [Download](/field-manuals/epub/pfm_cli.epub) |
 

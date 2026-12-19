@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/joshkor1982/platformfieldmanual/cli/internal/markdown"
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/theme"
 )
 
@@ -249,5 +250,37 @@ func TestInteractivePane(t *testing.T) {
 	wait("")
 	if a.top() != reader || a.shell != nil {
 		t.Fatal("closing shell lost manual")
+	}
+}
+
+// While the shell has the keyboard, the manual's keys do not look like keys,
+// and the shell's own keys do, with F2 first as the way back.
+func TestShellFocusIsVisible(t *testing.T) {
+	a := launch(t, Options{})
+	press(a, "1", "enter")
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	a.shell = &pane{focused: true, input: make(chan string, 8)}
+	a.relayout()
+	key := a.theme.Key.GetBackground()
+	isKey := func(s markdown.Span) bool { return s.Style.GetBackground() == key }
+	for _, row := range a.header() {
+		for _, s := range row.Spans {
+			if isKey(s) && strings.TrimSpace(s.Text) != "" {
+				t.Errorf("%q still looks like a key while the shell is focused", s.Text)
+			}
+		}
+	}
+	var keys []string
+	for _, s := range a.paneView()[0].Spans {
+		if isKey(s) {
+			keys = append(keys, strings.TrimSpace(s.Text))
+		}
+	}
+	if len(keys) < 3 || keys[0] != "F2" {
+		t.Errorf("shell banner keys: %q", keys)
+	}
+	a.shell.focused = false
+	if row := a.header()[0]; !isKey(row.Spans[1]) {
+		t.Error("the manual's keys stay dim after leaving the shell")
 	}
 }

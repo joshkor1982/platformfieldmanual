@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/markdown"
@@ -73,7 +74,8 @@ func commandLines(t theme.Theme, text string, cursor, width int) []markdown.Line
 		if i > 0 {
 			marker = "› "
 		}
-		for _, part := range wrappedCode(t, line, cursor, max(1, width-2)) {
+		// The command is in bold, so it is what the eye lands on.
+		for _, part := range wrappedCode(t, t.Code.Bold(true), line, cursor, max(1, width-2)) {
 			part.Spans = append([]markdown.Span{span(marker, t.CodePrompt)}, part.Spans...)
 			lines = append(lines, part)
 			marker = "  "
@@ -83,7 +85,7 @@ func commandLines(t theme.Theme, text string, cursor, width int) []markdown.Line
 	return lines
 }
 
-func wrappedCode(t theme.Theme, line string, cursor, width int) []markdown.Line {
+func wrappedCode(t theme.Theme, code lipgloss.Style, line string, cursor, width int) []markdown.Line {
 	var lines []markdown.Line
 	if cursor == utf8.RuneCountInString(line) {
 		line += " "
@@ -92,9 +94,9 @@ func wrappedCode(t theme.Theme, line string, cursor, width int) []markdown.Line 
 		var spans []markdown.Span
 		runes := []rune(part)
 		if cursor >= 0 && cursor < len(runes) {
-			spans = append(spans, span(string(runes[:cursor]), t.Code), span(string(runes[cursor]), t.Match), span(string(runes[cursor+1:]), t.Code))
+			spans = append(spans, span(string(runes[:cursor]), code), span(string(runes[cursor]), t.Match), span(string(runes[cursor+1:]), code))
 		} else {
-			spans = append(spans, span(part, t.Code))
+			spans = append(spans, span(part, code))
 		}
 		lines = append(lines, markdown.Line{Spans: spans, Fill: t.Code})
 		cursor -= len(runes)
@@ -109,9 +111,7 @@ func (r *runner) details(t theme.Theme, text string, w int, lines []markdown.Lin
 		lines = append(lines, markdown.Wrap(spans, w, t.Body)...)
 	}
 	if r.atLine() || r.atYes() {
-		for _, part := range strings.Split(ansi.Hardwrap(tr("Directory  ")+r.dir, w, true), "\n") {
-			lines = append(lines, markdown.Line{Spans: []markdown.Span{span(part, t.Muted)}, Fill: t.Body})
-		}
+		lines = append(lines, directoryLines(t, tr("Directory  "), r.dir, w)...)
 	}
 	switch {
 	case r.manual:
@@ -132,6 +132,26 @@ func (r *runner) details(t theme.Theme, text string, w int, lines []markdown.Lin
 		add(span(tr("Check the command and directory before running."), t.Strong))
 	default:
 		add(span(strings.Trim(r.blanks[r.at], "<>")+"  ", t.Heading), span(r.values[r.at], t.Strong), span("\u00a0", t.Match))
+	}
+	return lines
+}
+
+// directoryLines shows where the command runs as plainly as the command
+// itself: a quiet label, then the path in strong text, wrapped under its
+// own start.
+func directoryLines(t theme.Theme, label, dir string, w int) []markdown.Line {
+	var lines []markdown.Line
+	indent := ansi.StringWidth(label)
+	if indent > w/2 { // a long translated label goes on its own line
+		lines = append(lines, markdown.Line{Spans: []markdown.Span{span(ansi.Truncate(label, w, "…"), t.Muted)}, Fill: t.Body})
+		label, indent = "", 0
+	}
+	for i, part := range strings.Split(ansi.Hardwrap(dir, max(1, w-indent), true), "\n") {
+		lead := span(label, t.Muted)
+		if i > 0 || label == "" {
+			lead = span(strings.Repeat(" ", indent), t.Body)
+		}
+		lines = append(lines, markdown.Line{Spans: []markdown.Span{lead, span(part, t.Strong)}, Fill: t.Body})
 	}
 	return lines
 }

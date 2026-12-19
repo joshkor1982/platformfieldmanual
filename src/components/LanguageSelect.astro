@@ -1,12 +1,20 @@
 ---
 import { languageName, languages, pageLanguage, isCore } from '../lib/i18n.mjs';
 const { lang, t, alternate } = pageLanguage(Astro.url);
+// The face (globe, name, chevron) is drawn by the page so it lines up with
+// the theme control in every browser. The real <select> lies over the face,
+// transparent, so a click, a tap or the keyboard still opens the native list.
 ---
 <label class="pfm-language">
-  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+  <svg class="pfm-language-globe" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
     <circle cx="12" cy="12" r="9" />
     <ellipse cx="12" cy="12" rx="4" ry="9" />
     <path d="M3 12h18" />
+  </svg>
+  <span class="pfm-language-name" aria-hidden="true">{languageName(lang)}</span>
+  <span class="pfm-language-code" aria-hidden="true">{lang.toUpperCase()}</span>
+  <svg class="pfm-language-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="m6 9 6 6 6-6" />
   </svg>
   <select aria-label={t('Language')} autocomplete="off">
     {languages.map((code) => (
@@ -16,17 +24,40 @@ const { lang, t, alternate } = pageLanguage(Astro.url);
 </label>
 <style>
   .pfm-language {
-    display: inline-flex; align-items: center; gap: .25rem;
+    position: relative; flex: none;
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 32px; box-sizing: border-box; padding: 0 8px 0 9px;
     color: var(--fg-strong); border: 1px solid var(--line-color);
     border-radius: var(--radius-s); background: var(--bg-surface);
-    padding-inline: .5rem .25rem;
+    font: 500 14px/1 var(--font-sans);
+    transition: background var(--speed), border-color var(--speed);
   }
-  .pfm-language svg { color: var(--accent); }
+  .pfm-language:hover { background: var(--bg-hover); }
+  .pfm-language-globe { flex: none; color: var(--accent); }
+  .pfm-language-chevron { flex: none; margin-left: 2px; color: var(--fg-muted); }
+  /* The longest name today is about 14 letters; a longer one ends in an ellipsis. */
+  .pfm-language-name {
+    max-width: 9rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    padding-bottom: 1px;
+  }
+  .pfm-language-code { display: none; letter-spacing: .04em; padding-bottom: 1px; }
   .pfm-language select {
-    margin: 0; border: 0; padding: 0; height: 30px; cursor: pointer;
-    max-width: 8rem; font: 500 14px var(--font-sans); color: inherit; background: var(--bg-surface);
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer;
+    /* 16px keeps iOS Safari from zooming the page when the list opens. */
+    font: 16px var(--font-sans); color: var(--fg-body); background: var(--bg-surface);
+    appearance: none;
   }
-  .pfm-language:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .pfm-language select option { color: var(--fg-body); background: var(--bg-surface); }
+  /* One ring, on the whole control. */
+  .pfm-language select:focus, .pfm-language select:focus-visible { outline: none; box-shadow: none; }
+  .pfm-language:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* Phones: the site header shows the language code, so the brand, the language
+     and the theme control share one row. The list still shows full names. */
+  @media (max-width: 640px) {
+    :global(.topnav) .pfm-language-name { display: none; }
+    :global(.topnav) .pfm-language-code { display: inline; }
+  }
 </style>
 <script>
   import { switchTarget } from '../lib/language-links.mjs';
@@ -43,11 +74,17 @@ const { lang, t, alternate } = pageLanguage(Astro.url);
   }
 
   for (const selector of document.querySelectorAll<HTMLSelectElement>('.pfm-language select')) {
+    const control = selector.closest('.pfm-language');
+    const name = control?.querySelector('.pfm-language-name');
+    const short = control?.querySelector('.pfm-language-code');
     const selected = Array.from(selector.options).find(option =>
       load ? option.lang === code : option.defaultSelected
     );
     const restore = () => {
-      if (selected) selector.value = selected.value;
+      if (!selected) return;
+      selector.value = selected.value;
+      if (name) name.textContent = selected.text;
+      if (short) short.textContent = selected.lang.toUpperCase();
     };
     restore();
     window.addEventListener('pageshow', restore);

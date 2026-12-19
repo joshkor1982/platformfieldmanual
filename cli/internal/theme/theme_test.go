@@ -26,6 +26,16 @@ func TestContrast(t *testing.T) {
 	}
 }
 
+// The cursor and find highlights are drawn as a background. Reverse video
+// keeps them visible when NO_COLOR removes every color.
+func TestCursorWithoutColor(t *testing.T) {
+	for name, theme := range map[string]Theme{"light": New(false), "dark": New(true)} {
+		if !theme.Match.GetReverse() {
+			t.Errorf("%s: the cursor disappears without color", name)
+		}
+	}
+}
+
 func luminance(c color.Color) float64 {
 	r, g, b, _ := c.RGBA()
 	part := func(v uint32) float64 {
