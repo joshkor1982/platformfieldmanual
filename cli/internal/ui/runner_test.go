@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/library"
+	"github.com/joshkor1982/platformfieldmanual/cli/internal/theme"
 )
 
 func runnerFor(t *testing.T, cmd, warn string) (*App, *runner) {
@@ -249,5 +250,32 @@ func TestLibraryCanBeReviewed(t *testing.T) {
 				t.Errorf("%s has a command, caution or label with control characters: %q", manual.Slug, c.Label)
 			}
 		}
+	}
+}
+
+// The directory is as easy to read as the command: the path is in strong
+// text and wraps under its own start, not under the label.
+func TestDirectoryIsPlain(t *testing.T) {
+	th := theme.New(true)
+	dir := "/" + strings.Repeat("abcdefghij/", 6)
+	lines := directoryLines(th, "Directory  ", dir, 30)
+	var path strings.Builder
+	for i, l := range lines {
+		lead, part := l.Spans[0], l.Spans[1]
+		if i == 0 && lead.Text != "Directory  " || i > 0 && lead.Text != strings.Repeat(" ", len("Directory  ")) {
+			t.Errorf("line %d starts with %q", i, lead.Text)
+		}
+		if !part.Style.GetBold() {
+			t.Errorf("line %d: the path is not strong", i)
+		}
+		path.WriteString(part.Text)
+	}
+	if path.String() != dir || len(lines) < 2 {
+		t.Errorf("wrapped path %q in %d lines", path.String(), len(lines))
+	}
+	// A label wider than half the room gets its own line.
+	lines = directoryLines(th, strings.Repeat("x", 20), "/tmp", 30)
+	if len(lines) != 2 || ansi.Strip(lines[1].Spans[1].Text) != "/tmp" {
+		t.Errorf("long label: %d lines", len(lines))
 	}
 }

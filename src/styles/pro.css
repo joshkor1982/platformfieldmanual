@@ -198,10 +198,12 @@ body.pfm {
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line-soft);
 }
+/* Full width with the same side padding as the manual pages' header, so the
+   logo sits in the same place on every page. */
 .pfm .topnav-inner {
-  max-width: var(--page-max); margin: 0 auto; padding: 0 var(--space-5);
+  margin: 0; padding: 0 var(--sl-nav-pad-x, 1.5rem);
   display: flex; align-items: center; gap: var(--space-4);
-  min-height: 58px;
+  min-height: 3.5rem; /* the manual pages' header height: 3.5rem, then 4rem */
 }
 .pfm .brand {
   display: flex; align-items: center; gap: var(--space-3);
@@ -210,7 +212,32 @@ body.pfm {
 }
 .pfm .brand img { height: 26px; width: auto; display: block; }
 .pfm .brand span { font-size: 15.5px; }
-.pfm .topnav nav { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; flex-wrap: wrap; }
+/* One row: brand, links, tools. The links never wrap; a script in SiteNav moves them to
+   their own row (.is-stacked) when they do not fit, so long translations stay tidy.
+   The padding and negative margin leave room for focus rings inside the clipped box. */
+@media (min-width: 50rem) { .pfm .topnav-inner { min-height: 4rem; } }
+.pfm .topnav-links {
+  display: flex; align-items: center; gap: var(--space-1); margin-left: auto;
+  flex-wrap: nowrap; min-width: 0; overflow: hidden; box-sizing: border-box;
+  padding: var(--space-1); margin-block: calc(-1 * var(--space-1));
+}
+.pfm .topnav-tools { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+.pfm .topnav.is-stacked .topnav-inner {
+  flex-wrap: wrap; row-gap: 0;
+  padding-top: var(--space-2);
+}
+.pfm .topnav.is-stacked .topnav-tools { margin-left: auto; }
+.pfm .topnav.is-stacked .topnav-links {
+  order: 3; flex: 0 0 calc(100% + 2 * var(--space-5)); margin: 0 calc(-1 * var(--space-5));
+  padding: var(--space-1) calc(var(--space-5) - var(--space-3)) var(--space-2);
+  overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+}
+/* A soft fade at the right edge says the row scrolls; it goes once the end is in view. */
+.pfm .topnav.is-stacked .topnav-links.has-more {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+          mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+}
+.pfm .topnav.is-stacked .topnav-links::-webkit-scrollbar { display: none; }
 .pfm .topnav nav a {
   white-space: nowrap;
   color: var(--fg-strong); text-decoration: none; font-size: 14.5px; font-weight: 500;
@@ -223,7 +250,7 @@ body.pfm {
 
 /* ---------- Theme control (light / dark / system) ---------- */
 .theme-seg {
-  display: inline-flex; align-items: center; margin-left: var(--space-1);
+  display: inline-flex; align-items: center; flex: none;
   border: 1px solid var(--line-color); border-radius: var(--radius-s);
   background: var(--bg-surface); overflow: hidden;
 }
@@ -313,6 +340,14 @@ body.pfm {
 .pfm .band-head .rule { flex: 1; height: 2.5px; background: var(--rule-gold); min-width: 60px; border-radius: 1px; opacity: .85; }
 .pfm .band-head .band-link { color: var(--fg-strong); font-size: 14px; text-decoration: none; }
 .pfm .band-head .band-link:hover { color: var(--accent); }
+/* A short side remark under a step. */
+.pfm .note {
+  max-width: 660px; margin: var(--space-2) 0 var(--space-5);
+  padding: 10px 14px; border: 1px solid var(--line-color); border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius-m); background: var(--bg-raised);
+  color: var(--fg-muted); font-size: .92rem; line-height: 1.5;
+}
+.pfm .note strong { color: var(--fg-strong); margin-inline-end: 6px; }
 .pfm .band-sub { color: var(--fg-muted); margin: calc(-1 * var(--space-3)) 0 var(--space-5); max-width: 660px; }
 
 /* ---------- Library shelves ---------- */
@@ -460,8 +495,13 @@ body.pfm {
 
 /* ---------- Small screens ---------- */
 @media (max-width: 640px) {
-  .pfm .topnav-inner { flex-wrap: wrap; padding-top: var(--space-2); padding-bottom: var(--space-2); gap: var(--space-2) var(--space-3); }
-  .pfm .topnav nav { margin-left: 0; width: 100%; justify-content: flex-start; }
+  /* The header scrolls away on a phone, so it never covers the reading area. */
+  .pfm .topnav { position: static; }
+  .pfm .topnav-inner { padding-inline: var(--space-4); gap: var(--space-3); }
+  .pfm .topnav.is-stacked .topnav-links {
+    flex-basis: calc(100% + 2 * var(--space-4)); margin-inline: calc(-1 * var(--space-4)); padding-inline: var(--space-1);
+  }
+  .pfm .topnav nav a { padding-block: 10px; }
   .pfm .hero { padding-top: var(--space-7); }
 }
 
@@ -553,6 +593,29 @@ body.pfm {
 .docs-nav .nav-github { display: inline-flex; align-items: center; gap: 6px; }
 .docs-nav .nav-github svg { width: 17px; height: 17px; fill: currentColor; }
 .header .site-title img { height: 26px; width: auto; }
+.header .docs-nav a.is-folded { display: none; }
+/* Same order as the site header: links, language, then the theme control at the edge. */
+.header .right-group > .social-icons { order: 0; }
+.header .right-group > .pfm-language { order: 1; }
+.header .right-group > .theme-seg { order: 2; }
+.header .right-group { gap: var(--space-2); }
+.header .social-icons { margin-right: var(--space-2); }
+
+/* The notice on a manual that has no translation yet: calm and neutral, not a warning.
+   Starlight draws it as an orange box with a warning sign right under the title. */
+main .content-panel h1#_top + p.sl-flex {
+  width: auto; margin-top: var(--space-3);
+  padding: 10px 14px; border: 1px solid var(--line-color); border-radius: var(--radius-m);
+  background: var(--bg-raised); color: var(--fg-muted);
+  font-size: .9rem; line-height: 1.5; align-items: center; gap: 10px;
+}
+main .content-panel h1#_top + p.sl-flex svg {
+  flex: none; width: 18px; height: 18px; font-size: 18px; color: var(--accent);
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cellipse cx='12' cy='12' rx='4' ry='9'/%3E%3Cpath d='M3 12h18'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cellipse cx='12' cy='12' rx='4' ry='9'/%3E%3Cpath d='M3 12h18'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+main .content-panel h1#_top + p.sl-flex svg > * { display: none; }
 
 /* ---------- Start Here: one tile in the middle column above the category grid ---------- */
 /* Same tile, same size: the row uses the category grid and the tile sits in the middle column. */
@@ -661,3 +724,32 @@ body.pfm {
 .pfm .changelog li { margin: 4px 0; }
 .pfm .changelog a { color: var(--accent); }
 .pfm .changelog-feed { margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--line-soft); color: var(--fg-muted); font-size: 14px; }
+
+/* ---------- Tables in manuals ----------
+   Tables are reference material: a little smaller and tighter than prose, with a clear
+   header rule. A wide table scrolls sideways inside its own box, and a soft shadow at
+   either edge says there is more to see (the shadows scroll away with the content). */
+.sl-markdown-content table:not(:where(.not-content *)) {
+  font-size: .9375rem; line-height: 1.55;
+  max-width: 100%;
+  background:
+    linear-gradient(to right, var(--sl-color-bg), var(--sl-color-bg)) left / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--sl-color-bg), var(--sl-color-bg)) right / 24px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / .14), transparent) left / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / .14), transparent) right / 12px 100% no-repeat scroll;
+}
+:root[data-theme='dark'] .sl-markdown-content table:not(:where(.not-content *)) {
+  background:
+    linear-gradient(to right, var(--sl-color-bg), var(--sl-color-bg)) left / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--sl-color-bg), var(--sl-color-bg)) right / 24px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(255 255 255 / .09), transparent) left / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(255 255 255 / .09), transparent) right / 12px 100% no-repeat scroll;
+}
+.sl-markdown-content :is(th, td):not(:where(.not-content *)) { padding-block: .6rem; }
+.sl-markdown-content th:not(:where(.not-content *)) { border-bottom: 2px solid var(--line-color); vertical-align: bottom; }
+/* Phones: a table of four or more columns keeps readable columns and scrolls, rather than
+   squeezing every cell to one word a line. */
+@media (max-width: 640px) {
+  .sl-markdown-content table:has(tr > :nth-child(3)):not(:where(.not-content *)) :is(th, td) { min-width: 7rem; }
+  .sl-markdown-content table:has(tr > :nth-child(4)):not(:where(.not-content *)) :is(th, td) { min-width: 8.5rem; }
+}

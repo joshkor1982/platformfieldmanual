@@ -7,6 +7,20 @@ import { pageLanguage } from '../lib/i18n.mjs';
 const { link } = pageLanguage(Astro.url);
 const body = await Astro.slots.render('default');
 const localized = body.replace(/<a href="(\/(?:docs|cli|resources|category|manuals|library|about|changelog)\/)/g,
-  (_, path) => '<a href="' + link(path));
+  (_, path) => '<a href="' + link(path))
+  // A browser's page translation must not rewrite commands, paths or output.
+  // Quoted attribute values are skipped: a copy button's data-code can hold a
+  // literal "<code>" (a regex group, for one), and that text must not change.
+  .replace(/="[^"]*"|<(pre|code)(?=[\s>])/g, (m, tag) => tag ? `<${tag} translate="no"` : m);
+// An untranslated manual under another language: Starlight marks <main> as
+// English, so the notice it puts under the title needs the reader's language.
+const fallback = Astro.locals.starlightRoute?.isFallback;
+const readerLang = Astro.locals.starlightRoute?.lang;
 ---
+{fallback && readerLang && (
+  <script is:inline define:vars={{ readerLang }}>
+    var notice = document.querySelector('main .content-panel h1#_top + p.sl-flex');
+    if (notice) notice.lang = readerLang;
+  </script>
+)}
 <MarkdownContent><Fragment set:html={localized} /></MarkdownContent>

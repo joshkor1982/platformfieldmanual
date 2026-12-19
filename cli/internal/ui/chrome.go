@@ -97,19 +97,29 @@ func (a *App) header() []markdown.Line {
 	}
 	rows := make([]markdown.Line, a.headerHeight())
 	perRow := (len(hints) + len(rows) - 1) / len(rows)
+	group := func(i int) []hint { return hints[min(i*perRow, len(hints)):min((i+1)*perRow, len(hints))] }
+	// Every row drops the padding around its keys if one row has to, so the
+	// rows keep the same rhythm.
+	pad := " "
 	for i := range rows {
-		line := markdown.Line{Spans: []markdown.Span{span(" ", t.Body)}, Fill: t.Body}
-		group := hints[i*perRow : min((i+1)*perRow, len(hints))]
 		needed := 1
-		for _, h := range group {
+		for _, h := range group(i) {
 			needed += ansi.StringWidth(h.key) + ansi.StringWidth(a.opts.Language.Text(h.does)) + 4
 		}
-		pad := " "
 		if needed > a.width {
 			pad = ""
 		}
-		for _, h := range group {
-			key := []markdown.Span{span(pad+h.key+pad, t.Key), span(" "+a.opts.Language.Text(h.does)+" ", t.Muted)}
+	}
+	// While the shell has the keyboard, these keys reach the shell instead,
+	// so they are drawn as plain text rather than as keys.
+	keyStyle := t.Key
+	if a.shell != nil && a.shell.focused {
+		keyStyle = t.Muted
+	}
+	for i := range rows {
+		line := markdown.Line{Spans: []markdown.Span{span(" ", t.Body)}, Fill: t.Body}
+		for _, h := range group(i) {
+			key := []markdown.Span{span(pad+h.key+pad, keyStyle), span(" "+a.opts.Language.Text(h.does)+" ", t.Muted)}
 			if line.Width()+width(key) > a.width {
 				break
 			}

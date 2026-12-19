@@ -50,12 +50,12 @@ These are the requirements. A change that breaks one needs a new ADR.
 
 | Requirement | Check |
 | --- | --- |
-| 1, 6 | `TestStartScreen`, `TestEveryScreenFillsTheTerminal` |
-| 3, 4 | `TestKeysMeanTheSameEverywhere` |
-| 5 | `TestContrast`, `TestEmoji` |
+| 1, 6 | `TestStartScreen`, `TestStartNamesKeepTheirGap`, `TestEveryScreenFillsTheTerminal` |
+| 3, 4 | `TestKeysMeanTheSameEverywhere`, `TestShellFocusIsVisible` |
+| 5 | `TestContrast`, `TestCursorWithoutColor`, `TestEmoji` |
 | 7 | `TestTypingIsFast` |
 | 8 | `TestNoNetworkCode` |
-| 9 | `TestBlanksMustBeFilledBeforeRunning`, `TestCautionNeedsYes`, `TestInstallAsksFirst`, `TestWarningsTravelWithCommands` |
+| 9 | `TestBlanksMustBeFilledBeforeRunning`, `TestCautionNeedsYes`, `TestInstallAsksFirst`, `TestWarningsTravelWithCommands`, `TestDirectoryIsPlain` |
 | 2, 10 to 14 | Review |
 
 `make test` runs them all, and the release workflow runs `make check` before it builds the downloads.
