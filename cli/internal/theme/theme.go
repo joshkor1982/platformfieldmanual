@@ -109,7 +109,7 @@ func New(isDark bool) Theme {
 		Callout:       on(p.accent, p.page).Bold(true),
 		Caution:       on(p.lit, p.page).Bold(true),
 		Key:           on(p.strong, p.selected).Bold(true),
-		Match:         on(p.page, p.rule).Bold(true),
+		Match:         on(p.rule, p.page).Bold(true).Reverse(true), // reverse video keeps the cursor visible with NO_COLOR
 		Selected:      on(p.strong, p.selected).Bold(true),
 		SelectedMuted: on(p.body, p.selected),
 		SelectedMark:  on(selectedAccent, p.selected).Bold(true),

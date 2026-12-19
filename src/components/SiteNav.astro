@@ -8,10 +8,10 @@ const { t, link, core } = pageLanguage(Astro.url);
 <header class="topnav">
   <div class="topnav-inner">
     <a class="brand" href={link('/')} aria-label={t('Platform Field Manual, home')}>
-      <img class="pfm-l" src="/pfm-mark-ink.png" alt="" width="1146" height="272" />
-      <img class="pfm-d" src="/pfm-mark-new.png" alt="" width="1146" height="272" />
+      <img class="pfm-l" src="/pfm-mark-ink.png" alt="" width="1213" height="271" />
+      <img class="pfm-d" src="/pfm-mark-new.png" alt="" width="1213" height="271" />
     </a>
-    <nav aria-label={t('Site')}>
+    <nav class="topnav-links" aria-label={t('Site')}>
       <a href={link('/library/')}>{t('Library')}</a>
       <a href={link('/manuals/')}>{t('All Manuals')}</a>
       <a href={link('/cli/')}>CLI</a>
@@ -22,6 +22,8 @@ const { t, link, core } = pageLanguage(Astro.url);
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a9.5 9.5 0 0 0-3 18.5c.5.1.7-.2.7-.5v-1.8c-2.6.6-3.2-1.1-3.2-1.1-.4-1.1-1-1.4-1-1.4-.9-.6 0-.6 0-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.1-.2-4.3-1-4.3-4.7 0-1 .4-1.9 1-2.6-.1-.2-.4-1.2.1-2.6 0 0 .8-.3 2.6 1a9 9 0 0 1 4.8 0c1.8-1.3 2.6-1 2.6-1 .5 1.4.2 2.4.1 2.6.6.7 1 1.6 1 2.6 0 3.7-2.3 4.5-4.4 4.7.3.3.6.9.6 1.8v2.7c0 .3.2.6.7.5A9.5 9.5 0 0 0 12 2.5Z"/></svg>
         GitHub
       </a>
+    </nav>
+    <div class="topnav-tools">
       <LanguageSelect />
       <div id="themeSeg" class="theme-seg" role="group" aria-label={t('Color theme')}>
         <button type="button" data-mode="light" aria-label={t('Light theme')} aria-pressed="false" title={t('Light')}>
@@ -34,10 +36,36 @@ const { t, link, core } = pageLanguage(Astro.url);
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M8.5 20h7M12 16.5V20"/></svg>
         </button>
       </div>
-    </nav>
+    </div>
   </div>
 </header>
 {core && <p class="translation-note">{t('This content is in English.')}</p>}
+<script is:inline>
+  // When the links do not fit beside the brand and the tools (a narrow screen,
+  // or a language with long labels), give them their own row under the brand.
+  (function () {
+    var bar = document.querySelector('.topnav');
+    var links = bar && bar.querySelector('.topnav-links');
+    if (!links || !window.ResizeObserver) return;
+    var width = -1;
+    function more() {
+      links.classList.toggle('has-more', links.scrollLeft + links.clientWidth < links.scrollWidth - 2);
+    }
+    function fit() {
+      bar.classList.remove('is-stacked');
+      if (links.scrollWidth > links.clientWidth + 1) bar.classList.add('is-stacked');
+      more();
+    }
+    links.addEventListener('scroll', more, { passive: true });
+    new ResizeObserver(function (entries) {
+      var w = Math.round(entries[0].contentRect.width);
+      if (w !== width) { width = w; fit(); }
+    }).observe(bar);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+    // Labels translated after load (an English article opened with ?lang=) change the width.
+    new MutationObserver(fit).observe(links, { childList: true, characterData: true, subtree: true });
+  })();
+</script>
 <script is:inline>
   (function () {
     var KEY = 'starlight-theme';
