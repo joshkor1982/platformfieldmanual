@@ -12,9 +12,9 @@ Download the [Networking PDF](/field-manuals/networking.pdf) for offline use, th
 
 This is the first manual of the networking shelf. It starts from zero: what an address, a subnet, a route, a port and a name are, the Linux commands that show and change each one, and how to find the broken layer when a connection fails. It covers IPv4 and IPv6 addressing, interfaces, routing, client-side DNS, reachability tests, sockets, packet capture, firewalls and NAT on one Linux host. You need a Linux shell and `sudo`; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers the shell. Other manuals go deeper: [CoreDNS](/docs/coredns/) for running a DNS server, [WireGuard](/docs/wireguard/) and [NetBird](/docs/netbird/) for VPNs and mesh networks, [nginx](/docs/nginx/), [HAProxy](/docs/haproxy/) and [Traefik](/docs/traefik/) for proxies, [Cilium](/docs/cilium/) for Kubernetes networking, [Network Switches](/docs/network_switches/) for VLANs and switch ports, [SSH](/docs/ssh/) for remote access, and [Linux Hardening](/docs/linux_hardening/) for designing a host firewall.
 
-If a connection fails right now, start at [When It Breaks](#when-it-breaks), or run the tests in [Test a Connection Layer by Layer](#test-a-connection-layer-by-layer). For subnet math, go to [Subnetting Without a Calculator](#subnetting-without-a-calculator). The commands were checked against the man7.org manual pages, the nftables wiki, the tcpdump manual and the cited RFCs on 2026-12-09. The upstream releases on that date were **iproute2 7.3.0** (2026-10-21), **nftables 1.1.7** (2026-09-01) and **tcpdump 4.99.7** (2026-09-21). Distributions ship older builds, and every command here works on the versions in current Debian, Ubuntu and RHEL releases. Where macOS or the BSDs differ, the manual says so. Examples use private address ranges and `example.org` names.
+If a connection fails right now, start at [Failure Modes and Fixes](#failure-modes-and-fixes), or run the tests in [Test a Connection Layer by Layer](#test-a-connection-layer-by-layer). For subnet math, go to [Subnetting Without a Calculator](#subnetting-without-a-calculator). The commands were checked against the man7.org manual pages, the nftables wiki, the tcpdump manual and the cited RFCs on 2026-12-09. The upstream releases on that date were **iproute2 7.3.0** (2026-10-21), **nftables 1.1.7** (2026-09-01) and **tcpdump 4.99.7** (2026-09-21). Distributions ship older builds, and every command here works on the versions in current Debian, Ubuntu and RHEL releases. Where macOS or the BSDs differ, the manual says so. Examples use private address ranges and `example.org` names.
 
-## What a Network Does
+## Path of a Request Through the Network Stack
 
 A network moves a packet from one program to another. Each step of that trip has a name, a Linux command that shows it, and a way to fail. This section introduces the steps in the order a packet meets them. The rest of the manual takes them one at a time.
 
@@ -1527,7 +1527,7 @@ $ curl -s https://<address-echo-service>/
 
 A host behind carrier-grade NAT cannot accept inbound connections from the internet. Use an outbound connection instead, such as a VPN or mesh that the host starts itself; see [the WireGuard manual](/docs/wireguard/).
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from the symptom you see, then gives the likely causes, the command that tells them apart and the fix. For incidents that span many services, see [the Platform Triage manual](/docs/platform_triage/).
 
@@ -1729,7 +1729,7 @@ Check the handshake age for each peer:
 $ sudo wg show wg0 latest-handshakes
 ```
 
-No handshake, or one older than about three minutes while you send traffic, points at keys, the endpoint or blocked UDP. A recent handshake with no traffic points at `AllowedIPs` or a missing route. [The WireGuard manual's When It Breaks section](/docs/wireguard/#when-it-breaks) tells these apart.
+No handshake, or one older than about three minutes while you send traffic, points at keys, the endpoint or blocked UDP. A recent handshake with no traffic points at `AllowedIPs` or a missing route. [The WireGuard manual's Failure Modes and Fixes section](/docs/wireguard/#failure-modes-and-fixes) tells these apart.
 
 ### New Connections Fail Under Load
 

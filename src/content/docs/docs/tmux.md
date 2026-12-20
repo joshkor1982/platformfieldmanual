@@ -10,11 +10,11 @@ Download the [tmux PDF](/field-manuals/tmux.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers tmux, the terminal multiplexer: sessions, windows and panes, copy mode and the clipboard, keeping work alive over an unreliable SSH link, sharing a session, configuration, and driving tmux from a script. It is for an engineer who works on remote machines over SSH and has lost a long job to a dropped connection at least once. You need a shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)) and SSH access to a host ([the SSH manual](/docs/ssh/)). If your connection just dropped, go to [Reattach After a Dropped Connection](#reattach-after-a-dropped-connection). If you are new to tmux, read [What tmux Is](#what-tmux-is) and then [Start, Detach and Reattach Sessions](#start-detach-and-reattach-sessions). If something fails, go to [When It Breaks](#when-it-breaks).
+This manual covers tmux, the terminal multiplexer: sessions, windows and panes, copy mode and the clipboard, keeping work alive over an unreliable SSH link, sharing a session, configuration, and driving tmux from a script. It is for an engineer who works on remote machines over SSH and has lost a long job to a dropped connection at least once. You need a shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)) and SSH access to a host ([the SSH manual](/docs/ssh/)). If your connection just dropped, go to [Reattach After a Dropped Connection](#reattach-after-a-dropped-connection). If you are new to tmux, read [What tmux Is](#tmux-definition-and-session-model) and then [Start, Detach and Reattach Sessions](#start-detach-and-reattach-sessions). If something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **tmux 3.8a**, released 2026-12-09 as a bug-fix release of tmux 3.8 (2026-09-09). Distribution packages often lag by several releases, so behavior that changed in 3.x is flagged inline with the version that changed it. Every command, key binding and default was checked against the tmux 3.8a manual page, source and change log on 2026-12-09.
 
-## What tmux Is
+## tmux Definition and Session Model
 
 tmux is a **terminal multiplexer**: one program that runs many shells inside one terminal and keeps them running when the terminal goes away.
 
@@ -378,7 +378,7 @@ tmux waits after an `Escape` byte to see whether it begins a longer key sequence
 set -sg escape-time 10
 ```
 
-### What tmux Does Not Protect
+### tmux Persistence Limitations
 
 tmux keeps your work alive, but it does not keep the SSH connection alive and does not notice quickly when one is dead. Without help, a dead connection can leave your terminal frozen for a long time, because an idle network connection can stay open for hours after the other end is gone. Set `ServerAliveInterval` and `ServerAliveCountMax` on the SSH client as [the SSH manual](/docs/ssh/#save-connection-settings-in-the-client-config) describes, so that a dead link is detected in about 90 seconds and you can reconnect.
 
@@ -464,7 +464,7 @@ Capture the pane's whole scrollback history, not only the visible screen, by sta
 $ tmux capture-pane -p -S - -t work:main.1
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named by what you see. Each gives the likely causes, the command that tells them apart, and the fix.
 

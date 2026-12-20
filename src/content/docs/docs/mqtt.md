@@ -10,11 +10,11 @@ Download the [MQTT PDF](/field-manuals/mqtt.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers MQTT from the broker operator's side: installing Mosquitto on a host or deploying it in a container or on Kubernetes, the few protocol ideas behind its settings, TLS, passwords and access control lists (ACLs, the rules that say which user may read or write which topics), bridging, monitoring, and the failures you meet most. It is for the engineer who runs the broker that devices connect to, not for firmware developers. You need a Debian or Ubuntu host (or a Docker or Kubernetes platform), plus a certificate authority (CA) certificate, a server certificate and a server key for TLS; [the TLS Certificates manual](/docs/tls_certificates/) shows how to make them, and [the Linux and systemd manual](/docs/linux_systemd/) covers managing the service. To build a secured broker on a host, read [Install Mosquitto on a Host](#install-mosquitto-on-a-host) and then [Quick Start: Require TLS, Passwords and ACLs](#quick-start-require-tls-passwords-and-acls). To run it in a container or on Kubernetes, go to [Deploy Mosquitto in a Container or on Kubernetes](#deploy-mosquitto-in-a-container-or-on-kubernetes). When something fails, go to [When It Breaks](#when-it-breaks).
+This manual covers MQTT from the broker operator's side: installing Mosquitto on a host or deploying it in a container or on Kubernetes, the few protocol ideas behind its settings, TLS, passwords and access control lists (ACLs, the rules that say which user may read or write which topics), bridging, monitoring, and the failures you meet most. It is for the engineer who runs the broker that devices connect to, not for firmware developers. You need a Debian or Ubuntu host (or a Docker or Kubernetes platform), plus a certificate authority (CA) certificate, a server certificate and a server key for TLS; [the TLS Certificates manual](/docs/tls_certificates/) shows how to make them, and [the Linux and systemd manual](/docs/linux_systemd/) covers managing the service. To build a secured broker on a host, read [Install Mosquitto on a Host](#install-mosquitto-on-a-host) and then [Quick Start: Require TLS, Passwords and ACLs](#quick-start-require-tls-passwords-and-acls). To run it in a container or on Kubernetes, go to [Deploy Mosquitto in a Container or on Kubernetes](#deploy-mosquitto-in-a-container-or-on-kubernetes). When something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 **Mosquitto** is the broker used throughout: a single small program with no clustering to operate, which makes it the common choice for one broker per site. The manual was written against **Mosquitto 2.1.4**, released 2026-11-17, and checked against the official Mosquitto documentation, the OASIS MQTT specifications and the official `eclipse-mosquitto` Docker Hub image on 2026-12-12. Distribution packages often carry an older 2.0 release; where 2.0 behaves differently, the text says so. The container and Kubernetes examples pin the image to the `2.1.4-alpine` tag.
 
-## What It Is
+## Purpose and Scope
 
 MQTT is a small publish/subscribe protocol for unreliable networks and constrained devices, such as sensors and other IoT (Internet of Things) equipment. The OASIS standards body publishes it as versions 3.1.1 and 5.0. Every **client** holds one long-lived TCP connection to a **broker**, the server in the middle. The connection can be wrapped in TLS (Transport Layer Security, the same encryption HTTPS uses). Clients **publish** messages to named **topics** and **subscribe** to the topics they want. The broker matches each published message against the subscriptions and forwards a copy to every match. Publishers and subscribers never connect to each other.
 
@@ -752,7 +752,7 @@ $ mosquitto_sub -h broker.example.com -p 8883 --cafile ca.pem -u consumer-01 -P 
 
 Updates arrive every `sys_interval` seconds, 10 by default. Set `sys_interval 0` to turn them off. [The Observability manual](/docs/observability/) covers getting these numbers into alerts.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below starts with what you see, then the likely causes, the command that tells them apart and the fix.
 

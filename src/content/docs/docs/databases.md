@@ -14,7 +14,7 @@ Use this manual to choose a database family for a new system, then to run Postgr
 
 Versions, defaults and commands were checked against each project's official documentation on 2026-12-12. The manual was written against **PostgreSQL 19** (19.0, released 2026-11-19) and **PostgreSQL 18** (18.7), **pgBackRest 2.60.1**, **PgBouncer 1.26.1** and **SQLite 3.55.0**. The deploy section was checked against **CloudNativePG 1.31.0** (Helm chart `cloudnative-pg` version 0.30.0) and the `postgres:19` Docker Hub image. Every `psql` query shown works on PostgreSQL 15 through 19 unless a version is named inline. Placeholders sit in angle brackets: `<db>` is a database name, `<pid>` a backend process ID, `<table>` a table name, `<stanza>` a pgBackRest stanza name.
 
-## What It Is
+## Purpose and Scope
 
 A database is the system of record for state that must survive a crash: orders, accounts, configuration, anything an application cannot recompute. It gives you three guarantees a plain file does not. A **transaction** groups several changes so they all happen or none do; moving money between two accounts never leaves one debited and the other not credited. **Durability** means a committed change survives a power cut. **Concurrency control** means two users editing the same row at once get a defined result instead of a corrupt one.
 
@@ -44,9 +44,9 @@ Before you choose a product, name the one requirement that matters most for the 
 | Vector | Nearest-neighbor similarity search over embeddings (lists of numbers a model produces to represent text or images) for retrieval-augmented generation (RAG), semantic search, deduplication | pgvector inside PostgreSQL | You have not yet counted your chunks (the pieces of text you embed); many document collections fit in a single PostgreSQL table |
 | Distributed SQL | SQL plus ACID transactions across nodes or regions with no data loss on a node failure | TiDB or YugabyteDB (Apache 2.0 cores); CockroachDB where its license fits | The real problem is "the database is slow" or "we might grow"; measure what schema, query and single-server capacity changes give you before you accept the extra cost of running a distributed database |
 
-ACID in the last row is shorthand for the guarantees in [What It Is](#what-it-is): atomic, consistent, isolated and durable transactions. Streaming and queueing systems have their own manuals ([Kafka](/docs/kafka/), [NATS](/docs/nats/), [MQTT](/docs/mqtt/)), as does [object storage](/docs/object_storage/); this table stops at the database boundary. For a MySQL workload that outgrows one primary server, [the Vitess manual](/docs/vitess/) covers sharding MySQL.
+ACID in the last row is shorthand for the guarantees in [Purpose and Scope](#purpose-and-scope): atomic, consistent, isolated and durable transactions. Streaming and queueing systems have their own manuals ([Kafka](/docs/kafka/), [NATS](/docs/nats/), [MQTT](/docs/mqtt/)), as does [object storage](/docs/object_storage/); this table stops at the database boundary. For a MySQL workload that outgrows one primary server, [the Vitess manual](/docs/vitess/) covers sharding MySQL.
 
-### Current Line and License, at a Glance
+### Database Version and License Summary
 
 Versions and licenses change faster than the families above, so confirm them before a design review.
 
@@ -641,7 +641,7 @@ ok
 
 To copy a live database to another host over SSH, use `sqlite3_rsync`, included with SQLite 3.47.0 and later, which transfers only the changed pages.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named for what you see. It gives the likely causes in order, the command that tells them apart, and the fix.
 

@@ -10,11 +10,11 @@ Download the [AWS PDF](/field-manuals/aws.pdf) for offline use, the [EPUB](/fiel
 
 ## About This Manual
 
-This manual is for an engineer who knows one cloud, or none, and has to work on Amazon Web Services (AWS) today. It teaches the vocabulary and the shape of the platform so you can read an architecture diagram, a Terraform file ([the Terraform manual](/docs/terraform/)) or a colleague's sentence and know what each name means. It is not a step-by-step build guide for any one service. You need basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell. To set up a terminal, start at [Getting Started With the AWS CLI](#getting-started-with-the-aws-cli). If a command fails, go to [When It Breaks](#when-it-breaks). To read a diagram drawn for another cloud, use [The Same Service on Each Cloud](#the-same-service-on-each-cloud).
+This manual is for an engineer who knows one cloud, or none, and has to work on Amazon Web Services (AWS) today. It teaches the vocabulary and the shape of the platform so you can read an architecture diagram, a Terraform file ([the Terraform manual](/docs/terraform/)) or a colleague's sentence and know what each name means. It is not a step-by-step build guide for any one service. You need basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell. To set up a terminal, start at [Getting Started With the AWS CLI](#getting-started-with-the-aws-cli). If a command fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes). To read a diagram drawn for another cloud, use [The Same Service on Each Cloud](#the-same-service-on-each-cloud).
 
 It was checked against AWS documentation, the AWS products page and AWS What's New on 2026-12-09, and the commands match AWS CLI version 2 (release 2.43.6, published 2026-12-09). AWS renames services often: AWS Application Migration Service became AWS Transform MGN in June 2026, and Amazon QuickSight became Amazon Quick Suite in October 2025 and is now AWS Quick. The core services here have kept their names for years, but check a service's own page before you write anything that has to stay correct.
 
-## What It Is
+## Purpose and Scope
 
 AWS is a public cloud: you rent computing, storage, databases and networking from Amazon through an API, pay for what you use, and never touch the hardware. Every action, whether a click in the web console, a CLI command or a Terraform apply, becomes an authenticated API call to a service endpoint such as `ec2.us-east-1.amazonaws.com`.
 
@@ -28,7 +28,7 @@ Three ideas carry the rest of this manual. An **account** is the container that 
 
 If you know Google Cloud or Azure, the account plays the role of a Google Cloud project or an Azure subscription. The [Google Cloud manual](/docs/gcp/) and the [Azure manual](/docs/azure/) cover those platforms, and the service map near the end of this manual lines up all three.
 
-## How AWS Is Organized
+## AWS Account and Region Structure
 
 Every AWS resource belongs to exactly one account, so start with accounts. This section then covers how accounts are grouped, where resources run, how access is granted, and how you name and label resources.
 
@@ -538,7 +538,7 @@ This table maps each AWS service to its closest Google Cloud and Azure counterpa
 | AWS Shield | Cloud Armor | Azure DDoS Protection | Absorbs denial-of-service traffic |
 | AWS GovCloud (US) | Assured Workloads | Azure Government | Controlled environment for regulated US public-sector work |
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Most AWS failures come with an error code in the message. Find the code or the symptom below. In almost every case, the first command to run is `aws sts get-caller-identity`, which shows the identity and account the CLI is using.
 

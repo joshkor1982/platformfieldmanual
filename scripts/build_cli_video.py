@@ -266,8 +266,15 @@ def draw(frames, theme, work):
         data = {"cols": COLS, "rows": ROWS, "w": CELL_W, "h": CELL_H, "strip": STRIP, "pad": PAD, "light": theme == "light", "frames": some}
         html, sheet = work / "page.html", work / "sheet.png"
         html.write_text(PAGE % json.dumps(data), encoding="utf-8")
-        subprocess.run([find_chrome(), "--headless=new", "--hide-scrollbars", f"--user-data-dir={work / 'chrome'}", "--force-device-scale-factor=2",
-                        f"--window-size={WIDTH},{HEIGHT * len(some)}", f"--screenshot={sheet}", html.as_uri()], check=True, capture_output=True, timeout=120)
+        # A new Chrome profile sometimes captures the page before it draws, which
+        # gives an empty sheet. An empty sheet is a few kilobytes; a drawn one is not.
+        for _ in range(4):
+            subprocess.run([find_chrome(), "--headless=new", "--hide-scrollbars", f"--user-data-dir={work / 'chrome'}", "--force-device-scale-factor=2",
+                            f"--window-size={WIDTH},{HEIGHT * len(some)}", f"--screenshot={sheet}", html.as_uri()], check=True, capture_output=True, timeout=120)
+            if sheet.stat().st_size > 12_000 * len(some):
+                break
+        else:
+            sys.exit(f"build_cli_video: Chrome drew an empty sheet for {theme} frames {start} to {start + len(some) - 1}")
         for i in range(len(some)):
             file = work / f"{start + i:04}.png"
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", sheet, "-vf", f"crop={WIDTH * 2}:{HEIGHT * 2}:0:{i * HEIGHT * 2}", file], check=True)

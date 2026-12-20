@@ -15,10 +15,10 @@ This manual covers the ideas that apply to every broker: the four messaging mode
 This is a concept manual with no single version. The transport comparison and the operator details were checked on 2026-12-09 against each project's own release notes and documentation. Releases current on that date: Zenoh 1.10.2, Mosquitto 2.1.4, EMQX Enterprise 6.3.3, Apache Kafka 4.4.0, Redpanda 26.3.2, NATS Server 2.15.3 with NATS CLI 0.5.2, RabbitMQ 4.4.1, Apache Pulsar 5.0.1, the Strimzi Kafka operator 1.3.1, KEDA 2.21.1, the CloudEvents specification 1.0.2 and the AsyncAPI specification 3.1.0.
 
 :::note[Related manuals and common jobs]
-[The Kafka manual](/docs/kafka/), [the NATS manual](/docs/nats/), [the MQTT manual](/docs/mqtt/) and [the Zenoh manual](/docs/zenoh/) own their systems, and [the CloudEvents manual](/docs/cloudevents/) owns the event envelope specification. To pick a broker, go to [Choosing a Transport](#choosing-a-transport). When a database change must publish an event, see [Transactional Outbox](#transactional-outbox); when an event is processed twice, [Idempotent Consumers](#idempotent-consumers); when messages are late, missing, duplicated or out of order, [When It Breaks](#when-it-breaks).
+[The Kafka manual](/docs/kafka/), [the NATS manual](/docs/nats/), [the MQTT manual](/docs/mqtt/) and [the Zenoh manual](/docs/zenoh/) own their systems, and [the CloudEvents manual](/docs/cloudevents/) owns the event envelope specification. To pick a broker, go to [Choosing a Transport](#choosing-a-transport). When a database change must publish an event, see [Transactional Outbox](#transactional-outbox); when an event is processed twice, [Idempotent Consumers](#idempotent-consumers); when messages are late, missing, duplicated or out of order, [Failure Modes and Fixes](#failure-modes-and-fixes).
 :::
 
-## What It Is
+## Purpose and Scope
 
 An **event** is a record that something happened: an order was placed, a sensor crossed a threshold, a file finished uploading. In an event-driven system, the service where it happened (the **producer**) publishes the event, and every service that cares (each a **consumer**) receives it and decides what to do. A **broker** is the server in between. It accepts events from producers and delivers them to consumers. Producers and consumers name a **topic** (also called a subject, key or channel) instead of naming each other.
 
@@ -208,7 +208,7 @@ Terms in the table: JVM is the Java virtual machine that Kafka runs on. An **exc
 
 How to read the columns: replay decides most choices. If an offline consumer must see what it missed, you need a log, or a storage layer beside a pub/sub transport. Footprint and ops weight are costs you pay every week, not only at install time. Count the stateful tiers you will run.
 
-### Which Transport Fits Which Job
+### Messaging Transport Selection by Use Case
 
 **Zenoh** when the data is live telemetry over unreliable links, nodes should talk directly on a LAN and through routers across a WAN, and you want one transport from a small device to a datacenter. Add storage only where replay is required. See [the Zenoh manual](/docs/zenoh/).
 
@@ -340,7 +340,7 @@ These rules keep scaling stable:
 - **Scale to zero only for batch work.** For a live stream, `minReplicaCount: 1` avoids a cold start on the first message after a quiet period.
 - **Use `TriggerAuthentication`** for broker credentials. Never put them inline in the `ScaledObject`.
 
-### When Not to Use Kubernetes
+### Broker Deployment Outside Kubernetes
 
 Kubernetes is not always the right place for a broker. In these cases, consider running the broker directly on the host, as the next section shows.
 
@@ -434,7 +434,7 @@ Confirm that it came back. The status shows `active (running)` with a new start 
 $ sudo systemctl status nats.service
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 These are the failures event-driven systems hit most, named by what you see. Failures of one broker (a broker that will not start, a refused connection) are in that broker's manual.
 

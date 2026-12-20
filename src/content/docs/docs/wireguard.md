@@ -17,7 +17,7 @@ automate WireGuard for larger fleets. It does not cover the Windows, macOS or mo
 and it leaves general routing, DNS and packet capture to
 [the Networking manual](/docs/networking/), which you should read first if routes and NAT
 (network address translation) are new to you. To build your first tunnel, go to
-[Start Here](#start-here). If a tunnel already fails, go to [When It Breaks](#when-it-breaks).
+[Start Here](#start-here). If a tunnel already fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **wireguard-tools v1.0.20260223** (released 23 February 2026), which
 provides the `wg` and `wg-quick` commands, and the in-kernel WireGuard module that Linux has
@@ -26,7 +26,7 @@ shipped since kernel 5.6. Commands and defaults were checked against the `wg(8)`
 [Deploy WireGuard](#deploy-wireguard) pins the `linuxserver/wireguard:1.0.20260223-r0-ls133`
 image, which bundles the same wireguard-tools release, for its Compose option.
 
-## What It Is
+## Purpose and Scope
 
 WireGuard is a VPN (virtual private network) protocol. It carries IP packets between two
 machines inside encrypted UDP datagrams. On Linux it runs in the kernel and appears as an
@@ -779,7 +779,7 @@ $ sudo systemctl stop fw-revert.timer
 
 If you lose access, wait five minutes, and the node restores the known-good rules itself.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Only `wg-quick` prints error messages, and only when the interface fails to start. After the
 interface is up, WireGuard reports nothing, so you find most failures by comparing what each

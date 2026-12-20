@@ -10,11 +10,11 @@ Download the [gRPC PDF](/field-manuals/grpc.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers gRPC for the platform engineer who builds, deploys and debugs services that use it. You write a service definition in Protocol Buffers, generate code, use the four call types, set deadlines, read status codes, turn on TLS and mutual TLS, add health checks and reflection, and deploy a sample service with the probes and load balancing it needs. It leaves out the full API of any one client library beyond the Go example, HTTP to gRPC transcoding (gRPC-Gateway and similar tools), and service mesh traffic management, which [the Istio Field Manual](/docs/istio/) owns. Read [the Networking Field Manual](/docs/networking/) first for TCP and DNS basics, and [the TLS and Certificates Field Manual](/docs/tls_certificates/) before the TLS section. You need Go, Docker, and a Kubernetes lab cluster for the deploy section. Where to go first: to call or inspect a running server, read [Inspect a Server With Reflection and `grpcurl`](#inspect-a-server-with-reflection-and-grpcurl); to fix a failing call, go to [When It Breaks](#when-it-breaks); to deploy, start at [Deploy a Sample gRPC Service](#deploy-a-sample-grpc-service).
+This manual covers gRPC for the platform engineer who builds, deploys and debugs services that use it. You write a service definition in Protocol Buffers, generate code, use the four call types, set deadlines, read status codes, turn on TLS and mutual TLS, add health checks and reflection, and deploy a sample service with the probes and load balancing it needs. It leaves out the full API of any one client library beyond the Go example, HTTP to gRPC transcoding (gRPC-Gateway and similar tools), and service mesh traffic management, which [the Istio Field Manual](/docs/istio/) owns. Read [the Networking Field Manual](/docs/networking/) first for TCP and DNS basics, and [the TLS and Certificates Field Manual](/docs/tls_certificates/) before the TLS section. You need Go, Docker, and a Kubernetes lab cluster for the deploy section. Where to go first: to call or inspect a running server, read [Inspect a Server With Reflection and `grpcurl`](#inspect-a-server-with-reflection-and-grpcurl); to fix a failing call, go to [Failure Modes and Fixes](#failure-modes-and-fixes); to deploy, start at [Deploy a Sample gRPC Service](#deploy-a-sample-grpc-service).
 
 gRPC is a Cloud Native Computing Foundation (CNCF) project at the **Incubating** maturity level, verified on cncf.io on 2026-12-12. This manual was written against **protoc 37.0** (released 2026-12-09), **grpc-go v1.86.0** (released 2026-12-11), **protoc-gen-go v1.36.12**, **protoc-gen-go-grpc v1.6.2**, **grpcurl v1.9.4**, and **Go 1.27.5**. The Kubernetes manifests assume Kubernetes v1.37, the version [the Kubernetes Field Manual](/docs/kubernetes/) is written against. Every version, command, and API shown was checked against the official gRPC, Protocol Buffers, and Kubernetes documentation on 2026-12-12. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-## What It Is
+## Purpose and Scope
 
 gRPC is a remote procedure call (RPC) framework. An RPC lets a program call a function that runs on another machine as if it were a local function. With gRPC, the client does not build an HTTP request or parse a response body. It calls a method on a local object, called a **stub**, and the stub sends the call to the server over the network and returns the result. You describe the service once, in a `.proto` file, and generate client and server code from that file in each language you need.
 
@@ -618,7 +618,7 @@ Three ways exist to run the check:
 
 - **The Kubernetes `grpc` probe**, stable since Kubernetes v1.27, calls `Check` with no extra binary in the container. That is why the manifest in the deploy section needed only the port. It connects in plain text. Kubernetes v1.37 adds `mode: TLS` under `grpc` as an alpha feature behind the `GRPCContainerProbeTLS` feature gate, and in that mode the kubelet does not verify the server certificate.
 - **[`grpc-health-probe`](https://github.com/grpc-ecosystem/grpc-health-probe)** is a small command-line program that calls the same protocol. The Compose health check uses it. It also works on a cluster without the native probe, and against a TLS server with its `-tls`, `-tls-ca-cert`, `-tls-client-cert`, and `-tls-client-key` flags, run as an `exec` probe.
-- **`grpcurl`** calls `grpc.health.v1.Health/Check` by hand, which is how you debug a failing probe. [When It Breaks](#the-health-probe-fails-but-calls-to-the-service-work) shows the command.
+- **`grpcurl`** calls `grpc.health.v1.Health/Check` by hand, which is how you debug a failing probe. [Failure Modes and Fixes](#the-health-probe-fails-but-calls-to-the-service-work) shows the command.
 
 A TCP connection check alone proves only that the port accepts connections. An HTTP health endpoint can report application readiness if you implement that logic; the gRPC health protocol gives gRPC-aware clients and probes a standard interface for the same answer.
 
@@ -703,7 +703,7 @@ conn, err := grpc.NewClient(
 
 The client looks up DNS again when a connection drops, not on a timer, so it can miss pods that start later. To make clients look up DNS regularly, set `MaxConnectionAge` on the server with `grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionAge: 5 * time.Minute})`. The server then closes each connection after that age, and the client reconnects and finds new pods.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named by what you see. Most entries start with `grpcurl`, because a direct call separates a server problem from a client or network problem.
 

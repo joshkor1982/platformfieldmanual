@@ -10,11 +10,11 @@ Download the [PFM CLI PDF](/field-manuals/pfm_cli.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers `pfm`, the Platform Field Manual as a terminal program: installing it, finding things, reading, copying and running commands, and using it from scripts and coding agents. It does not teach the tools the commands belong to; each has its own manual. You need a terminal and a little shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)). To download it, go to [the PFM CLI page](/cli/). If something is wrong, go to [When It Breaks](#when-it-breaks).
+This manual covers `pfm`, the Platform Field Manual as a terminal program: installing it, finding things, reading, copying and running commands, and using it from scripts and coding agents. It does not teach the tools the commands belong to; each has its own manual. You need a terminal and a little shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)). To download it, go to [the PFM CLI page](/cli/). If something is wrong, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 This guide covers `pfm` 1.12.0. The language picker and shell pane require that version or later. Run `pfm --version` to check your copy.
 
-## What It Is
+## Purpose and Scope
 
 `pfm` is one file that holds the whole library: every manual, every command, and the search. You copy it to a machine and run it. It has no installer, no database and nothing else to download, and it never uses the network itself, so it works the same on a plane, in a closed network or on a server you reached over SSH.
 
@@ -29,7 +29,7 @@ A few words come up throughout:
 - A **shelf** is a group of manuals, such as Networking. The shelves are the categories on this site.
 - An **everyday command** is one from [the Command Bible](/docs/command_bible/): short, common and labeled with what it does. `pfm` also holds every other command in the manuals.
 - A **blank** is a name in angle brackets, such as `<namespace>`, that you replace with your own.
-- A **problem** is one entry from a manual's "When It Breaks" section: what you see, why, and the fix.
+- A **problem** is one entry from a manual's "Failure Modes and Fixes" section: what you see, why, and the fix.
 - A **tool** is a program worth installing, from this site's [Cool Resources](/resources/). `pfm` holds those that a terminal can use.
 - A **caution** says what a command can destroy or break.
 
@@ -298,7 +298,7 @@ The language and color choices are saved in the same file.
 | Linux | `~/.config/pfm/config.json`, or under `$XDG_CONFIG_HOME` |
 | Windows | `%AppData%\pfm\config.json` |
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### `pfm` Is Not Found
 

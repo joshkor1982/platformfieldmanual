@@ -102,7 +102,7 @@ type Section struct {
 	Manual *Manual
 
 	// Problem is what you see when this goes wrong. Only the entries of a
-	// manual's "When It Breaks" section have one.
+	// manual's "Failure Modes and Fixes" section have one.
 	Problem string
 	fields  fields
 }
@@ -174,13 +174,13 @@ func (c *Command) prepare(m *Manual) {
 // symptom is how most entries begin. The list already says these are symptoms.
 var symptom = regexp.MustCompile(`^Symptoms?(?: \([^)]*\))?:`)
 
-// problems are the entries directly under a manual's "When It Breaks" heading.
+// problems are the entries directly under a manual's "Failure Modes and Fixes" heading.
 func problems(m *Manual) []*Section {
 	var out []*Section
 	inside := false
 	for _, s := range m.Sections {
 		if s.Level == 2 {
-			inside = s.Title == "When It Breaks"
+			inside = s.Title == "Failure Modes and Fixes"
 		}
 		if !inside || s.Level != 3 {
 			continue

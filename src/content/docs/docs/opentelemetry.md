@@ -10,11 +10,11 @@ Download the [OpenTelemetry PDF](/field-manuals/opentelemetry.pdf) for offline u
 
 ## About This Manual
 
-This manual covers OpenTelemetry from the service outward: instrumenting an application, installing and configuring the OpenTelemetry Collector, deploying it with Helm, the Operator or Docker Compose, sending a test span through it, exporting to a backend, keeping data through a backend outage, sampling traces, and watching the Collector itself. It leaves out backend products (trace stores, log stores, vendor platforms) and language-specific SDK tutorials; [the Jaeger manual](/docs/jaeger/) covers one trace backend. It is for engineers who run telemetry pipelines and need to know where data goes missing. Read [the Observability manual](/docs/observability/) first for what to measure and how to alert on it; [the Prometheus manual](/docs/prometheus/) covers the metrics backend most Collector setups feed. To get a first pipeline working, go to [Install the Collector](#install-the-collector) and then [Run a Local Receiver](#run-a-local-receiver). If data is missing right now, go to [When It Breaks](#when-it-breaks).
+This manual covers OpenTelemetry from the service outward: instrumenting an application, installing and configuring the OpenTelemetry Collector, deploying it with Helm, the Operator or Docker Compose, sending a test span through it, exporting to a backend, keeping data through a backend outage, sampling traces, and watching the Collector itself. It leaves out backend products (trace stores, log stores, vendor platforms) and language-specific SDK tutorials; [the Jaeger manual](/docs/jaeger/) covers one trace backend. It is for engineers who run telemetry pipelines and need to know where data goes missing. Read [the Observability manual](/docs/observability/) first for what to measure and how to alert on it; [the Prometheus manual](/docs/prometheus/) covers the metrics backend most Collector setups feed. To get a first pipeline working, go to [Install the Collector](#install-the-collector) and then [Run a Local Receiver](#run-a-local-receiver). If data is missing right now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Collector examples target **OpenTelemetry Collector Contrib 0.166.0** (released 2026-11-24), the newest distribution release on the date this manual was checked against the official OpenTelemetry documentation, specification and release pages: 2026-12-09. The Collector core repository released v0.167.0 on that same date, before a matching distribution release. The v0.167.0 changes that matter to operators are called out where they apply. The Deploy the Collector section pins the [`open-telemetry/opentelemetry-collector` chart](https://artifacthub.io/packages/helm/opentelemetry-helm/opentelemetry-collector) version 0.184.3 (the same Contrib 0.166.0 image) and the [`open-telemetry/opentelemetry-operator` chart](https://artifacthub.io/packages/helm/opentelemetry-helm/opentelemetry-operator) version 0.131.0 (Operator app version 0.165.0), checked against those charts on 2026-12-12. You need `curl`, Python 3 and an `otelcol-contrib` binary of the same version for the lab sections.
 
-## What OpenTelemetry Is
+## OpenTelemetry Signals and Core Components
 
 OpenTelemetry (often shortened to OTel) is a vendor-neutral, open source project from the Cloud Native Computing Foundation (CNCF) that standardizes how software produces and ships telemetry. Telemetry is the data a running system emits about itself so you can see what it is doing. OpenTelemetry does not store or display that data. It gets the data out of your code and delivers it to the backend you choose, so you can switch backends without re-instrumenting every service.
 
@@ -38,7 +38,7 @@ The project has five parts you meet in practice:
 
 Two kinds of attributes recur through this manual. **Resource attributes** describe what emitted the data, for example `service.name="checkout"`. **Span attributes** describe one operation, for example the HTTP route it served. Consistent names across signals let you go from a slow trace to the matching metrics and logs.
 
-## How Telemetry Moves
+## Telemetry Data Path From SDK to Backend
 
 Before you configure anything, look at the path data takes. Every hop has its own buffer, limits and failure behavior. A typical path looks like this:
 
@@ -728,7 +728,7 @@ Watch for these changes in the current release line:
 - **Persistent queue format.** v0.167.0 removed migration of the persistent queue format used before v0.130.0. A queue last written by a version older than v0.130.0 starts empty after the upgrade. Drain old queues before upgrading across that gap.
 - **Server TLS validation.** v0.167.0 rejects a receiver TLS configuration that sets `ca_file` without `client_ca_file`, behind a beta feature gate. Servers never used `ca_file`. Move the CA to `client_ca_file` if you meant to verify client certificates.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from what you see, lists the likely causes with the most likely first, gives the check that tells them apart, and then the fix.
 

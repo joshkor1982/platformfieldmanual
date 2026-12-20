@@ -10,11 +10,11 @@ Download the [Falco PDF](/field-manuals/falco.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual covers running Falco for runtime threat detection on Linux hosts and Kubernetes nodes: choosing a driver, installing, reading and writing rules, tuning noise, routing alerts, running without internet access, and fixing the failures you meet most. It is for platform and security engineers who run the detector, not for rule authors working on the upstream ruleset. You need a working Linux host or cluster; the [Kubernetes manual](/docs/kubernetes/) and the [Helm manual](/docs/helm/) cover the platform pieces this manual assumes. To install on a cluster, go to [On Kubernetes With Helm](#on-kubernetes-with-helm). If Falco alerts too much, go to [Tune Out Noise](#tune-out-noise). If something fails, go to [When It Breaks](#when-it-breaks).
+This manual covers running Falco for runtime threat detection on Linux hosts and Kubernetes nodes: choosing a driver, installing, reading and writing rules, tuning noise, routing alerts, running without internet access, and fixing the failures you meet most. It is for platform and security engineers who run the detector, not for rule authors working on the upstream ruleset. You need a working Linux host or cluster; the [Kubernetes manual](/docs/kubernetes/) and the [Helm manual](/docs/helm/) cover the platform pieces this manual assumes. To install on a cluster, go to [On Kubernetes With Helm](#on-kubernetes-with-helm). If Falco alerts too much, go to [Tune Out Noise](#tune-out-noise). If something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked against the official documentation and project repositories on 2026-12-12 and written against **Falco 0.45.2** (released 2026-10-29), the `falco-rules` 5.2.0 ruleset (2026-09-07), the `falco` Helm chart 9.2.2 (2026-10-30), and Falcosidekick 2.35.1 (2026-10-26). Falco is pre-1.0 and changes options between minor releases, so recheck flags with `falco --help` after any upgrade.
 
-## What It Is
+## Purpose and Scope
 
 Falco is a runtime security detector, a graduated project of the Cloud Native Computing Foundation (CNCF). It watches what processes on a machine do (start programs, open files, connect sockets, change privileges) and raises an alert when that behavior matches a rule. A typical rule says "a shell started inside a container with a terminal attached". That is normal on a laptop and suspicious on a production web server. When a rule matches an event and Falco emits its alert, people say the rule "fires".
 
@@ -36,7 +36,7 @@ The figure follows one event through all three steps. The rest of this manual gi
   <figcaption>The kernel driver only copies each system call into the ring buffer, so nothing is blocked; the rules run in userspace, and an alert reaches people only through an output you configure.</figcaption>
 </figure>
 
-### What Falco Sees
+### Falco Visibility Coverage
 
 Falco gets most of its data from the kernel driver. **Plugins** are shared libraries that Falco loads to add fields or whole new event sources; they fill in the rest. Falco sees:
 
@@ -46,7 +46,7 @@ Falco gets most of its data from the kernel driver. **Plugins** are shared libra
 - Pod namespace, name, and labels when the runtime exposes them, and richer Kubernetes metadata when the `k8smeta` plugin and `k8s-metacollector` (a small service that watches the Kubernetes API and feeds object data to that plugin) are deployed.
 - Event streams that do not come from the kernel, through plugins: Kubernetes audit logs, cloud audit trails, identity provider logs.
 
-### What Falco Does Not See
+### Falco Visibility Gaps
 
 Know the blind spots before you rely on Falco. Falco does not see:
 
@@ -1009,7 +1009,7 @@ $ sudo falco -o "log_level=debug" -o "log_stderr=true" --dry-run 2>&1 | grep -i 
 
 Set resource limits. The chart defaults to a request of 100m CPU and 512 Mi and a limit of 1000m and 1024 Mi. A node with many CPUs and large buffers needs the memory limit raised. Otherwise the OOM (out of memory) killer restarts Falco, and you lose its process state and the events during the restart.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below starts from what you see, lists the likely causes in order, gives the command that tells them apart, and then the fix.
 

@@ -22,13 +22,13 @@ It was written against **NetBird v0.85.0**, released on 7 December 2026, with th
 `netbirdio/dashboard:v2.35.0` image and the community `netbird` Helm chart 0.1.1, and checked
 against the official documentation on 2026-12-12. Where to start: to add a machine, go to
 [Install the Linux Client](#install-the-linux-client); to fix a failure, go to
-[When It Breaks](#when-it-breaks); to run your own control plane, go to
+[Failure Modes and Fixes](#failure-modes-and-fixes); to run your own control plane, go to
 [Deploy NetBird](#deploy-netbird); before you upgrade, read
 [Upgrade Without Losing the Recovery Path](#upgrade-without-losing-the-recovery-path).
 Names under `example.com` and the documentation address ranges describe a lab, not a
 reachable service.
 
-## What It Is
+## Purpose and Scope
 
 NetBird is an open-source mesh VPN (virtual private network). It puts a client on each
 machine, connects every pair of machines that policy allows with a direct encrypted
@@ -1054,7 +1054,7 @@ pre-upgrade backup with the older image.
 Do not upgrade every routing peer at once. Prove that another routing peer carries the
 traffic, move the traffic off the first one, upgrade it, and test before you continue.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Use one symptom to pick the next observation, and keep the failing state long enough to tell
 a cause from a temporary recovery. Start every case with `netbird status --detail` on both

@@ -10,11 +10,11 @@ Download the [Caddy PDF](/field-manuals/caddy.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual shows you how to run Caddy as a reverse proxy with automatic HTTPS. You start with a local-CA lab on Docker Compose or Kubernetes, then configure public certificates, backend routing, monitoring and recovery. It leaves out certificate fundamentals (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), certificates inside Kubernetes (see the [cert-manager Field Manual](/docs/cert_manager/)), login in front of an application (see the [oauth2-proxy Field Manual](/docs/oauth2_proxy/)), PHP, layer 4 proxying, and Caddy as an ACME server. Read the [Networking Field Manual](/docs/networking/) and the [Docker Field Manual](/docs/docker/) first, and the [Kubernetes Field Manual](/docs/kubernetes/) for the Kubernetes path. To run Caddy now, go to [Deploy Caddy](#deploy-caddy). If a certificate or a request fails, go to [When It Breaks](#when-it-breaks). If you are new to Caddy, read [What It Is](#what-it-is) first.
+This manual shows you how to run Caddy as a reverse proxy with automatic HTTPS. You start with a local-CA lab on Docker Compose or Kubernetes, then configure public certificates, backend routing, monitoring and recovery. It leaves out certificate fundamentals (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), certificates inside Kubernetes (see the [cert-manager Field Manual](/docs/cert_manager/)), login in front of an application (see the [oauth2-proxy Field Manual](/docs/oauth2_proxy/)), PHP, layer 4 proxying, and Caddy as an ACME server. Read the [Networking Field Manual](/docs/networking/) and the [Docker Field Manual](/docs/docker/) first, and the [Kubernetes Field Manual](/docs/kubernetes/) for the Kubernetes path. To run Caddy now, go to [Deploy Caddy](#deploy-caddy). If a certificate or a request fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes). If you are new to Caddy, read [Purpose and Scope](#purpose-and-scope) first.
 
 It was written against **Caddy 2.11.9** (released 2026-11-05), the image `caddy:2.11.9`, and the builder image `caddy:2.11.9-builder` with **xcaddy v0.4.7**. The lab backend is `traefik/whoami:v1.12.0`, and the manifests were validated against Kubernetes 1.37 schemas with kubeconform v0.8.0. Caddy is not a CNCF-hosted project: it appears in the CNCF landscape with no maturity level. Every directive, option, default and command was checked against the Caddy documentation, the Caddy source at v2.11.9 and the project repositories on 2026-12-12, and the Compose lab was run on that date. The `$` is the shell prompt; do not type it. Examples use `example.com`, `example.internal` and the documentation range `192.0.2.0/24`.
 
-## What It Is
+## Purpose and Scope
 
 Caddy is a web server and reverse proxy written in Go under the Apache 2.0 license. A reverse proxy accepts requests from clients and forwards each one to the backend server that should answer it. Caddy's distinguishing feature is **automatic HTTPS**: when a site in the configuration has a host name, Caddy gets a TLS certificate for it, renews it before it expires, and redirects plain HTTP to HTTPS, with no extra tool.
 
@@ -533,7 +533,7 @@ When the API is your only source, `caddy run --resume` restarts Caddy from the a
 
 Automatic HTTPS is the reason most teams choose Caddy, and it is where most first-day failures happen. Caddy decides per name. A public DNS name, such as `app.example.com`, gets a certificate from a public ACME CA. Local and internal names (`localhost`, names ending in `.localhost`, `.local`, `.internal` or `.home.arpa`) and IP addresses get one from the local CA by default. Some public CAs, including Let's Encrypt, now issue certificates for public IP addresses, but that needs an issuance configuration this manual does not cover. For a public name, three things must be true before Caddy starts: the name's A or AAAA record points at the server, at least one configured challenge can succeed (port 80 reachable for HTTP-01, port 443 for TLS-ALPN-01, or DNS-01 with no inbound connection), and the data directory is writable and persistent. A default web deployment exposes both ports anyway: 80 for redirects and HTTP-01, 443 for HTTPS and TLS-ALPN-01.
 
-### How Caddy Proves It Controls a Name
+### ACME Domain Validation Challenges
 
 Before a CA issues a certificate, it checks that you control the name. That check is a **challenge**:
 
@@ -887,7 +887,7 @@ app.example.internal {
 
 Carry in `caddy:2.11.9`, any custom build and the backend images, pinned by digest. A custom build downloads Go modules, so build it on the connected side and move the image; see the Docker manual's [Save and Load for Disconnected Hosts](/docs/docker/#save-and-load-for-disconnected-hosts) and the [Zarf Field Manual](/docs/zarf/). Test a cold start (stop everything, then start) while disconnected, because a running instance hides startup dependencies.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start with Caddy's own log: certificate, reload and proxy errors all appear there, with a `logger` name that says which part failed. In the Compose lab, show the errors:
 

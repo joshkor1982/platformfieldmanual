@@ -16,7 +16,7 @@ It assumes continuous integration and pull-request gates ([CI/CD Pipelines Field
 
 The one idea to carry out of here: agent quality is a property of the gates around the agent, not of the words inside it. Everything below builds a gate.
 
-## What It Is
+## Purpose and Scope
 
 A coding agent left to its own judgment produces work you cannot check. "The agent was careful" is not a claim you can test. A coding agent team turns that unverifiable care into artifacts and gates that anyone, human or tool, can inspect. The pattern comes from open designs that wrap a general coding agent in a staged pipeline; the version here keeps their spine and hardens the parts that fail under real use.
 
@@ -71,7 +71,7 @@ It is tempting to add reviewer personas until the plan passes a design critic, a
 
 The last gate is cultural. An agent team enforces discipline on the humans around it: the pipeline is the only path, a red gate stops new work, batches stay small, commits are signed and reviewed. The team must obey the same rules it imposes. An agent that bypasses its own review gate to "just fix one thing," or deploys outside the pipeline because the automation was slow, is the first place the discipline rots, and it rots fastest because it looks productive. If a human may not do it, the agent may not do it, and the gate should refuse both the same way.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### Every change passes review, and defects still ship.
 

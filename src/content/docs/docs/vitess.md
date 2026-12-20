@@ -10,11 +10,11 @@ Download the [Vitess PDF](/field-manuals/vitess.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual installs a Vitess lab, routes a MySQL workload through vtgate, moves tables and shards, and covers failover, backup, upgrades and client authentication. It is for an engineer who already runs MySQL, and it leaves out MySQL administration itself. It assumes familiarity with Kubernetes ([the Kubernetes manual](/docs/kubernetes/)) and with quorum-based metadata stores such as etcd ([the etcd manual](/docs/etcd/)). Check your application's SQL compatibility before you migrate it. If a cluster is already failing, go to [When It Breaks](#when-it-breaks).
+This manual installs a Vitess lab, routes a MySQL workload through vtgate, moves tables and shards, and covers failover, backup, upgrades and client authentication. It is for an engineer who already runs MySQL, and it leaves out MySQL administration itself. It assumes familiarity with Kubernetes ([the Kubernetes manual](/docs/kubernetes/)) and with quorum-based metadata stores such as etcd ([the etcd manual](/docs/etcd/)). Check your application's SQL compatibility before you migrate it. If a cluster is already failing, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **Vitess v24.0.6**, released 2026-12-02, the newest patch in the current v24.0 line; the v23.0 line also still receives patches (v23.0.9, also released 2026-12-02). Vitess supports the core features of MySQL 8.0.x and 8.4.x, and vtgate advertises itself as MySQL 8.4 by default. v24.0 is the last release line that supports MySQL 8.0; the project plans to replace 8.0 support with the next MySQL long-term release after 8.4. The Kubernetes examples use the **vitess-operator**, maintained at `planetscale/vitess-operator`, version v2.17.2 (released 2026-12-02). Vitess is a **graduated** project of the Cloud Native Computing Foundation (CNCF): accepted in 2018 at the Incubating level and moved to Graduated on 2019-11-05, per the CNCF project page. Every command and field was checked against the official Vitess documentation and the `vitessio/vitess` and `planetscale/vitess-operator` repositories on 2026-12-12.
 
-## What It Is
+## Purpose and Scope
 
 One MySQL server can take only so many writes and hold only so much data before it runs out of CPU, memory or disk. You can split the data across servers by hand, but then you must decide which rows go on which server and teach every application query about that split. Vitess does the splitting for you. It hides the split behind a proxy that speaks the ordinary MySQL protocol, so most queries do not change.
 
@@ -530,7 +530,7 @@ Vitess completes the `caching_sha2_password` handshake only over TLS. Turn on TL
 
 vtgate rereads the file when it receives the `SIGHUP` signal, and also on a timer if you set `--mysql-auth-static-reload-interval`. If neither applies, restart vtgate to load a changed file.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start with the symptom you see. Each entry lists the likely causes in order, the command that tells them apart, and the fix.
 

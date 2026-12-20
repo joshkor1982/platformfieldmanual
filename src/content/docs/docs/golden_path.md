@@ -10,11 +10,11 @@ Download the [Golden Path to Production PDF](/field-manuals/golden_path.pdf) for
 
 ## About This Manual
 
-This manual describes the whole route a change takes from a developer's commit to a running production service, built as one template that a platform team offers to every application team. It covers the ten stages of that route, what each stage proves and what makes it fail, the template itself (a reusable GitHub Actions workflow), promotion between environments, verification and rollback, delivery to disconnected sites, and how to measure the result. It does not teach pipeline mechanics such as triggers, runners, caching and debugging a run; [the CI/CD Pipelines manual](/docs/pipelines/) owns those. Each tool on the path has its own manual, linked where the tool first appears. Read [the Platform Engineering manual](/docs/platform_engineering/) for why a platform offers golden paths, and [the Git manual](/docs/git/) if pull requests and tags are new to you. To build a working path now, go to [Deploy the Golden Path](#deploy-the-golden-path). If an existing path is failing, go to [When It Breaks](#when-it-breaks).
+This manual describes the whole route a change takes from a developer's commit to a running production service, built as one template that a platform team offers to every application team. It covers the ten stages of that route, what each stage proves and what makes it fail, the template itself (a reusable GitHub Actions workflow), promotion between environments, verification and rollback, delivery to disconnected sites, and how to measure the result. It does not teach pipeline mechanics such as triggers, runners, caching and debugging a run; [the CI/CD Pipelines manual](/docs/pipelines/) owns those. Each tool on the path has its own manual, linked where the tool first appears. Read [the Platform Engineering manual](/docs/platform_engineering/) for why a platform offers golden paths, and [the Git manual](/docs/git/) if pull requests and tags are new to you. To build a working path now, go to [Deploy the Golden Path](#deploy-the-golden-path). If an existing path is failing, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 The examples were checked against official documentation on 2026-12-12. They pin `actions/checkout` v7.0.1, `actions/download-artifact` v8.0.2, `actions/attest` v4.2.2, `actions/create-github-app-token` v3.4.0, `docker/login-action` v4.8.0, `sigstore/cosign-installer` v4.1.4 with **cosign v3.1.6**, `aquasecurity/trivy-action` v0.36.0 with **Trivy v0.77.0**, and `anchore/sbom-action` v0.24.4 with **Syft v1.57.2**. Local checks use **actionlint 1.7.12**, **kubeconform v0.8.0**, the `registry:3.1.4` image and Go 1.27.5. The GitOps examples match **Argo CD 3.6.6**, **Flux 2.10.2**, **Kargo v1.12.8** and **Zarf v1.1.0**. The tool manuals go deeper: [cosign](/docs/cosign/), [Trivy](/docs/trivy/), [Argo CD](/docs/argocd/), [Flux](/docs/flux/), [Zarf](/docs/zarf/), [Harbor](/docs/harbor/) for a private registry, and [Kubernetes](/docs/kubernetes/) for the commands in the verification stage. In the examples, `example-org` is a GitHub organization, `hello` is the application, and `localhost:5000` is a registry on your workstation. The `$` is the shell prompt; do not type it.
 
-## What a Golden Path Is
+## Golden Path Definition and Example Flow
 
 A golden path is the supported, ready-made route for one common job. Here the job is "get a change into production." The platform team builds the route once, and every application team uses it by adding a short file to their repository. Teams that use it get building, testing, scanning, signing, deployment and rollback without building any of it themselves.
 
@@ -1283,9 +1283,9 @@ The environment repository holds the promotion record. Count promotion commits t
 $ git log --since='30 days ago' --format='%cs' -- envs/prod/kustomization.yaml | sort | uniq -c
 ```
 
-Measure per service, report each throughput number next to an instability number, and never use the numbers to rank teams. [How to Measure a Platform](/docs/platform_engineering/#how-to-measure-a-platform) explains why, and lists leading signals for the path itself: open exceptions, the age of the oldest base image, and the share of deploys that bypassed the path.
+Measure per service, report each throughput number next to an instability number, and never use the numbers to rank teams. [Platform Effectiveness Metrics](/docs/platform_engineering/#platform-effectiveness-metrics) explains why, and lists leading signals for the path itself: open exceptions, the age of the oldest base image, and the share of deploys that bypassed the path.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts with the symptom you see, then the likely causes in order, the command that tells them apart, and the fix.
 

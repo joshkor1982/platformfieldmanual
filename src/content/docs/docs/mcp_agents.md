@@ -10,17 +10,17 @@ Download the [MCP Agents PDF](/field-manuals/mcp_agents.pdf) for offline use, th
 
 ## About This Manual
 
-This manual covers the Model Context Protocol (MCP) from the platform side: how the protocol works, how to build, test, deploy and authorize an MCP server, how to review servers other people wrote, and the security controls that still work when the model is fooled. It is for a platform engineer who builds, runs or approves MCP servers. It does not teach how language models work, how to choose or prompt one, or the general theory of prompt injection. The [LLMs and Agents Field Manual](/docs/llms_agents/) covers those, so read it first. You should know Python, HTTP, containers and [Kubernetes](/docs/kubernetes/), and how your team handles [secrets](/docs/secrets/). Where to go first: to write a server, start at [Build a Small Server in Python](#build-a-small-server-in-python); to run one for a team, go to [Deploy an MCP Server](#deploy-an-mcp-server); to approve a server someone else wrote, go to [Evaluate a Third-Party Server](#evaluate-a-third-party-server); when something fails, go to [When It Breaks](#when-it-breaks).
+This manual covers the Model Context Protocol (MCP) from the platform side: how the protocol works, how to build, test, deploy and authorize an MCP server, how to review servers other people wrote, and the security controls that still work when the model is fooled. It is for a platform engineer who builds, runs or approves MCP servers. It does not teach how language models work, how to choose or prompt one, or the general theory of prompt injection. The [LLMs and Agents Field Manual](/docs/llms_agents/) covers those, so read it first. You should know Python, HTTP, containers and [Kubernetes](/docs/kubernetes/), and how your team handles [secrets](/docs/secrets/). Where to go first: to write a server, start at [Build a Small Server in Python](#build-a-small-server-in-python); to run one for a team, go to [Deploy an MCP Server](#deploy-an-mcp-server); to approve a server someone else wrote, go to [Evaluate a Third-Party Server](#evaluate-a-third-party-server); when something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every command, field and default was checked on 2026-12-12 against the MCP specification, the SDK and Inspector documentation, and the project release pages. It was written against **MCP specification revision 2026-07-28** (the current revision), the **MCP Python SDK 2.3.0** (released 2026-10-02), the **MCP Inspector 2.19.0** (released 2026-12-11), and the **ToolHive operator chart 0.79.1** (released 2026-12-11). The container image builds on `python:3.13.18-slim-trixie`. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-## What It Is
+## Purpose and Scope
 
 An agent is a model in a loop that can call tools: read a file, query a ticket system, restart a service. Before MCP, every AI application connected each tool in its own way. MCP is an open protocol that standardizes that connection: you write a tool server once, and any application that supports MCP can list its tools and call them. Messages are JSON-RPC 2.0: small JSON documents with a method name, parameters and an ID that pairs a response with its request.
 
 MCP has three roles. Every diagnosis starts with knowing which one you are looking at:
 
-| Role | What It Is | Example |
+| Role | Purpose and Scope | Example |
 | --- | --- | --- |
 | Host | The AI application the user works in. It owns the conversation, talks to the model, shows approval prompts and enforces permissions. | An assistant in an integrated development environment (IDE), a chat desktop app, a coding command-line tool, your own agent service |
 | Client | A connector inside the host. The host creates one client per server, so a server never sees the conversation or the other servers. | The MCP client library inside the host |
@@ -966,7 +966,7 @@ Revisions arrive every six months and SDKs follow on their own schedules, so you
 
 The Python SDK 1.x line receives security fixes only. If you move from 1.x, note that its `FastMCP` class is `MCPServer` in 2.x. The SDK's migration guide lists every breaking change.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Work from the outside in: does the process start, does the transport connect, do the two sides agree on a revision, does authorization pass, does the tool run. Run the failing call through the Inspector CLI first. Its exit code tells you which layer failed and where to look:
 

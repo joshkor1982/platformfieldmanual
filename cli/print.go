@@ -57,7 +57,7 @@ func printUsage(out io.Writer, lang locale.Language) error {
 
 	heading("Try it")
 	fmt.Fprintln(&b, "  "+t("pfm commands restart deployment --json"))
-	fmt.Fprintln(&b, "  pfm show helm --section \"When It Breaks\"")
+	fmt.Fprintln(&b, "  pfm show helm --section \"Failure Modes and Fixes\"")
 	fmt.Fprintln(&b)
 	fmt.Fprintln(&b, t("Inside pfm, press / to search or filter, ? for help and esc to go back."))
 	fmt.Fprintln(&b, t("Press L to save a language. Manuals are in English."))

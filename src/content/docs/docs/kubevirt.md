@@ -10,11 +10,11 @@ Download the [KubeVirt PDF](/field-manuals/kubevirt.pdf) for offline use, the [E
 
 ## About This Manual
 
-This manual installs KubeVirt and its Containerized Data Importer (CDI), imports a disk, runs and accesses a virtual machine (VM), and covers live migration and upgrades. You need Kubernetes administration experience ([the Kubernetes Field Manual](/docs/kubernetes/)) and administrator access to a test cluster. It leaves out the internals of QEMU and libvirt, which KubeVirt drives for you, and the network design for reaching a VM from outside the cluster, which [the Networking Field Manual](/docs/networking/) covers. To install, start at [Deploy KubeVirt](#deploy-kubevirt); when a VM will not start, go to [When It Breaks](#when-it-breaks).
+This manual installs KubeVirt and its Containerized Data Importer (CDI), imports a disk, runs and accesses a virtual machine (VM), and covers live migration and upgrades. You need Kubernetes administration experience ([the Kubernetes Field Manual](/docs/kubernetes/)) and administrator access to a test cluster. It leaves out the internals of QEMU and libvirt, which KubeVirt drives for you, and the network design for reaching a VM from outside the cluster, which [the Networking Field Manual](/docs/networking/) covers. To install, start at [Deploy KubeVirt](#deploy-kubevirt); when a VM will not start, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 This manual was checked on 2026-12-12 against the official KubeVirt and CDI documentation, the release pages and cncf.io. It is written against **KubeVirt v1.10.0** (released 2026-11-18) and **CDI v1.67.0** (released 2026-12-03). KubeVirt is a Cloud Native Computing Foundation (CNCF) project at the **Graduated** maturity level, which it reached on 2026-11-04. Each KubeVirt release supports the three most recent Kubernetes minor versions that exist when it is cut. Kubernetes v1.37 was released 2026-08-26, so v1.10.0 supports Kubernetes v1.35 to v1.37; v1.37 is the version [the Kubernetes Field Manual](/docs/kubernetes/) is written against. In the commands, `$` is the shell prompt; do not type it. Replace every placeholder in angle brackets, such as `<namespace>`.
 
-## What It Is
+## Purpose and Scope
 
 KubeVirt adds virtual machines to the Kubernetes API. Kubernetes schedules, starts and watches a VM the same way it schedules, starts and watches a pod. You use the same cluster, the same `kubectl`, and the same role-based access control (RBAC) rules for both.
 
@@ -507,7 +507,7 @@ $ kubectl patch kubevirt kubevirt -n kubevirt --type merge -p '{"spec":{"workloa
 
 Upgrade CDI the same way, with `CDI_VERSION` and the `cdi-operator.yaml` manifest. CDI has its own release schedule. Read both projects' release notes for any minimum version of the other project before you upgrade either one.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Most VM failures show up in one of three places: the `STATUS` column of `kubectl get vm`, the phase of the DataVolume, or the events on the VMI and its virt-launcher pod. Start with `kubectl get vm` and `kubectl describe vmi <name>`.
 

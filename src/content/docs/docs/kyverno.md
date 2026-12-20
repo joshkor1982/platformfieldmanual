@@ -12,9 +12,9 @@ Download the [Kyverno PDF](/field-manuals/kyverno.pdf) for offline use, the [EPU
 
 This manual is for the engineer who must make a Kubernetes cluster refuse bad resources, correct incomplete ones, create the same defaults in every namespace, verify image signatures, and prove all of it with reports. It covers installing Kyverno, writing each policy type, exceptions, testing with the command-line interface (CLI), reports, safe rollout, performance, and migrating classic policies. It does not cover the Envoy and JSON (non-Kubernetes) uses of the engine. You need a working cluster and `kubectl`; the [Kubernetes Security manual](/docs/kubernetes_security/) explains the API request path and Pod Security Admission that this manual builds on.
 
-It was checked against the official documentation and the v1.20.0 custom resource definitions (CRDs) on 2026-12-12 and written against **Kyverno v1.20.0** (released 2026-11-12) and its Helm chart 3.10.0. Where to go first: to install, read [Deploy Kyverno](#deploy-kyverno); to write a first policy, read [Policy Anatomy](#policy-anatomy); to upgrade an older install, read [Migrate From ClusterPolicy](#migrate-from-clusterpolicy); when deploys are failing, go to [When It Breaks](#when-it-breaks).
+It was checked against the official documentation and the v1.20.0 custom resource definitions (CRDs) on 2026-12-12 and written against **Kyverno v1.20.0** (released 2026-11-12) and its Helm chart 3.10.0. Where to go first: to install, read [Deploy Kyverno](#deploy-kyverno); to write a first policy, read [Policy Anatomy](#policy-anatomy); to upgrade an older install, read [Migrate From ClusterPolicy](#migrate-from-clusterpolicy); when deploys are failing, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-## What It Is
+## Purpose and Scope
 
 Kyverno is a policy engine for Kubernetes, a graduated project of the Cloud Native Computing Foundation (CNCF) since March 2026. You write policies as ordinary Kubernetes resources, and Kyverno applies them to every object that is created or changed in the cluster. A policy can reject an object ("every Deployment needs a `team` label"), change it ("add `team: unassigned` when the label is missing"), create other objects ("every new namespace gets a default-deny NetworkPolicy"), delete objects on a schedule, or check that a container image carries a valid signature.
 
@@ -24,11 +24,11 @@ Policies are written in CEL, the Common Expression Language that Kubernetes itse
 
 Validation and image-verification policies follow the same steps: write the policy as a Kubernetes resource, test it offline with the CLI, audit a narrow scope, confirm from the reports that it evaluated what you expect, then enforce it with `Deny`. Mutation, generation and deletion work differently: preview the patched output and the generated or deleted targets before you turn those effects on.
 
-### What Changed in 1.20
+### Kyverno 1.20 CEL Policy API Change
 
 Kyverno 1.20 changes which policy API the engine runs. If you used Kyverno before, read this first. The classic `kyverno.io/v1` `ClusterPolicy` and `Policy` kinds, the `CleanupPolicy` kinds, and the `kyverno.io` `PolicyException` are deprecated since 1.19 and **no longer execute** in 1.20: the API server still stores and lists them, but Kyverno does not enforce them. The replacement is the `policies.kyverno.io/v1` family, written in CEL: `ValidatingPolicy`, `MutatingPolicy`, `GeneratingPolicy`, `DeletingPolicy`, and `ImageValidatingPolicy`. This manual writes every policy in that form and keeps one section, [Migrate From ClusterPolicy](#migrate-from-clusterpolicy), for reading the old form and converting it.
 
-### Where Kyverno Sits in a Request
+### Kyverno Admission Control Architecture
 
 Kyverno is a dynamic admission controller: a webhook the API server calls before it stores an object. The API server authenticates and authorizes a request, applies defaults, then calls the registered admission webhooks before it persists anything. Mutating webhooks run first, serially, in lexical order of their names. Validating webhooks run after that, in parallel, and every one of them must approve. Kyverno registers one `MutatingWebhookConfiguration` and one `ValidatingWebhookConfiguration` for resources. It rewrites their `rules` so the API server sends only the kinds and operations that installed policies match. For example, if no policy matches Pods, no Pod request ever reaches Kyverno. The [Kubernetes Security manual](/docs/kubernetes_security/) walks the full request path.
 
@@ -1028,7 +1028,7 @@ A YAML (non-Helm) install is not blocked. The legacy objects stay, marked `NotRe
 
 There is no automatic converter. Convert by hand, then check each result with the Kyverno Playground (the project's browser-based policy tester) and `kyverno apply`. The `kyverno migrate --resource validatingpolicies.policies.kyverno.io` command does not convert classic policies; it only rewrites stored objects to the current CRD version after an API version change.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from what you see. It lists the likely causes, most likely first, then the commands that tell them apart, then the fix.
 

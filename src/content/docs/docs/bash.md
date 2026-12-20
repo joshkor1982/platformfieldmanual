@@ -10,11 +10,11 @@ Download the [Bash PDF](/field-manuals/bash.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers Bash as a scripting language for platform work: strict mode, quoting, parameter expansion, arrays, functions, tests and arithmetic, loops, exit codes, `trap`, `getopts`, here-documents, subshells, reading input, portability, file descriptors, background jobs, `shopt` globbing, `printf`, ShellCheck, bats-core, and running a finished script on Kubernetes or Docker Compose. It also covers the interactive shell: history, aliases and finding out what a name runs. It is for an engineer who types commands at a prompt and now writes scripts that run with nobody watching. The commands a script calls (`find`, `grep`, `sed`, `awk`, `xargs`), pipes and redirection are in [the Shell and Coreutils manual](/docs/shell_coreutils/); read it first or alongside this one. To start a new script, read [Start Every Script in Strict Mode](#start-every-script-in-strict-mode) and [Quote Every Expansion](#quote-every-expansion). To fix a script that fails, go to [When It Breaks](#when-it-breaks). To run a finished script once or on a schedule, go to [Deploy a Bash Script](#deploy-a-bash-script).
+This manual covers Bash as a scripting language for platform work: strict mode, quoting, parameter expansion, arrays, functions, tests and arithmetic, loops, exit codes, `trap`, `getopts`, here-documents, subshells, reading input, portability, file descriptors, background jobs, `shopt` globbing, `printf`, ShellCheck, bats-core, and running a finished script on Kubernetes or Docker Compose. It also covers the interactive shell: history, aliases and finding out what a name runs. It is for an engineer who types commands at a prompt and now writes scripts that run with nobody watching. The commands a script calls (`find`, `grep`, `sed`, `awk`, `xargs`), pipes and redirection are in [the Shell and Coreutils manual](/docs/shell_coreutils/); read it first or alongside this one. To start a new script, read [Start Every Script in Strict Mode](#start-every-script-in-strict-mode) and [Quote Every Expansion](#quote-every-expansion). To fix a script that fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes). To run a finished script once or on a schedule, go to [Deploy a Bash Script](#deploy-a-bash-script).
 
 Everything was checked on 2026-12-12 against the GNU Bash Reference Manual and the projects' release notes. The manual was written against **Bash 5.3**, released 2025-07-05 and at patch level 5.3.20 when checked, with notes for the **Bash 3.2.57** that macOS ships as `/bin/bash`. Tooling covers **ShellCheck 0.12.0** (2026-12-02) and **bats-core 1.14.0** (2026-07-21), and the deploy examples pin the official `bash:5.3.20-alpine3.25` image.
 
-## What Bash Is
+## Bash Definition and Expansion Order
 
 Bash is a shell: a program that reads commands, expands them, and runs them. A **script** is a file of those commands. Its first line, the **shebang**, names the interpreter:
 
@@ -1743,7 +1743,7 @@ $ docker compose logs check-endpoints
 
 These steps are a lab starting point. For production, ship the script in a versioned image so you know which version ran, alert on failed Jobs instead of reading logs, and mount credentials from Kubernetes Secrets as files, as [the Secrets manual](/docs/secrets/) describes. [The Docker manual](/docs/docker/) covers Compose health checks.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named by what you see. It gives the likely causes, the command that tells them apart, and the fix.
 

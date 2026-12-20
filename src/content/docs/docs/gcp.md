@@ -10,11 +10,11 @@ Download the [Google Cloud PDF](/field-manuals/gcp.pdf) for offline use, the [EP
 
 ## About This Manual
 
-Use this manual to understand Google Cloud's (often still called GCP, Google Cloud Platform) projects, identity model, common services and CLI, so you can read an architecture diagram or a Terraform file and know what each name means. It is not a step-by-step build guide for any one service. It assumes basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell; no previous Google Cloud experience is required. Start with [Set Up the gcloud CLI](#set-up-the-gcloud-cli), use [When It Breaks](#when-it-breaks) for a failed command, and use [The Same Service on Each Cloud](#the-same-service-on-each-cloud) to translate a name from AWS or Azure.
+Use this manual to understand Google Cloud's (often still called GCP, Google Cloud Platform) projects, identity model, common services and CLI, so you can read an architecture diagram or a Terraform file and know what each name means. It is not a step-by-step build guide for any one service. It assumes basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell; no previous Google Cloud experience is required. Start with [Set Up the gcloud CLI](#set-up-the-gcloud-cli), use [Failure Modes and Fixes](#failure-modes-and-fixes) for a failed command, and use [The Same Service on Each Cloud](#the-same-service-on-each-cloud) to translate a name from AWS or Azure.
 
 It was checked against Google Cloud documentation, release notes and the products page on 2026-12-09, and the commands match Google Cloud CLI (`gcloud`) release 595.0.0 from 2026-12-08. Google renames and retires products often. This manual uses current names, and each service entry gives the older name you may still meet in documents.
 
-## What It Is
+## Purpose and Scope
 
 Google Cloud is Google's public cloud. You rent computing, storage, databases, networking and data analytics from Google, pay for what you use, and never touch the hardware. Every action, whether a click in the Google Cloud console, a `gcloud` command or a Terraform apply, becomes an authenticated call to a service API (application programming interface) such as `compute.googleapis.com`.
 
@@ -30,7 +30,7 @@ The figure follows that call through the three checks it must pass before the VM
 
 If you know AWS or Azure, the project plays the role of an AWS account or an Azure subscription. The [AWS manual](/docs/aws/) and the [Azure manual](/docs/azure/) cover those platforms, and [The Same Service on Each Cloud](#the-same-service-on-each-cloud) lines up all three.
 
-## How Google Cloud Is Organized
+## Google Cloud Resource Hierarchy and Governance
 
 Almost every `gcloud` command and Terraform provider block starts with "which project", so this section starts with projects, then explains what sits above them (the resource hierarchy) and who may act on them (IAM).
 
@@ -327,7 +327,7 @@ Private access to one specific service, yours, Google's or a vendor's, through a
 
 ## Identity and Secrets
 
-IAM itself is explained in [How Google Cloud Is Organized](#how-google-cloud-is-organized). These services cover the identities workloads run as, encryption keys and secrets. [The Secrets manual](/docs/secrets/) covers secret handling across tools.
+IAM itself is explained in [Google Cloud Resource Hierarchy and Governance](#google-cloud-resource-hierarchy-and-governance). These services cover the identities workloads run as, encryption keys and secrets. [The Secrets manual](/docs/secrets/) covers secret handling across tools.
 
 Most daily IAM work is granting a role. This command adds one principal to one role on a project. The member takes a prefix that says what kind of principal it is, such as `user:`, `group:` or `serviceAccount:`:
 
@@ -473,7 +473,7 @@ This table maps each Google Cloud service to its closest AWS and Azure counterpa
 | Cloud Armor | AWS Shield | Azure DDoS Protection | Absorbs denial-of-service traffic |
 | Assured Workloads | AWS GovCloud (US) | Azure Government | Controlled environment for regulated US public-sector work |
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Most Google Cloud problems show an error status such as `PERMISSION_DENIED` or `RESOURCE_EXHAUSTED`. Find the status or the symptom you see below.
 

@@ -14,7 +14,7 @@ This manual connects Risk Management Framework (RMF) controls, STIG findings and
 
 Every version, date and command here was checked against NIST, DISA, DoD CIO, FedRAMP, Federal Register and project sources on 2026-12-12; re-check them before you quote them in a deliverable. [Versions This Manual Covers](#versions-this-manual-covers) lists the standards, STIG releases and tool versions it was written against. The `$` is the shell prompt; do not type it.
 
-## What It Is
+## Purpose and Scope
 
 A US federal or DoD system cannot go live on a government network until one named official accepts its security risk in writing. That signature is the ATO. The RMF is the process that produces the evidence the official reads before signing, and it does not stop at the signature: the system keeps producing evidence for as long as it runs.
 
@@ -293,7 +293,7 @@ On 2025-09-24 the DoD CIO announced the **Cybersecurity Risk Management Construc
 
 An ATO covers a system the government runs, but most platforms sit on a commercial cloud whose data centers and managed services fall inside your boundary. FedRAMP (the Federal Risk and Authorization Management Program, run by the General Services Administration) assesses a cloud service once so that every agency can reuse the evidence. The DoD adds its own layer on top, the Impact Levels.
 
-### What FedRAMP Certifies
+### FedRAMP Certification Scope and Structure
 
 FedRAMP evaluates a commercial cloud service offering, not your system. Each agency still categorizes its own system, reviews the provider's package, and has its AO sign the ATO. The FedRAMP Consolidated Rules for 2026 (CR26), the program's single published ruleset, make this explicit with new names: a FedRAMP authorization is now a **FedRAMP Certification**, and the provider's continuous monitoring is **Ongoing Certification**. Office of Management and Budget (OMB) Memorandum M-24-15 (July 25, 2024) rescinded the policy that created the Joint Authorization Board (JAB) and its provisional ATOs (P-ATOs), so read "JAB P-ATO" in older packages as history.
 
@@ -344,7 +344,7 @@ The cloud covers its own layer only. The operating systems and clusters you run 
 
 A company that builds things for the DoD runs its own email, file shares, pipelines and clusters. Those are not federal systems, and the CMMC rule states that it does not apply to federal systems a contractor operates for the government. When the company's own systems hold FCI or CUI, the contract requires a published standard, and CMMC is how the DoD checks it.
 
-### Where the Requirements Come From
+### FAR and DFARS Requirement Sources
 
 Two contract clauses carry the obligation. They come from the FAR (Federal Acquisition Regulation), which applies to all federal contracts, and the DFARS (Defense Federal Acquisition Regulation Supplement), which adds DoD rules. **FAR 52.204-21** sets 15 basic safeguarding requirements for systems that hold FCI. **DFARS 252.204-7012** covers CUI: implement NIST SP 800-171 and report cyber incidents to the DoD within 72 hours of discovery. When an external cloud provider stores, processes or transmits covered defense information in performance of the contract, the clause also requires that provider to meet security requirements equivalent to the FedRAMP Moderate baseline and to comply with the clause's requirements for cyber incident reporting, malicious software, media preservation, access for forensic analysis and damage assessment. Determine which data and contract scope apply before you apply that requirement to a service.
 
@@ -378,7 +378,7 @@ A Level 2 score starts at 110 and loses each unmet requirement's weight: 5 point
 - Some requirements, including the SSP itself, can never sit on a POA&M.
 - Close the POA&M and post the closeout in SPRS within 180 days, or the Conditional status expires.
 
-### Where CMMC Stands on 2026-12-12
+### CMMC Implementation Status on 2026-12-12
 
 The **CMMC Program rule, 32 CFR Part 170**, was published on 2024-10-15 and took effect on 2024-12-16. The **DFARS acquisition rule**, which adds clause 252.204-7021 and provision 252.204-7025, was published on 2025-09-10 and took effect on 2025-11-10. That started Phase 1, in which contracts may require Level 1 (Self) or Level 2 (Self). The rule schedules Phase 2 (C3PAO assessments as a condition of award) for 2026-11-10, Phase 3 for 2027-11-10 and full implementation for 2028-11-10.
 
@@ -390,7 +390,7 @@ The pause did not change the rule text or the duty to protect CUI: self-assessme
 
 Every asset in scope must meet the requirements, so scope is where a platform team saves or loses the most money. The CMMC rule sorts Level 2 assets into five categories:
 
-| Category | What It Is | Assessed Against |
+| Category | Purpose and Scope | Assessed Against |
 | --- | --- | --- |
 | CUI Assets | Process, store or transmit CUI | All Level 2 requirements |
 | Security Protection Assets | Provide security functions, such as the identity provider and log pipeline | The requirements relevant to their function |
@@ -725,7 +725,7 @@ Run this before you ask for an assessment. It follows the order a package is bui
 10. Every OSCAL reference is pinned to a tagged release, every OSCAL file passes `oscal-cli validate`, and any Lula 1 pipeline gates on `lula evaluate`.
 11. Every control inherited from a cloud provider cites a service inside the provider's FedRAMP certified boundary (and DoD PA at your IL), and every customer responsibility from its package is implemented.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Compliance failures often look like stalled paperwork, but most have a technical cause and a fix. The entries start with scan and tooling failures, then evidence the assessor rejects, then problems with the authorization itself.
 

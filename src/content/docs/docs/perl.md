@@ -12,9 +12,9 @@ Download the [Perl PDF](/field-manuals/perl.pdf) for offline use, the [EPUB](/fi
 
 This manual covers Perl 5 as a text tool for platform work: the variable model (sigils and context), regular expressions, one-liners that replace `grep`, `sed` and `awk`, file processing, modules from CPAN, hands-on labs, and a small containerized service. It is for an engineer who already writes shell or Python scripts and needs to read, fix or write Perl. It assumes you know what a shell pipe, a regular expression and a hash table are. [The Regex manual](/docs/regex/) covers pattern syntax across tools in more depth, and [the Shell and Coreutils manual](/docs/shell_coreutils/) covers the pipelines that the one-liners here replace.
 
-Where to go first: to fix a log or config file from the command line, read [Replace grep, sed and awk With One-Liners](#replace-grep-sed-and-awk-with-one-liners). To read a script someone else wrote, read [What It Is](#what-it-is). To fix an error message, go to [When It Breaks](#when-it-breaks). The manual was checked against the official Perl documentation on 2026-12-12. The current stable release is Perl 5.44.0, released 2026-07-15, and the lab output shown comes from Perl 5.44.0 on macOS arm64.
+Where to go first: to fix a log or config file from the command line, read [Replace grep, sed and awk With One-Liners](#replace-grep-sed-and-awk-with-one-liners). To read a script someone else wrote, read [Purpose and Scope](#purpose-and-scope). To fix an error message, go to [Failure Modes and Fixes](#failure-modes-and-fixes). The manual was checked against the official Perl documentation on 2026-12-12. The current stable release is Perl 5.44.0, released 2026-07-15, and the lab output shown comes from Perl 5.44.0 on macOS arm64.
 
-## What It Is
+## Purpose and Scope
 
 Perl is a general-purpose interpreted language, first released in 1987, built for processing text. You meet it on servers because many Linux distributions install it for their own tools, and because older automation (build scripts, log parsers, monitoring checks) is often written in it. Its main use in platform work today is short programs that read text, match patterns and write reshaped text.
 
@@ -321,7 +321,7 @@ Unlike `sed -i`, Perl's `-i` flag behaves the same on Linux and macOS, so a scri
 Use `-p` when every line passes through, edited or not. Use `-n` when you decide which lines to print. The only difference is the automatic `print` after each line.
 :::
 
-## Do Text Surgery With One-Liners
+## Edit Files in Place With One-Liners
 
 The one-liners above answer questions about a file. Most of the time on a real machine you need to change one: fix a setting on line 40, comment out a block, add a line after a section header, or rename a host in thirty files. These recipes do that with the same flags. Each edit that uses `-i.bak` keeps the original next to the file, so you can compare and restore. Test every edit without `-i` first and read the output.
 
@@ -1184,7 +1184,7 @@ If you already work in shell, Python or Go, most Perl idioms have a direct equiv
 
 The difference that most often surprises a Python or Go programmer is context. An array used where Perl expects a scalar gives its length, not its first element and not an error. When a result surprises you, check which context the expression ran in.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from the message or behavior you see. Run `perl -c script.pl` first for any script that will not start: it reports compile errors with file and line numbers without running the script.
 

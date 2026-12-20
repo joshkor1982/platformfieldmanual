@@ -15,10 +15,10 @@ This manual installs and operates CRI-O on a Linux node in a kubeadm cluster. It
 It was written against **CRI-O 1.37.5** (released 2026-12-01) and **cri-tools 1.37.0** (the package that provides `crictl`, released 2026-09-01), both aligned with **Kubernetes v1.37**, the version [the Kubernetes Field Manual](/docs/kubernetes/) uses. Commands, configuration keys and defaults were checked against the official CRI-O documentation, the `crio.conf` reference and kubernetes.io on 2026-12-12. CRI-O is a Cloud Native Computing Foundation (CNCF) project at the **Graduated** maturity level, which it reached on 2023-07-19.
 
 - To set up a new node, start at [Deploy CRI-O](#deploy-cri-o).
-- For a pod or node that is failing now, go to [When It Breaks](#when-it-breaks); [the Kubernetes Field Manual](/docs/kubernetes/) covers the cluster side of each failure.
+- For a pod or node that is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes); [the Kubernetes Field Manual](/docs/kubernetes/) covers the cluster side of each failure.
 - For the commands you use every day, see [Quick Reference](#quick-reference).
 
-## What It Is
+## Purpose and Scope
 
 Kubernetes does not run containers itself. The **kubelet**, the agent on every node, gives that work to a **container runtime** through the **CRI** (Container Runtime Interface). The CRI is a gRPC API (a remote procedure call protocol, covered in [the gRPC Field Manual](/docs/grpc/)) that Kubernetes defines, so any runtime that implements it can plug in. CRI-O is a container runtime built to implement that interface and nothing more. It has no general-purpose client API, no command to run a standalone container the way `docker run` does, and no features that Kubernetes does not ask for through the CRI.
 
@@ -257,7 +257,7 @@ $ sudo systemctl reload crio
 
 ## Inspect Containers and Pods With crictl
 
-When `kubectl` shows a pod as broken, the next question is what the node itself reports. `crictl` reads the same CRI state the kubelet sees, directly from CRI-O, without the API server in the path. [The containerd Field Manual](/docs/containerd/#which-client-to-use-ctr-crictl-or-nerdctl) explains how `crictl` compares with the other node-level clients.
+When `kubectl` shows a pod as broken, the next question is what the node itself reports. `crictl` reads the same CRI state the kubelet sees, directly from CRI-O, without the API server in the path. [The containerd Field Manual](/docs/containerd/#client-selection-ctr-crictl-or-nerdctl) explains how `crictl` compares with the other node-level clients.
 
 List pod sandboxes on the node:
 
@@ -481,9 +481,9 @@ Choose containerd by default; most managed Kubernetes services provision it, and
 
 When workloads and their data can move, replacing a disposable node pool makes a runtime change straightforward. Before you rebuild, inventory local volumes and `hostPath` mounts and preserve the data they hold, because draining a node does not move that data. Check RuntimeClasses, registry policy and security settings on a replacement node, and validate representative workloads before you retire the old pool.
 
-## When It Breaks
+## Failure Modes and Fixes
 
-Each entry below starts with what you see. Most node-level problems show up first in `kubectl`, so read the matching entry in [the Kubernetes Field Manual](/docs/kubernetes/#when-it-breaks) for the cluster side.
+Each entry below starts with what you see. Most node-level problems show up first in `kubectl`, so read the matching entry in [the Kubernetes Field Manual](/docs/kubernetes/#failure-modes-and-fixes) for the cluster side.
 
 ### `kubeadm init` Cannot Find a Container Runtime
 

@@ -10,11 +10,11 @@ Download the [Rust PDF](/field-manuals/rust.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual is for an engineer who already ships code in another language, Go most of all, and wants to read Rust fluently and write it to a reviewer's standard; it is not a first programming course. It explains ownership, types, traits and async with Tokio, then has you build `trackrelay`, a small async TCP service, on one laptop, tour a production Rust codebase ([Zenoh](/docs/zenoh/), a pub/sub protocol and runtime), and deploy and build it offline. You need a shell and an internet connection for the first install. [The Go Field Manual](/docs/go/) covers the language this manual compares against most, and [the Docker Field Manual](/docs/docker/) and [the Kubernetes Field Manual](/docs/kubernetes/) cover the tools the deploy section builds on. To set up a machine, go to [The Toolchain](#the-toolchain). To fix a compiler error, go to [When It Breaks](#when-it-breaks). To ship a service, go to [Deploy a Rust Service](#deploy-a-rust-service).
+This manual is for an engineer who already ships code in another language, Go most of all, and wants to read Rust fluently and write it to a reviewer's standard; it is not a first programming course. It explains ownership, types, traits and async with Tokio, then has you build `trackrelay`, a small async TCP service, on one laptop, tour a production Rust codebase ([Zenoh](/docs/zenoh/), a pub/sub protocol and runtime), and deploy and build it offline. You need a shell and an internet connection for the first install. [The Go Field Manual](/docs/go/) covers the language this manual compares against most, and [the Docker Field Manual](/docs/docker/) and [the Kubernetes Field Manual](/docs/kubernetes/) cover the tools the deploy section builds on. To set up a machine, go to [The Toolchain](#the-toolchain). To fix a compiler error, go to [Failure Modes and Fixes](#failure-modes-and-fixes). To ship a service, go to [Deploy a Rust Service](#deploy-a-rust-service).
 
 It was written against **Rust 1.100.1** (released 2026-11-27), the current stable release, and the **Rust 2024** edition, stabilized in Rust 1.85.0 and still the newest edition. The async examples use **Tokio 1.54.2**, the Zenoh tour and lab use **Zenoh 1.10.2**, and the deploy section uses **Axum 0.8.9**. The labs were run with Rust 1.96.0 on macOS arm64; Rust's compatibility guarantee means edition 2024 code written and tested there also builds unchanged on the current stable release. Every version here was checked against the official Rust release notes, crates.io, and the Zenoh project on 2026-12-12.
 
-## What It Is
+## Purpose and Scope
 
 Rust is a compiled language for programs that must be fast and must not crash or corrupt memory: network services, command-line tools, embedded and edge software. Its compiler checks rules about memory and threads that other languages check at run time or not at all. A new Rust programmer spends a lot of time reading compiler errors. Each error is a bug that the compiler stopped before it reached production. Three ideas carry most of the language.
 
@@ -310,7 +310,7 @@ $ cargo tree -d
 
 ## Ownership, Borrowing, and Lifetimes
 
-Ownership is the idea from [What It Is](#what-it-is) that the rest of the language builds on. This section shows the three rules in code and the compiler error each one produces when you break it.
+Ownership is the idea from [Purpose and Scope](#purpose-and-scope) that the rest of the language builds on. This section shows the three rules in code and the compiler error each one produces when you break it.
 
 ### Moves and Copies
 
@@ -1297,7 +1297,7 @@ $ cargo build --release --frozen
 
 Rerun `cargo vendor` on the connected machine every time `Cargo.lock` changes, and carry the new `vendor/` directory across with the code. The toolchain itself also has to reach the disconnected host. Install it there from the standalone installers that the rustup book lists, or carry a container image such as `rust:1.100.1-trixie` across with [the Docker manual's save and load steps](/docs/docker/#save-and-load-for-disconnected-hosts).
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Rust failures fall into three groups: the compiler rejects the code, the program misbehaves at run time, or the build and deploy steps fail. Each entry below is named by what you see.
 

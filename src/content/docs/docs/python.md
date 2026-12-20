@@ -10,17 +10,17 @@ Download the [Python PDF](/field-manuals/python.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual covers Python as the language for platform tooling, automation scripts and small services. It explains how Python thinks, how to set up projects with `uv`, the idioms a reviewer expects, the standard library modules you use most, type checking with `mypy`, error handling for unattended scripts, threads and `asyncio`, and testing with `pytest`. Then you build two small tools, test them, and deploy a Python service with Docker Compose and Kubernetes. It is for an engineer who already writes code in another language; it is not a first programming course. [The Shell and Coreutils manual](/docs/shell_coreutils/) covers the shell pipelines this manual compares against, and [the Docker manual](/docs/docker/) and [the Kubernetes manual](/docs/kubernetes/) cover the tools the deploy section uses. To set up a project, start at [Set Up a Project Environment](#set-up-a-project-environment). To fix a failure, go to [When It Breaks](#when-it-breaks).
+This manual covers Python as the language for platform tooling, automation scripts and small services. It explains how Python thinks, how to set up projects with `uv`, the idioms a reviewer expects, the standard library modules you use most, type checking with `mypy`, error handling for unattended scripts, threads and `asyncio`, and testing with `pytest`. Then you build two small tools, test them, and deploy a Python service with Docker Compose and Kubernetes. It is for an engineer who already writes code in another language; it is not a first programming course. [The Shell and Coreutils manual](/docs/shell_coreutils/) covers the shell pipelines this manual compares against, and [the Docker manual](/docs/docker/) and [the Kubernetes manual](/docs/kubernetes/) cover the tools the deploy section uses. To set up a project, start at [Set Up a Project Environment](#set-up-a-project-environment). To fix a failure, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every version here was checked against the official Python, uv, mypy and pytest release pages on 2026-12-12. This manual is written against the **CPython 3.14** series; its latest patch, **3.14.11**, was released on 2026-12-08. **CPython 3.15** is the newest feature release (latest patch 3.15.3, released the same day); where 3.15 changes behavior that this manual relies on, the text says so. The current tools are **uv 0.13.15** (released 2026-12-12), **mypy 2.4.1** and **pytest 9.2.0**. The lab output shown comes from CPython 3.14.7 and uv 0.10.11 on macOS arm64, with `pytest` 9.2.0 and `mypy` 2.4.1 fetched through `uvx`.
 
-## What It Is
+## Purpose and Scope
 
 Python is an interpreted language: you run the source file directly with the `python3` program, with no separate build step. If you come from a compiled language, the first difference is that Python checks only the syntax before the program starts. A typo in an attribute name is not caught in advance. You find it when execution reaches that line. In Go or Rust, the compiler runs these checks for you. In Python, you add them yourself with type hints, a linter and tests. Four ideas explain most of the language.
 
 First, everything is an object, including functions, classes and modules. A function is a value: you can pass it to another function, store it in a dict and return it. A class is an object that creates other objects. This is why callbacks, decorators and plugin registries are common in Python: they pass ordinary values around.
 
-Second, a variable is a name bound to an object, not a box that holds a copy. Assignment never copies; it points another name at the same object. For example, after `a = [1]` and `b = a`, the call `b.append(2)` changes the list that `a` also names, so `a` is now `[1, 2]`. This surprises most people who come from languages that copy values on assignment, and it causes the mutable default argument bug described in [When It Breaks](#a-default-argument-keeps-old-data-between-calls).
+Second, a variable is a name bound to an object, not a box that holds a copy. Assignment never copies; it points another name at the same object. For example, after `a = [1]` and `b = a`, the call `b.append(2)` changes the list that `a` also names, so `a` is now `[1, 2]`. This surprises most people who come from languages that copy values on assignment, and it causes the mutable default argument bug described in [Failure Modes and Fixes](#a-default-argument-keeps-old-data-between-calls).
 
 Third, the data model is a set of named hooks. Python defines built-in behavior through dunder methods, which are methods whose names start and end with a double underscore, such as `__len__`, `__iter__` and `__enter__`. `len(x)` calls `x.__len__()`, a `for` loop calls `__iter__`, and a `with` block calls `__enter__` and `__exit__`. When you know the hooks, the built-in syntax is predictable.
 
@@ -1919,7 +1919,7 @@ $ python -m pip install --no-index --find-links wheels -r requirements.txt
 
 The exported file pins each package to the hashes the lock accepted, so `pip` refuses a wheel that does not match one of them. A hash proves the file is one the lock allows, not that you tested it; test the bundle itself. [The Moving Data manual](/docs/moving_data/) covers getting files onto a disconnected network.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named by what you see. It gives the likely causes, the command that tells them apart, and the fix.
 
@@ -2114,7 +2114,7 @@ Fix: pass `flush=True` to `print` for lines that must appear at once, set `PYTHO
 - [pip download](https://pip.pypa.io/en/stable/cli/pip_download/) and [pip install](https://pip.pypa.io/en/stable/cli/pip_install/): downloading wheels and installing with `--no-index` and `--find-links`.
 - [mypy](https://mypy.readthedocs.io/): static type checking and strict mode; [mypy on PyPI](https://pypi.org/project/mypy/) for the current release.
 - [pytest](https://docs.pytest.org/): the pytest test runner, fixtures, and parametrization; [pytest on PyPI](https://pypi.org/project/pytest/) for the current release.
-- [Ruff rules](https://docs.astral.sh/ruff/rules/): the `E722` (bare `except`) and `S602` (`shell=True`) checks used in When It Breaks.
+- [Ruff rules](https://docs.astral.sh/ruff/rules/): the `E722` (bare `except`) and `S602` (`shell=True`) checks used in Failure Modes and Fixes.
 - [PEP 8](https://peps.python.org/pep-0008/): the style conventions the ecosystem enforces.
 - [Official Python Docker image](https://hub.docker.com/_/python): base image variants and tags, including the Debian codename used in the deploy section.
 - [PEP 3333](https://peps.python.org/pep-3333/) and [the ASGI specification](https://asgi.readthedocs.io/en/latest/): the WSGI and ASGI server interfaces named in the deploy section.

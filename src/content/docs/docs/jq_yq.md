@@ -12,9 +12,9 @@ Download the [jq and yq PDF](/field-manuals/jq_yq.pdf) for offline use, the [EPU
 
 This manual covers jq, the command-line JSON processor, and yq, its YAML counterpart: the filter language, raw and compact output, passing shell variables in safely, reading many inputs at once or in pieces, twenty expressions for `kubectl` output, and editing Kubernetes manifests in place without damaging the rest of the file. It is for an engineer who reads API responses and manifests in a terminal every day. You need a shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)); the `kubectl` examples assume [the Kubernetes manual](/docs/kubernetes/). The YAML language itself belongs to [the YAML manual](/docs/yaml/), and regular expressions to [the Regex manual](/docs/regex/).
 
-Every filter and flag was checked on 2026-12-09 against the jq 1.8 manual, the yq documentation and both projects' release notes. The manual covers **jq 1.8.2**, released 2026-06-20, and **yq v4.54.3**, the Go program by Mike Farah, released 2026-11-09. To pull fields out of `kubectl` output, start at [Twenty Expressions for kubectl Output](#twenty-expressions-for-kubectl-output). To change a manifest file, start at [Editing Multi-Document Manifests Safely](#editing-multi-document-manifests-safely). If a command fails now, go to [When It Breaks](#when-it-breaks).
+Every filter and flag was checked on 2026-12-09 against the jq 1.8 manual, the yq documentation and both projects' release notes. The manual covers **jq 1.8.2**, released 2026-06-20, and **yq v4.54.3**, the Go program by Mike Farah, released 2026-11-09. To pull fields out of `kubectl` output, start at [Twenty Expressions for kubectl Output](#twenty-expressions-for-kubectl-output). To change a manifest file, start at [Editing Multi-Document Manifests Safely](#editing-multi-document-manifests-safely). If a command fails now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-## What jq and yq Are
+## jq and yq Core Concepts
 
 Most platform tools speak JSON (JavaScript Object Notation), a text format built from objects (`{"name": "web"}`) and arrays (`[1, 2, 3]`). The Kubernetes API (application programming interface), cloud command-line tools, HTTP web services and structured logs all return it. Reading that JSON by eye, or slicing it with `grep` and `cut`, breaks as soon as the structure changes. jq parses the JSON and lets you ask for exactly the part you want.
 
@@ -932,7 +932,7 @@ Pipe YAML into jq when you need a jq-only feature, such as `--stream` or `--slur
 $ yq -o=json '.' deployment.yaml | jq '.spec.template.spec.containers[].name'
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### jq Says Cannot Index Object With Number
 

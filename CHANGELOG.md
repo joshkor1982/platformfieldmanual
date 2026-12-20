@@ -12,6 +12,22 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [1.15.0] - 2026-12-20
+
+### Added
+
+- Kubernetes Resource Types Field Manual. For each built-in resource type it gives the purpose, the nearest alternative, a working YAML example, the fields that matter and the `kubectl explain` command for the full reference.
+- The start page has a Start Here button beside Open the Library and Download the CLI.
+
+### Changed
+
+- Every section heading names its subject as a statement. "What It Is" is now "Purpose and Scope" and "When It Breaks" is now "Failure Modes and Fixes" in every manual, and 186 other headings that read as questions are rewritten, for example "Where Tokens Live" to "Token Storage Locations". A saved link to a renamed section opens the manual at the top. Manual addresses do not change.
+- `pfm` uses the new section names, and a search for "who am i" finds the identity commands.
+- The start page opens with the logo. The demo video moves to the CLI page.
+- Buttons are rectangles with one tight corner, in place of pills.
+- Under each manual on a shelf, the words Read, PDF and EPUB replace the icons.
+- The README header and buttons match the start page.
+
 ## [1.14.0] - 2026-12-20
 
 ### Added

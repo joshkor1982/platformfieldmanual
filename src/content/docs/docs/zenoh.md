@@ -10,11 +10,11 @@ Download the [Zenoh PDF](/field-manuals/zenoh.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual covers Zenoh from the operator's side: the data model, the router, peer and client modes, key design, installing and deploying the `zenohd` router, securing it with mutual TLS and access control, storage, bridging MQTT devices in, and the failures you meet most. It is for an engineer who runs the routers that applications connect to. It does not cover application programming with the Zenoh client libraries, `zenoh-pico` firmware, or the ROS 2 middleware. To stand up a secure router, read [Install the Router](#install-the-router) and then [Secure the Router With mTLS and Access Control](#secure-the-router-with-mtls-and-access-control). When data stops arriving, go straight to [When It Breaks](#when-it-breaks).
+This manual covers Zenoh from the operator's side: the data model, the router, peer and client modes, key design, installing and deploying the `zenohd` router, securing it with mutual TLS and access control, storage, bridging MQTT devices in, and the failures you meet most. It is for an engineer who runs the routers that applications connect to. It does not cover application programming with the Zenoh client libraries, `zenoh-pico` firmware, or the ROS 2 middleware. To stand up a secure router, read [Install the Router](#install-the-router) and then [Secure the Router With mTLS and Access Control](#secure-the-router-with-mtls-and-access-control). When data stops arriving, go straight to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 You need a Debian or Ubuntu host, OpenSSL and a working idea of certificates. [The TLS Certificates manual](/docs/tls_certificates/) and [the mTLS and X.509 manual](/docs/mtls_x509/) cover the certificate side, and [the Linux and systemd manual](/docs/linux_systemd/) covers managing the service. The manual was written against **Zenoh 1.10.2**, released 28 October 2026, and checked against the official Zenoh documentation, the 1.10.2 reference configuration file, the `zenohd` source and packaging, and the `eclipse/zenoh:1.10.2` container image on 2026-12-12. Zenoh 1.0 changed both the wire protocol and the configuration format, so 0.x nodes do not work with 1.x nodes. If you inherit a 0.x configuration, rewrite it against the 1.x reference file instead of patching it.
 
-## What It Is
+## Purpose and Scope
 
 Zenoh is a protocol and a set of libraries for moving data between programs. It is an Eclipse Foundation project with a Rust core, plus `zenoh-pico`, a C implementation small enough for microcontrollers. One protocol covers three jobs: **publish/subscribe** (send data to whoever is listening), **query** (ask a question and collect answers) and **storage** (keep values so a query can return them later).
 
@@ -22,7 +22,7 @@ A concrete example: a temperature sensor publishes readings on the key `site-a/s
 
 Unlike an MQTT broker or a NATS server, Zenoh does not need a central server. Programs on one LAN can talk to each other directly as **peers**, while **routers** carry traffic between sites and enforce policy. This manual calls the whole set of connected routers, peers and clients the **fabric**. Zenoh suits live data over unreliable links. In exchange, each router is a service you operate, with its own failure modes. [The Event-Driven Architecture manual](/docs/event_driven/) covers the messaging patterns that sit above any transport, and compares Zenoh with [MQTT](/docs/mqtt/), [NATS](/docs/nats/) and [Kafka](/docs/kafka/).
 
-## How Data Moves: Keys and Four Operations
+## Zenoh Key Space and Core Operations
 
 Every piece of data in Zenoh travels on a **key**, a `/`-separated path such as `site-a/sensor-1/readings`. A **key expression** is a pattern that matches a set of keys. Subscribers, queries and access control rules all use key expressions. Four operations cover nearly everything you build on that key space:
 
@@ -795,7 +795,7 @@ $ docker run --init -p 1883:1883 -v /etc/zenoh-bridge-mqtt:/etc/zenoh-bridge-mqt
 
 The same code also ships as `zenoh-plugin-mqtt`, which loads into `zenohd` itself. The plugin releases in step with the router, so install the version that matches `zenohd`.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Many Zenoh failures do not raise an error: a put returns success, a probe passes, and data still does not arrive. Each entry below is named by what you see, and gives the likely causes, the command that tells them apart, and the fix.
 

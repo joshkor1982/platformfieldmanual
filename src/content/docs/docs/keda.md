@@ -14,7 +14,7 @@ Use this manual to install KEDA (Kubernetes Event-Driven Autoscaling), scale Dep
 
 It was written against **KEDA 2.21.1** (released 2026-11-15) and its official Helm chart at the same version, checked against the official KEDA documentation on 2026-12-12. KEDA is a Cloud Native Computing Foundation (CNCF) **graduated** project. Graduated is the highest of the foundation's three maturity levels (sandbox, incubating, graduated). KEDA reached it on 2023-08-22, and the CNCF project page confirmed that status on 2026-12-12.
 
-## What It Is
+## Purpose and Scope
 
 The Kubernetes HorizontalPodAutoscaler (HPA) changes the replica count of a Deployment or StatefulSet to keep a metric near a target. By default it reads only CPU and memory. To read any other number, Kubernetes needs a metrics adapter: a service that answers the Kubernetes external metrics API, so the HPA can ask it for a value such as "messages waiting in this queue". KEDA is that adapter. It reads from dozens of event sources (message queues, streaming logs, databases, cloud provider metrics and Prometheus series), so you do not write an adapter yourself.
 
@@ -574,7 +574,7 @@ If you installed with manifests, delete the same bundle you applied. This remove
 $ kubectl delete -f https://github.com/kedacore/keda/releases/download/v2.21.1/keda-2.21.1.yaml
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 The entries below are named for what you see. Each one gives the likely causes, the command that tells them apart, and the fix.
 

@@ -84,7 +84,7 @@ Use `pfm search rotate certificates` to print matches and exit.
 | Read | Press `Enter` on a result to open its section. Use `/` to find words on the page. |
 | Copy | Press `c` to copy the selected command. |
 | Run | Press `r` to fill in the blanks and review the command and directory. |
-| Fix | Press `4` to browse the “When It Breaks” entries from every manual. |
+| Fix | Press `4` to browse the “Failure Modes and Fixes” entries from every manual. |
 | Install | Press `5` to find a tool and `r` to review its installer. Installation needs a connection. |
 
 Press `:` to go somewhere by name, `t` to change the theme or `?` for keyboard help.

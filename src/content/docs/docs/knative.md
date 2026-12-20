@@ -10,11 +10,11 @@ Download the [Knative PDF](/field-manuals/knative.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual shows you how to install Knative Serving and Eventing from a shell, run a container that scales to zero, split traffic between versions, tune cold starts, and route events from a producer to the services that want them. It leaves out Knative Functions, writing your own Source or Channel, and progressive-delivery tools such as Flagger. You need a Kubernetes cluster you administer and `kubectl`; read [the Kubernetes manual](/docs/kubernetes/) first, and [the Event-Driven Architecture manual](/docs/event_driven/) for the general patterns (queues, delivery guarantees, idempotent consumers) that this manual does not re-teach. To get a first Service running, start at [Deploy Knative](#deploy-knative). If a Service is stuck or an event never arrives, go to [When It Breaks](#when-it-breaks).
+This manual shows you how to install Knative Serving and Eventing from a shell, run a container that scales to zero, split traffic between versions, tune cold starts, and route events from a producer to the services that want them. It leaves out Knative Functions, writing your own Source or Channel, and progressive-delivery tools such as Flagger. You need a Kubernetes cluster you administer and `kubectl`; read [the Kubernetes manual](/docs/kubernetes/) first, and [the Event-Driven Architecture manual](/docs/event_driven/) for the general patterns (queues, delivery guarantees, idempotent consumers) that this manual does not re-teach. To get a first Service running, start at [Deploy Knative](#deploy-knative). If a Service is stuck or an event never arrives, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 The commands, custom resource fields, annotations and defaults were checked against the official Knative documentation and the project's GitHub releases on 2026-12-12. The manual was written against **Knative Serving 1.24.2** (released 2026-12-08), **Knative Eventing 1.24.1** (released 2026-12-01), the **Knative Operator 1.24.2** (released 2026-12-01) and **kn CLI 1.24.1** (released 2026-12-01). The manual uses `kubectl` throughout; `kn` is an optional Knative CLI that creates and reads the same objects.
 
-## What It Is
+## Purpose and Scope
 
 Knative adds two kinds of workload to a Kubernetes cluster:
 
@@ -322,11 +322,11 @@ Keep the `pfm-knative` namespace and the port-forward. The next sections build o
 
 Treat this lab as a starting point, not a production design. A Service for real traffic needs a real domain in `config-domain` instead of `example.com`, TLS at the networking layer ([the TLS Certificates manual](/docs/tls_certificates/) covers issuing the certificate), and credentials from [the Secrets manual](/docs/secrets/) instead of values built into the image.
 
-## What Serving Creates From One Service
+## Knative Serving Object Model
 
 You wrote one object in `hello.yaml`, but Knative created four. When a rollout is stuck or traffic goes to the wrong version, you need to know which object to read.
 
-| Object | Kind | What It Is |
+| Object | Kind | Purpose and Scope |
 | --- | --- | --- |
 | Service | `Service` (`serving.knative.dev/v1`) | What you write. It holds the image, its settings, and how traffic splits across versions. `kubectl` calls it `ksvc` to tell it apart from a Kubernetes Service. |
 | Configuration | `Configuration` | The desired state for the current version, copied from the Service's `spec.template`. You rarely edit it directly. |
@@ -660,7 +660,7 @@ $ kubectl apply -f all-events-trigger.yaml
 
 Read the `event-display` logs again with the same `kubectl logs` command. The new events have types such as `dev.knative.apiserver.ref.add` and `dev.knative.apiserver.ref.update`. Each PingSource event now appears twice, because both Triggers match it.
 
-Kafka, RabbitMQ and Redis each have their own Source in a separate `knative-extensions` repository with its own releases, as [What It Is](#what-it-is) explains. Install that Source's own manifests; it does not come with core Eventing.
+Kafka, RabbitMQ and Redis each have their own Source in a separate `knative-extensions` repository with its own releases, as [Purpose and Scope](#purpose-and-scope) explains. Install that Source's own manifests; it does not come with core Eventing.
 
 ### Clean Up The Lab
 
@@ -720,7 +720,7 @@ The Knative install guides assume the cluster can download release files from Gi
 
 The Operator helps with the last step. The `spec.registry` section of `KnativeServing` and `KnativeEventing` rewrites image references: `default` sets a template such as `registry.example.test/knative/${NAME}:<tag>` for all images, `override` sets a full reference for individual containers, and `imagePullSecrets` names the Secrets used to pull them. With plain manifests, you rewrite the image references in the YAML yourself. [The Zarf manual](/docs/zarf/) covers packaging images and manifests for a disconnected cluster, and [the Harbor manual](/docs/harbor/) covers running the private registry.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start each diagnosis by reading the status of the Knative object closest to the symptom. Knative writes the real reason into status conditions.
 
@@ -738,7 +738,7 @@ Read the Revision's conditions, which carry the real reason:
 $ kubectl describe revision -n <namespace> -l serving.knative.dev/service=<service>
 ```
 
-An image pull failure or a crashing container looks the same as for a plain Deployment, and [the Kubernetes manual's pod triage](/docs/kubernetes/#when-it-breaks) applies. If the Revision is ready but the Service is not, check the networking layer's pods. A Kourier gateway that never started leaves every Route unreachable even when every Revision is healthy. This command checks the manifest path's namespace; after an Operator install, check `knative-serving`:
+An image pull failure or a crashing container looks the same as for a plain Deployment, and [the Kubernetes manual's pod triage](/docs/kubernetes/#failure-modes-and-fixes) applies. If the Revision is ready but the Service is not, check the networking layer's pods. A Kourier gateway that never started leaves every Route unreachable even when every Revision is healthy. This command checks the manifest path's namespace; after an Operator install, check `knative-serving`:
 
 ```console
 $ kubectl get pods -n kourier-system

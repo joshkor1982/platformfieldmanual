@@ -25,11 +25,11 @@ This manual catalogs the failures that appear when sites share data over bad lin
 
 It is for engineers who run systems at poorly connected sites and assumes [the Networking manual](/docs/networking/) basics. The lab was run on 2026-12-14 with **NATS Server 2.15.3**, **nats-py 2.17.0**, **Python 3.14.11**, **iproute2 6.15.0** (the `tc` tool) and **iptables 1.8.11** on Docker 27.4. Every default and limit here was checked against its primary source on 2026-12-14.
 
-## Why This Exists
+## Network Failures Testing Misses
 
 Most software is tested where the network is fast and always on, then goes to a ship at sea, a mine, a clinic or a wind farm and fails in ways testing never showed. The fixes are known but scattered. This catalog puts them in one shape, so you can match a symptom to a fix in minutes.
 
-## What Makes a Network Unreliable
+## Types of Network Unreliability
 
 An unreliable network is any link where you cannot count on the far side being reachable, fast and wide when you need it. You may meet the acronym DDIL (denied, disrupted, intermittent and limited) for these conditions. This manual says intermittent, limited and disconnected networks, or unreliable links.
 
@@ -401,7 +401,7 @@ Every card above has a test; this card covers why teams skip them.
 
 This lab joins two Docker networks through a Linux router, impairs the link with `tc netem`, and reproduces four gotchas and their fixes in about 10 minutes. It touches nothing outside its own containers. Treat it as a test bench, not a production design.
 
-### What the Lab Builds
+### Lab Network Topology and Setup
 
 The **site** network, `10.77.1.0/24`, holds `unrel-site`, which runs the test clients. The **hub** network, `10.77.2.0/24`, holds a NATS broker, `unrel-broker`, and a request-reply service, `unrel-svc`. The only path between them is `unrel-router`, which translates addresses between `eth0` (site side) and `eth1` (hub side) and impairs both directions.
 
@@ -841,7 +841,7 @@ Ask these questions of any system before it ships to a site with an unreliable l
 11. Can a site be installed and rebuilt with no internet?
 12. Will anyone notice a silent source or a dropping queue?
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry gives a command that separates the likely causes and points to the card with the fix.
 

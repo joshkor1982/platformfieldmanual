@@ -10,11 +10,11 @@ Download the [Open Source Repos PDF](/field-manuals/open_source_repos.pdf) for o
 
 ## About This Manual
 
-This manual covers how to run a public repository: the license you pick, the proof that a contribution and a release are what they claim to be, how you receive a vulnerability report without leaking it, the rules that guard `main`, and the governance that lets a project continue after its founders leave. It is for a maintainer who opens a repository to the public for the first time, or who takes over one that grew without rules. You need working Git (see [the Git manual](/docs/git/)) and a GitHub account with admin rights on the repository. Reviewing one pull request is a separate skill, covered in [the PR Review manual](/docs/pr_review/). To make a repository public this week, start at the checklist in [Before You Make a Repository Public](#before-you-make-a-repository-public). If a vulnerability report has arrived, go to [SECURITY.md and Coordinated Disclosure](#securitymd-and-coordinated-disclosure). When something has already gone wrong, go to [When It Breaks](#when-it-breaks).
+This manual covers how to run a public repository: the license you pick, the proof that a contribution and a release are what they claim to be, how you receive a vulnerability report without leaking it, the rules that guard `main`, and the governance that lets a project continue after its founders leave. It is for a maintainer who opens a repository to the public for the first time, or who takes over one that grew without rules. You need working Git (see [the Git manual](/docs/git/)) and a GitHub account with admin rights on the repository. Reviewing one pull request is a separate skill, covered in [the PR Review manual](/docs/pr_review/). To make a repository public this week, start at the checklist in [Before You Make a Repository Public](#before-you-make-a-repository-public). If a vulnerability report has arrived, go to [SECURITY.md and Coordinated Disclosure](#securitymd-and-coordinated-disclosure). When something has already gone wrong, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 The ideas apply to any language ecosystem. The commands use Git, the GitHub CLI (`gh`, GitHub's command-line client), cosign (the Sigstore project's signing tool) and OpenSSF Scorecard (a tool that checks a repository's security practices). They were checked against **Git 2.56**, **GitHub CLI 2.106.1** (released 4 December 2026), **cosign v3.1.6** (25 November 2026) and **Scorecard v5.7.0** (19 November 2026), and the GitHub features against GitHub's documentation, on 2026-12-09. Placeholders sit in angle brackets: `<owner>/<repo>` is a GitHub repository, `<tag>` is a release tag, `<org>` is a GitHub organization.
 
-## What It Is: A Repository Strangers Can Use
+## Purpose and Scope: A Repository Strangers Can Use
 
 A public repository is more than code anyone can read. It is the source and its full history, an issue tracker, a stream of pull requests from people you have never met, and the releases other people install. Running one well means a stranger can do three things without talking to you.
 
@@ -981,7 +981,7 @@ Decide in the open. Under lazy consensus, a proposal posted publicly with a stat
 
 Some contributions will not fit, and leaving them open with no answer is worse than declining them. When you decline, thank the person, and say why it does not fit, with a link to the scope or roadmap it misses. Suggest another path if one exists (a plugin, or a smaller change you would accept), then close it. Every feature you accept is one you maintain for years.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Public repositories fail in a few repeatable ways: the backlog grows with no answers, a check blocks honest contributors, a vulnerability report goes public, a license turns out to be wrong, or a secret ships in history. Each entry gives the symptom, the likely causes, the command that tells them apart and the fix.
 
@@ -1107,7 +1107,7 @@ Find every commit that added or removed the value, across all branches:
 $ git log --all --oneline -S '<leaked-value>'
 ```
 
-Fix: revoke and rotate the secret first. Rewriting history does not remove a value that clones and mirrors already fetched. [The Secrets manual](/docs/secrets/#rotate-a-credential-without-an-outage) covers rotation. Then clean the history if you must ([the Git manual](/docs/git/#i-committed-a-secret) shows how), and turn on secret scanning and push protection so GitHub refuses the next push that contains a secret.
+Fix: revoke and rotate the secret first. Rewriting history does not remove a value that clones and mirrors already fetched. [The Secrets manual](/docs/secrets/#rotate-a-credential-without-an-outage) covers rotation. Then clean the history if you must ([the Git manual](/docs/git/#remove-a-secret-from-a-commit) shows how), and turn on secret scanning and push protection so GitHub refuses the next push that contains a secret.
 
 ### Release Signature Verification Fails
 
@@ -1147,7 +1147,7 @@ List the commits you are trying to push, to find the one the message names:
 $ git log --oneline @{upstream}..HEAD
 ```
 
-Fix: remove the secret from that commit before you push again; amending a later commit does not help, because the earlier commit still holds it. [I Committed a Secret](/docs/git/#i-committed-a-secret) in the Git manual shows how for a local-only commit. If the value is real, rotate it anyway: it has been on your disk and possibly in other clones. Use the bypass link in the message only for a confirmed false positive or test value, because it records your reason with your name.
+Fix: remove the secret from that commit before you push again; amending a later commit does not help, because the earlier commit still holds it. [Remove a Secret From a Commit](/docs/git/#remove-a-secret-from-a-commit) in the Git manual shows how for a local-only commit. If the value is real, rotate it anyway: it has been on your disk and possibly in other clones. Use the bypass link in the message only for a confirmed false positive or test value, because it records your reason with your name.
 
 ### A Ruleset Change Locks Maintainers Out
 
@@ -1169,7 +1169,7 @@ To test a ruleset change before you enforce it, set `"enforcement": "evaluate"` 
 
 ### Other Failures Covered Elsewhere
 
-A signed commit that shows `unknown_key` or `bad_email` and a merge blocked by required checks on an out-of-date branch are review problems; [the PR Review manual's When It Breaks section](/docs/pr_review/#when-it-breaks) owns their fixes. To judge a dependency bot's major version bump, see [Size a Major Version Bump](/docs/pr_review/#size-a-major-version-bump) in the same manual.
+A signed commit that shows `unknown_key` or `bad_email` and a merge blocked by required checks on an out-of-date branch are review problems; [the PR Review manual's Failure Modes and Fixes section](/docs/pr_review/#failure-modes-and-fixes) owns their fixes. To judge a dependency bot's major version bump, see [Size a Major Version Bump](/docs/pr_review/#size-a-major-version-bump) in the same manual.
 
 ## Quick Reference
 

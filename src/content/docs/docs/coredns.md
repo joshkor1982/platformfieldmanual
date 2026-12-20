@@ -16,17 +16,17 @@ Every command and Corefile example was checked against the official plugin docum
 
 If you arrived with a problem, go straight to its section:
 
-- A name does not resolve right now: [When It Breaks](#when-it-breaks).
+- A name does not resolve right now: [Failure Modes and Fixes](#failure-modes-and-fixes).
 - Pods cannot resolve names: [Pods Cannot Resolve Service Names](#pods-cannot-resolve-service-names).
 - A change you made does not show up: [Make a Change Take Effect](#make-a-change-take-effect).
 
-## What It Is
+## Purpose and Scope
 
 Every name lookup needs a DNS server that answers it. For example, when an application connects to `app.example.test`, something must turn that name into an address such as `192.0.2.10`. CoreDNS is a DNS server written in Go that can answer from files, forward questions to other DNS servers (called upstream resolvers), cache answers, and serve service names out of the Kubernetes API. It is the default cluster DNS server in Kubernetes, so pods with the usual `ClusterFirst` DNS policy send their lookups to it. It is also a small, single-binary choice for split-horizon DNS (different answers for different clients) on a host or a closed network.
 
 CoreDNS does almost nothing on its own: every feature (answering from a file, forwarding, caching, logging, serving Kubernetes records) is a plugin. You choose plugins in a configuration file called the Corefile, and CoreDNS chains them together for each query.
 
-| Part | What It Is |
+| Part | Purpose and Scope |
 | --- | --- |
 | Binary | `/coredns` in the official image. One static binary; the image is distroless, with no shell and no `kill`. |
 | Corefile | The configuration file. Default path is `./Corefile`; set another with `-conf`. |
@@ -35,7 +35,7 @@ CoreDNS does almost nothing on its own: every feature (answering from a file, fo
 | Plugin | One feature in the chain: `hosts`, `forward`, `cache`, `kubernetes`, `log`, and so on. |
 | Plugin chain | The ordered list of plugins a query passes through. The order is fixed when the binary is compiled, not by the order you write in the Corefile. |
 
-### How a Query Flows
+### Plugin Chain Query Processing
 
 1. A packet arrives on a port. CoreDNS picks the server block for that port whose zone is the longest match for the query name.
 2. The query enters that block's plugin chain at the top.
@@ -189,7 +189,7 @@ Ask the lab server for the hosts record from the client image. Replace `192.0.2.
 $ docker run --rm dnslab-dig:local dig +short @192.0.2.53 app.example.test
 ```
 
-It prints `192.0.2.10`, the address from the hosts file. If you see no address, read the container log with `docker logs dnslab` and go to [When It Breaks](#when-it-breaks).
+It prints `192.0.2.10`, the address from the hosts file. If you see no address, read the container log with `docker logs dnslab` and go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 ## Deploy CoreDNS
 
@@ -788,7 +788,7 @@ Read the live Corefile:
 $ kubectl -n kube-system get configmap coredns -o yaml
 ```
 
-### What Resolves to What
+### Kubernetes Service and Pod DNS Name Patterns
 
 | Name Pattern | Resolves To |
 | --- | --- |
@@ -1173,7 +1173,7 @@ A resolver fails quietly: clients retry, applications time out, and nothing poin
 | Container or pod restart count rising | Bind failures at start: port taken or address missing. |
 | `/health` not `200` | Process hung or stopped. |
 
-## When It Breaks
+## Failure Modes and Fixes
 
 When a name does not resolve, work from the process outward: is CoreDNS running, did it start cleanly, does it answer at all, and what does it answer for the failing name. Each of these four checks rules out one layer.
 

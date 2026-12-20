@@ -12,9 +12,9 @@ Download the [CNCF Landscape PDF](/field-manuals/cncf_landscape.pdf) for offline
 
 This manual covers the open source projects that the Cloud Native Computing Foundation (CNCF) hosts: every graduated project and every incubating project, grouped by the job each one does. For each project it says what the project is, when to adopt it, what it replaces, and an operational risk to assess before adoption (the gotcha). It does not cover sandbox projects or the commercial products on the landscape map, and it does not teach any project in depth. Where the library has a manual for a project, such as [the Kubernetes manual](/docs/kubernetes/) or [the Cilium manual](/docs/cilium/), this manual links to it. [The Platform Engineering manual](/docs/platform_engineering/#build-buy-or-adopt) covers whether to adopt open source at all.
 
-It is for engineers who choose or review a cloud native stack. To pick a default for one area, start at [Fast Picks](#fast-picks-a-default-for-each-area). To check a project before you adopt it, go to [Checking a Project Before You Adopt It](#checking-a-project-before-you-adopt-it). When an adopted project causes trouble, go to [When It Breaks](#when-it-breaks). Project levels change several times a year, so every level here is a dated snapshot: they were checked against the CNCF project roster and the CNCF landscape data on 2026-12-09, which listed 41 graduated and 38 incubating projects.
+It is for engineers who choose or review a cloud native stack. To pick a default for one area, start at [Fast Picks](#fast-picks-a-default-for-each-area). To check a project before you adopt it, go to [Checking a Project Before You Adopt It](#checking-a-project-before-you-adopt-it). When an adopted project causes trouble, go to [Failure Modes and Fixes](#failure-modes-and-fixes). Project levels change several times a year, so every level here is a dated snapshot: they were checked against the CNCF project roster and the CNCF landscape data on 2026-12-09, which listed 41 graduated and 38 incubating projects.
 
-## What the CNCF Is
+## CNCF Governance and Scope
 
 The CNCF is a foundation inside the Linux Foundation. It provides neutral hosting and governance arrangements for open source projects such as Kubernetes, [Prometheus](/docs/prometheus/) and [Envoy](/docs/envoy/), and holds their trademarks. It does not own their code: contributors keep the copyright in what they write and license it under the project's open source license. When you assess how much a project depends on one vendor, review its governance, license and trademark arrangements separately. A committee of elected engineers, the Technical Oversight Committee (TOC), decides which projects join and how mature each one is.
 
@@ -44,12 +44,12 @@ The figure shows the ladder as a path: two TOC votes move a project up, and the 
   <figcaption>Only a TOC vote moves a project up the ladder, and a logo on the landscape map is not on the ladder at all. Archived projects keep their code but lose foundation support.</figcaption>
 </figure>
 
-### How to Read the Project Tables
+### Project Table Column Reference
 
 Each area section below opens with a short explanation. Where two projects compete directly, a comparison table follows. Then a project table gives one row per project:
 
 * **Project**: the name and level. A month after the level, such as "(Graduated, Nov 2026)", means the project changed level recently.
-* **What It Is**: what the project does, in one or two sentences.
+* **Purpose and Scope**: what the project does, in one or two sentences.
 * **Reach For It When**: the situation in which the project is worth its cost.
 * **Replaces or Extends**: the tool or practice it replaces, or the project it builds on.
 * **Gotcha**: an operational risk to assess before adoption. Read this column before you adopt.
@@ -113,7 +113,7 @@ If you need one answer for each area, start here. Each pick is a starting defaul
 
 Orchestration means deciding where workloads run and keeping them running. Kubernetes is the only orchestrator in the CNCF, and every other project in this area extends it. So the decision is not which orchestrator to use, but whether you need an extension at all. Each extension adds a control plane, custom resources and an upgrade dependency to every cluster that runs it.
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Kubernetes** (Graduated) | A declarative store of desired state, backed by etcd, with controllers that keep changing the actual state to match it. | You run many services with independent lifecycles and need self-healing, declarative operations. | The base that every other project in this manual assumes. | Day 2 work never ends: etcd maintenance, certificate rotation and upgrades within the support window (the three newest minor releases) are ongoing work, not a one-time project. |
 | **Karmada** (Graduated) | One control plane that sends ordinary Kubernetes manifests to many member clusters, with placement and override policies. | The number of clusters, not the number of workloads, is the daily operational problem. | Extends the Kubernetes API across clusters; competes with running GitOps separately in each cluster. | It holds placement and RBAC authority over every member cluster; do not adopt it for two clusters. |
@@ -126,7 +126,7 @@ Orchestration means deciding where workloads run and keeping them running. Kuber
 
 This area covers what runs on each node: the container runtime, the tools that build and distribute images, and the host operating system. A typical host stack uses one runtime under the kubelet, builds images with a tool the teams can maintain, stores images in a registry with access and retention policy, and runs on a host OS that nobody changes by hand. The last two rows are long-term bets, not defaults: Confidential Containers changes what the runtime protects, and wasmCloud changes the unit you deploy.
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **containerd** (Graduated) | The default container runtime daemon: it pulls images, manages snapshots (the layered file systems that containers run on), and supervises containers through runc or crun, behind the CRI. | You need a runtime and have no reason to choose another; most distributions already use it. | The runtime under Docker, K3s, RKE2 and most managed clusters. | It is infrastructure, not a tool for people. The `config.toml` schema changes between major versions and breaks fleets that generate the file from a template. |
 | **CRI-O** (Graduated) | A runtime built for one client, the kubelet; each CRI-O minor release matches a Kubernetes minor release. | The host runs only Kubernetes, and you want a minimal, SELinux-friendly runtime that matches your Kubernetes version. | An alternative to containerd in the same role; the runtime under OpenShift. | It has no standalone container workflow; hosts that also run containers by hand need a second tool. |
@@ -150,7 +150,7 @@ The edge choice became urgent in March 2026, when the Kubernetes project retired
 | Emissary-Ingress | Envoy | Mapping CRDs, self-service gateway | Many features, but few maintainers since the company that founded it stepped back |
 | Cilium Gateway API | Envoy built into Cilium | Gateway API | One fewer component if Cilium is already your CNI plugin |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Container Network Interface** (Incubating) | A specification and reference plugins, not a network: the ADD, DEL and CHECK operations that every pod network implements. | You are debugging a pod stuck in `ContainerCreating`; the kubelet log names the plugin and the error. | The contract under every pod network (Cilium, Calico, flannel). | Deliberately narrow: no Services, no policy and no choice of encapsulation; its configuration lives in files on each node. |
 | **Cilium** (Graduated) | eBPF-based networking, security and observability; it can replace the CNI plugin, kube-proxy (the node component that routes Service traffic), NetworkPolicy enforcement and separate flow-observability tools at once. | You are building a new production cluster and want L7 and DNS-aware network policy, with Hubble (Cilium's flow observability tool) for flow debugging. | kube-proxy's iptables path for Services, plus separate policy and observability tools. | Features depend on the kernel version, and a Cilium bug or a bad upgrade affects the whole cluster. |
@@ -170,7 +170,7 @@ A service mesh puts a proxy beside or under every workload, so you get mTLS, ret
 | Istio | Envoy sidecars, or ztunnel plus waypoint proxies (ambient mode) | Full-featured, built around Kubernetes, supports VMs | The most features and the most complexity; ambient mode reduces the complexity |
 | Linkerd | Small sidecar proxies written in Rust for this one purpose | Deliberately minimal | The easiest mesh to run; since 2.15 (February 2024), stable releases come from vendors, mainly Buoyant, not from the open source project |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Istio** (Graduated) | The mesh with the most features: SPIFFE-compatible mTLS, detailed L7 traffic management and fine-grained authorization, in sidecar or ambient mode. In ambient mode a per-node proxy, ztunnel, handles mTLS, and optional waypoint proxies handle L7. | You need Istio's particular traffic management, authorization or VM integration. Compare the exact features and deployment mode with Linkerd, which also supports multicluster communication and authorization policy. | An alternative to Linkerd. Start new deployments in ambient mode and add waypoints only where you need L7 features. | With two data-plane modes, every existing install must decide whether to migrate, and the mesh stays complex even in ambient mode. |
 | **Linkerd** (Graduated) | The minimal mesh: automatic mTLS, retries, load balancing and golden metrics (request volume, success rate and latency) from a small Rust proxy. | You need mTLS, reliability features and metrics, and simple operations matter more to you than features. | An alternative to Istio for the common case of a small platform team. | Since 2.15 the open source project publishes only edge releases, about every ten days. Versioned stable builds with CVE fixes backported come from Buoyant Enterprise for Linkerd, which is free only for small organizations. |
@@ -185,7 +185,7 @@ Observability tools collect metrics, logs and traces so you can see what a syste
 | Thanos | Extends running Prometheus servers with a global query view and object storage | Sidecars or receivers, store gateway, compactor | Adds to what you already run; Prometheus stays in each cluster |
 | Cortex | A central, multi-tenant service; each Prometheus sends its data there with remote write | Horizontally scaled microservices over object storage | Capable, but the vendor that founded it forked it into Grafana Mimir in 2022 |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Prometheus** (Graduated) | Pull-based metrics: it scrapes targets, stores time series locally, evaluates alerting rules and answers PromQL (its query language) queries. Alertmanager routes the alerts that fire. | You need a metrics system; the rest of the ecosystem assumes Prometheus. | Nothing; every other metrics project in this area extends it. | One server keeps data only locally and has no view across clusters, by design. One high-cardinality label (a label with very many distinct values, such as a user ID) can make it run out of memory. |
 | **Thanos** (Incubating) | Extends running Prometheus servers with a sidecar that uploads data blocks to object storage, plus a global query layer that removes duplicate series. | You already run Prometheus in each cluster and need one query view and long retention. | Nothing; it is the simplest path to Prometheus across many clusters. | Sidecars, queriers, store gateways and the compactor each fail in their own way. Overlapping blocks can halt compaction; monitor the compactor and understand the recovery procedure. |
@@ -207,7 +207,7 @@ Security in this area is at least six separate problems, and each has its own pr
 | Kyverno | YAML plus CEL | Kubernetes first | A common choice for platform teams: validate, mutate and generate, with no new language |
 | ValidatingAdmissionPolicy (built into Kubernetes) | CEL | Kubernetes admission validation only | No webhook to run; right for simple rules, not for a large policy set |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Falco** (Graduated) | Runtime threat detection: it watches kernel system calls through eBPF, plus events from plugin sources, and matches them against a maintained rule set ([the Falco manual](/docs/falco/)). | You need to know what workloads do at runtime, for example in regulated or multi-tenant clusters. | Nothing; once prevention fails, only detection tells you. | Detection only. Untuned Falco on a busy cluster produces many false alerts until you add exceptions, and alerts that nobody reads are worse than no detector. |
 | **Open Policy Agent** (Graduated) | A general-purpose policy engine with the Rego language. You embed it in an application or run it as a sidecar, and it gates admission, CI and API authorization with one language ([the OPA manual](/docs/opa/)). | Policy covers more than Kubernetes, or your rules depend on data too much for YAML. | Separate policy logic in each system (CI gates, admission webhooks, API authorization). | Rego takes time to learn, and policy written to be clever becomes as hard to maintain as clever code. |
@@ -233,7 +233,7 @@ One related tool is not a CNCF project: Sigstore, with its `cosign` command-line
 | Notary Project | The individual artifact: the publisher's identity on an image or file | A signature stored in the registry, with an X.509 certificate chain | `notation verify`, Kyverno, Ratify |
 | cosign (OpenSSF, for comparison) | The individual artifact: keyless or key-based identity, plus a public transparency log | A signature stored in the registry, or a Sigstore bundle | `cosign verify`, policy-controller, Kyverno |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **in-toto** (Graduated) | Records how an artifact was built: a signed layout names the allowed steps, and signed link metadata records what each step consumed and produced. | A regulator or an incident responder will ask how an artifact was made. | Trusting a build pipeline on reputation alone; it is the basis of SLSA provenance and GitHub Artifact Attestations. | Producing provenance alone does not enforce a layout; define and run the verification policy you require. |
 | **The Update Framework** (Graduated) | Protects distribution with four signed metadata roles (root, targets, snapshot, timestamp), so a compromised mirror cannot serve stale or substituted files. | You run a distribution channel that crosses infrastructure you do not fully control, including one-way transfers into airgapped networks. | Plain registry signing, once a mirror or a manual transfer sits between the publisher and the consumer. | There is no TUF product to install; setting up a repository is real integration work. If timestamp re-signing breaks, clients stop accepting updates when the timestamp expires. |
@@ -250,7 +250,7 @@ This area moves software onto clusters. Helm packages it. Flux and Argo CD apply
 | Helm handling | Real Helm releases through HelmRelease objects, with remediation | Renders charts to manifests; keeps no Helm release state |
 | Pick when | GitOps is platform infrastructure: many Helm releases, airgapped sites, engineers comfortable with controllers | GitOps is a product for people: adoption led by the UI, teams with mixed skills |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Helm** (Graduated) | The package manager for Kubernetes: it bundles manifests into versioned charts and manages installed releases with upgrade, rollback and history. | You package anything that is installed more than once or handed to another team. | Nothing; it is the common packaging format that almost every other project here uses. | It does not reconcile, so drift after an install stays invisible until the next upgrade. GitOps tools fill that gap. |
 | **Flux** (Graduated) | A GitOps toolkit of small controllers (source, kustomize, helm, notification) that keeps cluster state matching Git, OCI artifacts, Helm repositories or S3. | GitOps is infrastructure for you: many Helm releases, airgapped delivery from a registry, platforms with many clusters. | Manual `helm upgrade` runs in CI; an alternative to Argo CD. | The project ships no UI; you observe it through kubectl, the `flux` CLI and your own monitoring. |
@@ -271,7 +271,7 @@ These projects run beside your application code. Dapr gives application code a s
 | Code impact | Applications call the Dapr HTTP or gRPC API | None required; a standard HTTP container | None; you declare scaling beside the workload |
 | Scales to zero | Not its job | Yes, on request traffic | Yes, on event-source metrics |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Dapr** (Graduated) | A sidecar with one API for common distributed-systems building blocks (state, publish and subscribe, service invocation, actors, durable workflows), over backend components you can swap. | You build many services that need the same distributed-systems features, and portability across environments is a real requirement. | Linking a broker or database SDK directly into every service. | A sidecar in every pod costs memory and adds one network hop of latency. It overlaps a service mesh only on mTLS and retries, and running both doubles the sidecar cost. |
 | **Knative** (Graduated) | Runs HTTP workloads as serverless services on Kubernetes: a URL, automatic revisions, traffic splitting and scale to zero based on requests. | Many request-driven services sit idle part of the time, and you want the experience of a functions platform on your own clusters. | Plain Deployments plus an HPA, for services whose traffic has real idle time. | Cold starts (the delay while the first replica starts) cannot be removed. Latency-sensitive services that are always busy gain nothing from scale to zero and should set a minimum replica count. |
@@ -291,7 +291,7 @@ Stateful systems are where mistakes on Kubernetes cost the most: losing a replic
 | Best-fit scale | Tens to hundreds of nodes, petabytes | Small to medium clusters, including edge | Data center scale; proven at hundreds of petabytes |
 | Operational weight | Heavy: you need Ceph expertise when problems occur | Light: a clear UI and a model that is easy to learn | Heavy: usually run as a separate storage system |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **etcd** (Graduated) | A strongly consistent key-value store that replicates with the Raft consensus protocol and provides ordered watch streams; the standard upstream Kubernetes backing store, used by many distributions. | You rarely choose it; you operate it well, with dedicated disks and practiced snapshot and restore drills. Check your distribution's actual datastore before applying etcd procedures; K3s, for example, defaults to SQLite and also supports external SQL databases. | Nothing; where your distribution uses it, it already runs under the cluster. | It is a coordination store, not a general database. Its practical data size limit is below 10 GB, and losing quorum (a majority of members) stops the cluster. |
 | **Rook** (Graduated) | Runs Ceph (block, POSIX file system and S3-compatible object storage) on Kubernetes through an operator and CRDs. | A platform team offers several kinds of storage as a service on substantial hardware, with plans to reach petabytes. | A SAN, a NAS and an S3 service, replaced by software you control. | When Ceph has a problem, you debug it in Ceph terms; Rook does not remove the need to learn Ceph. |
@@ -307,7 +307,7 @@ Stateful systems are where mistakes on Kubernetes cost the most: losing a replic
 
 Three graduated or incubating CNCF projects focus on machine learning (ML), and they work together rather than compete. (Volcano and Fluid, covered earlier, also serve ML jobs.) Kubeflow is the broad platform for the ML lifecycle: data preparation, training, tuning and serving. KServe serves models. HAMi sits below both and splits physical GPUs, so the cluster does not waste its most expensive hardware. [The GenAI on Kubernetes manual](/docs/genai_kubernetes/) covers running these workloads.
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Kubeflow** (Graduated) | The ML lifecycle platform on Kubernetes: Pipelines for DAG workflows, Trainer for distributed training, Katib for tuning, Notebooks and Model Registry. | An organization runs ML as a discipline on its own Kubernetes: several teams, shared GPUs, audit requirements. | Ad hoc training scripts, with a scientist's terminal history as the only record of what ran. | The full platform is heavy; many teams run only Pipelines or only Trainer on its own, which is a valid choice. |
 | **KServe** (Incubating) | Model inference as a platform, for predictive and generative models: you declare an InferenceService and get a runtime, autoscaling and canary traffic splitting. | You treat models as products: many models, many versions, canary releases, autoscaling on shared clusters. | A hand-built Flask app in front of a pickled model. | Scale to zero and cold starts work poorly with large models; loading tens of gigabytes on the first request needs deliberate design. |
@@ -323,7 +323,7 @@ Edge computing runs workloads at many remote sites, often over slow or unreliabl
 | IoT devices | Built in: device CRDs, protocol mappers | Not in the core; integrates EdgeX Foundry separately |
 | Risk of falling behind upstream Kubernetes | The custom edge agent follows upstream Kubernetes one release at a time | Low; unmodified Kubernetes underneath |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **KubeEdge** (Graduated) | Extends a Kubernetes control plane to edge nodes over a dedicated cloud-to-edge channel, with device CRDs and protocol mappers for Internet of Things (IoT) devices. | Edge sites are constrained or often disconnected, and you must model and manage physical devices. | OpenYurt, when devices and long disconnections, not only distance, are the main problem. | EdgeCore is not a kubelet; some agents and CNI plugins that assume a kubelet need edge-specific handling. |
 | **OpenYurt** (Incubating) | Turns a standard cluster into an edge cluster without forked components: a caching proxy runs beside the stock kubelet, and node pools group nodes by site. | Edge sites are small servers across many locations, and you want to stay close to upstream Kubernetes. | KubeEdge, when your edges run ordinary workloads rather than managing physical devices. | Site autonomy depends on the cache: a node can replay only what it has already seen, so during very long disconnections KubeEdge's local store handles more cases. |
@@ -391,7 +391,7 @@ $ curl -s https://api.github.com/repos/<owner>/<repo>/releases/latest | jq '{tag
 
 If either command prints `null` values, see [The Repository Check Prints `null`](#the-repository-check-prints-null).
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Adopting a CNCF project fails in a few common ways, and the checks in the previous section can fail in two ways. Each entry gives the symptom, the usual cause, how to confirm it and the fix.
 
@@ -521,7 +521,7 @@ $ gh api repos/<owner>/<repo> --jq '{archived, pushed_at}'
 
 ## Quick Reference
 
-### Levels at a Glance
+### Project Counts by Maturity Level
 
 | Level | Count on 9 December 2026 | Meaning |
 | --- | --- | --- |
