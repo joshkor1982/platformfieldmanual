@@ -33,13 +33,13 @@
 
 :root {
   --ink: #111111;
-  --heading: #1f2733;
+  --heading: #14181d;
   --rule: #b8453f;
   --link: #b8453f;
-  --panel-bg: #f4f5f6;
-  --panel-border: #d7dadd;
-  --table-border: #c9cdd1;
-  --muted: #4b535c;
+  --panel-bg: #f3f0eb;
+  --panel-border: #d9d3ca;
+  --table-border: #cbc4ba;
+  --muted: #4d4a46;
 }
 
 * {
@@ -217,7 +217,7 @@ div.danger > :last-child {
 }
 
 div.tip {
-  border-left-color: #8a8f94;
+  border-left-color: #8f8a84;
 }
 
 div.caution {
@@ -235,3 +235,11 @@ div.danger {
 /* Figures: one light diagram per figure, full column width, caption below. */
 img { display: block; max-width: 100%; height: auto; margin: 10pt auto 4pt; page-break-inside: avoid; }
 img + em, p > img + em { display: block; text-align: center; font-size: 8.5pt; }
+
+/* Code coloring, in the site's light code colors: crimson keywords, brown
+   values, navy names and warm grey comments. Overrides pandoc's defaults. */
+pre code span { color: var(--ink) !important; font-weight: normal !important; }
+pre code span:is(.kw, .cf, .im, .ot, .pp, .bu) { color: #9b1c1c !important; }
+pre code span:is(.st, .ss, .vs, .ch, .sc, .dv, .fl, .bn, .cn, .dt) { color: #85490a !important; }
+pre code span:is(.fu, .at, .va, .er, .al) { color: #2f5474 !important; }
+pre code span:is(.co, .do, .an, .cv, .in) { color: #6b655d !important; font-style: italic; }
