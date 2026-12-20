@@ -19,7 +19,7 @@ h1, h2, h3, h4 {
 }
 
 h1 { font-size: 1.6em; }
-h2 { font-size: 1.35em; border-bottom: 1px solid #999; padding-bottom: 0.2em; }
+h2 { font-size: 1.35em; border-bottom: 1px solid #8f8a84; padding-bottom: 0.2em; }
 h3 { font-size: 1.15em; }
 h4 { font-size: 1em; }
 
@@ -34,12 +34,12 @@ code, pre, kbd, samp {
 code {
   font-size: 0.95em;
   padding: 0.05em 0.25em;
-  background: #f0f0f0;
+  background: #f3f0eb;
 }
 
 pre {
-  background: #f0f0f0;
-  border: 1px solid #ccc;
+  background: #f3f0eb;
+  border: 1px solid #d9d3ca;
   padding: 0.6em 0.8em;
   margin: 0.8em 0;
   white-space: pre-wrap;
@@ -58,8 +58,8 @@ pre code {
 blockquote {
   margin: 0.8em 1em;
   padding-left: 0.8em;
-  border-left: 3px solid #999;
-  color: #333;
+  border-left: 3px solid #8f8a84;
+  color: #363532;
 }
 
 table {
@@ -70,20 +70,20 @@ table {
 }
 
 th, td {
-  border: 1px solid #999;
+  border: 1px solid #8f8a84;
   padding: 0.35em 0.5em;
   text-align: left;
   vertical-align: top;
 }
 
 th {
-  background: #e8e8e8;
+  background: #e9e4dd;
   font-family: sans-serif;
 }
 
 hr {
   border: none;
-  border-top: 1px solid #ccc;
+  border-top: 1px solid #d9d3ca;
   margin: 1.5em 0;
 }
 

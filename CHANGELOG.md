@@ -23,6 +23,7 @@ Editions use semantic versioning, applied to a library:
 ### Changed
 
 - Dark mode uses a deep navy with off-white text and a warmer red, on the site, in `pfm`, on the book covers, in the diagrams and in the demo videos. Light mode keeps its colors.
+- The PDF and EPUB manuals use the site's warm off-whites for code panels, table lines and small text, and the site's code colors, in place of cool greys and blues.
 - Buttons are pills with an ink outline and a red offset shadow. Cards have three round corners and one tight corner, with a small icon beside the title.
 - Under each manual on a shelf, icons replace the words Read, PDF and EPUB. Each icon keeps its name as a label and a tooltip.
 - Shelf titles shorten "Command Bible Volume 1" to "Command Bible Vol 1" so that they fit on one line.
