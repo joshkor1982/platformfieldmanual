@@ -17,10 +17,10 @@ const T = 0.062;               // cover thickness
 const BULGE = 0.13;            // how far the spine rounds out
 const CORNER = 0.09;           // corner radius on the opening side
 
-// The same colors as the covers on the shelves: warm white by day, slate by night, white pages.
+// The same colors as the covers on the shelves: warm white by day, navy by night, white pages.
 const THEMES = {
   light: { cover: '#f5f1eb', page: '#ffffff', line: '#cfc7bb', logo: '/pfm-logo-ink.png', ink: '#0a1017', shadow: '#3a2a20', shadowAlpha: 0.34 },
-  dark: { cover: '#39444f', page: '#f4f2ee', line: '#b9b3a9', logo: '/pfm-logo-new.png', ink: '#ffffff', shadow: '#000000', shadowAlpha: 0.6 },
+  dark: { cover: '#22304a', page: '#f4f2ee', line: '#b9b3a9', logo: '/pfm-logo-new.png', ink: '#e6dfd3', shadow: '#000000', shadowAlpha: 0.6 },
 };
 
 // Centre line of the case seen from above: front cover, hinge, spine, hinge, back cover.

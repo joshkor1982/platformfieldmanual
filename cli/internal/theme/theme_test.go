@@ -17,6 +17,7 @@ func TestContrast(t *testing.T) {
 			"code": theme.Code, "muted code": theme.CodeMuted, "code prompt": theme.CodePrompt,
 			"selected match": theme.SelectedMark, "selected": theme.Selected, "selected detail": theme.SelectedMuted,
 			"match": theme.Match, "crumb": theme.CrumbActive, "key": theme.Key, "suggestion": theme.Suggest,
+			"suggestion in code": theme.SuggestCode,
 		} {
 			a, b := luminance(style.GetForeground()), luminance(style.GetBackground())
 			if ratio := (max(a, b) + 0.05) / (min(a, b) + 0.05); ratio < 4.5 {
@@ -82,7 +83,7 @@ func TestEveryStyleHasABackground(t *testing.T) {
 		for what, s := range map[string]interface{ GetBackground() color.Color }{
 			"body": th.Body, "strong": th.Strong, "muted": th.Muted, "accent": th.Accent, "rule": th.Rule, "line": th.Line,
 			"heading": th.Heading, "code": th.Code, "code block": th.CodeBlock, "key": th.Key, "match": th.Match,
-			"selected": th.Selected, "crumb": th.Crumb, "suggest": th.Suggest, "logo": th.Logo[0],
+			"selected": th.Selected, "crumb": th.Crumb, "suggest": th.Suggest, "suggest code": th.SuggestCode, "logo": th.Logo[0],
 		} {
 			if _, _, _, a := s.GetBackground().RGBA(); a == 0 {
 				t.Errorf("%s %s has no background", name, what)
@@ -95,6 +96,21 @@ func TestEveryStyleHasABackground(t *testing.T) {
 	for i, line := range Logo {
 		if n := len([]rune(line)); n != LogoWidth {
 			t.Errorf("logo line %d is %d wide, not %d", i, n, LogoWidth)
+		}
+	}
+}
+
+// A suggestion is grey: further from the page than nothing, nearer to it than
+// what the reader typed, so it never reads as typed text.
+func TestSuggestionIsQuieterThanText(t *testing.T) {
+	for name, th := range map[string]Theme{"light": New(false), "dark": New(true)} {
+		page := luminance(th.Body.GetBackground())
+		gap := func(s lipgloss.Style) float64 { return math.Abs(luminance(s.GetForeground()) - page) }
+		if gap(th.Suggest) >= gap(th.Body) || gap(th.Suggest) >= gap(th.Muted) {
+			t.Errorf("%s: a suggestion stands out as much as text", name)
+		}
+		if th.Suggest.GetBold() || th.SuggestCode.GetBold() {
+			t.Errorf("%s: a suggestion is bold like typed text", name)
 		}
 	}
 }

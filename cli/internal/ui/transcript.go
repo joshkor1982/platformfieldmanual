@@ -96,7 +96,7 @@ func (b *transcript) view(w, h int, focus bool, t theme.Theme) []markdown.Line {
 		} else {
 			text = b.lines[i]
 		}
-		parts := wrappedCode(t, t.Code, text, cur, w)
+		parts := wrappedCode(t, t.Code, text, cur, w, "")
 		n := min(bottom, len(parts))
 		copy(out[bottom-n:], parts[len(parts)-n:])
 		bottom -= n

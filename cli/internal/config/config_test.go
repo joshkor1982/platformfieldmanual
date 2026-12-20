@@ -124,3 +124,34 @@ func TestSaveSaysWhenItCannot(t *testing.T) {
 		t.Errorf("saved under a file in %s", dir)
 	}
 }
+
+// Suggestions are on unless the file turns them off, and the choice is kept.
+func TestSuggestionsSetting(t *testing.T) {
+	home(t)
+	if c, err := Load(); err != nil || !c.SuggestionsOn() {
+		t.Fatalf("suggestions are off by default: %+v (%v)", c, err)
+	}
+	off := false
+	if err := Save(Config{Theme: theme.Dark, Suggestions: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := Load(); err != nil || c.SuggestionsOn() || c.Theme != theme.Dark {
+		t.Fatalf("lost the off switch: %+v (%v)", c, err)
+	}
+	file, err := path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(`{"theme":"light","suggestions":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := Load(); err != nil || !c.SuggestionsOn() {
+		t.Fatalf("suggestions true reads as off: %+v (%v)", c, err)
+	}
+	if err := os.WriteFile(file, []byte(`{"theme":"light","suggestions":"no"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(); err == nil {
+		t.Fatal("accepted a setting that is not true or false")
+	}
+}

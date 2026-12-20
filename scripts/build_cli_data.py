@@ -187,6 +187,8 @@ def main():
     lib = {"shelves": [], "manuals": []}
     for shelf in shelves():
         slugs = [s for s in shelf["slugs"] if s not in SKIP]
+        if not slugs:  # a shelf of pages pfm leaves out: it has the commands themselves
+            continue
         lib["shelves"].append({"key": shelf["key"], "title": shelf["title"], "blurb": shelf["blurb"]})
         for slug in slugs:
             text = (bible.DOCS / f"{slug}.md").read_text()

@@ -52,6 +52,9 @@ type Library struct {
 
 	indexOnce   sync.Once
 	searchIndex *index
+
+	rulesOnce sync.Once
+	nextRules []rule
 }
 
 // Shelf is one category of manuals.

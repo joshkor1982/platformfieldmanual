@@ -88,6 +88,24 @@ $ helm version --short
 
 The GitHub release page also publishes a GPG signature (`.asc`) for each tarball. The Helm install guide shows how to import the maintainers' keys and check the signature with `gpg --verify`.
 
+Turn on tab completion in your current zsh session, so you can complete subcommands, flags and even release names from the cluster:
+
+```console
+$ source <(helm completion zsh)
+```
+
+Install the completion file once so every new zsh session has it. The first directory in `fpath` must be writable by you, and `compinit` must run in your `~/.zshrc`:
+
+```console
+$ helm completion zsh > "${fpath[1]}/_helm"
+```
+
+Print the paths and settings Helm is using, such as where it keeps its cache, its repository list and its registry login file. Check this first when Helm on one machine sees different repositories or credentials than on another:
+
+```console
+$ helm env
+```
+
 ## Deploy a Chart
 
 Every other example in this manual uses placeholders (`<repo>/<chart>`) because the commands apply to any chart. This section installs one real, actively maintained chart from start to finish, so you have a working release to practice the rest of the manual against. You need a cluster you are allowed to change and a kubeconfig that points at it.
@@ -188,10 +206,22 @@ Add a chart repository:
 $ helm repo add <name> https://charts.example.test
 ```
 
+Add a private repository that needs a login. `--password-stdin` reads the password from standard input, so it never appears in your shell history or the process list. Set `REPO_PASSWORD` in your environment first, from your secrets manager:
+
+```console
+$ echo "$REPO_PASSWORD" | helm repo add <name> https://charts.example.test --username <user> --password-stdin
+```
+
 Refresh every repository index. Run this before a search, because the local index does not update on its own:
 
 ```console
 $ helm repo update
+```
+
+Refresh only one repository. This is faster when you have many repositories configured, and it keeps one unreachable repository from slowing every refresh:
+
+```console
+$ helm repo update <name>
 ```
 
 List configured repositories:
@@ -224,16 +254,46 @@ Limit the search to a semantic version range. The range `^6.0.0` means 6.0.0 or 
 $ helm search repo <chart> --version '^6.0.0'
 ```
 
+Search Artifact Hub, the public catalog of charts from many publishers, when you do not yet know which repository has the chart you need. This needs internet access, and it searches the catalog, not your configured repositories:
+
+```console
+$ helm search hub <keyword> --list-repo-url
+```
+
 Print a chart's default values before you install it. This is the list of every setting you can override:
 
 ```console
 $ helm show values <repo>/<chart>
 ```
 
+Read the defaults of the exact version you plan to install, because defaults change between chart versions:
+
+```console
+$ helm show values <repo>/<chart> --version <x.y.z>
+```
+
+Compare the defaults of two chart versions before an upgrade. Renamed keys, removed keys and changed defaults show up here, and your values file may need the same changes:
+
+```console
+$ diff <(helm show values <repo>/<chart> --version <old-version>) <(helm show values <repo>/<chart> --version <new-version>)
+```
+
 Print a chart's metadata (name, chart version, app version, maintainers):
 
 ```console
 $ helm show chart <repo>/<chart>
+```
+
+Read the chart's README, which usually documents the important values, upgrade notes and breaking changes:
+
+```console
+$ helm show readme <repo>/<chart>
+```
+
+List the CustomResourceDefinitions the chart ships in its `crds/` directory. Helm installs these once and never upgrades them, so check them before you install a chart that adds new object kinds:
+
+```console
+$ helm show crds <repo>/<chart>
 ```
 
 ## Install and Upgrade Releases
@@ -256,6 +316,18 @@ Pin the chart version so a scripted upgrade never moves to a newer chart on its 
 
 ```console
 $ helm upgrade --install <release> <repo>/<chart> --version <x.y.z> -f values.yaml
+```
+
+Layer values files: shared settings in the first file, one environment's differences in the second. When two files set the same key, the file to the right wins:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -n <namespace> -f values.yaml -f values-prod.yaml
+```
+
+Install from a chart directory on your machine, such as a chart you are developing. `--dependency-update` downloads any subcharts that are missing from its `charts/` directory first:
+
+```console
+$ helm upgrade --install <release> <chart-dir> -n <namespace> -f values.yaml --dependency-update
 ```
 
 Override single values on the command line:
@@ -284,12 +356,44 @@ Load one value from a file, such as a certificate or a long script:
 $ helm upgrade --install <release> <repo>/<chart> --set-file tls.cert=./tls.crt
 ```
 
+Set one field of an item in a list by its index. Quote the argument so zsh does not treat the square brackets as a file pattern:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --set 'ingress.hosts[0].host=app.example.test'
+```
+
+Pass a value exactly as written. `--set` splits on commas and reads dots as nesting, so a value such as a list of origins breaks apart; `--set-literal` keeps the whole string:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --set-literal 'cors.allowedOrigins=https://a.example.test,https://b.example.test'
+```
+
+Three flags decide what happens to the values from the previous revision. By default, `helm upgrade` uses only the chart defaults and the values you pass on this run. `--reuse-values` starts from the last release's values instead, which is convenient for a one-value change, but it also ignores any new defaults a newer chart version adds. `--reset-values` throws the old values away and uses only the chart defaults plus this run's flags. `--reset-then-reuse-values` starts from the new chart's defaults, then applies the last release's values, then this run's flags; [Values Lost or Old Values Reappear](#values-lost-or-old-values-reappear) shows it.
+
+Change one value and keep every other value from the last revision, on the same chart version:
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> --version <x.y.z> --reuse-values --set image.tag=<tag>
+```
+
+Drop every value carried over from earlier revisions and start again from the chart defaults and your file:
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> --reset-values -f values.yaml
+```
+
 By default, Helm 4 returns as soon as the objects are applied and any hooks finish. It does not wait for Pods to become ready. The `watcher` wait strategy tracks each object's status until it is ready or `--timeout` (default 5 minutes) expires.
 
 Wait for the workloads to become ready, and fail the release if they do not within the timeout:
 
 ```console
 $ helm upgrade --install <release> <repo>/<chart> --wait=watcher --timeout 10m
+```
+
+Also wait for the chart's Jobs to complete, such as a database migration that is not a hook. Without `--wait-for-jobs`, Helm does not wait for Jobs to finish:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --wait=watcher --wait-for-jobs --timeout 10m
 ```
 
 Roll back automatically if the upgrade fails (Helm 3 called this `--atomic`):
@@ -299,6 +403,46 @@ $ helm upgrade --install <release> <repo>/<chart> --rollback-on-failure --timeou
 ```
 
 Choose these flags on purpose. Without `--wait=watcher`, an upgrade that leaves a Pod crash-looping still ends with the release marked `deployed`. With it, the same upgrade fails, but your pipeline waits for up to `--timeout`. `--rollback-on-failure` adds automatic recovery, but it removes the failing state before you can look at it, so capture Kubernetes events before you retry.
+
+Delete the new objects this upgrade created if it fails, so a failed upgrade does not leave half-created resources that block the next attempt:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --cleanup-on-fail
+```
+
+Record why you made the change. The text appears in the `DESCRIPTION` column of `helm history`, which helps whoever reads the history during an incident:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --description "<reason>"
+```
+
+Keep more revisions than the default of 10, so you can roll back further:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --history-max 20
+```
+
+Attach labels to the release record, such as the owning team. You can then filter `helm list` by them:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --labels team=<team>
+```
+
+:::caution
+`--no-hooks` skips every pre-upgrade and post-upgrade hook, including database migrations and backups that the chart runs as hooks. `--force-replace` sends each whole object in place of the live one, which removes fields that other tools or controllers set on it and can restart Pods. Use either only when you know what the chart's hooks and resources do.
+:::
+
+Upgrade without running the chart's hooks, for example when a broken hook blocks every upgrade and you need to ship the fix for it:
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --no-hooks
+```
+
+Replace each object whole instead of patching it, when patches keep leaving stale fields behind (Helm 3 called this `--force`). It does not get around a `field is immutable` error:
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --force-replace
+```
 
 ## Inspect a Running Release
 
@@ -324,10 +468,52 @@ $ helm list -A --pending
 
 `helm list` shows releases in every state by default. The state flags (`--deployed`, `--failed`, `--pending`, `--superseded`, `--uninstalled`, `--uninstalling`) narrow it; Helm 4 has no `--all` flag.
 
+List releases in one namespace. Without `-n` or `-A`, Helm lists only the namespace your kubeconfig context points at, which is why a release can seem to be missing:
+
+```console
+$ helm list -n <namespace>
+```
+
+List releases whose names match a regular expression:
+
+```console
+$ helm list -A --filter '^<prefix>'
+```
+
+List releases by a label you attached with `--labels`:
+
+```console
+$ helm list -A -l team=<team>
+```
+
+List releases that were uninstalled with `--keep-history`, which still hold their history and can be rolled back:
+
+```console
+$ helm list -A --uninstalled
+```
+
+Print the list as JSON for a script or a report, for example to pipe into `jq`:
+
+```console
+$ helm list -A -o json
+```
+
 Show one release's status, revision, and notes:
 
 ```console
 $ helm status <release> -n <namespace>
+```
+
+Print the status as JSON, which includes the release's description and timestamps, for a script that gates a pipeline on `deployed`:
+
+```console
+$ helm status <release> -n <namespace> -o json
+```
+
+Show the status of an earlier revision:
+
+```console
+$ helm status <release> -n <namespace> --revision <n>
 ```
 
 Show the values you supplied:
@@ -342,16 +528,64 @@ Show every computed value, defaults included:
 $ helm get values <release> -n <namespace> --all
 ```
 
+Save the values the release is running as a file. `-o yaml` leaves out the `USER-SUPPLIED VALUES:` header, so the file works as a values file. Use it when nobody kept the values in Git and you need them for the next upgrade:
+
+```console
+$ helm get values <release> -n <namespace> -o yaml > current-values.yaml
+```
+
 Print the manifests Helm believes are deployed:
 
 ```console
 $ helm get manifest <release> -n <namespace>
 ```
 
+Print the manifests of an earlier revision, to see what a rollback would apply:
+
+```console
+$ helm get manifest <release> -n <namespace> --revision <n>
+```
+
+Read the live state of every object in the release. Helm prints what it applied, and `kubectl` fetches each of those objects from the cluster, so you see which ones are missing or not ready:
+
+```console
+$ helm get manifest <release> -n <namespace> | kubectl get -n <namespace> -f -
+```
+
+Print the notes the chart showed after install, which often hold the service URL or the command that reads a generated password:
+
+```console
+$ helm get notes <release> -n <namespace>
+```
+
+Print the release's hooks, such as migration Jobs. `helm get manifest` leaves hooks out:
+
+```console
+$ helm get hooks <release> -n <namespace>
+```
+
+Print the release's chart name, chart version, app version, revision and status in one short block:
+
+```console
+$ helm get metadata <release> -n <namespace>
+```
+
+Print everything Helm stored for one revision: values, computed values, hooks, manifests and notes. Save it before a risky change:
+
+```console
+$ helm get all <release> -n <namespace> --revision <n>
+```
+
 List the release's revision history:
 
 ```console
 $ helm history <release> -n <namespace>
+```
+
+Show only the newest revisions of a release with a long history:
+
+```console
+$ helm history <release> -n <namespace> --max 5
 ```
 
 ## Render and Check a Chart Before You Apply It
@@ -388,6 +622,30 @@ Lint a chart directory. Lint checks the chart's structure and templates and repo
 $ helm lint <chart-dir> -f values.yaml
 ```
 
+Fail the lint on warnings too, not only on errors. Use this in CI, so a warning cannot pile up unnoticed:
+
+```console
+$ helm lint <chart-dir> -f values.yaml --strict
+```
+
+Lint the chart's subcharts as well as the chart itself:
+
+```console
+$ helm lint <chart-dir> --with-subcharts
+```
+
+Include the chart's `crds/` directory in the rendered output. `helm template` leaves CRDs out by default, so add this when the output goes to a GitOps repository that must create them:
+
+```console
+$ helm template <release> <repo>/<chart> -f values.yaml --include-crds
+```
+
+Send the rendered objects to the cluster's API server for validation without saving them. Unlike Helm's own dry runs, a server-side `kubectl` dry run passes each object through the cluster's admission controllers, so it catches a policy that would reject the object:
+
+```console
+$ helm template <release> <repo>/<chart> -n <namespace> -f values.yaml | kubectl apply -n <namespace> --dry-run=server -f -
+```
+
 Simulate an upgrade without applying it, with server lookups turned off:
 
 ```console
@@ -401,6 +659,12 @@ $ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=serve
 ```
 
 Neither dry run works offline. `helm upgrade --install` reads the release history from the cluster to decide between install and upgrade, even with `--dry-run=client`. To render a chart with no cluster access, use `helm template` on a chart you have locally, as shown above. `--dry-run=client` avoids applying anything, but template `lookup` functions (which read existing objects from the cluster) return nothing. `--dry-run=server` lets `lookup` return real objects, and capability checks see the cluster's own versions, so its output is closer to what this cluster would receive. It still runs no hooks and applies nothing, so it does not prove that admission policies accept the objects or that the rollout succeeds. Follow it with your admission checks and a controlled deployment test. Both print rendered Secrets; add `--hide-secret` when the output goes to a shared log.
+
+Run the server-side simulation with Secrets left out of the output, so you can paste it into a ticket or a shared CI log:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=server --hide-secret
+```
 
 ### Plugins and `helm-diff`
 
@@ -430,6 +694,36 @@ Diff a pending upgrade against the deployed release:
 
 ```console
 $ helm diff upgrade <release> <repo>/<chart> -f values.yaml
+```
+
+Show only the changed lines with three lines of context around each, and hide the contents of Secrets, so a large diff stays readable and safe to share:
+
+```console
+$ helm diff upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml -C 3 --suppress-secrets
+```
+
+Gate a pipeline on the diff. `--detailed-exitcode` makes the command exit with status 2 when there are changes, so a job can stop for approval or skip an upgrade that would change nothing:
+
+```console
+$ helm diff upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --detailed-exitcode
+```
+
+Compare two revisions of a release, to see exactly what an earlier upgrade changed:
+
+```console
+$ helm diff revision <release> <revision-a> <revision-b> -n <namespace>
+```
+
+Preview what a rollback to a revision would change before you run it:
+
+```console
+$ helm diff rollback <release> <revision> -n <namespace>
+```
+
+Remove a plugin. To move a plugin installed from a tarball to a newer release, remove it and install the newer signed tarball, because `helm plugin update` cannot update a plugin installed from a tarball URL:
+
+```console
+$ helm plugin uninstall diff
 ```
 
 ## Validate Values With a JSON Schema
@@ -747,10 +1041,56 @@ Succeed even if the release is already gone, for idempotent scripts:
 $ helm uninstall <release> -n <namespace> --ignore-not-found
 ```
 
+Wait until the deleted resources are gone before the command returns, so a script that reinstalls the release next does not collide with objects that are still terminating:
+
+```console
+$ helm uninstall <release> -n <namespace> --wait --timeout 10m
+```
+
+Uninstall without running the chart's delete hooks, when a pre-delete hook hangs or fails and blocks the uninstall. The hooks often do cleanup or a final backup, so check what they do first:
+
+```console
+$ helm uninstall <release> -n <namespace> --no-hooks
+```
+
 Choose the Kubernetes delete propagation, which decides what happens to objects the deleted ones own, such as the Pods of a ReplicaSet. `background` (the default) deletes the owner at once and lets Kubernetes delete the dependents afterward. `foreground` deletes the dependents first and the owner last; add `--wait` to make Helm return only after they are gone. `orphan` deletes the owner and leaves the dependents running:
 
 ```console
 $ helm uninstall <release> -n <namespace> --cascade foreground
+```
+
+## Create, Package and Test a Chart
+
+When no published chart fits, or you ship your own application, you write a chart. Helm can start one for you, package it as a versioned tarball for a repository, and run its test hooks after install. The commands below cover that loop; [Validate Values With a JSON Schema](#validate-values-with-a-json-schema) covers checking its values.
+
+Create a new chart directory from Helm's starter template. It includes a working Deployment, Service, Ingress, ServiceAccount, HorizontalPodAutoscaler and a test hook, which you edit down to what you need:
+
+```console
+$ helm create <chart>
+```
+
+Package the chart with the chart version and app version set at build time, so CI can stamp the release number without editing `Chart.yaml`:
+
+```console
+$ helm package <chart-dir> --version <x.y.z> --app-version <x.y.z>
+```
+
+Download the chart's dependencies and package it in one step, and write the tarball to a separate folder that CI can publish from:
+
+```console
+$ helm package <chart-dir> --dependency-update -d ./dist
+```
+
+Run the release's test hooks and print each test Pod's logs, so a failed test shows why it failed instead of only `FAILED`:
+
+```console
+$ helm test <release> -n <namespace> --logs
+```
+
+Run only one named test from a chart that ships several:
+
+```console
+$ helm test <release> -n <namespace> --filter name=<test>
 ```
 
 ## Manage Chart Dependencies
@@ -803,12 +1143,36 @@ Install directly from the tarball, no repository needed:
 $ helm upgrade --install <release> ./<chart>-<x.y.z>.tgz -n <namespace> -f values.yaml
 ```
 
+Download a chart into a folder you carry across, instead of the current directory:
+
+```console
+$ helm pull <repo>/<chart> --version <x.y.z> -d ./bundle
+```
+
+List every container image the chart renders with your values, including test hook images, so you know which images to carry across too. It does not find images that an operator pulls later at run time, so read the chart's README for those:
+
+```console
+$ helm template <release> ./<chart>-<x.y.z>.tgz -f values.yaml | grep 'image:' | sort -u
+```
+
+Serve your own HTTP chart repository from a folder of packaged charts. `helm repo index` writes the `index.yaml` that `helm repo add` reads; upload the folder to any static web server at the URL you give:
+
+```console
+$ helm repo index ./bundle --url https://charts.example.test
+```
+
 Helm also stores charts in OCI registries, which suits an airgap that already runs a container registry such as [Harbor](/docs/harbor/). OCI charts need no `helm repo add`; you address them by their full `oci://` path.
 
 Log in to an OCI registry, passing only the host name:
 
 ```console
 $ helm registry login registry.example.test -u <user>
+```
+
+Log in from a script or CI job without a prompt. `--password-stdin` reads the token from standard input, so it stays out of the command line, the shell history and the job log. Set `REGISTRY_TOKEN` from your CI system's secret store:
+
+```console
+$ echo "$REGISTRY_TOKEN" | helm registry login registry.example.test -u <user> --password-stdin
 ```
 
 Push a packaged chart:
@@ -849,6 +1213,40 @@ Log out when you are done on a shared machine:
 $ helm registry logout registry.example.test
 ```
 
+## Sign and Verify Charts
+
+A chart carried across an airgap or pulled from a shared repository could be altered on the way. Helm can sign a chart with a GPG key: `helm package --sign` writes a provenance file, `<chart>-<x.y.z>.tgz.prov`, beside the tarball. The provenance file records the tarball's SHA-256 checksum and is signed with your private key. Anyone with your public key can then check that the tarball is the one you signed. Keep the `.prov` file next to the `.tgz` everywhere the chart goes.
+
+Signing needs your private key in a keyring file. GnuPG 2.1 and later keep private keys in their own store, so export the key first. The exported file is your signing key: keep it out of Git and delete it when you finish:
+
+```console
+$ gpg --export-secret-keys '<key-name>' > ./signing-keyring.gpg
+```
+
+Package and sign the chart. `--key` takes part of the key's user ID, such as the name or email address, not its fingerprint:
+
+```console
+$ helm package --sign --key '<key-name>' --keyring ./signing-keyring.gpg <chart-dir>
+```
+
+Check a chart tarball against its `.prov` file and the signer's public key. Helm 4.3 and later read the modern GnuPG keybox directly; pass `--keyring` when the public key is not in the default keyring:
+
+```console
+$ helm verify <chart>-<x.y.z>.tgz --keyring <keyring>
+```
+
+Download a chart and its provenance file, and refuse the download if the signature does not check out:
+
+```console
+$ helm pull <repo>/<chart> --version <x.y.z> --verify --keyring <keyring>
+```
+
+Verify the chart as part of the install, so an altered tarball never reaches the cluster:
+
+```console
+$ helm upgrade --install <release> ./<chart>-<x.y.z>.tgz -n <namespace> --verify --keyring <keyring>
+```
+
 ## Debug a Failing Render or Upgrade
 
 When a render or an upgrade fails with an unclear error, make Helm print the rendered manifests and values it used. `--debug` adds that detail to the output.
@@ -871,6 +1269,22 @@ Check what Helm stored for a suspect revision:
 $ helm get values <release> -n <namespace> --revision <n> --all
 ```
 
+### Read the Release Record Without Helm
+
+Every `helm` command that reads a release reads the Secrets named `sh.helm.release.v1.<release>.v<revision>`. When Helm itself fails, for example on a release stuck in a pending state, or when you need to know what a CI job left behind, read those Secrets with `kubectl`. Each one carries the labels `owner=helm`, `name`, `status` and `version`, and holds the whole release, compressed, in its `release` field.
+
+List a release's revision Secrets with each revision's status as a column:
+
+```console
+$ kubectl get secret -n <namespace> -l owner=helm,name=<release> -L status,version
+```
+
+Decode one revision and print its status and description. The field is base64-encoded twice (once by Helm, once by Kubernetes) around gzip-compressed JSON, so it takes two decodes and a decompress. Change `.info` to `.config` for the values you supplied, or to `.manifest` for the applied YAML:
+
+```console
+$ kubectl get secret sh.helm.release.v1.<release>.v<revision> -n <namespace> -o jsonpath='{.data.release}' | base64 -d | base64 -d | gzip -d | jq '.info'
+```
+
 ## When It Breaks
 
 Each entry below is named by the error or symptom you see. Find yours, run the command that tells the causes apart, then apply the fix.
@@ -886,6 +1300,8 @@ Confirm the stuck revision, and find the newest revision whose status is `deploy
 ```console
 $ helm history <release> -n <namespace>
 ```
+
+If `helm history` itself fails, list the revisions and their status labels straight from the Secrets, as [Read the Release Record Without Helm](#read-the-release-record-without-helm) shows.
 
 Roll back to that revision by number, which clears the pending state. Without a number, `helm rollback` targets the revision immediately before the current one, whatever its status, so always name the revision:
 
@@ -1150,7 +1566,7 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 | Task | Command |
 | --- | --- |
 | Install or upgrade | `helm upgrade --install <release> <chart> -n <namespace> --create-namespace -f values.yaml --version <x.y.z>` |
-| Run a chart's tests | `helm test <release> -n <namespace>` |
+| Run a chart's tests | `helm test <release> -n <namespace>` (add `--logs` to see why one failed) |
 | Wait for readiness | add `--wait=watcher --timeout 10m` |
 | Roll back on failure | add `--rollback-on-failure` (Helm 3: `--atomic`) |
 | Preview against the cluster | add `--dry-run=server` |
@@ -1162,11 +1578,15 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 | List releases | `helm list -A` (`--failed`, `--pending`) |
 | Release history | `helm history <release> -n <namespace>` |
 | Values in use | `helm get values <release> -n <namespace> --all` |
+| Save values in use as a file | `helm get values <release> -n <namespace> -o yaml > current-values.yaml` |
+| Everything stored for a revision | `helm get all <release> -n <namespace> --revision <n>` |
 | Roll back | `helm rollback <release> [<revision>] -n <namespace>` |
 | Uninstall | `helm uninstall <release> -n <namespace>` |
 | Pull for an airgap | `helm pull <chart> --version <x.y.z>` |
 | Push to OCI | `helm push <chart>-<x.y.z>.tgz oci://<registry>/<path>` |
 | Lock dependencies | `helm dependency update <chart-dir>` |
+| Sign a chart | `helm package --sign --key '<key-name>' --keyring <keyring> <chart-dir>` |
+| Verify a chart | `helm verify <chart>-<x.y.z>.tgz --keyring <keyring>` |
 
 | Setting | Default |
 | --- | --- |
@@ -1180,6 +1600,7 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 ## Sources
 
 - [Helm CLI reference](https://helm.sh/docs/helm/) (Helm 4.3 commands and flags: install, upgrade, rollback, uninstall, list, get, pull, push, template, plugin install; `--history-max` default)
+- [helm completion zsh](https://helm.sh/docs/helm/helm_completion_zsh/) (loading zsh completion for one session or every session)
 - [Helm 4 overview](https://helm.sh/docs/overview/) (changes from Helm 3: renamed flags, server-side apply, plugins, post-renderers, registry login, install by digest)
 - [Helm 3 end of life](https://helm.sh/blog/helm-v3-end-of-life) (final Helm 3 feature release and security-fix end date)
 - [Installing Helm](https://helm.sh/docs/intro/install/) (package managers, binary releases, checksum and signature verification)
@@ -1188,6 +1609,8 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 - [Charts: schema files](https://helm.sh/docs/topics/charts/#schema-files) (`values.schema.json`, the commands that validate it, subchart schemas and `--skip-schema-validation`)
 - [JSON Schema 2020-12](https://json-schema.org/draft/2020-12) (the `type`, `required`, `enum`, bounds and `additionalProperties` keywords)
 - [helm-values-schema-json](https://github.com/losisin/helm-values-schema-json) and [its releases](https://github.com/losisin/helm-values-schema-json/releases) (third-party schema generator, its flags and defaults, version 2.6.1 and its release assets)
+- [Helm source, Secrets storage driver](https://github.com/helm/helm/blob/v4.3.3/pkg/storage/driver/secrets.go) and [its encoding](https://github.com/helm/helm/blob/v4.3.3/pkg/storage/driver/util.go) (release Secret labels and the gzip and base64 encoding of the release record)
+- [Helm source, plugin HTTP installer](https://github.com/helm/helm/blob/v4.3.3/internal/plugin/installer/http_installer.go) (`helm plugin update` is not implemented for plugins installed from a tarball URL)
 - [Chart hooks](https://helm.sh/docs/topics/charts_hooks/) (hook annotations, run points and delete policies)
 - [Chart tests](https://helm.sh/docs/topics/chart_tests/) (test hooks run by `helm test`)
 - [Helm 3 changes: three-way strategic merge patches](https://helm.sh/docs/v3/faq/changes_since_helm2/#improved-upgrade-strategy-3-way-strategic-merge-patches) (a manually changed field restored on upgrade)
@@ -1195,6 +1618,6 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 - [StatefulSet PVC retention](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention) (`persistentVolumeClaimRetentionPolicy` and its defaults)
 - [Custom resource definitions best practices](https://helm.sh/docs/chart_best_practices/custom_resource_definitions/) (CRDs installed once, never upgraded or deleted)
 - [Registries](https://helm.sh/docs/topics/registries/) (OCI registry support)
-- [Provenance and integrity](https://helm.sh/docs/topics/provenance/) (provenance files and keyring formats)
-- [helm-diff](https://github.com/databus23/helm-diff) (third-party diff plugin and its signed Helm 4 install)
+- [Provenance and integrity](https://helm.sh/docs/topics/provenance/) (provenance files and keyring formats, exporting the private key for `helm package --sign`, `helm verify`)
+- [helm-diff](https://github.com/databus23/helm-diff) (third-party diff plugin and its signed Helm 4 install; `diff upgrade` flags `-C`, `--suppress-secrets` and `--detailed-exitcode`; `diff revision` and `diff rollback`)
 - [podinfo on Artifact Hub](https://artifacthub.io/packages/helm/podinfo/podinfo) and [podinfo chart repository](https://github.com/stefanprodan/podinfo) (the chart installed in Deploy a Chart, its values and test hooks)

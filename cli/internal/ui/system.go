@@ -3,9 +3,7 @@ package ui
 import (
 	"os"
 	"os/exec"
-	"regexp"
 	"runtime"
-	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -18,21 +16,8 @@ type copied struct {
 	err        error
 }
 
-var blank = regexp.MustCompile(`<[A-Za-z][\w.-]*>`)
-
 // placeholders lists the <blanks> a command still needs filled in.
-func placeholders(cmd string) []string {
-	var out []string
-	for _, b := range blank.FindAllString(cmd, -1) {
-		if strings.Contains(cmd, "</"+b[1:]) {
-			continue // an XML or HTML tag, not a blank
-		}
-		if !slices.Contains(out, b) {
-			out = append(out, b)
-		}
-	}
-	return out
-}
+func placeholders(cmd string) []string { return library.Blanks(cmd) }
 
 // clipboardTool names the program that sets this machine's clipboard. Over SSH
 // there is none: the clipboard that matters is on the other end.

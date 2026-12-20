@@ -232,7 +232,7 @@ def record(theme, cluster):
 
 PAGE = """<!doctype html><meta charset="utf-8"><style>body{margin:0}canvas{display:block}</style><body><script>
 const D=%s,{cols,rows,w,h,strip,pad,light}=D,S=2;
-const page=light?'#ffffff':'#0b0f14',ink=light?'#14181d':'#e6ebf0',muted=light?'#4d4a46':'#c4c9ce',line=light?'#dcd5cc':'#3a4a59',key=light?'#e9e4dd':'#26323f';
+const page=light?'#ffffff':'#101827',ink=light?'#14181d':'#d9d2c7',muted=light?'#4d4a46':'#b9b2a8',line=light?'#dcd5cc':'#42506a',key=light?'#e9e4dd':'#2a3750';
 const col=(v,d)=>v==='default'?d:(v.length===6?'#'+v:v);
 // Blocks and frames are drawn, not typed, so they join up as in a terminal.
 const Q={'▘':1,'▝':2,'▀':3,'▖':4,'▌':5,'▞':6,'▛':7,'▗':8,'▚':9,'▐':10,'▜':11,'▄':12,'▙':13,'▟':14,'█':15};

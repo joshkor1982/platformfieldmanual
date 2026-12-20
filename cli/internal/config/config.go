@@ -17,7 +17,13 @@ import (
 type Config struct {
 	Theme    theme.Mode      `json:"theme"`
 	Language locale.Language `json:"language,omitempty"`
+	// Suggestions turns off grey suggestions when false. They are on when
+	// the setting is missing, so older files keep the default.
+	Suggestions *bool `json:"suggestions,omitempty"`
 }
+
+// SuggestionsOn reports whether grey suggestions are shown.
+func (c Config) SuggestionsOn() bool { return c.Suggestions == nil || *c.Suggestions }
 
 func path() (string, error) {
 	dir, err := os.UserConfigDir()
