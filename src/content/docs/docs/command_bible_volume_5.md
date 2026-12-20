@@ -2,7 +2,7 @@
 title: "Command Bible Volume 5 Field Manual"
 description: "Command Bible Volume 5, Languages, the Shell and Practice: its everyday commands, one line each under a label that says what it does."
 sidebar:
-  label: "Command Bible Volume 5"
+  label: "Command Bible Vol 5"
   order: 143
 ---
 
@@ -10,9 +10,9 @@ Download the [Command Bible Volume 5 PDF](/field-manuals/command_bible_volume_5.
 
 ## About This Manual
 
-This is volume 5 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 853 everyday commands from 21 manuals on these shelves: Languages and Scripting; Linux and the Shell; Engineering Practice; AI and Agents. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
+This is volume 5 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 1,071 everyday commands from 21 manuals on these shelves: Languages and Scripting; Linux and the Shell; Engineering Practice; AI and Agents. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.1, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.14.0, verified against its manuals on 2026-12-20.
 
 ## Languages and Scripting
 
@@ -20,12 +20,228 @@ The Command Bible's first page explains how to read an entry, lists every tool b
 
 The full [Bash manual](/docs/bash/) explains each of these.
 
-#### Expansion and Arithmetic
+#### Start a Script Safely
+
+**Check Syntax Without Running**
+
+```console
+$ bash -n script.sh
+```
+
+**Run a Script in Strict Mode Without Editing It**
+
+```console
+$ bash -euo pipefail <script.sh>
+```
+
+**Make a Script Executable**
+
+```console
+$ chmod +x <script.sh>
+```
+
+**List Shell Options and Their State**
+
+```console
+$ set -o
+```
+
+**Print the Bash Version**
+
+```console
+$ echo "$BASH_VERSION"
+```
+
+**See set -e Ignored in a Tested Function**
+
+```console
+$ bash -c 'set -e; f() { false; echo "still running"; }; f || echo "f failed"'
+```
+
+**See pipefail Report a SIGPIPE**
+
+```console
+$ bash -c 'set -o pipefail; yes | grep -q y; echo "status=$?"'
+```
+
+#### Parameter Expansion
 
 **Strip Path Parts with Parameter Expansion**
 
 ```console
 $ path=/srv/backups/db-2026-12-12.tar.gz; echo "${path##*/} ${path%/*} ${path%%.*}"
+```
+
+**Use a Default for an Unset Variable**
+
+```console
+$ echo "${LOG_LEVEL:-info}"
+```
+
+**Stop When a Required Value Is Empty**
+
+```console
+$ backup_dir=; echo "${backup_dir:?backup_dir is not set}"
+```
+
+**Print a Value's Length**
+
+```console
+$ s=example.test; echo "${#s}"
+```
+
+**Take a Substring**
+
+```console
+$ v=v1.28.3; echo "${v:1:4}"
+```
+
+**Replace Every Match in a Value**
+
+```console
+$ v=a-b-c; echo "${v//-/_}"
+```
+
+**Change a Value to Upper or Lower Case**
+
+```console
+$ env=Prod; echo "${env^^} ${env,,}"
+```
+
+**Expand a Variable Named by Another**
+
+```console
+$ name=HOME; echo "${!name}"
+```
+
+**Quote a Value for Reuse in a Shell**
+
+```console
+$ v="a b'c"; echo "${v@Q}"
+```
+
+**Set a Variable for One Command**
+
+```console
+$ LOG_LEVEL=debug bash -c 'echo "$LOG_LEVEL"'
+```
+
+**Show How $@ and $* Split Arguments**
+
+```console
+$ show() { printf '[%s]' "$@"; echo; }; set -- "a b" c; show "$@"; show "$*"; show $*
+```
+
+#### Arrays and Associative Arrays
+
+**Create an Array and Count It**
+
+```console
+$ hosts=(web-1 web-2 "db 1"); echo "${#hosts[@]}"
+```
+
+**Append to an Array and Loop over It**
+
+```console
+$ hosts+=(cache-1); for h in "${hosts[@]}"; do echo "$h"; done
+```
+
+**Print an Array's Last Element**
+
+```console
+$ echo "${hosts[-1]}"
+```
+
+**Read a File into an Array**
+
+```console
+$ mapfile -t hosts < <file>
+```
+
+**Read Command Output into an Array**
+
+```console
+$ mapfile -t pods < <(kubectl get pods -o name)
+```
+
+**Split a String into an Array**
+
+```console
+$ IFS=, read -r -a parts <<< "a,b,c"; declare -p parts
+```
+
+**Join an Array with Commas**
+
+```console
+$ (IFS=,; echo "${hosts[*]}")
+```
+
+**Loop over an Associative Array**
+
+```console
+$ declare -A port=([http]=80 [https]=443); for k in "${!port[@]}"; do echo "$k=${port[$k]}"; done
+```
+
+**Test Whether a Key Exists**
+
+```console
+$ [[ -v port[https] ]] && echo "https is set"
+```
+
+**Expand a Possibly Empty Array Under set -u**
+
+```console
+$ set -u; arr=(); echo "[${arr[@]+"${arr[@]}"}]"; set +u
+```
+
+#### Tests and Arithmetic
+
+**Test Whether a File Exists**
+
+```console
+$ [[ -f <file> ]] && echo "file exists"
+```
+
+**Test Whether a Variable Is Empty**
+
+```console
+$ [[ -z ${TOKEN:-} ]] && echo "TOKEN is empty"
+```
+
+**Match a Wildcard Pattern**
+
+```console
+$ host=web-3; [[ $host == web-* ]] && echo "web tier"
+```
+
+**Match a Regex and Use Its Groups**
+
+```console
+$ [[ v1.28.3 =~ ^v([0-9]+)\.([0-9]+) ]] && echo "${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+```
+
+**Compare Numbers**
+
+```console
+$ free_gb=12; (( free_gb < 20 )) && echo "low disk"
+```
+
+**Check for Root**
+
+```console
+$ (( EUID == 0 )) || echo "run this as root"
+```
+
+**Branch with case on One Line**
+
+```console
+$ env=prod; case $env in prod) echo 3 ;; staging) echo 2 ;; *) echo 1 ;; esac
+```
+
+**Do Integer Arithmetic**
+
+```console
+$ echo $(( 7 / 2 )) $(( 7 % 2 )) $(( 2 ** 10 ))
 ```
 
 **Force Base 10 for a Leading Zero**
@@ -34,12 +250,490 @@ $ path=/srv/backups/db-2026-12-12.tar.gz; echo "${path##*/} ${path%/*} ${path%%.
 $ m=08; echo $(( 10#$m + 1 ))
 ```
 
+**Time a Step with SECONDS**
+
+```console
+$ start=$SECONDS; sleep 2; echo "took $(( SECONDS - start ))s"
+```
+
+#### Loops
+
+**Loop over a Range**
+
+```console
+$ for i in {1..5}; do echo "node-$i"; done
+```
+
+**Loop with a C-Style Counter**
+
+```console
+$ n=3; for (( i = 0; i < n; i++ )); do echo "$i"; done
+```
+
+**Loop over Files Only When They Match**
+
+Warning: Replaces each .log file with a compressed .log.gz file.
+
+```console
+$ shopt -s nullglob; for f in *.log; do gzip -- "$f"; done
+```
+
+**Loop over Files in Every Subfolder**
+
+```console
+$ shopt -s globstar; for f in **/*.yaml; do echo "$f"; done
+```
+
+**Read a File Line by Line**
+
+```console
+$ while IFS= read -r line; do printf '%s\n' "$line"; done < <file>
+```
+
+**Split Each Line into Fields**
+
+```console
+$ while IFS=: read -r user _ uid _; do echo "$user $uid"; done < /etc/passwd
+```
+
+**Loop over find Results Safely**
+
+```console
+$ while IFS= read -r -d '' f; do echo "$f"; done < <(find . -type f -name '*.conf' -print0)
+```
+
+**Keep Loop Variables with Process Substitution**
+
+```console
+$ count=0; while read -r _; do count=$((count + 1)); done < <(printf 'a\nb\n'); echo "$count"
+```
+
+**See a Piped Loop Lose Its Variables**
+
+```console
+$ count=0; printf 'a\nb\n' | while read -r l; do count=$((count + 1)); done; echo "$count"
+```
+
+#### Functions
+
+**Define and Call a Function**
+
+```console
+$ greet() { local name=${1:-world}; echo "hello $name"; }; greet ops
+```
+
+**Print a Function's Definition**
+
+```console
+$ declare -f <function>
+```
+
+**Export a Function to Child Shells**
+
+```console
+$ export -f greet; bash -c 'greet child'
+```
+
+**Print the Caller of a Function**
+
+```console
+$ f() { caller 0; }; g() { f; }; g
+```
+
+#### Exit Codes and Traps
+
+**Save an Exit Status Before It Changes**
+
+```console
+$ grep -q ERROR app.log; status=$?; echo "grep returned $status"
+```
+
+**Show Each Pipeline Stage's Status**
+
+```console
+$ bash -c 'yes | grep -q y; echo "${PIPESTATUS[@]}"'
+```
+
+**Report the Failing Line with an ERR Trap**
+
+```console
+$ bash -c 'set -Ee; trap "echo \"error: line \$LINENO: \$BASH_COMMAND\" >&2" ERR; true; false'
+```
+
+**Name the Signal Behind an Exit Status**
+
+```console
+$ kill -l 143
+```
+
+**Clean Up a Temp Folder on Exit**
+
+```console
+$ bash -c 'd=$(mktemp -d); trap "rm -rf -- \"$d\"" EXIT; touch "$d/work"; echo "working in $d"'
+```
+
+**Create a Private Temp File**
+
+```console
+$ mktemp "${TMPDIR:-/tmp}/report.XXXXXX"
+```
+
+#### Redirection
+
+**Send Both Streams to a File in Bash**
+
+```console
+$ <command> &> <file>.log
+```
+
+**Print a Message to stderr**
+
+```console
+$ echo "error: bad input" >&2
+```
+
+**Feed a String with a Here-String**
+
+```console
+$ version=1.28.3; read -r major minor _ <<< "${version//./ }"; echo "$major $minor"
+```
+
+**Write a Log Through File Descriptor 3**
+
+```console
+$ exec 3>> run.log; echo "step 1 done" >&3; exec 3>&-
+```
+
+**Refuse to Overwrite Files with >**
+
+```console
+$ set -o noclobber
+```
+
+#### Background Jobs
+
+**Start a Background Job and Print Its PID**
+
+```console
+$ sleep 300 & echo "started $!"
+```
+
+**List Jobs with Their PIDs**
+
+```console
+$ jobs -l
+```
+
+**Bring a Job to the Foreground**
+
+```console
+$ fg %1
+```
+
+**Resume a Stopped Job in the Background**
+
+```console
+$ bg %1
+```
+
+**Detach a Job from the Shell**
+
+```console
+$ disown %1
+```
+
+**Wait for a Job and Get Its Status**
+
+```console
+$ sleep 1 & pid=$!; wait "$pid"; echo "status $?"
+```
+
+**Wait for the First Job to Finish**
+
+```console
+$ (sleep 1; exit 3) & (sleep 2) & wait -n; echo "first finished with $?"
+```
+
+**Run at Most Four Jobs at Once**
+
+Warning: Replaces each .log file with a compressed .log.gz file.
+
+```console
+$ for f in *.log; do gzip -- "$f" & (( $(jobs -rp | wc -l) >= 4 )) && wait -n; done; wait
+```
+
+**Run SSH on Many Hosts in Parallel**
+
+```console
+$ xargs -P 4 -I{} ssh -n {} uptime < hosts.txt
+```
+
 #### Retry and Wait
 
 **Wait for a TCP Port with a Deadline**
 
 ```console
 $ timeout 30 bash -c 'until (exec 3<>/dev/tcp/127.0.0.1/8080) 2>/dev/null; do sleep 1; done'
+```
+
+#### History
+
+**Show Recent History**
+
+```console
+$ history 20
+```
+
+**Show History with Times**
+
+```console
+$ HISTTIMEFORMAT='%F %T ' history 10
+```
+
+**Rerun the Last Command as Root**
+
+Warning: Runs the previous command again as root; check it with history first.
+
+```console
+$ sudo !!
+```
+
+**Reuse the Last Argument**
+
+```console
+$ cd !$
+```
+
+**Rerun the Last Command with a Change**
+
+```console
+$ fc -s web-1=web-2
+```
+
+**Keep Duplicates and Space-Prefixed Commands Out of History**
+
+```console
+$ export HISTCONTROL=ignoreboth
+```
+
+**Save History Now**
+
+```console
+$ history -a
+```
+
+#### Aliases and Startup Files
+
+**Define an Alias**
+
+```console
+$ alias k=kubectl
+```
+
+**Reload Your Profile**
+
+```console
+$ source ~/.bashrc
+```
+
+**Load a Library of Functions**
+
+```console
+$ source <file>.sh
+```
+
+**Start Bash Without Startup Files**
+
+```console
+$ bash --norc --noprofile
+```
+
+#### Find What a Name Runs
+
+**Show What a Name Runs**
+
+```console
+$ type -a ls
+```
+
+**Print the Kind of a Name**
+
+```console
+$ type -t <name>
+```
+
+**List Remembered Command Paths**
+
+```console
+$ hash
+```
+
+**Forget Remembered Command Paths**
+
+```console
+$ hash -r
+```
+
+**Fail Early When a Tool Is Missing**
+
+```console
+$ command -v jq >/dev/null 2>&1 || echo "jq is required" >&2
+```
+
+**List Commands Starting with a Prefix**
+
+```console
+$ compgen -c <prefix>
+```
+
+**Read Help for a Builtin**
+
+```console
+$ help <builtin>
+```
+
+#### Globbing and shopt
+
+**Turn On Extended Globs**
+
+```console
+$ shopt -s extglob
+```
+
+**List Everything Except Log Files**
+
+```console
+$ ls -d !(*.log)
+```
+
+**Include Dot Files in Globs**
+
+```console
+$ shopt -s dotglob
+```
+
+**Fail When a Glob Matches Nothing**
+
+```console
+$ shopt -s failglob
+```
+
+**Create Several Folders with Braces**
+
+```console
+$ mkdir -p logs/{app,db,web}
+```
+
+**Copy a File to a Backup Beside It**
+
+```console
+$ cp <file>{,.bak}
+```
+
+#### Output Formatting and Options
+
+**Print Aligned Columns**
+
+```console
+$ printf '%-10s %5s\n' NAME PORT web 80 db 5432
+```
+
+**Pad a Number with Zeros**
+
+```console
+$ printf '%03d\n' 7
+```
+
+**Print the Time Without date**
+
+```console
+$ printf '%(%Y-%m-%dT%H:%M:%S)T\n' -1
+```
+
+**Store Formatted Output in a Variable**
+
+```console
+$ printf -v stamp '%(%Y%m%d)T' -1; echo "backup-$stamp.tar.gz"
+```
+
+**Print the Unix Time from Bash**
+
+```console
+$ echo "$EPOCHSECONDS"
+```
+
+**Try getopts at the Prompt**
+
+```console
+$ set -- -v -f urls.txt; while getopts ':f:v' opt; do echo "$opt ${OPTARG:-}"; done
+```
+
+**Run the Endpoint Checker Verbosely**
+
+```console
+$ bash scripts/check-endpoints.sh -v -f scripts/urls.txt
+```
+
+#### Trace and Inspect
+
+**Trace with File and Line Numbers**
+
+```console
+$ PS4='+ ${BASH_SOURCE}:${LINENO}: ' bash -x script.sh
+```
+
+**Save a Trace to a File**
+
+```console
+$ bash -x script.sh 2> trace.log
+```
+
+**Send the Trace to Its Own File Descriptor**
+
+```console
+$ BASH_XTRACEFD=4 bash -x <script.sh> 4> trace.log
+```
+
+**Trace Commands at the Prompt**
+
+```console
+$ set -x; echo "${HOME%/*}"; set +x
+```
+
+**Print Script Lines as Bash Reads Them**
+
+```console
+$ bash -v <script.sh>
+```
+
+**Print the Subshell Depth**
+
+```console
+$ echo "$BASH_SUBSHELL"; ( echo "$BASH_SUBSHELL" )
+```
+
+**Show a Variable Exactly**
+
+```console
+$ declare -p hosts
+```
+
+**Show Hidden Characters in a Value**
+
+```console
+$ printf '%q\n' "$line"
+```
+
+**Run in a Bare Environment**
+
+```console
+$ env -i PATH=/usr/bin:/bin bash script.sh
+```
+
+**Run Under the macOS Bash 3.2**
+
+```console
+$ docker run --rm -v "$PWD:/w" bash:3.2 bash /w/script.sh
 ```
 
 #### Run Scripts on Remote Hosts
@@ -66,56 +760,6 @@ $ ssh <user>@<host> 'sudo -n bash -s' < check-disk.sh
 
 ```console
 $ ssh <user>@<host> bash -s <<'EOF'
-```
-
-#### Trace and Inspect
-
-**Check Syntax Without Running**
-
-```console
-$ bash -n script.sh
-```
-
-**Trace with File and Line Numbers**
-
-```console
-$ PS4='+ ${BASH_SOURCE}:${LINENO}: ' bash -x script.sh
-```
-
-**Save a Trace to a File**
-
-```console
-$ bash -x script.sh 2> trace.log
-```
-
-**Show a Variable Exactly**
-
-```console
-$ declare -p hosts
-```
-
-**Show Hidden Characters in a Value**
-
-```console
-$ printf '%q\n' "$line"
-```
-
-**Show What a Name Runs**
-
-```console
-$ type -a ls
-```
-
-**Run in a Bare Environment**
-
-```console
-$ env -i PATH=/usr/bin:/bin bash script.sh
-```
-
-**Run Under the macOS Bash 3.2**
-
-```console
-$ docker run --rm -v "$PWD:/w" bash:3.2 bash /w/script.sh
 ```
 
 #### Linting and Testing
@@ -324,15 +968,71 @@ $ cd ~ && env -i HOME="$HOME" PATH=/usr/bin:/bin /bin/sh -c '/opt/scripts/job.sh
 $ flock -n /run/lock/job.lock /opt/scripts/job.sh
 ```
 
-**Show Each Pipeline Stage's Status**
-
-```console
-$ bash -c 'yes | grep -q y; echo "${PIPESTATUS[@]}"'
-```
-
 ### Python
 
 The full [Python manual](/docs/python/) explains each of these.
+
+#### Interpreter and Versions
+
+**Print the Python Version**
+
+```console
+$ python3 --version
+```
+
+**Check Which Python Interpreter Is Running**
+
+```console
+$ python3 -c "import sys; print(sys.executable)"
+```
+
+**List Every python3 on PATH**
+
+```console
+$ which -a python3
+```
+
+**Fail Unless Python Is 3.12 or Newer**
+
+```console
+$ python3 -c "import sys; sys.exit(sys.version_info < (3, 12))"
+```
+
+**Show Where Packages Install**
+
+```console
+$ python3 -c "import sysconfig; print(sysconfig.get_paths()['purelib'])"
+```
+
+**Show the Module Search Path**
+
+```console
+$ python3 -m site
+```
+
+**Install a Python Version with uv**
+
+```console
+$ uv python install <version>
+```
+
+**Pin the Project's Python Version**
+
+```console
+$ uv python pin <version>
+```
+
+**Show Python's Default Text Encoding**
+
+```console
+$ python3 -c "import locale; print(locale.getpreferredencoding(False))"
+```
+
+**Check Whether the GIL Is Enabled**
+
+```console
+$ python3 -c "import sys; print(sys._is_gil_enabled())"
+```
 
 #### Virtual Environments and Setup
 
@@ -348,10 +1048,10 @@ $ python3 -m venv .venv
 $ source .venv/bin/activate
 ```
 
-**Install the venv Module on Debian or Ubuntu**
+**Leave a Virtual Environment**
 
 ```console
-$ sudo apt install python3-venv
+$ deactivate
 ```
 
 **Check Whether You Are in a Virtual Environment**
@@ -360,18 +1060,228 @@ $ sudo apt install python3-venv
 $ python3 -c "import sys; print(sys.prefix == sys.base_prefix)"
 ```
 
-**Check Which Python Interpreter Is Running**
+**Run a Venv's Python Without Activating**
 
 ```console
-$ python3 -c "import sys; print(sys.executable)"
+$ <venv>/bin/python <script.py>
 ```
 
-#### Package Management
+**Create a Venv with the Newest pip**
+
+```console
+$ python3 -m venv --upgrade-deps .venv
+```
+
+**Recreate a Virtual Environment in Place**
+
+Warning: Removes every package installed in the environment.
+
+```console
+$ python3 -m venv --clear .venv
+```
+
+**Show a Venv's Base Interpreter**
+
+```console
+$ cat .venv/pyvenv.cfg
+```
+
+**Create a Venv with uv for a Python Version**
+
+```console
+$ uv venv --python <version>
+```
+
+**Install the venv Module on Debian or Ubuntu**
+
+```console
+$ sudo apt install python3-venv
+```
+
+#### Install Packages with pip
 
 **Install a Package with pip**
 
 ```console
 $ python -m pip install <package>
+```
+
+**Install an Exact Version**
+
+```console
+$ python -m pip install '<package>==<version>'
+```
+
+**Install from a Requirements File**
+
+```console
+$ python -m pip install -r requirements.txt
+```
+
+**Install with a Constraints File**
+
+```console
+$ python -m pip install -c constraints.txt -r requirements.txt
+```
+
+**Upgrade a Package**
+
+```console
+$ python -m pip install --upgrade <package>
+```
+
+**Upgrade pip Itself**
+
+```console
+$ python -m pip install --upgrade pip
+```
+
+**Preview an Install Without Changing Anything**
+
+```console
+$ python -m pip install --dry-run <package>
+```
+
+**Uninstall a Package Without a Prompt**
+
+Warning: Packages that depend on it stay installed and fail at import.
+
+```console
+$ python -m pip uninstall -y <package>
+```
+
+**Install the Current Project in Editable Mode**
+
+```console
+$ python -m pip install -e .
+```
+
+**Install Only Packages with Matching Hashes**
+
+```console
+$ python -m pip install --require-hashes -r requirements.txt
+```
+
+**Install from a Private Index**
+
+```console
+$ PIP_INDEX_URL=https://pypi.example.test/simple python -m pip install <package>
+```
+
+**Trust a Private CA for One Install**
+
+```console
+$ python -m pip install --cert <ca-bundle.pem> <package>
+```
+
+**Install Without the pip Cache**
+
+```console
+$ python -m pip install --no-cache-dir -r requirements.txt
+```
+
+**Bootstrap pip with ensurepip**
+
+```console
+$ python3 -m ensurepip --upgrade
+```
+
+#### Inspect Installed Packages
+
+**Show an Installed Package**
+
+```console
+$ python3 -m pip show <package>
+```
+
+**List Installed Packages**
+
+```console
+$ python -m pip list
+```
+
+**List Outdated Packages**
+
+```console
+$ python -m pip list --outdated
+```
+
+**List Files a Package Installed**
+
+```console
+$ python -m pip show -f <package>
+```
+
+**Freeze Installed Versions to a File**
+
+Warning: Overwrites requirements.txt.
+
+```console
+$ python -m pip freeze > requirements.txt
+```
+
+**Check for Broken Dependencies**
+
+```console
+$ python -m pip check
+```
+
+**List Versions Available on the Index**
+
+```console
+$ python -m pip index versions <package>
+```
+
+**Print a Package Version from Python**
+
+```console
+$ python3 -c "import importlib.metadata as m; print(m.version('<package>'))"
+```
+
+**Show Which File a Module Loads From**
+
+```console
+$ python3 -c "import <module>; print(<module>.__file__)"
+```
+
+**Show the Dependency Tree with uv**
+
+```console
+$ uv tree
+```
+
+**Show Why a Package Is Installed**
+
+```console
+$ uv tree --invert --package <package>
+```
+
+**List pip Settings in Effect**
+
+```console
+$ python -m pip config list
+```
+
+**Show pip Cache Location and Size**
+
+```console
+$ python -m pip cache info
+```
+
+**Empty the pip Cache**
+
+Warning: Deletes every cached download; later installs fetch again.
+
+```console
+$ python -m pip cache purge
+```
+
+#### Projects with uv
+
+**Start a Project with uv**
+
+```console
+$ uv init --bare
 ```
 
 **Add a Dependency with uv**
@@ -380,11 +1290,43 @@ $ python -m pip install <package>
 $ uv add <package>
 ```
 
+**Add Development Tools with uv**
+
+```console
+$ uv add --dev pytest mypy
+```
+
+**Remove a Dependency with uv**
+
+```console
+$ uv remove <package>
+```
+
 **Sync Dependencies with uv**
 
 ```console
 $ uv sync
 ```
+
+**Sync Exactly What the Lock Records**
+
+```console
+$ uv sync --locked
+```
+
+**Sync Without Dev Dependencies**
+
+```console
+$ uv sync --no-dev
+```
+
+**Upgrade One Locked Package**
+
+```console
+$ uv lock --upgrade-package <package>
+```
+
+#### Command-Line Tools with pipx and uvx
 
 **Install a CLI Tool with pipx**
 
@@ -392,10 +1334,340 @@ $ uv sync
 $ pipx install ruff
 ```
 
-**Show an Installed Package**
+**List pipx Tools**
 
 ```console
-$ python3 -m pip show <package>
+$ pipx list
+```
+
+**Upgrade Every pipx Tool**
+
+```console
+$ pipx upgrade-all
+```
+
+**Run the Newest Release of a Tool**
+
+```console
+$ uvx ruff@latest check .
+```
+
+#### Offline Installs
+
+**Export Locked Dependencies to Requirements**
+
+```console
+$ uv export --format requirements.txt --no-dev -o requirements.txt
+```
+
+**Download Wheels for an Offline Install**
+
+```console
+$ python3 -m pip download --only-binary=:all: -d wheels -r requirements.txt
+```
+
+**Download Wheels for Another Platform**
+
+```console
+$ python3 -m pip download --only-binary=:all: --platform manylinux2014_x86_64 --python-version <version> -d wheels -r requirements.txt
+```
+
+**Build a Wheel for a Package Without One**
+
+```console
+$ python3 -m pip wheel --no-deps -w wheels <package>==<version>
+```
+
+**Print a Wheel's Hash Line**
+
+```console
+$ python -m pip hash wheels/<file>.whl
+```
+
+**Install Packages from Local Wheels**
+
+```console
+$ python -m pip install --no-index --find-links wheels -r requirements.txt
+```
+
+#### Run Code and Interpreter Options
+
+**Run Inline Code with Arguments**
+
+```console
+$ python3 -c "import sys; print(sum(int(x) for x in sys.argv[1:]))" 3 4 5
+```
+
+**Open the REPL After a Script Runs**
+
+```console
+$ python3 -i <script.py>
+```
+
+**Run in Isolated Mode**
+
+```console
+$ python3 -I <script.py>
+```
+
+**Run Without Writing pycache**
+
+```console
+$ python3 -B <script.py>
+```
+
+**Run with Asserts Removed**
+
+```console
+$ python3 -O <script.py>
+```
+
+**Turn Warnings into Errors**
+
+```console
+$ python3 -W error <script.py>
+```
+
+**Run in Development Mode**
+
+```console
+$ python3 -X dev <script.py>
+```
+
+**Disable Output Buffering When Piping**
+
+```console
+$ python3 -u <file> | cat
+```
+
+#### Environment Variables
+
+**Import from a src Folder Without Installing**
+
+```console
+$ PYTHONPATH=src python3 -m <package>
+```
+
+**Unbuffer Output for Every Process**
+
+```console
+$ PYTHONUNBUFFERED=1 python3 <script.py>
+```
+
+**Stop Writing pyc Files**
+
+```console
+$ PYTHONDONTWRITEBYTECODE=1 python3 <script.py>
+```
+
+**Turn Warnings into Errors in Child Processes**
+
+```console
+$ PYTHONWARNINGS=error python3 <script.py>
+```
+
+**Force UTF-8 Mode**
+
+```console
+$ PYTHONUTF8=1 python3 <script.py>
+```
+
+**Use a Custom CA Bundle**
+
+```console
+$ SSL_CERT_FILE=<ca-bundle.pem> python3 <script.py>
+```
+
+#### Standard Library Tools
+
+**Pretty Print JSON from Stdin**
+
+```console
+$ echo '{"b":2,"a":1}' | python3 -m json.tool --sort-keys
+```
+
+**Validate a JSON File**
+
+```console
+$ python3 -m json.tool <file>.json > /dev/null
+```
+
+**Serve over HTTP on Localhost Only**
+
+```console
+$ python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+**Create a Zip Archive**
+
+```console
+$ python3 -m zipfile -c <archive>.zip <dir>/
+```
+
+**Extract a Zip Archive**
+
+```console
+$ python3 -m zipfile -e <archive>.zip <dir>/
+```
+
+**List a tar Archive**
+
+```console
+$ python3 -m tarfile -l <archive>.tar.gz
+```
+
+**Extract a tar Archive**
+
+```console
+$ python3 -m tarfile -e <archive>.tar.gz <dir>/
+```
+
+**Time a Snippet**
+
+```console
+$ python3 -m timeit -s "import json" "json.dumps({'a': 1})"
+```
+
+**Generate a UUID**
+
+```console
+$ python3 -m uuid
+```
+
+**Generate a Secure Random Token**
+
+```console
+$ python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+**Print a Month's Calendar**
+
+```console
+$ python3 -m calendar 2026 12
+```
+
+**Convert a Unix Timestamp to UTC**
+
+```console
+$ python3 -c "import datetime; print(datetime.datetime.fromtimestamp(1700000000, datetime.UTC).isoformat())"
+```
+
+**Convert CSV to JSON**
+
+```console
+$ python3 -c "import csv, json, sys; print(json.dumps(list(csv.DictReader(sys.stdin)), indent=2))" < <file>.csv
+```
+
+**Percent-Encode a String for a URL**
+
+```console
+$ python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1], safe=''))" '<text>'
+```
+
+**Open an SQLite Database**
+
+```console
+$ python3 -m sqlite3 <file>.db
+```
+
+#### Network Checks
+
+**Check a TCP Port Accepts Connections**
+
+```console
+$ python3 -c "import socket; socket.create_connection(('<host>', <port>), timeout=3)"
+```
+
+**Request a URL and Print the Status**
+
+```console
+$ python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5).status)"
+```
+
+**Resolve a Host Name**
+
+```console
+$ python3 -c "import socket; print(socket.gethostbyname('<host>'))"
+```
+
+**Print a Server's TLS Certificate**
+
+```console
+$ python3 -c "import ssl; print(ssl.get_server_certificate(('<host>', 443)))"
+```
+
+**Check Python's Default CA Paths**
+
+```console
+$ python3 -c "import ssl; print(ssl.get_default_verify_paths())"
+```
+
+#### Debugging and Profiling
+
+**Debug a Script from Its First Line**
+
+```console
+$ python3 -m pdb <script.py>
+```
+
+**Stop in the Debugger on an Uncaught Exception**
+
+```console
+$ python3 -m pdb -c continue <script.py>
+```
+
+**Attach the Debugger to a Running Process**
+
+```console
+$ sudo python3 -m pdb -p <pid>
+```
+
+**Turn Off Every breakpoint Call**
+
+```console
+$ PYTHONBREAKPOINT=0 python3 <script.py>
+```
+
+**Print Tracebacks on a Hard Crash**
+
+```console
+$ python3 -X faulthandler <script.py>
+```
+
+**Show Where a Leaked File Was Opened**
+
+```console
+$ python3 -X dev -X tracemalloc=10 <script.py>
+```
+
+**Find Slow Imports**
+
+```console
+$ python3 -X importtime -c "import <module>"
+```
+
+**Profile a Script by Cumulative Time**
+
+```console
+$ python3 -m cProfile -s cumtime <script.py>
+```
+
+**Save a Profile to a File**
+
+```console
+$ python3 -m cProfile -o <file>.prof <script.py>
+```
+
+**List asyncio Tasks in a Running Process**
+
+```console
+$ python3 -m asyncio ps <pid>
+```
+
+**Check Syntax Without Running**
+
+```console
+$ python3 -m py_compile <script.py>
 ```
 
 #### Testing and Linting
@@ -412,10 +1684,104 @@ $ uv run pytest
 $ uvx pytest -q
 ```
 
+**Stop at the First Failing Test**
+
+```console
+$ uvx pytest -x
+```
+
+**Run Tests Matching a Name**
+
+```console
+$ uvx pytest -k <expression>
+```
+
+**Rerun Only the Last Failures**
+
+```console
+$ uvx pytest --lf
+```
+
+**Show the Slowest Tests**
+
+```console
+$ uvx pytest --durations=10
+```
+
+**Debug a Failing Test**
+
+```console
+$ uvx pytest --pdb
+```
+
+**Write a JUnit Report from pytest**
+
+```console
+$ uvx pytest --junit-xml=<dir>/junit.xml
+```
+
+**Measure Test Coverage**
+
+```console
+$ uv run --with coverage coverage run -m pytest
+```
+
+**Show Lines Tests Missed**
+
+```console
+$ uv run --with coverage coverage report -m
+```
+
+**Run unittest Tests Without pytest**
+
+```console
+$ python3 -m unittest discover -s tests -v
+```
+
+**Run Docstring Examples as Tests**
+
+```console
+$ python3 -m doctest -v <file>.py
+```
+
 **Type Check with mypy**
 
 ```console
 $ uvx mypy --strict <file>
+```
+
+**Type Check with the Locked mypy**
+
+```console
+$ uv run mypy --strict <file>
+```
+
+**Lint with Ruff**
+
+```console
+$ uvx ruff check .
+```
+
+**Apply Ruff's Safe Fixes**
+
+Warning: Edits files in place; commit first and review the diff.
+
+```console
+$ uvx ruff check --fix .
+```
+
+**Check Formatting Without Changing Files**
+
+```console
+$ uvx ruff format --check .
+```
+
+**Format Code with Ruff**
+
+Warning: Rewrites files in place.
+
+```console
+$ uvx ruff format .
 ```
 
 **Find Bare except Clauses with Ruff**
@@ -424,30 +1790,56 @@ $ uvx mypy --strict <file>
 $ uvx ruff check --select E722 .
 ```
 
+**Find shell=True Calls with Ruff**
+
+```console
+$ uvx ruff check --select S602 .
+```
+
 **Find Suppressed Type Errors**
 
 ```console
 $ grep -rnE "type: ignore|cast\(" --include='*.py' .
 ```
 
-#### Offline Installs and Docker Compose
+#### Packaging and Distribution
 
-**Export Locked Dependencies to Requirements**
+**Build a Wheel and Source Distribution**
 
 ```console
-$ uv export --format requirements.txt --no-dev -o requirements.txt
+$ uv build
 ```
 
-**Download Wheels for an Offline Install**
+**List the Files in a Wheel**
 
 ```console
-$ python3 -m pip download --only-binary=:all: -d wheels -r requirements.txt
+$ python3 -m zipfile -l <file>.whl
 ```
 
-**Install Packages from Local Wheels**
+**Check Package Metadata Before Upload**
 
 ```console
-$ python -m pip install --no-index --find-links wheels -r requirements.txt
+$ uvx twine check dist/*
+```
+
+**Bundle a Package as One pyz File**
+
+```console
+$ python3 -m zipapp <dir> -m '<package>:main' -p '/usr/bin/env python3' -o <tool>.pyz
+```
+
+**Precompile Modules to Bytecode**
+
+```console
+$ python3 -m compileall -q <dir>/
+```
+
+#### Deploy a Service
+
+**Build the Service Image**
+
+```console
+$ docker build -t <image>:<tag> .
 ```
 
 **Start a Service with Docker Compose**
@@ -466,26 +1858,6 @@ $ docker compose ps
 
 ```console
 $ curl -f http://127.0.0.1:8080/healthz
-```
-
-#### Scripting and Troubleshooting
-
-**Pretty Print JSON from Stdin**
-
-```console
-$ echo '{"b":2,"a":1}' | python3 -m json.tool --sort-keys
-```
-
-**Disable Output Buffering When Piping**
-
-```console
-$ python3 -u <file> | cat
-```
-
-**Check Python's Default CA Paths**
-
-```console
-$ python3 -c "import ssl; print(ssl.get_default_verify_paths())"
 ```
 
 ### Go

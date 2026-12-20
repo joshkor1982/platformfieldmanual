@@ -43,8 +43,9 @@ type table struct {
 	extra                []hint
 	advice               string // the tip at the bottom, when the usual one is not enough
 	onKey                func(a *App, t *table, key string) (tea.Cmd, bool)
-	live                 bool     // the query is a search, not a filter
-	also                 []string // words the search corrected
+	live                 bool            // the query is a search, not a filter
+	also                 []string        // words the search corrected
+	of                   *library.Manual // the manual whose commands these are
 
 	q             string
 	shown         []row
@@ -227,6 +228,7 @@ func (r *row) key(a *App, key string) tea.Cmd {
 		if r.command == nil {
 			return a.warn("Select a command to copy it. Press 2 for all commands.")
 		}
+		a.remember(r.command)
 		return copyText(r.command.Cmd, r.command.Warn)
 	case "r":
 		if r.tool && r.command == nil {
@@ -239,7 +241,9 @@ func (r *row) key(a *App, key string) tea.Cmd {
 		if r.tool {
 			label = fmt.Sprintf(a.opts.Language.Text("Install %s: %s"), r.manual.Label, label)
 		}
-		a.push(newRunner(r.command.Cmd, label, r.command.Warn))
+		run := newRunner(r.command.Cmd, label, r.command.Warn)
+		run.source = r.command
+		a.push(run)
 	case "x":
 		if r.manual != nil {
 			a.push(commandsTable(a.lib, r.manual, true))

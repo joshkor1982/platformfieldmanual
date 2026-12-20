@@ -8,9 +8,9 @@ sidebar:
 
 ## About This Manual
 
-This manual is the library with the prose taken out: 3,993 everyday commands from 133 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest.
+This manual is the library with the prose taken out: 4,719 everyday commands from 133 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest.
 
-Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.13.1, verified against those manuals on 2026-12-18. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
+Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.14.0, verified against those manuals on 2026-12-20. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
 
 ## What Each Entry Gives You
 
@@ -196,13 +196,39 @@ $ pfm commands rollout restart --json | jq -r '.[0].command'
 
 The full [Kubernetes manual](/docs/kubernetes/) explains each of these.
 
-#### Version, Contexts and Namespaces
+#### Install and Shell Setup
 
 **Check kubectl and Server Version**
 
 ```console
 $ kubectl version
 ```
+
+**Check the kubectl Client Version**
+
+```console
+$ kubectl version --client
+```
+
+**Enable Completion in Zsh**
+
+```console
+$ source <(kubectl completion zsh)
+```
+
+**Enable Completion in Bash**
+
+```console
+$ source <(kubectl completion bash)
+```
+
+**Shorten kubectl to k**
+
+```console
+$ alias k=kubectl
+```
+
+#### Contexts and Kubeconfig
 
 **Show the Current Context**
 
@@ -228,6 +254,100 @@ $ kubectl config use-context <context>
 $ kubectl config set-context --current --namespace=<namespace>
 ```
 
+**Show the Active Context's Configuration**
+
+```console
+$ kubectl config view --minify
+```
+
+**Print the Active API Server Address**
+
+```console
+$ kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'
+```
+
+**Print the Active Default Namespace**
+
+```console
+$ kubectl config view --minify -o jsonpath='{..namespace}'
+```
+
+**Run One Command in Another Context**
+
+```console
+$ kubectl --context <context> get pods -n <namespace>
+```
+
+**Use Another Kubeconfig for One Command**
+
+```console
+$ kubectl --kubeconfig <path> get nodes
+```
+
+**List Clusters in the Kubeconfig**
+
+```console
+$ kubectl config get-clusters
+```
+
+**Rename a Context**
+
+```console
+$ kubectl config rename-context <old-name> <new-name>
+```
+
+**Delete a Context**
+
+Warning: This removes the context entry from your kubeconfig, and you must recreate it to use that context again.
+
+```console
+$ kubectl config delete-context <context>
+```
+
+**Merge Kubeconfigs into One File**
+
+```console
+$ kubectl config view --flatten > merged-kubeconfig.yaml
+```
+
+#### Namespaces and Quotas
+
+**List Namespaces**
+
+```console
+$ kubectl get namespaces
+```
+
+**Create a Namespace**
+
+```console
+$ kubectl create namespace <namespace>
+```
+
+**Describe a Namespace**
+
+```console
+$ kubectl describe namespace <namespace>
+```
+
+**Create a Resource Quota**
+
+```console
+$ kubectl create quota <name> --hard=cpu=4,memory=8Gi,pods=20 -n <namespace>
+```
+
+**Show Quota Use Against Limits**
+
+```console
+$ kubectl describe resourcequota -n <namespace>
+```
+
+**Show Default Container Limits**
+
+```console
+$ kubectl describe limitrange -n <namespace>
+```
+
 #### Resource Types and Fields
 
 **List Available Resource Types**
@@ -236,13 +356,43 @@ $ kubectl config set-context --current --namespace=<namespace>
 $ kubectl api-resources
 ```
 
+**List Resource Types with Their Verbs**
+
+```console
+$ kubectl api-resources -o wide
+```
+
+**List Cluster-Scoped Resource Types**
+
+```console
+$ kubectl api-resources --namespaced=false
+```
+
+**List Served API Versions**
+
+```console
+$ kubectl api-versions
+```
+
+**List Custom Resource Definitions**
+
+```console
+$ kubectl get crd
+```
+
 **Show Documentation for a Field**
 
 ```console
 $ kubectl explain deployment.spec.strategy
 ```
 
-#### Pods
+**Show a Resource's Whole Field Tree**
+
+```console
+$ kubectl explain pod.spec --recursive
+```
+
+#### Find and List Objects
 
 **List Pods in All Namespaces**
 
@@ -256,19 +406,67 @@ $ kubectl get pods -A
 $ kubectl get pods -l app=web -n <namespace>
 ```
 
+**List Pods by a Set of Label Values**
+
+```console
+$ kubectl get pods -l 'environment in (production,staging)' -n <namespace>
+```
+
+**List Pods Not Running**
+
+```console
+$ kubectl get pods -A --field-selector=status.phase!=Running
+```
+
+**List Pods Sorted by Age**
+
+```console
+$ kubectl get pods --sort-by=.metadata.creationTimestamp
+```
+
+**Show Pod Labels**
+
+```console
+$ kubectl get pods --show-labels
+```
+
+**Show Chosen Labels as Columns**
+
+```console
+$ kubectl get pods -L app,version -n <namespace>
+```
+
 **Watch Pods Live**
 
 ```console
 $ kubectl get pods -w
 ```
 
+**List Common Workload Objects**
+
+```console
+$ kubectl get all -n <namespace>
+```
+
+**List Several Kinds at Once**
+
+```console
+$ kubectl get deployments,services,ingresses -n <namespace>
+```
+
+**List Every Object in a Namespace**
+
+```console
+$ kubectl api-resources --verbs=list --namespaced -o name | xargs -n 1 kubectl get --show-kind --ignore-not-found -n <namespace>
+```
+
+#### Read Objects and Output Formats
+
 **Describe a Pod**
 
 ```console
 $ kubectl describe pod <pod> -n <namespace>
 ```
-
-#### Inspect and Apply Objects
 
 **Describe a Deployment**
 
@@ -282,10 +480,172 @@ $ kubectl describe deployment <name> -n <namespace>
 $ kubectl get deployment <name> -n <namespace> -o yaml
 ```
 
+**Save a Live Object Before Changing It**
+
+```console
+$ kubectl get deployment <name> -n <namespace> -o yaml > backup.yaml
+```
+
+**Show Which Manager Owns Each Field**
+
+```console
+$ kubectl get deployment <name> -n <namespace> -o yaml --show-managed-fields
+```
+
+**Extract One Field with JSONPath**
+
+```console
+$ kubectl get deployment <name> -o jsonpath='{.spec.template.spec.containers[0].image}'
+```
+
+**Build a Table with Custom Columns**
+
+```console
+$ kubectl get pods -o 'custom-columns=NAME:.metadata.name,NODE:.spec.nodeName,IMAGE:.spec.containers[0].image'
+```
+
+**Print One Line per Pod with JSONPath**
+
+```console
+$ kubectl get pods -n <namespace> -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.phase}{"\n"}{end}'
+```
+
+**Find the Controller That Owns a Pod**
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.metadata.ownerReferences[0].kind}/{.metadata.ownerReferences[0].name}'
+```
+
+**Show a Pod's QoS Class**
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.status.qosClass}'
+```
+
+#### Events
+
+**List Recent Events in a Namespace**
+
+```console
+$ kubectl events -n <namespace>
+```
+
+**List Warning Events Cluster-Wide**
+
+```console
+$ kubectl events -A --types=Warning
+```
+
+**Follow Events for One Pod**
+
+```console
+$ kubectl events --for pod/<pod> --watch
+```
+
+**List Events for a Deployment**
+
+```console
+$ kubectl events --for deployment/<name> -n <namespace>
+```
+
+#### Cluster-Wide Queries
+
+**Count Every Running Image**
+
+```console
+$ kubectl get pods -A -o jsonpath='{.items[*].spec.containers[*].image}' | tr -s '[[:space:]]' '\n' | sort | uniq -c
+```
+
+**Count Pods per Node**
+
+```console
+$ kubectl get pods -A -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort | uniq -c
+```
+
+**List Pods by Restart Count**
+
+```console
+$ kubectl get pods -A --sort-by='.status.containerStatuses[0].restartCount'
+```
+
+**Show Restarts for Every Container**
+
+```console
+$ kubectl get pods -A -o 'custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,RESTARTS:.status.containerStatuses[*].restartCount'
+```
+
+**List Pods That Are Not Ready**
+
+```console
+$ kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}{"/"}{.metadata.name}{"\t"}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' | grep -w False
+```
+
+**Show Memory Limits for Every Pod**
+
+```console
+$ kubectl get pods -A -o 'custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,MEMORY_LIMIT:.spec.containers[*].resources.limits.memory'
+```
+
+#### Apply and Change Objects
+
 **Apply a Manifest**
 
 ```console
 $ kubectl apply -f <file.yaml>
+```
+
+**Apply a Directory of Manifests**
+
+```console
+$ kubectl apply -f <dir> -R
+```
+
+**Preview Changes Before Applying**
+
+```console
+$ kubectl diff -f <file.yaml>
+```
+
+**Validate a Change on the Server Without Saving**
+
+```console
+$ kubectl apply -f <file.yaml> --dry-run=server
+```
+
+**Apply with Server-Side Apply**
+
+```console
+$ kubectl apply --server-side -f <file.yaml>
+```
+
+**Take Over Conflicting Fields**
+
+Warning: This overwrites fields another manager owns, such as an autoscaler or GitOps tool, and that tool may set them back.
+
+```console
+$ kubectl apply --server-side --force-conflicts -f <file.yaml>
+```
+
+**Create Objects and Fail If They Exist**
+
+```console
+$ kubectl create -f <file.yaml>
+```
+
+**Replace an Object from a File**
+
+Warning: Fields missing from the file are removed from the live object.
+
+```console
+$ kubectl replace -f <file.yaml>
+```
+
+**Delete and Recreate an Object from a File**
+
+Warning: The object is deleted first, so its pods restart and a recreated Service can get a new cluster IP.
+
+```console
+$ kubectl replace --force -f <file.yaml>
 ```
 
 **Edit a Live Object**
@@ -294,12 +654,206 @@ $ kubectl apply -f <file.yaml>
 $ kubectl edit deployment/<name>
 ```
 
-**Delete Objects from a Manifest**
-
-Warning: This deletes every object the manifest describes.
+**Patch a Field with a Merge Patch**
 
 ```console
-$ kubectl delete -f <file.yaml>
+$ kubectl patch deployment <name> --type merge -p '{"spec":{"replicas":3}}'
+```
+
+**Patch a List Element with a JSON Patch**
+
+```console
+$ kubectl patch deployment <name> --type json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/image","value":"<image>"}]'
+```
+
+#### Labels, Annotations and Settings
+
+**Add a Label to a Pod**
+
+```console
+$ kubectl label pod <pod> <key>=<value> -n <namespace>
+```
+
+**Pull a Pod Out of Its Service**
+
+```console
+$ kubectl label pod <pod> app=debug --overwrite -n <namespace>
+```
+
+**Remove a Label**
+
+```console
+$ kubectl label pod <pod> <key>- -n <namespace>
+```
+
+**Set an Environment Variable**
+
+```console
+$ kubectl set env deployment/<name> LOG_LEVEL=debug -n <namespace>
+```
+
+**List a Workload's Environment Variables**
+
+```console
+$ kubectl set env deployment/<name> --list -n <namespace>
+```
+
+**Set Requests and Limits**
+
+```console
+$ kubectl set resources deployment <name> -c <container> --requests=cpu=100m,memory=128Mi --limits=memory=256Mi -n <namespace>
+```
+
+#### Generate Manifests
+
+**Generate a Deployment Manifest**
+
+```console
+$ kubectl create deployment web --image=<image> --replicas=2 --dry-run=client -o yaml > deployment.yaml
+```
+
+**Generate a Pod Manifest**
+
+```console
+$ kubectl run web --image=<image> --port=8080 --labels=app=web --dry-run=client -o yaml > pod.yaml
+```
+
+**Generate a Pod That Runs a Command**
+
+```console
+$ kubectl run tools --image=busybox:1.37 --restart=Never --dry-run=client -o yaml --command -- sleep 3600
+```
+
+**Generate a Service for a Deployment**
+
+```console
+$ kubectl expose deployment web --port=80 --target-port=8080 --dry-run=client -o yaml
+```
+
+**Generate a ClusterIP Service**
+
+```console
+$ kubectl create service clusterip <service> --tcp=80:8080 --dry-run=client -o yaml
+```
+
+**Generate a ConfigMap from a File**
+
+```console
+$ kubectl create configmap <name> --from-file=<path> --dry-run=client -o yaml
+```
+
+**Generate a Namespace Manifest**
+
+```console
+$ kubectl create namespace <namespace> --dry-run=client -o yaml > namespace.yaml
+```
+
+**Generate an Ingress**
+
+```console
+$ kubectl create ingress <name> --class=<class> --rule="example.com/*=<service>:80" --dry-run=client -o yaml
+```
+
+**Generate a CronJob Manifest**
+
+```console
+$ kubectl create cronjob <cronjob-name> --image=busybox:1.37 --schedule="0 2 * * *" --dry-run=client -o yaml -- date
+```
+
+#### ConfigMaps and Secrets
+
+**Create a ConfigMap from Literals**
+
+```console
+$ kubectl create configmap <name> --from-literal=LOG_LEVEL=info --from-literal=MODE=production -n <namespace>
+```
+
+**Create a ConfigMap from an Env File**
+
+```console
+$ kubectl create configmap <name> --from-env-file=<file.env> -n <namespace>
+```
+
+**Update a ConfigMap from a File**
+
+```console
+$ kubectl create configmap <name> --from-file=<path> --dry-run=client -o yaml | kubectl apply -f -
+```
+
+**Print a ConfigMap**
+
+```console
+$ kubectl get configmap <name> -n <namespace> -o yaml
+```
+
+**Load a ConfigMap as Environment Variables**
+
+```console
+$ kubectl set env deployment/<name> --from=configmap/<configmap> -n <namespace>
+```
+
+**Create a Secret from a File**
+
+```console
+$ kubectl create secret generic <secret> --from-file=<key>=<path> -n <namespace>
+```
+
+**Create a Secret from a Literal**
+
+```console
+$ kubectl create secret generic <secret> --from-literal=<key>=<value> -n <namespace>
+```
+
+**Create a TLS Secret**
+
+```console
+$ kubectl create secret tls <secret> --cert=<cert-file> --key=<key-file> -n <namespace>
+```
+
+**Create a Registry Pull Secret**
+
+```console
+$ kubectl create secret docker-registry regcred --docker-server=<registry> --docker-username=<user> --docker-password=<password> -n <namespace>
+```
+
+**List a Secret's Keys Without Values**
+
+```console
+$ kubectl describe secret <secret> -n <namespace>
+```
+
+**Decode One Secret Value**
+
+```console
+$ kubectl get secret <secret> -n <namespace> -o jsonpath='{.data.<key>}' | base64 --decode
+```
+
+#### Kustomize
+
+**Render a Kustomize Overlay**
+
+```console
+$ kubectl kustomize <dir>
+```
+
+**Preview a Kustomize Overlay Against the Cluster**
+
+```console
+$ kubectl diff -k <dir>
+```
+
+**Apply a Kustomize Overlay**
+
+```console
+$ kubectl apply -k <dir>
+```
+
+**Delete a Kustomize Overlay's Objects**
+
+Warning: This deletes every object the overlay renders, including any claims and the data on volumes with a Delete policy.
+
+```console
+$ kubectl delete -k <dir>
 ```
 
 #### Deployments and Rollouts
@@ -310,22 +864,40 @@ $ kubectl delete -f <file.yaml>
 $ kubectl set image deployment/<name> <container>=<image>
 ```
 
-**Scale a Deployment**
-
-```console
-$ kubectl scale deployment/<name> --replicas=5
-```
-
-**Restart a Deployment's Pods**
-
-```console
-$ kubectl rollout restart deployment/<name>
-```
-
 **Watch a Rollout**
 
 ```console
 $ kubectl rollout status deployment/<name>
+```
+
+**Fail a Rollout Check After a Timeout**
+
+```console
+$ kubectl rollout status deployment/<name> -n <namespace> --timeout=5m
+```
+
+**Record Why You Made a Change**
+
+```console
+$ kubectl annotate deployment/<name> kubernetes.io/change-cause="<reason>" -n <namespace>
+```
+
+**List a Deployment's ReplicaSets**
+
+```console
+$ kubectl get rs -l <label>=<value> -n <namespace>
+```
+
+**Show Rollout History**
+
+```console
+$ kubectl rollout history deployment/<name>
+```
+
+**Show One Revision's Contents**
+
+```console
+$ kubectl rollout history deployment/<name> --revision=2
 ```
 
 **Roll Back a Deployment**
@@ -334,7 +906,167 @@ $ kubectl rollout status deployment/<name>
 $ kubectl rollout undo deployment/<name>
 ```
 
-#### Logs, Shells and Port Forwarding
+**Roll Back to a Specific Revision**
+
+```console
+$ kubectl rollout undo deployment/<name> --to-revision=<n>
+```
+
+**Restart a Deployment's Pods**
+
+```console
+$ kubectl rollout restart deployment/<name>
+```
+
+**Pause a Rollout**
+
+```console
+$ kubectl rollout pause deployment/<name> -n <namespace>
+```
+
+**Resume a Paused Rollout**
+
+```console
+$ kubectl rollout resume deployment/<name> -n <namespace>
+```
+
+**Watch a StatefulSet Rollout**
+
+```console
+$ kubectl rollout status statefulset/<name> -n <namespace>
+```
+
+**Restart a DaemonSet's Pods**
+
+```console
+$ kubectl rollout restart daemonset/<name> -n <namespace>
+```
+
+#### Scaling and Autoscaling
+
+**Scale a Deployment**
+
+```console
+$ kubectl scale deployment/<name> --replicas=5
+```
+
+**Scale a Deployment to Zero**
+
+Warning: Every pod of the workload stops and its Service has no backends until you scale back up.
+
+```console
+$ kubectl scale deployment/<name> --replicas=0
+```
+
+**Scale a StatefulSet**
+
+```console
+$ kubectl scale statefulset/<name> --replicas=3 -n <namespace>
+```
+
+**Autoscale on CPU**
+
+```console
+$ kubectl autoscale deployment <name> --min=2 --max=10 --cpu=80%
+```
+
+**List Autoscalers and Targets**
+
+```console
+$ kubectl get hpa -n <namespace>
+```
+
+**Describe an Autoscaler**
+
+```console
+$ kubectl describe hpa <name> -n <namespace>
+```
+
+#### Jobs and CronJobs
+
+**Run a One-Off Job**
+
+```console
+$ kubectl create job <job-name> --image=busybox:1.37 -- date
+```
+
+**List CronJobs and Jobs**
+
+```console
+$ kubectl get cronjobs,jobs -n <namespace>
+```
+
+**Run a CronJob Now**
+
+```console
+$ kubectl create job <job-name> --from=cronjob/<cronjob-name>
+```
+
+**Read a Job's Log**
+
+```console
+$ kubectl logs job/<job-name> -n <namespace>
+```
+
+**Wait for a Job to Complete**
+
+```console
+$ kubectl wait --for=condition=complete job/<job-name> -n <namespace> --timeout=10m
+```
+
+**Suspend a CronJob**
+
+```console
+$ kubectl patch cronjob <cronjob-name> -n <namespace> -p '{"spec":{"suspend":true}}'
+```
+
+**Resume a CronJob**
+
+```console
+$ kubectl patch cronjob <cronjob-name> -n <namespace> -p '{"spec":{"suspend":false}}'
+```
+
+**Delete a Job and Its Pods**
+
+Warning: The Job's pods and their logs are deleted with it.
+
+```console
+$ kubectl delete job <job-name> -n <namespace>
+```
+
+#### Wait for Conditions
+
+**Wait for Pods to Be Ready**
+
+```console
+$ kubectl wait --for=condition=Ready pod -l app=web -n <namespace> --timeout=120s
+```
+
+**Wait for a Deployment to Be Available**
+
+```console
+$ kubectl wait --for=condition=Available deployment/<name> -n <namespace> --timeout=5m
+```
+
+**Wait for an Object to Be Deleted**
+
+```console
+$ kubectl wait --for=delete pod/<pod> -n <namespace> --timeout=60s
+```
+
+**Wait for a Load Balancer Address**
+
+```console
+$ kubectl wait --for=jsonpath='{.status.loadBalancer.ingress}' service/<service> -n <namespace> --timeout=5m
+```
+
+**Wait for a CRD to Be Established**
+
+```console
+$ kubectl wait --for=condition=Established crd/<crd-name> --timeout=60s
+```
+
+#### Logs
 
 **Print a Pod's Logs**
 
@@ -354,10 +1086,54 @@ $ kubectl logs <pod> -f --tail=100
 $ kubectl logs <pod> --previous
 ```
 
+**Read One Container's Logs**
+
+```console
+$ kubectl logs <pod> -c <container>
+```
+
+**Read an Init Container's Logs**
+
+```console
+$ kubectl logs <pod> -c <init-container> -n <namespace>
+```
+
+**Read Logs from Every Pod of a Workload**
+
+```console
+$ kubectl logs deployment/<name> --all-pods=true --all-containers=true --since=1h -n <namespace>
+```
+
+**Read Logs by Label with Pod Prefixes**
+
+```console
+$ kubectl logs -l app=web -n <namespace> --all-containers --prefix --since=10m
+```
+
+**Add Timestamps to Log Lines**
+
+```console
+$ kubectl logs <pod> -n <namespace> --timestamps --since=30m
+```
+
+#### Shells, Copies and Port Forwarding
+
 **Open a Shell in a Container**
 
 ```console
 $ kubectl exec -it <pod> -- sh
+```
+
+**Run a Command in a Container**
+
+```console
+$ kubectl exec <pod> -c <container> -- env
+```
+
+**Open a Shell in a Deployment's Pod**
+
+```console
+$ kubectl exec -it deployment/<name> -n <namespace> -- sh
 ```
 
 **Forward a Local Port to a Service**
@@ -366,13 +1142,115 @@ $ kubectl exec -it <pod> -- sh
 $ kubectl port-forward svc/<service> 8080:80
 ```
 
-#### Cluster, Nodes and Permissions
-
-**Show Cluster Info**
+**Forward a Local Port to a Pod**
 
 ```console
-$ kubectl cluster-info
+$ kubectl port-forward pod/<pod> 5432:5432
 ```
+
+**Copy a File Out of a Container**
+
+```console
+$ kubectl cp <namespace>/<pod>:/var/log/app.log ./app.log
+```
+
+**Copy a File into a Container**
+
+```console
+$ kubectl cp ./app.conf <namespace>/<pod>:/tmp/app.conf
+```
+
+#### Debug Containers
+
+**Attach an Ephemeral Debug Container**
+
+```console
+$ kubectl debug <pod> -it --image=busybox:1.37 --target=<container>
+```
+
+**Attach a Network Debug Container**
+
+```console
+$ kubectl debug <pod> -it --image=nicolaka/netshoot:v0.14 --profile=netadmin --target=<container>
+```
+
+**Debug a Copy with a Shell as Entrypoint**
+
+```console
+$ kubectl debug <pod> -it --copy-to=<debug-pod> --container=<container> -- sh
+```
+
+**Debug a Copy with a Tools Container**
+
+```console
+$ kubectl debug <pod> -it --copy-to=<debug-pod> --image=busybox:1.37 --share-processes
+```
+
+**Open a Debug Shell on a Node**
+
+```console
+$ kubectl debug node/<node> -it --image=busybox:1.37
+```
+
+**Open a Privileged Debug Shell on a Node**
+
+```console
+$ kubectl debug node/<node> -it --image=busybox:1.37 --profile=sysadmin
+```
+
+#### Pod Failure Checks
+
+**List Pods with Status and Node**
+
+```console
+$ kubectl get pods -o wide -n <namespace>
+```
+
+**Show Why a Container Last Exited**
+
+```console
+$ kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[0].lastState.terminated}'
+```
+
+**Confirm an OOMKilled Container**
+
+```console
+$ kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[*].lastState.terminated.reason}'
+```
+
+**Show Per-Container Resource Use**
+
+```console
+$ kubectl top pod <pod> --containers
+```
+
+**List a Pod's Init Containers**
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.spec.initContainers[*].name}'
+```
+
+**Show the Finalizers Holding a Pod**
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.metadata.finalizers}'
+```
+
+**Force Delete a Stuck Pod**
+
+Warning: The pod is removed without confirmation that its containers stopped, so a StatefulSet replacement can run beside a live copy and corrupt data.
+
+```console
+$ kubectl delete pod <pod> -n <namespace> --grace-period=0 --force
+```
+
+**Add a Pull Secret to a Service Account**
+
+```console
+$ kubectl patch serviceaccount <service-account> -n <namespace> -p '{"imagePullSecrets":[{"name":"regcred"}]}'
+```
+
+#### Nodes and Maintenance
 
 **List Nodes**
 
@@ -380,16 +1258,526 @@ $ kubectl cluster-info
 $ kubectl get nodes -o wide
 ```
 
+**List Control Plane Nodes**
+
+```console
+$ kubectl get nodes -l node-role.kubernetes.io/control-plane
+```
+
+**Print a Node's Conditions**
+
+```console
+$ kubectl get node <node> -o jsonpath='{range .status.conditions[*]}{.type}={.status}{"\n"}{end}'
+```
+
+**Describe a Node**
+
+```console
+$ kubectl describe node <node>
+```
+
+**List the Pods on a Node**
+
+```console
+$ kubectl get pods -A --field-selector spec.nodeName=<node> -o wide
+```
+
+**Cordon a Node**
+
+```console
+$ kubectl cordon <node>
+```
+
+**Preview a Drain**
+
+```console
+$ kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --dry-run=client
+```
+
+**Drain a Node**
+
+Warning: Pods on the node are evicted, emptyDir data is lost, and bare pods deleted by --force do not come back.
+
+```console
+$ kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --force --grace-period=60 --timeout=5m
+```
+
+**Return a Node to Service**
+
+```console
+$ kubectl uncordon <node>
+```
+
+**Create a PodDisruptionBudget**
+
+```console
+$ kubectl create pdb <name> --selector=app=web --min-available=1 -n <namespace>
+```
+
+**List PodDisruptionBudgets**
+
+```console
+$ kubectl get pdb -A
+```
+
+**Delete a Retired Node**
+
+Warning: The Node object and every pod bound to it are removed from the API.
+
+```console
+$ kubectl delete node <node>
+```
+
+**Label a Node**
+
+```console
+$ kubectl label nodes <node> disktype=ssd
+```
+
+**Taint a Node**
+
+```console
+$ kubectl taint nodes <node> <key>=<value>:NoSchedule
+```
+
+**Remove a Taint**
+
+```console
+$ kubectl taint nodes <node> <key>:NoSchedule-
+```
+
+**List Node Taints**
+
+```console
+$ kubectl get nodes -o 'custom-columns=NAME:.metadata.name,TAINTS:.spec.taints[*].key,EFFECTS:.spec.taints[*].effect'
+```
+
+**Taint a Node and Evict Its Pods**
+
+Warning: Running pods without a matching toleration are evicted at once, without regard to PodDisruptionBudgets.
+
+```console
+$ kubectl taint nodes <node> <key>=<value>:NoExecute
+```
+
+#### Resource Use and Metrics
+
 **Show Node Resource Use**
 
 ```console
 $ kubectl top node
 ```
 
+**List Pods by Memory Use**
+
+```console
+$ kubectl top pod -A --sort-by=memory
+```
+
+**Total an App's Resource Use**
+
+```console
+$ kubectl top pod -l app=web -n <namespace> --sum
+```
+
+**Read the Kubelet's Usage Summary**
+
+```console
+$ kubectl get --raw "/api/v1/nodes/<node>/proxy/stats/summary"
+```
+
+#### Services, Ingress and DNS
+
+**List Services Everywhere**
+
+```console
+$ kubectl get svc -A
+```
+
+**Show a Service's Selector**
+
+```console
+$ kubectl get svc <service> -n <namespace> -o wide
+```
+
+**Show a Service's Backends**
+
+```console
+$ kubectl get endpointslices -n <namespace> -l kubernetes.io/service-name=<service> -o yaml
+```
+
+**Describe a Service**
+
+```console
+$ kubectl describe svc <service> -n <namespace>
+```
+
+**Test Cluster DNS from a Pod**
+
+```console
+$ kubectl run dnstest --rm -it --restart=Never --image=registry.k8s.io/e2e-test-images/agnhost:2.39 --command -- nslookup <service>.<namespace>.svc.cluster.local
+```
+
+**Test a Service Port from a Pod**
+
+```console
+$ kubectl run nettest --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- --timeout=3 http://<service>.<namespace>:<port>
+```
+
+**Read a Pod's DNS Settings**
+
+```console
+$ kubectl exec <pod> -n <namespace> -- cat /etc/resolv.conf
+```
+
+**Check the CoreDNS Pods**
+
+```console
+$ kubectl get pods -n kube-system -l k8s-app=kube-dns
+```
+
+**Read CoreDNS Logs**
+
+```console
+$ kubectl logs -n kube-system -l k8s-app=kube-dns --tail=50
+```
+
+**List Ingresses Everywhere**
+
+```console
+$ kubectl get ingress -A
+```
+
+**Describe an Ingress**
+
+```console
+$ kubectl describe ingress <name> -n <namespace>
+```
+
+**List Gateways and HTTPRoutes**
+
+```console
+$ kubectl get gateways,httproutes -A
+```
+
+#### Network Policies
+
+**List Network Policies Everywhere**
+
+```console
+$ kubectl get networkpolicy -A
+```
+
+**Describe a Network Policy**
+
+```console
+$ kubectl describe networkpolicy <name> -n <namespace>
+```
+
+**Test Access as a Labeled Caller**
+
+```console
+$ kubectl run nettest --rm -it --restart=Never --image=busybox:1.37 --labels=app=<client-app> -n <namespace> -- wget -qO- --timeout=3 http://<service>:<port>
+```
+
+#### Storage
+
+**List Claims Everywhere**
+
+```console
+$ kubectl get pvc -A
+```
+
+**Describe a Claim**
+
+```console
+$ kubectl describe pvc <claim> -n <namespace>
+```
+
+**List PersistentVolumes**
+
+```console
+$ kubectl get pv
+```
+
+**List StorageClasses**
+
+```console
+$ kubectl get storageclass
+```
+
+**Check Whether a Class Allows Expansion**
+
+```console
+$ kubectl get storageclass <class> -o jsonpath='{.allowVolumeExpansion}'
+```
+
+**Grow a Claim**
+
+```console
+$ kubectl patch pvc <claim> -n <namespace> -p '{"spec":{"resources":{"requests":{"storage":"20Gi"}}}}'
+```
+
+**Keep a Volume When Its Claim Is Deleted**
+
+```console
+$ kubectl patch pv <pv> -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+```
+
+**List Volume Attachments**
+
+```console
+$ kubectl get volumeattachments
+```
+
+**Make a StorageClass the Default**
+
+```console
+$ kubectl patch storageclass <class> -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+```
+
+#### Permissions and RBAC
+
 **Check a Permission**
 
 ```console
 $ kubectl auth can-i create deployments -n <namespace>
+```
+
+**List Your Permissions in a Namespace**
+
+```console
+$ kubectl auth can-i --list -n <namespace>
+```
+
+**Check Permission to Read Logs**
+
+```console
+$ kubectl auth can-i get pods --subresource=log -n <namespace>
+```
+
+**Check for Cluster Admin Access**
+
+```console
+$ kubectl auth can-i '*' '*' --all-namespaces
+```
+
+**Check a Service Account's Permission**
+
+```console
+$ kubectl auth can-i get pods --as=system:serviceaccount:<namespace>:<serviceaccount> -n <namespace>
+```
+
+**Show Who the Server Thinks You Are**
+
+```console
+$ kubectl auth whoami
+```
+
+**Create a Service Account**
+
+```console
+$ kubectl create serviceaccount <serviceaccount> -n <namespace>
+```
+
+**Create a Role**
+
+```console
+$ kubectl create role pod-reader --verb=get,list,watch --resource=pods -n <namespace>
+```
+
+**Bind a Role to a Service Account**
+
+```console
+$ kubectl create rolebinding pod-reader-binding --role=pod-reader --serviceaccount=<namespace>:<serviceaccount> -n <namespace>
+```
+
+**Create a ClusterRole**
+
+```console
+$ kubectl create clusterrole node-reader --verb=get,list,watch --resource=nodes
+```
+
+**Bind a ClusterRole Cluster-Wide**
+
+```console
+$ kubectl create clusterrolebinding node-reader-binding --clusterrole=node-reader --serviceaccount=<namespace>:<serviceaccount>
+```
+
+**Grant Read-Only Access in One Namespace**
+
+```console
+$ kubectl create rolebinding <name> --clusterrole=view --user=<user> -n <namespace>
+```
+
+**Set a Workload's Service Account**
+
+```console
+$ kubectl set serviceaccount deployment <name> <serviceaccount> -n <namespace>
+```
+
+**List Role Bindings with Subjects**
+
+```console
+$ kubectl get rolebindings -n <namespace> -o wide
+```
+
+**Find Who Holds Cluster Admin**
+
+```console
+$ kubectl get clusterrolebindings -o wide | grep cluster-admin
+```
+
+**Request a Short-Lived Token**
+
+```console
+$ kubectl create token <serviceaccount> -n <namespace> --duration=1h
+```
+
+#### Certificate Signing Requests
+
+**List Certificate Signing Requests**
+
+```console
+$ kubectl get csr
+```
+
+**Describe a Certificate Signing Request**
+
+```console
+$ kubectl describe csr <csr>
+```
+
+**Approve a Certificate Signing Request**
+
+```console
+$ kubectl certificate approve <csr>
+```
+
+**Deny a Certificate Signing Request**
+
+```console
+$ kubectl certificate deny <csr>
+```
+
+**Save an Issued Certificate**
+
+```console
+$ kubectl get csr <csr> -o jsonpath='{.status.certificate}' | base64 --decode > user.crt
+```
+
+#### Cluster and API Checks
+
+**Show Cluster Info**
+
+```console
+$ kubectl cluster-info
+```
+
+**Check API Server Readiness**
+
+```console
+$ kubectl get --raw '/readyz?verbose'
+```
+
+**Show the API Requests kubectl Makes**
+
+```console
+$ kubectl get pods -n <namespace> -v=6
+```
+
+**Serve the API on Localhost**
+
+```console
+$ kubectl proxy --port=8001
+```
+
+**List Aggregated API Services**
+
+```console
+$ kubectl get apiservices
+```
+
+**Dump a Namespace for Offline Analysis**
+
+```console
+$ kubectl cluster-info dump --namespaces <namespace> --output-directory=<dir>
+```
+
+**List kubectl Plugins**
+
+```console
+$ kubectl plugin list
+```
+
+**Print a Namespace's Conditions**
+
+```console
+$ kubectl get namespace <namespace> -o jsonpath='{.status.conditions}'
+```
+
+#### Delete and Clean Up
+
+**Delete Objects from a Manifest**
+
+Warning: This deletes every object the manifest describes.
+
+```console
+$ kubectl delete -f <file.yaml>
+```
+
+**Delete a Deployment**
+
+Warning: The Deployment's ReplicaSets and pods are deleted with it.
+
+```console
+$ kubectl delete deployment <name> -n <namespace>
+```
+
+**Delete Pods by Label**
+
+Warning: Every matching pod stops at once; owned pods are recreated, bare pods are gone.
+
+```console
+$ kubectl delete pods -l app=web -n <namespace>
+```
+
+**Confirm Before Deleting**
+
+Warning: Every pod you confirm is deleted.
+
+```console
+$ kubectl delete pods -l app=web -n <namespace> --interactive
+```
+
+**Delete a Deployment but Keep Its Pods**
+
+Warning: The Deployment object is deleted and its pods keep running with no controller to replace them.
+
+```console
+$ kubectl delete deployment <name> -n <namespace> --cascade=orphan
+```
+
+**Delete a Namespace and Everything in It**
+
+Warning: Every object in the namespace is deleted, including claims and the data on volumes with a Delete reclaim policy.
+
+```console
+$ kubectl delete namespace <namespace>
+```
+
+**List Failed and Evicted Pods**
+
+```console
+$ kubectl get pods -A --field-selector=status.phase=Failed
+```
+
+**Delete Failed Pods Everywhere**
+
+Warning: The failed pods and their logs are gone, so read any failure you still need to explain first.
+
+```console
+$ kubectl delete pods -A --field-selector=status.phase=Failed
 ```
 
 ### Kubernetes Security
@@ -540,13 +1928,49 @@ The full [Helm manual](/docs/helm/) explains each of these.
 $ brew install helm
 ```
 
+**Download a Helm Release Tarball**
+
+```console
+$ curl -fsSLO https://get.helm.sh/helm-v<x.y.z>-linux-amd64.tar.gz
+```
+
+**Download the Tarball's Checksum File**
+
+```console
+$ curl -fsSLO https://get.helm.sh/helm-v<x.y.z>-linux-amd64.tar.gz.sha256sum
+```
+
+**Verify the Tarball Checksum**
+
+```console
+$ sha256sum -c helm-v<x.y.z>-linux-amd64.tar.gz.sha256sum
+```
+
 **Print the Helm Client Version**
 
 ```console
 $ helm version --short
 ```
 
-#### Repositories
+**Load Tab Completion in This Zsh Session**
+
+```console
+$ source <(helm completion zsh)
+```
+
+**Install Zsh Completion for Every Session**
+
+```console
+$ helm completion zsh > "${fpath[1]}/_helm"
+```
+
+**Print Helm's Paths and Settings**
+
+```console
+$ helm env
+```
+
+#### Repositories and Search
 
 **Add a Chart Repository**
 
@@ -554,10 +1978,22 @@ $ helm version --short
 $ helm repo add <name> https://charts.example.test
 ```
 
+**Add a Private Repository with a Password from Stdin**
+
+```console
+$ echo "$REPO_PASSWORD" | helm repo add <name> https://charts.example.test --username <user> --password-stdin
+```
+
 **Refresh Repository Indexes**
 
 ```console
 $ helm repo update
+```
+
+**Refresh One Repository Index**
+
+```console
+$ helm repo update <name>
 ```
 
 **List Configured Repositories**
@@ -584,12 +2020,36 @@ $ helm search repo <keyword>
 $ helm search repo <keyword> --versions
 ```
 
-#### Charts
+**Search for a Chart Version Range**
+
+```console
+$ helm search repo <chart> --version '^6.0.0'
+```
+
+**Search Artifact Hub for a Chart**
+
+```console
+$ helm search hub <keyword> --list-repo-url
+```
+
+#### Read a Chart Before You Install
 
 **Show a Chart's Default Values**
 
 ```console
 $ helm show values <repo>/<chart>
+```
+
+**Show Default Values for a Pinned Version**
+
+```console
+$ helm show values <repo>/<chart> --version <x.y.z>
+```
+
+**Compare Default Values Between Chart Versions**
+
+```console
+$ diff <(helm show values <repo>/<chart> --version <old-version>) <(helm show values <repo>/<chart> --version <new-version>)
 ```
 
 **Show a Chart's Metadata**
@@ -598,37 +2058,19 @@ $ helm show values <repo>/<chart>
 $ helm show chart <repo>/<chart>
 ```
 
-**Render a Chart Locally**
+**Show a Chart's README**
 
 ```console
-$ helm template <release> <repo>/<chart> -f values.yaml
+$ helm show readme <repo>/<chart>
 ```
 
-**Lint a Chart Directory**
+**Show the CRDs a Chart Ships**
 
 ```console
-$ helm lint <chart-dir> -f values.yaml
-```
-
-**Resolve and Lock Chart Dependencies**
-
-```console
-$ helm dependency update <chart-dir>
-```
-
-**Download a Chart Tarball**
-
-```console
-$ helm pull <repo>/<chart> --version <x.y.z>
+$ helm show crds <repo>/<chart>
 ```
 
 #### Install and Upgrade Releases
-
-**Simulate an Upgrade without Applying It**
-
-```console
-$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=client
-```
 
 **Install a Release into a Namespace**
 
@@ -648,10 +2090,52 @@ $ helm upgrade --install <release> <repo>/<chart> -n <namespace> --create-namesp
 $ helm upgrade --install <release> <repo>/<chart> --version <x.y.z> -f values.yaml
 ```
 
+**Layer Values Files per Environment**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -n <namespace> -f values.yaml -f values-prod.yaml
+```
+
+**Install from a Local Chart Directory**
+
+```console
+$ helm upgrade --install <release> <chart-dir> -n <namespace> -f values.yaml --dependency-update
+```
+
 **Override Values on the Command Line**
 
 ```console
 $ helm upgrade --install <release> <repo>/<chart> --set image.tag=<tag> --set replicaCount=3
+```
+
+**Force a Value to Stay a String**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --set-string podAnnotations.revision=0017
+```
+
+**Pass a Structured Value as JSON**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --set-json 'tolerations=[{"key":"edge","operator":"Exists"}]'
+```
+
+**Load a Value from a File**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --set-file tls.cert=./tls.crt
+```
+
+**Set One Field of a List Item**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --set 'ingress.hosts[0].host=app.example.test'
+```
+
+**Pass a Value Exactly as Written**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --set-literal 'cors.allowedOrigins=https://a.example.test,https://b.example.test'
 ```
 
 **Wait for Readiness on Upgrade**
@@ -660,13 +2144,207 @@ $ helm upgrade --install <release> <repo>/<chart> --set image.tag=<tag> --set re
 $ helm upgrade --install <release> <repo>/<chart> --wait=watcher --timeout 10m
 ```
 
+**Wait for Jobs to Complete on Upgrade**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --wait=watcher --wait-for-jobs --timeout 10m
+```
+
 **Roll Back Automatically on a Failed Upgrade**
 
 ```console
 $ helm upgrade --install <release> <repo>/<chart> --rollback-on-failure --timeout 10m
 ```
 
-#### Releases
+**Delete New Resources When an Upgrade Fails**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --cleanup-on-fail
+```
+
+**Record a Reason in the Release History**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --description "<reason>"
+```
+
+**Keep More Revisions for Rollback**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --history-max 20
+```
+
+**Label a Release**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --labels team=<team>
+```
+
+#### Carry Values Across Upgrades
+
+**Change One Value and Reuse the Rest**
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> --version <x.y.z> --reuse-values --set image.tag=<tag>
+```
+
+**Reset to Chart Defaults and Your File**
+
+Warning: Drops every value carried over from earlier revisions, including one-off --set overrides.
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> --reset-values -f values.yaml
+```
+
+**Pick Up New Defaults and Keep Old Values**
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> --reset-then-reuse-values -f values.yaml
+```
+
+**Save a Release's Values as a File**
+
+```console
+$ helm get values <release> -n <namespace> -o yaml > current-values.yaml
+```
+
+#### Render, Lint and Dry Run
+
+**Render a Chart Locally**
+
+```console
+$ helm template <release> <repo>/<chart> -f values.yaml
+```
+
+**Render with No Cluster Access**
+
+```console
+$ KUBECONFIG=/dev/null helm template <release> <repo>/<chart> -f values.yaml
+```
+
+**Render One Template File**
+
+```console
+$ helm template <release> <repo>/<chart> --show-only templates/deployment.yaml
+```
+
+**Write Rendered Manifests to Files**
+
+```console
+$ helm template <release> <repo>/<chart> -f values.yaml --output-dir ./rendered
+```
+
+**Render for a Target Kubernetes Version**
+
+```console
+$ helm template <release> <repo>/<chart> --kube-version 1.37.0 --api-versions networking.k8s.io/v1
+```
+
+**Render with CRDs Included**
+
+```console
+$ helm template <release> <repo>/<chart> -f values.yaml --include-crds
+```
+
+**Validate Rendered Objects with the API Server**
+
+```console
+$ helm template <release> <repo>/<chart> -n <namespace> -f values.yaml | kubectl apply -n <namespace> --dry-run=server -f -
+```
+
+**Lint a Chart Directory**
+
+```console
+$ helm lint <chart-dir> -f values.yaml
+```
+
+**Lint Strictly and Fail on Warnings**
+
+```console
+$ helm lint <chart-dir> -f values.yaml --strict
+```
+
+**Lint a Chart and Its Subcharts**
+
+```console
+$ helm lint <chart-dir> --with-subcharts
+```
+
+**Simulate an Upgrade without Applying It**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=client
+```
+
+**Simulate an Upgrade Against the Cluster**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=server
+```
+
+**Debug a Failing Upgrade**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=server --debug
+```
+
+**Render a Broken Template with Detail**
+
+```console
+$ helm template <release> <repo>/<chart> -f values.yaml --debug
+```
+
+#### Diff Changes with helm-diff
+
+**Import the helm-diff Signing Key**
+
+```console
+$ curl -fsSL https://github.com/databus23.gpg | gpg --import
+```
+
+**Install the helm-diff Plugin from a Signed Tarball**
+
+```console
+$ helm plugin install https://github.com/databus23/helm-diff/releases/download/v<x.y.z>/helm-diff-linux-amd64.tgz
+```
+
+**List Installed Plugins**
+
+```console
+$ helm plugin list
+```
+
+**Diff a Pending Upgrade**
+
+```console
+$ helm diff upgrade <release> <repo>/<chart> -f values.yaml
+```
+
+**Diff an Upgrade with Context and Secrets Hidden**
+
+```console
+$ helm diff upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml -C 3 --suppress-secrets
+```
+
+**Gate a Pipeline on Pending Changes**
+
+```console
+$ helm diff upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --detailed-exitcode
+```
+
+**Diff Two Revisions of a Release**
+
+```console
+$ helm diff revision <release> <revision-a> <revision-b> -n <namespace>
+```
+
+**Preview What a Rollback Would Change**
+
+```console
+$ helm diff rollback <release> <revision> -n <namespace>
+```
+
+#### List Releases
 
 **List Releases in All Namespaces**
 
@@ -674,22 +2352,66 @@ $ helm upgrade --install <release> <repo>/<chart> --rollback-on-failure --timeou
 $ helm list -A
 ```
 
+**List Releases in One Namespace**
+
+```console
+$ helm list -n <namespace>
+```
+
+**List Failed Releases**
+
+```console
+$ helm list -A --failed
+```
+
+**List Releases Stuck in Pending**
+
+```console
+$ helm list -A --pending
+```
+
+**List Releases Matching a Name Pattern**
+
+```console
+$ helm list -A --filter '^<prefix>'
+```
+
+**List Releases by Label**
+
+```console
+$ helm list -A -l team=<team>
+```
+
+**List Uninstalled Releases That Kept History**
+
+```console
+$ helm list -A --uninstalled
+```
+
+**List Releases as JSON**
+
+```console
+$ helm list -A -o json
+```
+
+**List Releases in Another Kube Context**
+
+```console
+$ helm list -A --kube-context <context>
+```
+
+#### Inspect One Release
+
 **Show a Release's Status**
 
 ```console
 $ helm status <release> -n <namespace>
 ```
 
-**Show a Release's Supplied Values**
+**Show a Release's Status as JSON**
 
 ```console
-$ helm get values <release> -n <namespace>
-```
-
-**Show a Release's Deployed Manifests**
-
-```console
-$ helm get manifest <release> -n <namespace>
+$ helm status <release> -n <namespace> -o json
 ```
 
 **List a Release's Revision History**
@@ -698,12 +2420,104 @@ $ helm get manifest <release> -n <namespace>
 $ helm history <release> -n <namespace>
 ```
 
-#### Rollbacks, Uninstall and Debugging
+**Show a Release's Supplied Values**
+
+```console
+$ helm get values <release> -n <namespace>
+```
+
+**Show a Release's Computed Values**
+
+```console
+$ helm get values <release> -n <namespace> --all
+```
+
+**Inspect Values from a Past Revision**
+
+```console
+$ helm get values <release> -n <namespace> --revision <n> --all
+```
+
+**Show a Release's Deployed Manifests**
+
+```console
+$ helm get manifest <release> -n <namespace>
+```
+
+**Show the Manifests of an Earlier Revision**
+
+```console
+$ helm get manifest <release> -n <namespace> --revision <n>
+```
+
+**Read the Live State of a Release's Objects**
+
+```console
+$ helm get manifest <release> -n <namespace> | kubectl get -n <namespace> -f -
+```
+
+**Show a Release's Notes**
+
+```console
+$ helm get notes <release> -n <namespace>
+```
+
+**Show a Release's Hooks**
+
+```console
+$ helm get hooks <release> -n <namespace>
+```
+
+**Show a Release's Chart and App Version**
+
+```console
+$ helm get metadata <release> -n <namespace>
+```
+
+**Save Everything Stored for a Revision**
+
+```console
+$ helm get all <release> -n <namespace> --revision <n>
+```
+
+#### Roll Back
 
 **Roll Back a Release**
 
+Warning: Rewrites the live workload to an earlier revision; databases and migrations do not roll back with it.
+
 ```console
 $ helm rollback <release> -n <namespace>
+```
+
+**Roll Back to a Revision and Wait**
+
+Warning: Rewrites the live workload to an earlier revision; databases and migrations do not roll back with it.
+
+```console
+$ helm rollback <release> <revision> -n <namespace> --wait=watcher --timeout 10m
+```
+
+**Clean Up After a Failed Rollback**
+
+Warning: Rewrites the live workload to an earlier revision; databases and migrations do not roll back with it.
+
+```console
+$ helm rollback <release> <revision> -n <namespace> --cleanup-on-fail
+```
+
+#### Uninstall
+
+**Check a StatefulSet's PVC Retention Policy**
+
+```console
+$ kubectl get statefulset <name> -n <namespace> -o jsonpath='{.spec.persistentVolumeClaimRetentionPolicy}'
+```
+
+**Preview an Uninstall**
+
+```console
+$ helm uninstall <release> -n <namespace> --dry-run --debug
 ```
 
 **Uninstall a Release**
@@ -714,16 +2528,292 @@ Warning: Deletes the release's deployed resources.
 $ helm uninstall <release> -n <namespace>
 ```
 
-**Debug a Failing Upgrade**
+**Uninstall and Keep the Release History**
+
+Warning: Deletes the release's deployed resources; only the history records stay.
 
 ```console
-$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=server --debug
+$ helm uninstall <release> -n <namespace> --keep-history
 ```
 
-**Inspect Values from a Past Revision**
+**Uninstall and Ignore a Missing Release**
+
+Warning: Deletes the release's deployed resources when the release exists.
 
 ```console
-$ helm get values <release> -n <namespace> --revision <n> --all
+$ helm uninstall <release> -n <namespace> --ignore-not-found
+```
+
+**Uninstall and Wait Until Resources Are Gone**
+
+Warning: Deletes the release's deployed resources.
+
+```console
+$ helm uninstall <release> -n <namespace> --wait --timeout 10m
+```
+
+**Uninstall with Foreground Deletion**
+
+Warning: Deletes the release's resources and every object they own before it finishes.
+
+```console
+$ helm uninstall <release> -n <namespace> --cascade foreground
+```
+
+**Uninstall Without Running Delete Hooks**
+
+Warning: Deletes the release's resources and skips any cleanup or backup the chart's delete hooks would run.
+
+```console
+$ helm uninstall <release> -n <namespace> --no-hooks
+```
+
+#### Create, Package and Test Charts
+
+**Create a New Chart**
+
+```console
+$ helm create <chart>
+```
+
+**Resolve and Lock Chart Dependencies**
+
+```console
+$ helm dependency update <chart-dir>
+```
+
+**Rebuild Dependencies from the Lock File**
+
+```console
+$ helm dependency build <chart-dir>
+```
+
+**List a Chart's Dependencies**
+
+```console
+$ helm dependency list <chart-dir>
+```
+
+**Package a Chart Directory**
+
+```console
+$ helm package <chart-dir>
+```
+
+**Package with a Chart and App Version**
+
+```console
+$ helm package <chart-dir> --version <x.y.z> --app-version <x.y.z>
+```
+
+**Package with Dependencies into a Folder**
+
+```console
+$ helm package <chart-dir> --dependency-update -d ./dist
+```
+
+**Run a Release's Chart Tests**
+
+```console
+$ helm test <release> -n <namespace>
+```
+
+**Run Chart Tests and Print Their Logs**
+
+```console
+$ helm test <release> -n <namespace> --logs
+```
+
+**Run One Named Chart Test**
+
+```console
+$ helm test <release> -n <namespace> --filter name=<test>
+```
+
+#### Offline Charts and OCI Registries
+
+**Download a Chart Tarball**
+
+```console
+$ helm pull <repo>/<chart> --version <x.y.z>
+```
+
+**Download and Unpack a Chart**
+
+```console
+$ helm pull <repo>/<chart> --version <x.y.z> --untar
+```
+
+**List the Images a Chart Needs**
+
+```console
+$ helm template <release> ./<chart>-<x.y.z>.tgz -f values.yaml | grep 'image:' | sort -u
+```
+
+**Install from a Chart Tarball**
+
+```console
+$ helm upgrade --install <release> ./<chart>-<x.y.z>.tgz -n <namespace> -f values.yaml
+```
+
+**Build an HTTP Repository Index**
+
+```console
+$ helm repo index ./bundle --url https://charts.example.test
+```
+
+**Log In to an OCI Registry**
+
+```console
+$ helm registry login registry.example.test -u <user>
+```
+
+**Log In to an OCI Registry from a Script**
+
+```console
+$ echo "$REGISTRY_TOKEN" | helm registry login registry.example.test -u <user> --password-stdin
+```
+
+**Push a Chart to an OCI Registry**
+
+```console
+$ helm push <chart>-<x.y.z>.tgz oci://registry.example.test/charts
+```
+
+**Pull a Chart from an OCI Registry**
+
+```console
+$ helm pull oci://registry.example.test/charts/<chart> --version <x.y.z>
+```
+
+**Pull a Chart over Plain HTTP**
+
+```console
+$ helm pull oci://registry.example.test:5000/charts/<chart> --version <x.y.z> --plain-http
+```
+
+**Install from an OCI Registry**
+
+```console
+$ helm upgrade --install <release> oci://registry.example.test/charts/<chart> --version <x.y.z>
+```
+
+**Install a Chart Pinned by Digest**
+
+```console
+$ helm upgrade --install <release> oci://registry.example.test/charts/<chart>@sha256:<digest>
+```
+
+**Log Out of an OCI Registry**
+
+```console
+$ helm registry logout registry.example.test
+```
+
+#### Sign and Verify Charts
+
+**Export a Signing Key to a Keyring File**
+
+Warning: Writes your private signing key to a file; keep it out of Git and delete it when you finish.
+
+```console
+$ gpg --export-secret-keys '<key-name>' > ./signing-keyring.gpg
+```
+
+**Package and Sign a Chart**
+
+```console
+$ helm package --sign --key '<key-name>' --keyring ./signing-keyring.gpg <chart-dir>
+```
+
+**Verify a Signed Chart Tarball**
+
+```console
+$ helm verify <chart>-<x.y.z>.tgz --keyring <keyring>
+```
+
+**Pull a Chart and Verify Its Signature**
+
+```console
+$ helm pull <repo>/<chart> --version <x.y.z> --verify --keyring <keyring>
+```
+
+**Verify a Chart During Install**
+
+```console
+$ helm upgrade --install <release> ./<chart>-<x.y.z>.tgz -n <namespace> --verify --keyring <keyring>
+```
+
+#### Recover Stuck and Broken Releases
+
+**List a Release's Revision Secrets**
+
+```console
+$ kubectl get secret -n <namespace> -l owner=helm,name=<release> -L status,version
+```
+
+**Decode a Release Secret**
+
+```console
+$ kubectl get secret sh.helm.release.v1.<release>.v<revision> -n <namespace> -o jsonpath='{.data.release}' | base64 -d | base64 -d | gzip -d | jq '.info'
+```
+
+**Save a Pending Revision's Secret**
+
+```console
+$ kubectl get secret sh.helm.release.v1.<release>.v<revision> -n <namespace> -o yaml > pending-revision.yaml
+```
+
+**Delete a Pending Revision's Secret**
+
+Warning: Erases that revision from Helm's history and does not undo anything the stuck operation already applied.
+
+```console
+$ kubectl delete secret sh.helm.release.v1.<release>.v<revision> -n <namespace>
+```
+
+**Upgrade Without Running Hooks**
+
+Warning: Skips every upgrade hook, including database migrations and backups the chart runs as hooks.
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --no-hooks
+```
+
+**Replace Objects Instead of Patching**
+
+Warning: Overwrites each whole object, removing fields other tools or controllers set, and can restart Pods.
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --force-replace
+```
+
+**Take Back Fields from Another Field Manager**
+
+Warning: Overwrites fields that another tool or person manages, so their change is lost.
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --force-conflicts
+```
+
+**Adopt Existing Resources into a Release**
+
+Warning: Takes over objects another release or tool created, and a later uninstall deletes them.
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -n <namespace> --take-ownership
+```
+
+**Apply a Chart's CRDs Server-Side**
+
+```console
+$ kubectl apply --server-side -f <chart-dir>/crds/
+```
+
+**Install Without the Chart's CRDs**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --skip-crds
 ```
 
 ### Istio
@@ -1328,6 +3418,20 @@ $ sudo systemctl enable --now docker
 $ systemctl status docker
 ```
 
+**Read the Docker Daemon's Log**
+
+```console
+$ sudo journalctl -u docker --since "1 hour ago"
+```
+
+**Restart the Docker Daemon**
+
+Warning: Without live-restore set in daemon.json, every running container stops while the daemon restarts.
+
+```console
+$ sudo systemctl restart docker
+```
+
 **Add a User to the docker Group**
 
 ```console
@@ -1352,7 +3456,13 @@ $ docker version --format '{{.Server.Version}}'
 $ docker info --format '{{.ServerVersion}} {{.OperatingSystem}} {{.Architecture}}'
 ```
 
-#### Images
+**Check Which Image Store the Engine Uses**
+
+```console
+$ docker info --format '{{.Driver}}'
+```
+
+#### Pull and Inspect Images
 
 **List Images**
 
@@ -1366,40 +3476,34 @@ $ docker images
 $ docker pull <image>:<tag>
 ```
 
-**Build an Image from a Dockerfile**
+**Pull an Image by Digest**
 
 ```console
-$ docker build -t <name>:<tag> .
-```
-
-**Build With a Fresh Base Image**
-
-```console
-$ docker build --pull -t <name>:<tag> .
-```
-
-**Build One Stage of a Dockerfile**
-
-```console
-$ docker build --target test -t <name>:test .
-```
-
-**Show Full Build Output**
-
-```console
-$ docker build --progress=plain -t <name>:<tag> .
-```
-
-**Build for Another Architecture**
-
-```console
-$ docker build --platform linux/arm64 -t <name>:<tag> .
+$ docker pull <image>@sha256:<digest>
 ```
 
 **Pull Another Architecture's Variant**
 
 ```console
 $ docker pull --platform linux/arm64 <image>
+```
+
+**Print an Image's Registry Digest**
+
+```console
+$ docker image inspect <name>:<tag> --format '{{index .RepoDigests 0}}'
+```
+
+**Print an Image's Platform**
+
+```console
+$ docker image inspect --format '{{.Os}}/{{.Architecture}}' <image>
+```
+
+**Show an Image's Layers**
+
+```console
+$ docker history <name>:<tag>
 ```
 
 **Show an Image's Entrypoint, Command and User**
@@ -1438,6 +3542,74 @@ $ docker create --name extract <image>
 $ docker cp extract:<path> ./
 ```
 
+#### Build Images
+
+**Build an Image from a Dockerfile**
+
+```console
+$ docker build -t <name>:<tag> .
+```
+
+**Build From a Named Dockerfile**
+
+```console
+$ docker build -t <name>:<tag> -f Dockerfile.prod .
+```
+
+**Pass a Build Argument**
+
+```console
+$ docker build -t <name>:<tag> --build-arg VERSION=1.4.0 .
+```
+
+**Build With a Fresh Base Image**
+
+```console
+$ docker build --pull -t <name>:<tag> .
+```
+
+**Build Without the Layer Cache**
+
+```console
+$ docker build --no-cache -t <name>:<tag> .
+```
+
+**Build One Stage of a Dockerfile**
+
+```console
+$ docker build --target test -t <name>:test .
+```
+
+**Show Full Build Output**
+
+```console
+$ docker build --progress=plain -t <name>:<tag> .
+```
+
+**Build for Another Architecture**
+
+```console
+$ docker build --platform linux/arm64 -t <name>:<tag> .
+```
+
+**Check a Dockerfile Without Building**
+
+```console
+$ docker build --check .
+```
+
+**Pass a Secret to a Build**
+
+```console
+$ docker build --secret id=api_token,src=token.txt -t <name>:<tag> .
+```
+
+**Forward Your SSH Agent to a Build**
+
+```console
+$ docker build --ssh default -t <name>:<tag> .
+```
+
 #### Build for Several Architectures
 
 **List Builders and Their Platforms**
@@ -1458,6 +3630,12 @@ $ docker run --privileged --rm tonistiigi/binfmt --install all
 
 ```console
 $ docker buildx create --name multiarch --driver docker-container --use --bootstrap
+```
+
+**Start and Inspect the Current Builder**
+
+```console
+$ docker buildx inspect --bootstrap
 ```
 
 **Build and Push for x86 and ARM**
@@ -1490,6 +3668,32 @@ $ docker run --rm --platform linux/arm64 <name>:<tag> uname -m
 $ docker buildx use default
 ```
 
+#### Build Cache, Attestations and Bake
+
+**Build With a Shared Registry Cache**
+
+```console
+$ docker buildx build --cache-from type=registry,ref=registry.example.test/<name>:buildcache --cache-to type=registry,ref=registry.example.test/<name>:buildcache,mode=max -t registry.example.test/<name>:<tag> --push .
+```
+
+**Push With an SBOM and Provenance**
+
+```console
+$ docker buildx build --sbom=true --provenance=mode=max -t registry.example.test/<name>:<tag> --push .
+```
+
+**Read an Image's SBOM From the Registry**
+
+```console
+$ docker buildx imagetools inspect registry.example.test/<name>:<tag> --format '{{json .SBOM}}'
+```
+
+**Build Every Target in a Bake File**
+
+```console
+$ docker buildx bake
+```
+
 #### Move Images Offline
 
 **Save Images to a Tar**
@@ -1502,6 +3706,12 @@ $ docker save -o images.tar <name>:<tag> <other>:<tag>
 
 ```console
 $ docker save <name>:<tag> | gzip > image.tar.gz
+```
+
+**Save Every Image a Compose Stack Uses**
+
+```console
+$ docker save -o stack.tar $(docker compose config --images)
 ```
 
 **Load Images From a Tar**
@@ -1524,18 +3734,6 @@ $ docker save <name>:<tag> | ssh <user>@<host> docker load
 
 #### Run Containers
 
-**List Running Containers**
-
-```console
-$ docker ps
-```
-
-**List All Containers**
-
-```console
-$ docker ps -a
-```
-
 **Run a Container in the Background**
 
 ```console
@@ -1548,10 +3746,34 @@ $ docker run -d --name <name> <image>
 $ docker run --rm -it <image> sh
 ```
 
-**Publish a Container Port**
+**Run a Service That Restarts After Reboot**
 
 ```console
-$ docker run -d -p 8080:80 <image>
+$ docker run -d --name <name> --restart unless-stopped <image>
+```
+
+**Set an Environment Variable**
+
+```console
+$ docker run -d --name <name> -e <key>=<value> <image>
+```
+
+**Load Environment Variables From a File**
+
+```console
+$ docker run -d --name <name> --env-file app.env <image>
+```
+
+**Run With Memory and CPU Limits**
+
+```console
+$ docker run -d --name <name> --memory 512m --cpus 1 <image>
+```
+
+**Add a Health Check at Run Time**
+
+```console
+$ docker run -d --name <name> --health-cmd "curl --fail http://localhost:8080/ || exit 1" --health-interval 30s <image>
 ```
 
 **Run a Container with a Volume**
@@ -1584,12 +3806,6 @@ $ docker run --rm --entrypoint <command> <image> --help
 $ docker run --rm --network none <image> <command>
 ```
 
-**Reach the Host From a Container**
-
-```console
-$ docker run -d --add-host host.docker.internal:host-gateway <image>
-```
-
 **Label a Container**
 
 ```console
@@ -1605,6 +3821,18 @@ $ docker rm -f $(docker ps -aq --filter label=<key>=<value>)
 ```
 
 #### List and Filter Containers
+
+**List Running Containers**
+
+```console
+$ docker ps
+```
+
+**List All Containers**
+
+```console
+$ docker ps -a
+```
 
 **Show a Short Container Table**
 
@@ -1636,44 +3864,18 @@ $ docker ps -aq --filter status=exited
 $ docker ps -a --filter ancestor=<image>
 ```
 
-#### Manage Running Containers
+**List Unhealthy Containers**
+
+```console
+$ docker ps --filter health=unhealthy
+```
+
+#### Exec Into Containers and Copy Files
 
 **Open a Shell in a Container**
 
 ```console
 $ docker exec -it <name> sh
-```
-
-**Follow a Container's Logs**
-
-```console
-$ docker logs -f <name>
-```
-
-**Watch Container Resource Usage**
-
-```console
-$ docker stats
-```
-
-**Stop a Container**
-
-```console
-$ docker stop <name>
-```
-
-**Start a Stopped Container**
-
-```console
-$ docker start <name>
-```
-
-**Force Remove a Container**
-
-Warning: This force-removes the container, deleting its state and any data not kept in a volume.
-
-```console
-$ docker rm -f <name>
 ```
 
 **Run a Command as Root**
@@ -1694,10 +3896,36 @@ $ docker exec -i <name> sh -c 'cat > /tmp/config.yaml' < config.yaml
 $ docker exec -d <name> <command>
 ```
 
-**List Processes in a Container**
+**Copy a File Out of a Container**
 
 ```console
-$ docker top <name>
+$ docker cp <name>:<path> ./
+```
+
+**Copy a File Into a Container**
+
+```console
+$ docker cp ./<file> <name>:<path>
+```
+
+#### Logs and Events
+
+**Show a Container's Logs**
+
+```console
+$ docker logs <name>
+```
+
+**Follow a Container's Logs**
+
+```console
+$ docker logs -f <name>
+```
+
+**Show the Last Lines With Timestamps**
+
+```console
+$ docker logs --tail 100 -t <name>
 ```
 
 **Show Recent Logs**
@@ -1710,6 +3938,56 @@ $ docker logs --since 10m <name>
 
 ```console
 $ docker logs <name> 2>&1 | grep -i error
+```
+
+**Watch Events for One Container**
+
+```console
+$ docker events --filter container=<name>
+```
+
+**Show the Last Hour's Events**
+
+```console
+$ docker events --since 1h --until "$(date +%s)"
+```
+
+#### Manage Running Containers
+
+**Watch Container Resource Usage**
+
+```console
+$ docker stats
+```
+
+**Take One Resource Snapshot**
+
+```console
+$ docker stats --no-stream
+```
+
+**List Processes in a Container**
+
+```console
+$ docker top <name>
+```
+
+**Stop a Container**
+
+```console
+$ docker stop <name>
+```
+
+**Stop With a Longer Grace Period**
+
+```console
+$ docker stop -t 60 <name>
+```
+
+**Start a Stopped Container**
+
+```console
+$ docker start <name>
 ```
 
 **Restart a Container**
@@ -1730,6 +4008,28 @@ $ docker kill -s HUP <name>
 $ docker update --restart unless-stopped <name>
 ```
 
+**Raise a Running Container's Memory Limit**
+
+```console
+$ docker update --memory 1g --memory-swap 1g <name>
+```
+
+**Remove a Stopped Container**
+
+Warning: Deletes the container's writable layer; anything not in a volume is gone.
+
+```console
+$ docker rm <name>
+```
+
+**Force Remove a Container**
+
+Warning: This force-removes the container, deleting its state and any data not kept in a volume.
+
+```console
+$ docker rm -f <name>
+```
+
 **Stop All Running Containers**
 
 Warning: This stops every running container on the host.
@@ -1744,6 +4044,18 @@ $ docker stop $(docker ps -q)
 
 ```console
 $ docker inspect --format '{{.State.ExitCode}} {{.State.OOMKilled}}' <name>
+```
+
+**Print Status and Start Error**
+
+```console
+$ docker inspect --format '{{.State.Status}} {{.State.Error}}' <name>
+```
+
+**Show Health-Check Results**
+
+```console
+$ docker inspect --format '{{json .State.Health}}' <name>
 ```
 
 **Show a Container's Mounts**
@@ -1764,6 +4076,24 @@ $ docker inspect --format '{{.HostConfig.NetworkMode}} {{.HostConfig.RestartPoli
 $ docker inspect <name> | jq '.[0].Config.Labels'
 ```
 
+**Open a Shell Instead of the Entrypoint**
+
+```console
+$ docker run --rm -it --entrypoint sh <image>
+```
+
+**List Files Changed in a Container**
+
+```console
+$ docker diff <name>
+```
+
+**Save a Stopped Container as an Image**
+
+```console
+$ docker commit <name> <image>:debug
+```
+
 **Print a Container's Host PID**
 
 ```console
@@ -1782,6 +4112,56 @@ $ sudo nsenter -t <pid> -n ss -ltn
 $ docker run --rm -it --network container:<name> busybox sh
 ```
 
+**Share a Container's Processes and Network**
+
+```console
+$ docker run --rm -it --pid container:<name> --network container:<name> busybox sh
+```
+
+#### Publish Ports
+
+**Publish a Container Port**
+
+```console
+$ docker run -d -p 8080:80 <image>
+```
+
+**Publish a Port on Loopback Only**
+
+```console
+$ docker run -d -p 127.0.0.1:8080:80 <image>
+```
+
+**Show a Container's Published Ports**
+
+```console
+$ docker port <name>
+```
+
+**Find the Container Holding a Port**
+
+```console
+$ docker ps --filter publish=8080
+```
+
+**Find the Host Process Holding a Port**
+
+```console
+$ sudo ss -ltnp 'sport = :8080'
+```
+
+**Reach the Host From a Container**
+
+```console
+$ docker run -d --add-host host.docker.internal:host-gateway <image>
+```
+
+**Use the Host's Network Stack**
+
+```console
+$ docker run -d --network host <image>
+```
+
 #### Networks
 
 **Create a Network**
@@ -1790,10 +4170,22 @@ $ docker run --rm -it --network container:<name> busybox sh
 $ docker network create <net>
 ```
 
+**Run a Container on a Network**
+
+```console
+$ docker run -d --name <name> --network <net> <image>
+```
+
 **List Networks With Drivers**
 
 ```console
 $ docker network ls --format '{{.Name}} {{.Driver}}'
+```
+
+**Show a Network's Subnet and Members**
+
+```console
+$ docker network inspect <net>
 ```
 
 **Create an Internal Network**
@@ -1826,6 +4218,24 @@ $ docker network connect --alias <alias> <net> <name>
 $ docker network inspect <net> --format '{{range .Containers}}{{.Name}} {{end}}'
 ```
 
+**Test DNS Between Containers**
+
+```console
+$ docker exec <name> getent hosts <other-name>
+```
+
+**Show a Container's DNS Resolver**
+
+```console
+$ docker exec <name> cat /etc/resolv.conf
+```
+
+**Print a Container's IP Addresses**
+
+```console
+$ docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' <name>
+```
+
 **Detach a Container From a Network**
 
 ```console
@@ -1844,7 +4254,7 @@ $ docker network rm <net>
 $ docker network prune
 ```
 
-#### Volumes
+#### Volumes and Mounts
 
 **Create a Volume**
 
@@ -1870,6 +4280,50 @@ $ docker volume ls --filter dangling=true
 $ docker volume inspect <vol> --format '{{.Mountpoint}}'
 ```
 
+**Bind-Mount a Host Directory Read-Only**
+
+```console
+$ docker run -d -v /srv/config:/etc/app:ro <image>
+```
+
+**Bind-Mount and Fail on a Missing Path**
+
+```console
+$ docker run -d --mount type=bind,src=/srv/config,dst=/etc/app,readonly <image>
+```
+
+**Relabel a Bind Mount for SELinux**
+
+```console
+$ docker run -d -v /srv/appdata:/data:Z <image>
+```
+
+**Back Up a Volume to a Tar**
+
+```console
+$ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine tar czf /backup/<vol>.tar.gz -C /data .
+```
+
+**Restore a Volume From a Tar**
+
+Warning: Overwrites files of the same name already in the volume.
+
+```console
+$ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine tar xzf /backup/<vol>.tar.gz -C /data
+```
+
+**List a Volume's Files**
+
+```console
+$ docker run --rm -v <vol>:/data alpine ls -la /data
+```
+
+**Copy One Volume Into Another**
+
+```console
+$ docker run --rm -v <src-vol>:/from -v <dst-vol>:/to alpine cp -a /from/. /to/
+```
+
 **Remove a Volume**
 
 Warning: This deletes the volume's data permanently.
@@ -1886,6 +4340,12 @@ $ docker volume rm <vol>
 $ docker login registry.example.test
 ```
 
+**Log In With a Token From a File**
+
+```console
+$ docker login registry.example.test --username <user> --password-stdin < token.txt
+```
+
 **Tag an Image for a Registry**
 
 ```console
@@ -1898,10 +4358,22 @@ $ docker tag <name>:<tag> registry.example.test/<project>/<name>:<tag>
 $ docker push registry.example.test/<project>/<name>:<tag>
 ```
 
-**Log In With a Token From a File**
+**Push Every Tag of a Repository**
 
 ```console
-$ docker login registry.example.test --username <user> --password-stdin < token.txt
+$ docker push --all-tags registry.example.test/<project>/<name>
+```
+
+**Retag a Multi-Platform Image in the Registry**
+
+```console
+$ docker buildx imagetools create -t registry.example.test/<name>:<new-tag> registry.example.test/<name>:<tag>
+```
+
+**Log Out of a Registry**
+
+```console
+$ docker logout registry.example.test
 ```
 
 #### Copy Images Between Registries
@@ -1910,6 +4382,12 @@ $ docker login registry.example.test --username <user> --password-stdin < token.
 
 ```console
 $ skopeo copy docker://nginx:1.27 docker-archive:nginx.tar:nginx:1.27
+```
+
+**Copy an Archive Into a Registry**
+
+```console
+$ skopeo copy docker-archive:nginx.tar docker://registry.example.test/nginx:1.27
 ```
 
 **Copy Every Architecture Between Registries**
@@ -1928,6 +4406,12 @@ $ skopeo inspect --format '{{.Digest}}' docker://nginx:1.27
 
 ```console
 $ skopeo inspect --raw docker://nginx:1.27
+```
+
+**List a Remote Repository's Tags With Skopeo**
+
+```console
+$ skopeo list-tags docker://<image>
 ```
 
 **Copy an ARM Image From an x86 Machine**
@@ -1992,6 +4476,12 @@ $ crane push image.tar registry.example.test/<image>
 $ docker compose up -d
 ```
 
+**Start and Wait for Healthy**
+
+```console
+$ docker compose up -d --wait
+```
+
 **Check Compose Service Status**
 
 ```console
@@ -2004,22 +4494,16 @@ $ docker compose ps
 $ docker compose logs -f <service>
 ```
 
-**Stop and Remove a Compose Stack**
+**Open a Shell in a Compose Service**
 
 ```console
-$ docker compose down
+$ docker compose exec <service> sh
 ```
 
-**Start and Wait for Healthy**
+**Restart One Compose Service**
 
 ```console
-$ docker compose up -d --wait
-```
-
-**Pull Newer Images for a Stack**
-
-```console
-$ docker compose pull
+$ docker compose restart <service>
 ```
 
 **Run a One-Off Command in a Service**
@@ -2040,11 +4524,65 @@ $ docker compose run --rm -T <service> <command>
 $ docker compose ls
 ```
 
-**List the Services in a File**
+**Stop and Remove a Compose Stack**
 
 ```console
-$ docker compose config --services
+$ docker compose down
 ```
+
+**Take Down a Stack and Its Orphans**
+
+```console
+$ docker compose down --remove-orphans
+```
+
+**Remove a Stack and Its Volumes**
+
+Warning: Deletes the stack's named volumes, databases included.
+
+```console
+$ docker compose down --volumes
+```
+
+#### Compose Updates and Rebuilds
+
+**Pull Newer Images for a Stack**
+
+```console
+$ docker compose pull
+```
+
+**Rebuild Images and Start a Stack**
+
+```console
+$ docker compose up -d --build
+```
+
+**Recreate One Service Without Its Dependencies**
+
+```console
+$ docker compose up -d --no-deps <service>
+```
+
+**Force a Service's Container to Be Recreated**
+
+```console
+$ docker compose up -d --force-recreate <service>
+```
+
+**Run Several Copies of a Service**
+
+```console
+$ docker compose up -d --scale <service>=3
+```
+
+**Rebuild a Service When Its Source Changes**
+
+```console
+$ docker compose watch
+```
+
+#### Compose Files, Profiles and Environments
 
 **Validate and Print the Merged File**
 
@@ -2052,10 +4590,34 @@ $ docker compose config --services
 $ docker compose config
 ```
 
-**Take Down a Stack and Its Orphans**
+**List the Services in a File**
 
 ```console
-$ docker compose down --remove-orphans
+$ docker compose config --services
+```
+
+**List the Images a Stack Uses**
+
+```console
+$ docker compose config --images
+```
+
+**Start a Stack With an Optional Profile**
+
+```console
+$ docker compose --profile debug up -d
+```
+
+**Start With Explicit Compose Files**
+
+```console
+$ docker compose -f compose.yaml -f compose.prod.yaml up -d
+```
+
+**Start With an Environment File**
+
+```console
+$ docker compose --env-file .env.prod up -d
 ```
 
 #### Remote Engines
@@ -2078,6 +4640,12 @@ $ docker context create <context> --docker host=ssh://<user>@<host>
 $ docker --context <context> ps
 ```
 
+**Deploy a Compose Stack to a Remote Engine**
+
+```console
+$ docker --context <context> compose up -d
+```
+
 **Switch to a Context**
 
 ```console
@@ -2096,6 +4664,96 @@ $ docker context ls
 $ docker context show
 ```
 
+**Show the Current Context's Endpoint**
+
+```console
+$ docker context inspect
+```
+
+**Switch Back to the Local Engine**
+
+```console
+$ docker context use default
+```
+
+#### Harden a Container
+
+**Drop All Capabilities but One**
+
+```console
+$ docker run -d --cap-drop ALL --cap-add NET_BIND_SERVICE <image>
+```
+
+**Block Privilege Escalation**
+
+```console
+$ docker run -d --security-opt no-new-privileges <image>
+```
+
+**Run as a Non-Root User**
+
+```console
+$ docker run -d --user 1000:1000 <image>
+```
+
+**Run With a Read-Only Root Filesystem**
+
+```console
+$ docker run -d --read-only --tmpfs /tmp <image>
+```
+
+**Limit the Number of Processes**
+
+```console
+$ docker run -d --pids-limit 256 <image>
+```
+
+**Check a Container's Effective User**
+
+```console
+$ docker exec <name> id
+```
+
+#### Rootless Mode
+
+**Check Your Subordinate ID Range**
+
+```console
+$ grep "^$USER:" /etc/subuid /etc/subgid
+```
+
+**Stop and Disable the Rootful Daemon**
+
+Warning: Stops every container the rootful daemon runs.
+
+```console
+$ sudo systemctl disable --now docker.service docker.socket
+```
+
+**Set Up Rootless Docker**
+
+```console
+$ dockerd-rootless-setuptool.sh install
+```
+
+**Check the Rootless Daemon**
+
+```console
+$ systemctl --user status docker
+```
+
+**Point Other Tools at the Rootless Socket**
+
+```console
+$ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
+```
+
+**Keep Rootless Containers Running After Logout**
+
+```console
+$ sudo loginctl enable-linger <user>
+```
+
 #### Disk Usage and Cleanup
 
 **Show Docker Disk Usage**
@@ -2110,6 +4768,12 @@ $ docker system df
 $ docker system df -v
 ```
 
+**Show Each Container's Disk Size**
+
+```console
+$ docker ps -a --size
+```
+
 **Remove Stopped Containers**
 
 ```console
@@ -2122,10 +4786,26 @@ $ docker container prune
 $ docker container prune --filter until=24h
 ```
 
+**Remove Dangling Images**
+
+Warning: Removes untagged images; a rebuild of an older version cannot reuse their layers.
+
+```console
+$ docker image prune
+```
+
 **Remove Old Build Cache**
 
 ```console
 $ docker builder prune --filter until=48h
+```
+
+**Remove All Build Cache**
+
+Warning: The next builds run every step again from scratch.
+
+```console
+$ docker builder prune
 ```
 
 **Remove Unused Images Older Than a Week**
@@ -2134,6 +4814,14 @@ Warning: Hosts without registry access cannot pull removed images back.
 
 ```console
 $ docker image prune -a --filter until=168h
+```
+
+**Remove Stopped Containers, Networks and Dangling Images**
+
+Warning: Removes every stopped container and any data in its writable layer.
+
+```console
+$ docker system prune
 ```
 
 **Remove All Unused Volumes**
@@ -2150,6 +4838,32 @@ Warning: Deletes every stopped container, unused network, unused image and anony
 
 ```console
 $ docker system prune -a --volumes
+```
+
+#### Container Logs on Disk
+
+**Cap a Container's Log Size**
+
+```console
+$ docker run -d --log-opt max-size=10m --log-opt max-file=3 <image>
+```
+
+**Find a Container's Log File**
+
+```console
+$ docker inspect --format '{{.LogPath}}' <name>
+```
+
+**Find the Largest Container Logs**
+
+```console
+$ sudo du -h $(docker inspect --format '{{.LogPath}}' $(docker ps -q)) | sort -h | tail -5
+```
+
+**Save a Container's Logs to a File**
+
+```console
+$ docker logs <name> 2>&1 | gzip > <evidence-dir>/<name>.log.gz
 ```
 
 ### Podman
@@ -7114,13 +9828,63 @@ $ qemu-img resize <image>.qcow2 +20G
 
 The full [Terraform manual](/docs/terraform/) explains each of these.
 
-#### Install and Initialize
+#### Install and Version
+
+**Download a Release Archive**
+
+```console
+$ curl -LO https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip
+```
+
+**Download the Release Checksums**
+
+```console
+$ curl -LO https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_SHA256SUMS
+```
+
+**Verify the Archive Checksum**
+
+```console
+$ sha256sum --check --ignore-missing terraform_1.17.3_SHA256SUMS
+```
+
+**Install the Binary on the Path**
+
+```console
+$ sudo install -m 0755 terraform /usr/local/bin/terraform
+```
+
+**Add the HashiCorp Homebrew Tap**
+
+```console
+$ brew tap hashicorp/tap
+```
+
+**Install Terraform With Homebrew**
+
+```console
+$ brew install hashicorp/tap/terraform
+```
 
 **Check the Installed Version**
 
 ```console
 $ terraform version
 ```
+
+**Print the Version as JSON**
+
+```console
+$ terraform version -json
+```
+
+**Turn On Tab Completion**
+
+```console
+$ terraform -install-autocomplete
+```
+
+#### Initialize and Backends
 
 **Initialize a Working Directory**
 
@@ -7132,6 +9896,12 @@ $ terraform init
 
 ```console
 $ terraform init -upgrade
+```
+
+**Reconfigure the Backend Without Copying State**
+
+```console
+$ terraform init -reconfigure
 ```
 
 **Initialize With a Backend Settings File**
@@ -7160,6 +9930,14 @@ Warning: Back up the state first and migrate from one machine only; two concurre
 $ terraform init -migrate-state
 ```
 
+**Migrate State Without Prompts**
+
+Warning: It copies state into the new backend without asking, so run it once, from one machine, after a backup.
+
+```console
+$ terraform init -migrate-state -force-copy
+```
+
 **Initialize Without the Backend**
 
 ```console
@@ -7172,10 +9950,44 @@ $ terraform init -backend=false
 $ terraform -chdir=environments/prod init
 ```
 
+**Initialize Without Prompts**
+
+```console
+$ terraform init -input=false
+```
+
 **Fail CI on a Lock File Change**
 
 ```console
 $ terraform init -lockfile=readonly
+```
+
+#### Modules
+
+**Download Modules Only**
+
+```console
+$ terraform get
+```
+
+**Update Downloaded Modules**
+
+```console
+$ terraform get -update
+```
+
+**List Modules and Resolved Versions**
+
+```console
+$ terraform modules -json
+```
+
+#### Format, Validate and Test
+
+**Format the Current Directory**
+
+```console
+$ terraform fmt
 ```
 
 **Format the Whole Tree**
@@ -7196,7 +10008,39 @@ $ terraform fmt -recursive -check -diff
 $ terraform validate
 ```
 
-#### Plan and Apply
+**Validate With JSON Output**
+
+```console
+$ terraform validate -json
+```
+
+**Run Module Tests**
+
+Warning: Run blocks that apply create real infrastructure that costs money; a failed cleanup can leave it running.
+
+```console
+$ terraform test
+```
+
+**Run One Test File**
+
+```console
+$ terraform test -filter=tests/<file>.tftest.hcl
+```
+
+**Run Tests With Plan and State Output**
+
+```console
+$ terraform test -verbose
+```
+
+**Write a JUnit Test Report**
+
+```console
+$ terraform test -junit-xml=test-results.xml
+```
+
+#### Plan and Review
 
 **Preview a Plan**
 
@@ -7228,11 +10072,55 @@ $ terraform show -json release.tfplan
 $ terraform show -json release.tfplan | jq -r '.resource_changes[] | select(.change.actions != ["no-op"]) | "\(.change.actions | join(",")) \(.address)"'
 ```
 
+**List What a Saved Plan Deletes**
+
+```console
+$ terraform show -json release.tfplan | jq -r '.resource_changes[] | select(.change.actions | index("delete")) | .address'
+```
+
+**Find What Forces a Replacement**
+
+```console
+$ terraform show release.tfplan | grep -n 'forces replacement'
+```
+
+**Save a Plan as Plain Text**
+
+```console
+$ terraform show -no-color release.tfplan > plan.txt
+```
+
 **Gate CI on Pending Changes**
 
 ```console
 $ terraform plan -detailed-exitcode
 ```
+
+**Plan in CI Without Prompts**
+
+```console
+$ terraform plan -input=false -out=release.tfplan
+```
+
+**Stream the Plan as JSON**
+
+```console
+$ terraform plan -json
+```
+
+**Plan Without Refreshing**
+
+```console
+$ terraform plan -refresh=false
+```
+
+**Wait for a Held State Lock**
+
+```console
+$ terraform plan -lock-timeout=5m
+```
+
+#### Variables
 
 **Plan with a Variables File**
 
@@ -7246,31 +10134,25 @@ $ terraform plan -var-file=prod.tfvars
 $ terraform plan -var-file=prod.tfvars -out=prod.tfplan
 ```
 
+**Layer Two Variables Files**
+
+```console
+$ terraform plan -var-file=common.tfvars -var-file=prod.tfvars
+```
+
 **Set One Variable Inline**
 
 ```console
 $ terraform plan -var 'instance_count=3'
 ```
 
-**Plan the Replacement of One Resource**
+**Set a Variable From the Environment**
 
 ```console
-$ terraform plan -replace=<addr>
+$ TF_VAR_instance_count=3 terraform plan
 ```
 
-**Plan Only One Resource**
-
-Warning: Leaves the rest of the configuration unapplied; follow it with a full plan.
-
-```console
-$ terraform plan -target=<addr>
-```
-
-**Target Resources With Keyed Addresses**
-
-```console
-$ terraform plan -target='module.network.aws_subnet.this["app"]' -target=module.network.aws_route_table.main
-```
+#### Apply, Replace and Target
 
 **Apply Changes Interactively**
 
@@ -7284,20 +10166,10 @@ $ terraform apply
 $ terraform apply release.tfplan
 ```
 
-**Replace One Resource During Apply**
-
-Warning: Destroys and re-creates the resource; read the plan before you confirm.
+**Apply a Saved Plan in CI**
 
 ```console
-$ terraform apply -replace=<addr>
-```
-
-**Apply Only One Resource**
-
-Warning: Leaves the rest of the configuration unapplied; follow it with a full plan.
-
-```console
-$ terraform apply -target=<addr>
+$ terraform apply -input=false release.tfplan
 ```
 
 **Apply Without a Prompt**
@@ -7314,7 +10186,49 @@ $ terraform apply -auto-approve
 $ terraform apply -parallelism=3
 ```
 
-#### Outputs
+**Plan the Replacement of One Resource**
+
+```console
+$ terraform plan -replace=<addr>
+```
+
+**Replace One Resource During Apply**
+
+Warning: Destroys and re-creates the resource; read the plan before you confirm.
+
+```console
+$ terraform apply -replace=<addr>
+```
+
+**Remove a Taint Mark**
+
+```console
+$ terraform untaint <addr>
+```
+
+**Plan Only One Resource**
+
+Warning: Leaves the rest of the configuration unapplied; follow it with a full plan.
+
+```console
+$ terraform plan -target=<addr>
+```
+
+**Target Resources With Keyed Addresses**
+
+```console
+$ terraform plan -target='module.network.aws_subnet.this["app"]' -target=module.network.aws_route_table.main
+```
+
+**Apply Only One Resource**
+
+Warning: Leaves the rest of the configuration unapplied; follow it with a full plan.
+
+```console
+$ terraform apply -target=<addr>
+```
+
+#### Outputs and Console
 
 **Print All Output Values**
 
@@ -7354,13 +10268,25 @@ $ (umask 077 && terraform output -raw <output-name> > <keyfile>.pem)
 $ terraform console
 ```
 
+**Evaluate One Expression**
+
+```console
+$ echo 'cidrsubnet("10.20.0.0/16", 8, 4)' | terraform console
+```
+
 **Open the Console With an Environment's Variables**
 
 ```console
 $ terraform console -var-file=prod.tfvars
 ```
 
-#### State Management
+**Open the Console Against a Fresh Plan**
+
+```console
+$ terraform console -plan
+```
+
+#### Read the State
 
 **List Resources in State**
 
@@ -7372,6 +10298,12 @@ $ terraform state list
 
 ```console
 $ terraform state list module.vpc
+```
+
+**Check Whether State Knows a Name**
+
+```console
+$ terraform state list | grep <name>
 ```
 
 **Show One Resource's State**
@@ -7398,11 +10330,31 @@ $ terraform state list -id=<provider-specific-id>
 $ terraform show
 ```
 
+**Show the State as JSON**
+
+```console
+$ terraform show -json
+```
+
 **Read the Raw State**
 
 ```console
 $ terraform state pull
 ```
+
+**Print the State Serial and Lineage**
+
+```console
+$ terraform state pull | jq '{serial, lineage}'
+```
+
+**Search the State for Secrets**
+
+```console
+$ terraform state pull | grep -i -E 'password|secret|token'
+```
+
+#### Move, Forget and Adopt Resources
 
 **Back Up the State With a Timestamp**
 
@@ -7420,6 +10372,12 @@ $ terraform state mv -dry-run 'aws_subnet.this["app"]' 'aws_subnet.this["applica
 
 ```console
 $ terraform state mv <old-addr> <new-addr>
+```
+
+**Move a Resource Into a Module**
+
+```console
+$ terraform state mv aws_instance.web module.app.aws_instance.web
 ```
 
 **Rename a Keyed Resource in State**
@@ -7464,6 +10422,8 @@ $ terraform plan -generate-config-out=generated.tf
 $ terraform state replace-provider registry.terraform.io/<old-namespace>/<type> registry.terraform.io/<new-namespace>/<type>
 ```
 
+#### Recover the State
+
 **Upload a Repaired State File**
 
 Warning: Overwrites the remote state completely.
@@ -7472,10 +10432,122 @@ Warning: Overwrites the remote state completely.
 $ terraform state push errored.tfstate
 ```
 
+**List Stored Versions of the State Object**
+
+```console
+$ aws s3api list-object-versions --bucket <bucket> --prefix <key> --query 'Versions[].[VersionId,LastModified,Size]' --output table
+```
+
+**Download an Earlier State Version**
+
+```console
+$ aws s3api get-object --bucket <bucket> --key <key> --version-id <version-id> restored.tfstate
+```
+
+**Check a Restored State's Lineage**
+
+```console
+$ jq '{serial, lineage}' restored.tfstate
+```
+
+**Upload an Older State Over the Current One**
+
+Warning: It overwrites the current state, so Terraform forgets every object created after that version.
+
+```console
+$ terraform state push -force restored.tfstate
+```
+
+#### Workspaces
+
+**List Workspaces**
+
+```console
+$ terraform workspace list
+```
+
+**Show the Current Workspace**
+
+```console
+$ terraform workspace show
+```
+
+**Create a Workspace**
+
+```console
+$ terraform workspace new staging
+```
+
+**Switch Workspaces**
+
+```console
+$ terraform workspace select staging
+```
+
+**Switch, Creating the Workspace if Missing**
+
+```console
+$ terraform workspace select -or-create staging
+```
+
+**Select a Workspace From the Environment**
+
+```console
+$ TF_WORKSPACE=staging terraform plan
+```
+
+**Delete a Workspace**
+
+Warning: It deletes that workspace's state file.
+
+```console
+$ terraform workspace delete staging
+```
+
+**Delete a Workspace That Still Tracks Resources**
+
+Warning: Its resources keep running with nothing managing them, and the state that tracked them is gone.
+
+```console
+$ terraform workspace delete -force staging
+```
+
+#### Drift and State Locks
+
+**Detect Drift Without Proposing Fixes**
+
+```console
+$ terraform plan -refresh-only
+```
+
+**Detect Drift With an Exit Code**
+
+```console
+$ terraform plan -refresh-only -detailed-exitcode
+```
+
+**Run a Scheduled Drift Check**
+
+```console
+$ terraform plan -refresh-only -detailed-exitcode -lock-timeout=10m
+```
+
+**Accept Drift Into State**
+
+```console
+$ terraform apply -refresh-only
+```
+
 **Plan Without Taking the Lock**
 
 ```console
 $ terraform plan -lock=false
+```
+
+**Read a Stuck DynamoDB Lock**
+
+```console
+$ aws dynamodb get-item --table-name <lock-table> --key '{"LockID": {"S": "example-tfstate/network/terraform.tfstate"}}'
 ```
 
 **Release a Stuck State Lock**
@@ -7494,54 +10566,26 @@ Warning: Only after you confirm the lock holder has stopped and no other run sta
 $ terraform force-unlock -force <lock-id>
 ```
 
-#### Workspaces and Lifecycle
-
-**List Workspaces**
-
-```console
-$ terraform workspace list
-```
-
-**Show the Current Workspace**
-
-```console
-$ terraform workspace show
-```
-
-**Switch Workspaces**
-
-```console
-$ terraform workspace select staging
-```
-
-**Switch, Creating the Workspace if Missing**
-
-```console
-$ terraform workspace select -or-create staging
-```
-
-**Detect Drift Without Proposing Fixes**
-
-```console
-$ terraform plan -refresh-only
-```
-
-**Detect Drift With an Exit Code**
-
-```console
-$ terraform plan -refresh-only -detailed-exitcode
-```
-
-**Accept Drift Into State**
-
-```console
-$ terraform apply -refresh-only
-```
+#### Destroy
 
 **Preview a Destroy**
 
 ```console
 $ terraform plan -destroy
+```
+
+**Save a Destroy Plan**
+
+```console
+$ terraform plan -destroy -out=destroy.tfplan
+```
+
+**Apply a Saved Destroy Plan**
+
+Warning: It deletes everything the saved plan lists, with no prompt.
+
+```console
+$ terraform apply destroy.tfplan
 ```
 
 **Destroy Infrastructure**
@@ -7552,7 +10596,15 @@ Warning: Destroys every resource the configuration manages, with a confirmation 
 $ terraform destroy
 ```
 
-#### Providers and Debugging
+**Destroy One Resource and Its Dependents**
+
+Warning: It also deletes every resource that depends on the target.
+
+```console
+$ terraform destroy -target=<addr>
+```
+
+#### Providers and Offline Mirrors
 
 **Show Required Providers**
 
@@ -7578,22 +10630,86 @@ $ terraform providers mirror -platform=linux_amd64 /opt/terraform/providers
 $ terraform init -plugin-dir=/opt/terraform/providers
 ```
 
-**Print the Dependency Graph**
+**Initialize With a Custom CLI Configuration**
 
 ```console
-$ terraform graph
+$ TF_CLI_CONFIG_FILE=/opt/terraform/mirror.tfrc terraform init
 ```
 
-**Render the Dependency Graph as an Image**
+**Lock Checksums From a Local Mirror**
 
 ```console
-$ terraform graph | dot -Tsvg > graph.svg
+$ terraform providers lock -fs-mirror=/opt/terraform/providers -platform=linux_amd64
 ```
+
+**Dump Every Provider Schema**
+
+```console
+$ terraform providers schema -json
+```
+
+**List the Attributes of One Resource Type**
+
+```console
+$ terraform providers schema -json | jq '.provider_schemas["registry.terraform.io/hashicorp/aws"].resource_schemas.aws_instance.block.attributes | keys'
+```
+
+#### Environment Variables
+
+**Mark the Run as Automation**
+
+```console
+$ export TF_IN_AUTOMATION=1
+```
+
+**Turn Off Prompts for Every Command**
+
+```console
+$ export TF_INPUT=0
+```
+
+**Add Flags to One Subcommand**
+
+```console
+$ TF_CLI_ARGS_plan="-lock-timeout=5m" terraform plan
+```
+
+**Create a Provider Cache Directory**
+
+```console
+$ mkdir -p "$HOME/.terraform.d/plugin-cache"
+```
+
+**Share One Provider Cache**
+
+```console
+$ export TF_PLUGIN_CACHE_DIR="$HOME/.terraform.d/plugin-cache"
+```
+
+**Use a Separate Data Directory per Environment**
+
+```console
+$ export TF_DATA_DIR=.terraform-prod
+```
+
+**Give the Registry More Time**
+
+```console
+$ export TF_REGISTRY_CLIENT_TIMEOUT=30
+```
+
+#### Debugging and Graphs
 
 **Turn On Debug Logs for One Run**
 
 ```console
 $ TF_LOG=DEBUG terraform plan
+```
+
+**Debug a Backend That Init Cannot Reach**
+
+```console
+$ TF_LOG=DEBUG terraform init
 ```
 
 **Write a Trace Log to a File**
@@ -7606,6 +10722,152 @@ $ TF_LOG=TRACE TF_LOG_PATH=./terraform.log terraform apply release.tfplan
 
 ```console
 $ TF_LOG_PROVIDER=TRACE terraform plan
+```
+
+**Capture a Crash Report**
+
+```console
+$ terraform plan 2> crash.txt
+```
+
+**Print the Dependency Graph**
+
+```console
+$ terraform graph
+```
+
+**Render the Dependency Graph as an Image**
+
+```console
+$ terraform graph | dot -Tsvg > graph.svg
+```
+
+**Highlight a Dependency Cycle**
+
+```console
+$ terraform graph -type=plan -draw-cycles | dot -Tsvg > cycles.svg
+```
+
+**Print the Graph as Mermaid**
+
+```console
+$ terraform graph -format=mermaid
+```
+
+#### OpenTofu Core Cycle
+
+**Install OpenTofu With Homebrew**
+
+```console
+$ brew install opentofu
+```
+
+**Check the OpenTofu Version**
+
+```console
+$ tofu version
+```
+
+**Initialize With OpenTofu**
+
+```console
+$ tofu init
+```
+
+**Check Formatting With OpenTofu**
+
+```console
+$ tofu fmt -recursive -check
+```
+
+**Validate With OpenTofu**
+
+```console
+$ tofu validate
+```
+
+**Save a Plan With OpenTofu**
+
+```console
+$ tofu plan -out=release.tfplan
+```
+
+**Apply a Saved Plan With OpenTofu**
+
+```console
+$ tofu apply release.tfplan
+```
+
+**List State With OpenTofu**
+
+```console
+$ tofu state list
+```
+
+**Run Tests With OpenTofu**
+
+Warning: Run blocks that apply create real infrastructure; a failed cleanup can leave it running.
+
+```console
+$ tofu test
+```
+
+**Destroy With OpenTofu**
+
+Warning: It deletes every resource in the state; the only recovery is rebuilding and restoring data from backups.
+
+```console
+$ tofu destroy
+```
+
+#### OpenTofu Migration and Features
+
+**Confirm OpenTofu Proposes No Changes**
+
+```console
+$ tofu plan -detailed-exitcode
+```
+
+**Apply Once After Moving to OpenTofu**
+
+```console
+$ tofu apply
+```
+
+**Pass Variables to Init for Early Evaluation**
+
+```console
+$ tofu init -var-file=prod.tfvars
+```
+
+**Plan Everything Except One Resource**
+
+Warning: The excluded resource and its dependents stay unapplied, so follow it with a full plan.
+
+```console
+$ tofu plan -exclude=<addr>
+```
+
+**Exclude Addresses Listed in a File**
+
+Warning: Every listed address and its dependents stay unapplied, so follow it with a full plan.
+
+```console
+$ tofu plan -exclude-file=exclude.txt
+```
+
+**Pass Encryption Settings From the Environment**
+
+Warning: Losing the key or passphrase it names makes the encrypted state unreadable.
+
+```console
+$ export TF_ENCRYPTION="$(cat encryption.hcl)"
+```
+
+**Build an OpenTofu Provider Mirror**
+
+```console
+$ tofu providers mirror -platform=linux_amd64 /opt/tofu/providers
 ```
 
 ### Ansible
@@ -20626,12 +23888,228 @@ $ kubectl logs -n <namespace> <pod-name> --previous
 
 The full [Bash manual](/docs/bash/) explains each of these.
 
-#### Expansion and Arithmetic
+#### Start a Script Safely
+
+**Check Syntax Without Running**
+
+```console
+$ bash -n script.sh
+```
+
+**Run a Script in Strict Mode Without Editing It**
+
+```console
+$ bash -euo pipefail <script.sh>
+```
+
+**Make a Script Executable**
+
+```console
+$ chmod +x <script.sh>
+```
+
+**List Shell Options and Their State**
+
+```console
+$ set -o
+```
+
+**Print the Bash Version**
+
+```console
+$ echo "$BASH_VERSION"
+```
+
+**See set -e Ignored in a Tested Function**
+
+```console
+$ bash -c 'set -e; f() { false; echo "still running"; }; f || echo "f failed"'
+```
+
+**See pipefail Report a SIGPIPE**
+
+```console
+$ bash -c 'set -o pipefail; yes | grep -q y; echo "status=$?"'
+```
+
+#### Parameter Expansion
 
 **Strip Path Parts with Parameter Expansion**
 
 ```console
 $ path=/srv/backups/db-2026-12-12.tar.gz; echo "${path##*/} ${path%/*} ${path%%.*}"
+```
+
+**Use a Default for an Unset Variable**
+
+```console
+$ echo "${LOG_LEVEL:-info}"
+```
+
+**Stop When a Required Value Is Empty**
+
+```console
+$ backup_dir=; echo "${backup_dir:?backup_dir is not set}"
+```
+
+**Print a Value's Length**
+
+```console
+$ s=example.test; echo "${#s}"
+```
+
+**Take a Substring**
+
+```console
+$ v=v1.28.3; echo "${v:1:4}"
+```
+
+**Replace Every Match in a Value**
+
+```console
+$ v=a-b-c; echo "${v//-/_}"
+```
+
+**Change a Value to Upper or Lower Case**
+
+```console
+$ env=Prod; echo "${env^^} ${env,,}"
+```
+
+**Expand a Variable Named by Another**
+
+```console
+$ name=HOME; echo "${!name}"
+```
+
+**Quote a Value for Reuse in a Shell**
+
+```console
+$ v="a b'c"; echo "${v@Q}"
+```
+
+**Set a Variable for One Command**
+
+```console
+$ LOG_LEVEL=debug bash -c 'echo "$LOG_LEVEL"'
+```
+
+**Show How $@ and $* Split Arguments**
+
+```console
+$ show() { printf '[%s]' "$@"; echo; }; set -- "a b" c; show "$@"; show "$*"; show $*
+```
+
+#### Arrays and Associative Arrays
+
+**Create an Array and Count It**
+
+```console
+$ hosts=(web-1 web-2 "db 1"); echo "${#hosts[@]}"
+```
+
+**Append to an Array and Loop over It**
+
+```console
+$ hosts+=(cache-1); for h in "${hosts[@]}"; do echo "$h"; done
+```
+
+**Print an Array's Last Element**
+
+```console
+$ echo "${hosts[-1]}"
+```
+
+**Read a File into an Array**
+
+```console
+$ mapfile -t hosts < <file>
+```
+
+**Read Command Output into an Array**
+
+```console
+$ mapfile -t pods < <(kubectl get pods -o name)
+```
+
+**Split a String into an Array**
+
+```console
+$ IFS=, read -r -a parts <<< "a,b,c"; declare -p parts
+```
+
+**Join an Array with Commas**
+
+```console
+$ (IFS=,; echo "${hosts[*]}")
+```
+
+**Loop over an Associative Array**
+
+```console
+$ declare -A port=([http]=80 [https]=443); for k in "${!port[@]}"; do echo "$k=${port[$k]}"; done
+```
+
+**Test Whether a Key Exists**
+
+```console
+$ [[ -v port[https] ]] && echo "https is set"
+```
+
+**Expand a Possibly Empty Array Under set -u**
+
+```console
+$ set -u; arr=(); echo "[${arr[@]+"${arr[@]}"}]"; set +u
+```
+
+#### Tests and Arithmetic
+
+**Test Whether a File Exists**
+
+```console
+$ [[ -f <file> ]] && echo "file exists"
+```
+
+**Test Whether a Variable Is Empty**
+
+```console
+$ [[ -z ${TOKEN:-} ]] && echo "TOKEN is empty"
+```
+
+**Match a Wildcard Pattern**
+
+```console
+$ host=web-3; [[ $host == web-* ]] && echo "web tier"
+```
+
+**Match a Regex and Use Its Groups**
+
+```console
+$ [[ v1.28.3 =~ ^v([0-9]+)\.([0-9]+) ]] && echo "${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+```
+
+**Compare Numbers**
+
+```console
+$ free_gb=12; (( free_gb < 20 )) && echo "low disk"
+```
+
+**Check for Root**
+
+```console
+$ (( EUID == 0 )) || echo "run this as root"
+```
+
+**Branch with case on One Line**
+
+```console
+$ env=prod; case $env in prod) echo 3 ;; staging) echo 2 ;; *) echo 1 ;; esac
+```
+
+**Do Integer Arithmetic**
+
+```console
+$ echo $(( 7 / 2 )) $(( 7 % 2 )) $(( 2 ** 10 ))
 ```
 
 **Force Base 10 for a Leading Zero**
@@ -20640,12 +24118,490 @@ $ path=/srv/backups/db-2026-12-12.tar.gz; echo "${path##*/} ${path%/*} ${path%%.
 $ m=08; echo $(( 10#$m + 1 ))
 ```
 
+**Time a Step with SECONDS**
+
+```console
+$ start=$SECONDS; sleep 2; echo "took $(( SECONDS - start ))s"
+```
+
+#### Loops
+
+**Loop over a Range**
+
+```console
+$ for i in {1..5}; do echo "node-$i"; done
+```
+
+**Loop with a C-Style Counter**
+
+```console
+$ n=3; for (( i = 0; i < n; i++ )); do echo "$i"; done
+```
+
+**Loop over Files Only When They Match**
+
+Warning: Replaces each .log file with a compressed .log.gz file.
+
+```console
+$ shopt -s nullglob; for f in *.log; do gzip -- "$f"; done
+```
+
+**Loop over Files in Every Subfolder**
+
+```console
+$ shopt -s globstar; for f in **/*.yaml; do echo "$f"; done
+```
+
+**Read a File Line by Line**
+
+```console
+$ while IFS= read -r line; do printf '%s\n' "$line"; done < <file>
+```
+
+**Split Each Line into Fields**
+
+```console
+$ while IFS=: read -r user _ uid _; do echo "$user $uid"; done < /etc/passwd
+```
+
+**Loop over find Results Safely**
+
+```console
+$ while IFS= read -r -d '' f; do echo "$f"; done < <(find . -type f -name '*.conf' -print0)
+```
+
+**Keep Loop Variables with Process Substitution**
+
+```console
+$ count=0; while read -r _; do count=$((count + 1)); done < <(printf 'a\nb\n'); echo "$count"
+```
+
+**See a Piped Loop Lose Its Variables**
+
+```console
+$ count=0; printf 'a\nb\n' | while read -r l; do count=$((count + 1)); done; echo "$count"
+```
+
+#### Functions
+
+**Define and Call a Function**
+
+```console
+$ greet() { local name=${1:-world}; echo "hello $name"; }; greet ops
+```
+
+**Print a Function's Definition**
+
+```console
+$ declare -f <function>
+```
+
+**Export a Function to Child Shells**
+
+```console
+$ export -f greet; bash -c 'greet child'
+```
+
+**Print the Caller of a Function**
+
+```console
+$ f() { caller 0; }; g() { f; }; g
+```
+
+#### Exit Codes and Traps
+
+**Save an Exit Status Before It Changes**
+
+```console
+$ grep -q ERROR app.log; status=$?; echo "grep returned $status"
+```
+
+**Show Each Pipeline Stage's Status**
+
+```console
+$ bash -c 'yes | grep -q y; echo "${PIPESTATUS[@]}"'
+```
+
+**Report the Failing Line with an ERR Trap**
+
+```console
+$ bash -c 'set -Ee; trap "echo \"error: line \$LINENO: \$BASH_COMMAND\" >&2" ERR; true; false'
+```
+
+**Name the Signal Behind an Exit Status**
+
+```console
+$ kill -l 143
+```
+
+**Clean Up a Temp Folder on Exit**
+
+```console
+$ bash -c 'd=$(mktemp -d); trap "rm -rf -- \"$d\"" EXIT; touch "$d/work"; echo "working in $d"'
+```
+
+**Create a Private Temp File**
+
+```console
+$ mktemp "${TMPDIR:-/tmp}/report.XXXXXX"
+```
+
+#### Redirection
+
+**Send Both Streams to a File in Bash**
+
+```console
+$ <command> &> <file>.log
+```
+
+**Print a Message to stderr**
+
+```console
+$ echo "error: bad input" >&2
+```
+
+**Feed a String with a Here-String**
+
+```console
+$ version=1.28.3; read -r major minor _ <<< "${version//./ }"; echo "$major $minor"
+```
+
+**Write a Log Through File Descriptor 3**
+
+```console
+$ exec 3>> run.log; echo "step 1 done" >&3; exec 3>&-
+```
+
+**Refuse to Overwrite Files with >**
+
+```console
+$ set -o noclobber
+```
+
+#### Background Jobs
+
+**Start a Background Job and Print Its PID**
+
+```console
+$ sleep 300 & echo "started $!"
+```
+
+**List Jobs with Their PIDs**
+
+```console
+$ jobs -l
+```
+
+**Bring a Job to the Foreground**
+
+```console
+$ fg %1
+```
+
+**Resume a Stopped Job in the Background**
+
+```console
+$ bg %1
+```
+
+**Detach a Job from the Shell**
+
+```console
+$ disown %1
+```
+
+**Wait for a Job and Get Its Status**
+
+```console
+$ sleep 1 & pid=$!; wait "$pid"; echo "status $?"
+```
+
+**Wait for the First Job to Finish**
+
+```console
+$ (sleep 1; exit 3) & (sleep 2) & wait -n; echo "first finished with $?"
+```
+
+**Run at Most Four Jobs at Once**
+
+Warning: Replaces each .log file with a compressed .log.gz file.
+
+```console
+$ for f in *.log; do gzip -- "$f" & (( $(jobs -rp | wc -l) >= 4 )) && wait -n; done; wait
+```
+
+**Run SSH on Many Hosts in Parallel**
+
+```console
+$ xargs -P 4 -I{} ssh -n {} uptime < hosts.txt
+```
+
 #### Retry and Wait
 
 **Wait for a TCP Port with a Deadline**
 
 ```console
 $ timeout 30 bash -c 'until (exec 3<>/dev/tcp/127.0.0.1/8080) 2>/dev/null; do sleep 1; done'
+```
+
+#### History
+
+**Show Recent History**
+
+```console
+$ history 20
+```
+
+**Show History with Times**
+
+```console
+$ HISTTIMEFORMAT='%F %T ' history 10
+```
+
+**Rerun the Last Command as Root**
+
+Warning: Runs the previous command again as root; check it with history first.
+
+```console
+$ sudo !!
+```
+
+**Reuse the Last Argument**
+
+```console
+$ cd !$
+```
+
+**Rerun the Last Command with a Change**
+
+```console
+$ fc -s web-1=web-2
+```
+
+**Keep Duplicates and Space-Prefixed Commands Out of History**
+
+```console
+$ export HISTCONTROL=ignoreboth
+```
+
+**Save History Now**
+
+```console
+$ history -a
+```
+
+#### Aliases and Startup Files
+
+**Define an Alias**
+
+```console
+$ alias k=kubectl
+```
+
+**Reload Your Profile**
+
+```console
+$ source ~/.bashrc
+```
+
+**Load a Library of Functions**
+
+```console
+$ source <file>.sh
+```
+
+**Start Bash Without Startup Files**
+
+```console
+$ bash --norc --noprofile
+```
+
+#### Find What a Name Runs
+
+**Show What a Name Runs**
+
+```console
+$ type -a ls
+```
+
+**Print the Kind of a Name**
+
+```console
+$ type -t <name>
+```
+
+**List Remembered Command Paths**
+
+```console
+$ hash
+```
+
+**Forget Remembered Command Paths**
+
+```console
+$ hash -r
+```
+
+**Fail Early When a Tool Is Missing**
+
+```console
+$ command -v jq >/dev/null 2>&1 || echo "jq is required" >&2
+```
+
+**List Commands Starting with a Prefix**
+
+```console
+$ compgen -c <prefix>
+```
+
+**Read Help for a Builtin**
+
+```console
+$ help <builtin>
+```
+
+#### Globbing and shopt
+
+**Turn On Extended Globs**
+
+```console
+$ shopt -s extglob
+```
+
+**List Everything Except Log Files**
+
+```console
+$ ls -d !(*.log)
+```
+
+**Include Dot Files in Globs**
+
+```console
+$ shopt -s dotglob
+```
+
+**Fail When a Glob Matches Nothing**
+
+```console
+$ shopt -s failglob
+```
+
+**Create Several Folders with Braces**
+
+```console
+$ mkdir -p logs/{app,db,web}
+```
+
+**Copy a File to a Backup Beside It**
+
+```console
+$ cp <file>{,.bak}
+```
+
+#### Output Formatting and Options
+
+**Print Aligned Columns**
+
+```console
+$ printf '%-10s %5s\n' NAME PORT web 80 db 5432
+```
+
+**Pad a Number with Zeros**
+
+```console
+$ printf '%03d\n' 7
+```
+
+**Print the Time Without date**
+
+```console
+$ printf '%(%Y-%m-%dT%H:%M:%S)T\n' -1
+```
+
+**Store Formatted Output in a Variable**
+
+```console
+$ printf -v stamp '%(%Y%m%d)T' -1; echo "backup-$stamp.tar.gz"
+```
+
+**Print the Unix Time from Bash**
+
+```console
+$ echo "$EPOCHSECONDS"
+```
+
+**Try getopts at the Prompt**
+
+```console
+$ set -- -v -f urls.txt; while getopts ':f:v' opt; do echo "$opt ${OPTARG:-}"; done
+```
+
+**Run the Endpoint Checker Verbosely**
+
+```console
+$ bash scripts/check-endpoints.sh -v -f scripts/urls.txt
+```
+
+#### Trace and Inspect
+
+**Trace with File and Line Numbers**
+
+```console
+$ PS4='+ ${BASH_SOURCE}:${LINENO}: ' bash -x script.sh
+```
+
+**Save a Trace to a File**
+
+```console
+$ bash -x script.sh 2> trace.log
+```
+
+**Send the Trace to Its Own File Descriptor**
+
+```console
+$ BASH_XTRACEFD=4 bash -x <script.sh> 4> trace.log
+```
+
+**Trace Commands at the Prompt**
+
+```console
+$ set -x; echo "${HOME%/*}"; set +x
+```
+
+**Print Script Lines as Bash Reads Them**
+
+```console
+$ bash -v <script.sh>
+```
+
+**Print the Subshell Depth**
+
+```console
+$ echo "$BASH_SUBSHELL"; ( echo "$BASH_SUBSHELL" )
+```
+
+**Show a Variable Exactly**
+
+```console
+$ declare -p hosts
+```
+
+**Show Hidden Characters in a Value**
+
+```console
+$ printf '%q\n' "$line"
+```
+
+**Run in a Bare Environment**
+
+```console
+$ env -i PATH=/usr/bin:/bin bash script.sh
+```
+
+**Run Under the macOS Bash 3.2**
+
+```console
+$ docker run --rm -v "$PWD:/w" bash:3.2 bash /w/script.sh
 ```
 
 #### Run Scripts on Remote Hosts
@@ -20672,56 +24628,6 @@ $ ssh <user>@<host> 'sudo -n bash -s' < check-disk.sh
 
 ```console
 $ ssh <user>@<host> bash -s <<'EOF'
-```
-
-#### Trace and Inspect
-
-**Check Syntax Without Running**
-
-```console
-$ bash -n script.sh
-```
-
-**Trace with File and Line Numbers**
-
-```console
-$ PS4='+ ${BASH_SOURCE}:${LINENO}: ' bash -x script.sh
-```
-
-**Save a Trace to a File**
-
-```console
-$ bash -x script.sh 2> trace.log
-```
-
-**Show a Variable Exactly**
-
-```console
-$ declare -p hosts
-```
-
-**Show Hidden Characters in a Value**
-
-```console
-$ printf '%q\n' "$line"
-```
-
-**Show What a Name Runs**
-
-```console
-$ type -a ls
-```
-
-**Run in a Bare Environment**
-
-```console
-$ env -i PATH=/usr/bin:/bin bash script.sh
-```
-
-**Run Under the macOS Bash 3.2**
-
-```console
-$ docker run --rm -v "$PWD:/w" bash:3.2 bash /w/script.sh
 ```
 
 #### Linting and Testing
@@ -20930,15 +24836,71 @@ $ cd ~ && env -i HOME="$HOME" PATH=/usr/bin:/bin /bin/sh -c '/opt/scripts/job.sh
 $ flock -n /run/lock/job.lock /opt/scripts/job.sh
 ```
 
-**Show Each Pipeline Stage's Status**
-
-```console
-$ bash -c 'yes | grep -q y; echo "${PIPESTATUS[@]}"'
-```
-
 ### Python
 
 The full [Python manual](/docs/python/) explains each of these.
+
+#### Interpreter and Versions
+
+**Print the Python Version**
+
+```console
+$ python3 --version
+```
+
+**Check Which Python Interpreter Is Running**
+
+```console
+$ python3 -c "import sys; print(sys.executable)"
+```
+
+**List Every python3 on PATH**
+
+```console
+$ which -a python3
+```
+
+**Fail Unless Python Is 3.12 or Newer**
+
+```console
+$ python3 -c "import sys; sys.exit(sys.version_info < (3, 12))"
+```
+
+**Show Where Packages Install**
+
+```console
+$ python3 -c "import sysconfig; print(sysconfig.get_paths()['purelib'])"
+```
+
+**Show the Module Search Path**
+
+```console
+$ python3 -m site
+```
+
+**Install a Python Version with uv**
+
+```console
+$ uv python install <version>
+```
+
+**Pin the Project's Python Version**
+
+```console
+$ uv python pin <version>
+```
+
+**Show Python's Default Text Encoding**
+
+```console
+$ python3 -c "import locale; print(locale.getpreferredencoding(False))"
+```
+
+**Check Whether the GIL Is Enabled**
+
+```console
+$ python3 -c "import sys; print(sys._is_gil_enabled())"
+```
 
 #### Virtual Environments and Setup
 
@@ -20954,10 +24916,10 @@ $ python3 -m venv .venv
 $ source .venv/bin/activate
 ```
 
-**Install the venv Module on Debian or Ubuntu**
+**Leave a Virtual Environment**
 
 ```console
-$ sudo apt install python3-venv
+$ deactivate
 ```
 
 **Check Whether You Are in a Virtual Environment**
@@ -20966,18 +24928,228 @@ $ sudo apt install python3-venv
 $ python3 -c "import sys; print(sys.prefix == sys.base_prefix)"
 ```
 
-**Check Which Python Interpreter Is Running**
+**Run a Venv's Python Without Activating**
 
 ```console
-$ python3 -c "import sys; print(sys.executable)"
+$ <venv>/bin/python <script.py>
 ```
 
-#### Package Management
+**Create a Venv with the Newest pip**
+
+```console
+$ python3 -m venv --upgrade-deps .venv
+```
+
+**Recreate a Virtual Environment in Place**
+
+Warning: Removes every package installed in the environment.
+
+```console
+$ python3 -m venv --clear .venv
+```
+
+**Show a Venv's Base Interpreter**
+
+```console
+$ cat .venv/pyvenv.cfg
+```
+
+**Create a Venv with uv for a Python Version**
+
+```console
+$ uv venv --python <version>
+```
+
+**Install the venv Module on Debian or Ubuntu**
+
+```console
+$ sudo apt install python3-venv
+```
+
+#### Install Packages with pip
 
 **Install a Package with pip**
 
 ```console
 $ python -m pip install <package>
+```
+
+**Install an Exact Version**
+
+```console
+$ python -m pip install '<package>==<version>'
+```
+
+**Install from a Requirements File**
+
+```console
+$ python -m pip install -r requirements.txt
+```
+
+**Install with a Constraints File**
+
+```console
+$ python -m pip install -c constraints.txt -r requirements.txt
+```
+
+**Upgrade a Package**
+
+```console
+$ python -m pip install --upgrade <package>
+```
+
+**Upgrade pip Itself**
+
+```console
+$ python -m pip install --upgrade pip
+```
+
+**Preview an Install Without Changing Anything**
+
+```console
+$ python -m pip install --dry-run <package>
+```
+
+**Uninstall a Package Without a Prompt**
+
+Warning: Packages that depend on it stay installed and fail at import.
+
+```console
+$ python -m pip uninstall -y <package>
+```
+
+**Install the Current Project in Editable Mode**
+
+```console
+$ python -m pip install -e .
+```
+
+**Install Only Packages with Matching Hashes**
+
+```console
+$ python -m pip install --require-hashes -r requirements.txt
+```
+
+**Install from a Private Index**
+
+```console
+$ PIP_INDEX_URL=https://pypi.example.test/simple python -m pip install <package>
+```
+
+**Trust a Private CA for One Install**
+
+```console
+$ python -m pip install --cert <ca-bundle.pem> <package>
+```
+
+**Install Without the pip Cache**
+
+```console
+$ python -m pip install --no-cache-dir -r requirements.txt
+```
+
+**Bootstrap pip with ensurepip**
+
+```console
+$ python3 -m ensurepip --upgrade
+```
+
+#### Inspect Installed Packages
+
+**Show an Installed Package**
+
+```console
+$ python3 -m pip show <package>
+```
+
+**List Installed Packages**
+
+```console
+$ python -m pip list
+```
+
+**List Outdated Packages**
+
+```console
+$ python -m pip list --outdated
+```
+
+**List Files a Package Installed**
+
+```console
+$ python -m pip show -f <package>
+```
+
+**Freeze Installed Versions to a File**
+
+Warning: Overwrites requirements.txt.
+
+```console
+$ python -m pip freeze > requirements.txt
+```
+
+**Check for Broken Dependencies**
+
+```console
+$ python -m pip check
+```
+
+**List Versions Available on the Index**
+
+```console
+$ python -m pip index versions <package>
+```
+
+**Print a Package Version from Python**
+
+```console
+$ python3 -c "import importlib.metadata as m; print(m.version('<package>'))"
+```
+
+**Show Which File a Module Loads From**
+
+```console
+$ python3 -c "import <module>; print(<module>.__file__)"
+```
+
+**Show the Dependency Tree with uv**
+
+```console
+$ uv tree
+```
+
+**Show Why a Package Is Installed**
+
+```console
+$ uv tree --invert --package <package>
+```
+
+**List pip Settings in Effect**
+
+```console
+$ python -m pip config list
+```
+
+**Show pip Cache Location and Size**
+
+```console
+$ python -m pip cache info
+```
+
+**Empty the pip Cache**
+
+Warning: Deletes every cached download; later installs fetch again.
+
+```console
+$ python -m pip cache purge
+```
+
+#### Projects with uv
+
+**Start a Project with uv**
+
+```console
+$ uv init --bare
 ```
 
 **Add a Dependency with uv**
@@ -20986,11 +25158,43 @@ $ python -m pip install <package>
 $ uv add <package>
 ```
 
+**Add Development Tools with uv**
+
+```console
+$ uv add --dev pytest mypy
+```
+
+**Remove a Dependency with uv**
+
+```console
+$ uv remove <package>
+```
+
 **Sync Dependencies with uv**
 
 ```console
 $ uv sync
 ```
+
+**Sync Exactly What the Lock Records**
+
+```console
+$ uv sync --locked
+```
+
+**Sync Without Dev Dependencies**
+
+```console
+$ uv sync --no-dev
+```
+
+**Upgrade One Locked Package**
+
+```console
+$ uv lock --upgrade-package <package>
+```
+
+#### Command-Line Tools with pipx and uvx
 
 **Install a CLI Tool with pipx**
 
@@ -20998,10 +25202,340 @@ $ uv sync
 $ pipx install ruff
 ```
 
-**Show an Installed Package**
+**List pipx Tools**
 
 ```console
-$ python3 -m pip show <package>
+$ pipx list
+```
+
+**Upgrade Every pipx Tool**
+
+```console
+$ pipx upgrade-all
+```
+
+**Run the Newest Release of a Tool**
+
+```console
+$ uvx ruff@latest check .
+```
+
+#### Offline Installs
+
+**Export Locked Dependencies to Requirements**
+
+```console
+$ uv export --format requirements.txt --no-dev -o requirements.txt
+```
+
+**Download Wheels for an Offline Install**
+
+```console
+$ python3 -m pip download --only-binary=:all: -d wheels -r requirements.txt
+```
+
+**Download Wheels for Another Platform**
+
+```console
+$ python3 -m pip download --only-binary=:all: --platform manylinux2014_x86_64 --python-version <version> -d wheels -r requirements.txt
+```
+
+**Build a Wheel for a Package Without One**
+
+```console
+$ python3 -m pip wheel --no-deps -w wheels <package>==<version>
+```
+
+**Print a Wheel's Hash Line**
+
+```console
+$ python -m pip hash wheels/<file>.whl
+```
+
+**Install Packages from Local Wheels**
+
+```console
+$ python -m pip install --no-index --find-links wheels -r requirements.txt
+```
+
+#### Run Code and Interpreter Options
+
+**Run Inline Code with Arguments**
+
+```console
+$ python3 -c "import sys; print(sum(int(x) for x in sys.argv[1:]))" 3 4 5
+```
+
+**Open the REPL After a Script Runs**
+
+```console
+$ python3 -i <script.py>
+```
+
+**Run in Isolated Mode**
+
+```console
+$ python3 -I <script.py>
+```
+
+**Run Without Writing pycache**
+
+```console
+$ python3 -B <script.py>
+```
+
+**Run with Asserts Removed**
+
+```console
+$ python3 -O <script.py>
+```
+
+**Turn Warnings into Errors**
+
+```console
+$ python3 -W error <script.py>
+```
+
+**Run in Development Mode**
+
+```console
+$ python3 -X dev <script.py>
+```
+
+**Disable Output Buffering When Piping**
+
+```console
+$ python3 -u <file> | cat
+```
+
+#### Environment Variables
+
+**Import from a src Folder Without Installing**
+
+```console
+$ PYTHONPATH=src python3 -m <package>
+```
+
+**Unbuffer Output for Every Process**
+
+```console
+$ PYTHONUNBUFFERED=1 python3 <script.py>
+```
+
+**Stop Writing pyc Files**
+
+```console
+$ PYTHONDONTWRITEBYTECODE=1 python3 <script.py>
+```
+
+**Turn Warnings into Errors in Child Processes**
+
+```console
+$ PYTHONWARNINGS=error python3 <script.py>
+```
+
+**Force UTF-8 Mode**
+
+```console
+$ PYTHONUTF8=1 python3 <script.py>
+```
+
+**Use a Custom CA Bundle**
+
+```console
+$ SSL_CERT_FILE=<ca-bundle.pem> python3 <script.py>
+```
+
+#### Standard Library Tools
+
+**Pretty Print JSON from Stdin**
+
+```console
+$ echo '{"b":2,"a":1}' | python3 -m json.tool --sort-keys
+```
+
+**Validate a JSON File**
+
+```console
+$ python3 -m json.tool <file>.json > /dev/null
+```
+
+**Serve over HTTP on Localhost Only**
+
+```console
+$ python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+**Create a Zip Archive**
+
+```console
+$ python3 -m zipfile -c <archive>.zip <dir>/
+```
+
+**Extract a Zip Archive**
+
+```console
+$ python3 -m zipfile -e <archive>.zip <dir>/
+```
+
+**List a tar Archive**
+
+```console
+$ python3 -m tarfile -l <archive>.tar.gz
+```
+
+**Extract a tar Archive**
+
+```console
+$ python3 -m tarfile -e <archive>.tar.gz <dir>/
+```
+
+**Time a Snippet**
+
+```console
+$ python3 -m timeit -s "import json" "json.dumps({'a': 1})"
+```
+
+**Generate a UUID**
+
+```console
+$ python3 -m uuid
+```
+
+**Generate a Secure Random Token**
+
+```console
+$ python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+**Print a Month's Calendar**
+
+```console
+$ python3 -m calendar 2026 12
+```
+
+**Convert a Unix Timestamp to UTC**
+
+```console
+$ python3 -c "import datetime; print(datetime.datetime.fromtimestamp(1700000000, datetime.UTC).isoformat())"
+```
+
+**Convert CSV to JSON**
+
+```console
+$ python3 -c "import csv, json, sys; print(json.dumps(list(csv.DictReader(sys.stdin)), indent=2))" < <file>.csv
+```
+
+**Percent-Encode a String for a URL**
+
+```console
+$ python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1], safe=''))" '<text>'
+```
+
+**Open an SQLite Database**
+
+```console
+$ python3 -m sqlite3 <file>.db
+```
+
+#### Network Checks
+
+**Check a TCP Port Accepts Connections**
+
+```console
+$ python3 -c "import socket; socket.create_connection(('<host>', <port>), timeout=3)"
+```
+
+**Request a URL and Print the Status**
+
+```console
+$ python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5).status)"
+```
+
+**Resolve a Host Name**
+
+```console
+$ python3 -c "import socket; print(socket.gethostbyname('<host>'))"
+```
+
+**Print a Server's TLS Certificate**
+
+```console
+$ python3 -c "import ssl; print(ssl.get_server_certificate(('<host>', 443)))"
+```
+
+**Check Python's Default CA Paths**
+
+```console
+$ python3 -c "import ssl; print(ssl.get_default_verify_paths())"
+```
+
+#### Debugging and Profiling
+
+**Debug a Script from Its First Line**
+
+```console
+$ python3 -m pdb <script.py>
+```
+
+**Stop in the Debugger on an Uncaught Exception**
+
+```console
+$ python3 -m pdb -c continue <script.py>
+```
+
+**Attach the Debugger to a Running Process**
+
+```console
+$ sudo python3 -m pdb -p <pid>
+```
+
+**Turn Off Every breakpoint Call**
+
+```console
+$ PYTHONBREAKPOINT=0 python3 <script.py>
+```
+
+**Print Tracebacks on a Hard Crash**
+
+```console
+$ python3 -X faulthandler <script.py>
+```
+
+**Show Where a Leaked File Was Opened**
+
+```console
+$ python3 -X dev -X tracemalloc=10 <script.py>
+```
+
+**Find Slow Imports**
+
+```console
+$ python3 -X importtime -c "import <module>"
+```
+
+**Profile a Script by Cumulative Time**
+
+```console
+$ python3 -m cProfile -s cumtime <script.py>
+```
+
+**Save a Profile to a File**
+
+```console
+$ python3 -m cProfile -o <file>.prof <script.py>
+```
+
+**List asyncio Tasks in a Running Process**
+
+```console
+$ python3 -m asyncio ps <pid>
+```
+
+**Check Syntax Without Running**
+
+```console
+$ python3 -m py_compile <script.py>
 ```
 
 #### Testing and Linting
@@ -21018,10 +25552,104 @@ $ uv run pytest
 $ uvx pytest -q
 ```
 
+**Stop at the First Failing Test**
+
+```console
+$ uvx pytest -x
+```
+
+**Run Tests Matching a Name**
+
+```console
+$ uvx pytest -k <expression>
+```
+
+**Rerun Only the Last Failures**
+
+```console
+$ uvx pytest --lf
+```
+
+**Show the Slowest Tests**
+
+```console
+$ uvx pytest --durations=10
+```
+
+**Debug a Failing Test**
+
+```console
+$ uvx pytest --pdb
+```
+
+**Write a JUnit Report from pytest**
+
+```console
+$ uvx pytest --junit-xml=<dir>/junit.xml
+```
+
+**Measure Test Coverage**
+
+```console
+$ uv run --with coverage coverage run -m pytest
+```
+
+**Show Lines Tests Missed**
+
+```console
+$ uv run --with coverage coverage report -m
+```
+
+**Run unittest Tests Without pytest**
+
+```console
+$ python3 -m unittest discover -s tests -v
+```
+
+**Run Docstring Examples as Tests**
+
+```console
+$ python3 -m doctest -v <file>.py
+```
+
 **Type Check with mypy**
 
 ```console
 $ uvx mypy --strict <file>
+```
+
+**Type Check with the Locked mypy**
+
+```console
+$ uv run mypy --strict <file>
+```
+
+**Lint with Ruff**
+
+```console
+$ uvx ruff check .
+```
+
+**Apply Ruff's Safe Fixes**
+
+Warning: Edits files in place; commit first and review the diff.
+
+```console
+$ uvx ruff check --fix .
+```
+
+**Check Formatting Without Changing Files**
+
+```console
+$ uvx ruff format --check .
+```
+
+**Format Code with Ruff**
+
+Warning: Rewrites files in place.
+
+```console
+$ uvx ruff format .
 ```
 
 **Find Bare except Clauses with Ruff**
@@ -21030,30 +25658,56 @@ $ uvx mypy --strict <file>
 $ uvx ruff check --select E722 .
 ```
 
+**Find shell=True Calls with Ruff**
+
+```console
+$ uvx ruff check --select S602 .
+```
+
 **Find Suppressed Type Errors**
 
 ```console
 $ grep -rnE "type: ignore|cast\(" --include='*.py' .
 ```
 
-#### Offline Installs and Docker Compose
+#### Packaging and Distribution
 
-**Export Locked Dependencies to Requirements**
+**Build a Wheel and Source Distribution**
 
 ```console
-$ uv export --format requirements.txt --no-dev -o requirements.txt
+$ uv build
 ```
 
-**Download Wheels for an Offline Install**
+**List the Files in a Wheel**
 
 ```console
-$ python3 -m pip download --only-binary=:all: -d wheels -r requirements.txt
+$ python3 -m zipfile -l <file>.whl
 ```
 
-**Install Packages from Local Wheels**
+**Check Package Metadata Before Upload**
 
 ```console
-$ python -m pip install --no-index --find-links wheels -r requirements.txt
+$ uvx twine check dist/*
+```
+
+**Bundle a Package as One pyz File**
+
+```console
+$ python3 -m zipapp <dir> -m '<package>:main' -p '/usr/bin/env python3' -o <tool>.pyz
+```
+
+**Precompile Modules to Bytecode**
+
+```console
+$ python3 -m compileall -q <dir>/
+```
+
+#### Deploy a Service
+
+**Build the Service Image**
+
+```console
+$ docker build -t <image>:<tag> .
 ```
 
 **Start a Service with Docker Compose**
@@ -21072,26 +25726,6 @@ $ docker compose ps
 
 ```console
 $ curl -f http://127.0.0.1:8080/healthz
-```
-
-#### Scripting and Troubleshooting
-
-**Pretty Print JSON from Stdin**
-
-```console
-$ echo '{"b":2,"a":1}' | python3 -m json.tool --sort-keys
-```
-
-**Disable Output Buffering When Piping**
-
-```console
-$ python3 -u <file> | cat
-```
-
-**Check Python's Default CA Paths**
-
-```console
-$ python3 -c "import ssl; print(ssl.get_default_verify_paths())"
 ```
 
 ### Go

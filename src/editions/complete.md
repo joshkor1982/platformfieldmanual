@@ -22,13 +22,16 @@ All 144 field manuals in one volume, grouped the same way the library is organiz
 - [Platform Patterns and Anti-Patterns Field Manual](#platform-patterns-and-anti-patterns-field-manual)
 - [Architecture Decisions: ADRs and Design Docs Field Manual](#architecture-decisions-adrs-and-design-docs-field-manual)
 - [Systems Engineering for Platform Engineers Field Manual](#systems-engineering-for-platform-engineers-field-manual)
+- [PFM CLI Field Manual](#pfm-cli-field-manual)
+
+**Command Bible**
+
 - [Command Bible Field Manual](#command-bible-field-manual)
 - [Command Bible Volume 1 Field Manual](#command-bible-volume-1-field-manual)
 - [Command Bible Volume 2 Field Manual](#command-bible-volume-2-field-manual)
 - [Command Bible Volume 3 Field Manual](#command-bible-volume-3-field-manual)
 - [Command Bible Volume 4 Field Manual](#command-bible-volume-4-field-manual)
 - [Command Bible Volume 5 Field Manual](#command-bible-volume-5-field-manual)
-- [PFM CLI Field Manual](#pfm-cli-field-manual)
 
 **Orchestration and Management**
 
@@ -5237,13 +5240,406 @@ $ python3 scripts/fmea.py systems/fmea_backup.csv
 - [VDA QMC white paper on the AIAG and VDA FMEA Handbook (PDF)](https://vda-qmc.de/wp-content/uploads/2023/06/VDA-QMC-White-Paper-FMEA-Englisch.pdf): the joint automotive FMEA handbook, in which action priority replaces the RPN.
 
 
+### PFM CLI Field Manual
+
+#### About This Manual
+
+This manual covers `pfm`, the Platform Field Manual as a terminal program: installing it, finding things, reading, copying and running commands, and using it from scripts and coding agents. It does not teach the tools the commands belong to; each has its own manual. You need a terminal and a little shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)). To download it, go to [the PFM CLI page](/cli/). If something is wrong, go to [When It Breaks](#when-it-breaks).
+
+This guide covers `pfm` 1.12.0. The language picker and shell pane require that version or later. Run `pfm --version` to check your copy.
+
+#### What It Is
+
+`pfm` is one file that holds the whole library: every manual, every command, and the search. You copy it to a machine and run it. It has no installer, no database and nothing else to download, and it never uses the network itself, so it works the same on a plane, in a closed network or on a server you reached over SSH.
+
+It works in two ways:
+
+- **On screen.** `pfm` on its own opens a full-screen view. You search, read, copy a command or run it, and you stay in one place.
+- **In a shell.** `pfm search`, `pfm commands` and `pfm show` print text or JSON and exit. Scripts and coding agents use these.
+
+A few words come up throughout:
+
+- A **manual** covers one tool or topic, such as Kubernetes or Git.
+- A **shelf** is a group of manuals, such as Networking. The shelves are the categories on this site.
+- An **everyday command** is one from [the Command Bible](/docs/command_bible/): short, common and labeled with what it does. `pfm` also holds every other command in the manuals.
+- A **blank** is a name in angle brackets, such as `<namespace>`, that you replace with your own.
+- A **problem** is one entry from a manual's "When It Breaks" section: what you see, why, and the fix.
+- A **tool** is a program worth installing, from this site's [Cool Resources](/resources/). `pfm` holds those that a terminal can use.
+- A **caution** says what a command can destroy or break.
+
+##### From a Question to a Result
+
+The figure follows one question, "restart a deployment", from your words to a command that has run.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/pfm_cli-light.svg" alt="From a question to a result in pfm. 1: you type what you need, such as restart a deployment, and pfm searches the manuals packed inside it, with no network. 2: enter opens the best answer in its manual. There, c copies the command. 3: r takes the command to a screen where you fill in the blanks and check the line. 4: enter runs it in a shell on your computer, with your own tools and sign-ins. 5: the output appears in your terminal, and enter returns you to the manual." width="760" height="356" loading="lazy" />
+  <img class="fig-d" src="/diagrams/pfm_cli-dark.svg" alt="" aria-hidden="true" width="760" height="356" loading="lazy" />
+  <figcaption>Search, then enter to read (1, 2), r to check (3), enter to run (4), and the output comes back to your terminal (5).</figcaption>
+</figure>
+
+Nothing runs until you press `enter` on the finished line. A command then uses the tools, files and sign-ins already on your machine, as if you had typed it yourself.
+
+#### Install It
+
+Each edition has a ready-made file for each kind of computer. These links always lead to the newest edition.
+
+##### Mac
+
+Download and unpack it in one step, for a Mac with Apple silicon (use `pfm-macos-intel.tar.gz` for an Intel Mac):
+
+```console
+$ curl -fsSL https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-macos-arm64.tar.gz | tar -xz
+```
+
+Move it to a directory on your `PATH`, so `pfm` works from anywhere:
+
+```console
+$ sudo mv pfm /usr/local/bin/
+```
+
+Use `curl` as shown. The program is not notarized by Apple, so macOS blocks a copy that a web browser downloaded until you allow it under System Settings, Privacy & Security.
+
+##### Linux
+
+Download and unpack it, for an x86-64 machine (use `pfm-linux-arm64.tar.gz` for ARM):
+
+```console
+$ curl -fsSL https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-linux-amd64.tar.gz | tar -xz
+```
+
+Put it on your `PATH`:
+
+```console
+$ sudo install -m 0755 pfm /usr/local/bin/pfm
+```
+
+It is a static program, so it needs no packages and does not care which distribution you run.
+
+##### Windows
+
+Download `pfm-windows-amd64.zip` from [the release page](https://github.com/joshkor1982/platformfieldmanual/releases/latest), unpack it, and run `pfm.exe` in Windows Terminal. Commands run in Bash if you have it and in `cmd` if you do not. The manuals are written for Bash, so many commands need it.
+
+##### A Machine With No Internet
+
+Download the file on a connected computer, along with the checksums:
+
+```console
+$ curl -fsSLO https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-checksums.txt
+```
+
+Carry both across, then check that the file arrived intact (on a Mac, use `shasum -a 256` in place of `sha256sum`):
+
+```console
+$ sha256sum --check --ignore-missing pfm-checksums.txt
+```
+
+A checksum shows that the file is whole, not who made it. Each download is also signed with the workflow and commit that built it. Before you carry it across, check that with the [GitHub CLI](https://cli.github.com/):
+
+```console
+$ gh attestation verify pfm-linux-amd64.tar.gz --repo joshkor1982/platformfieldmanual
+```
+
+##### Check, Update and Remove
+
+Print the edition you have:
+
+```console
+$ pfm --version
+```
+
+`pfm` never checks for updates, because it never uses the network. To get newer manuals, download the newer edition over the old file. To remove it, delete the file. The only thing it leaves behind is the settings file in [Settings](#settings).
+
+#### Find What You Need
+
+`pfm` opens on a start screen with seven choices. Pick one with the arrow keys and `enter`, or press the key printed beside it, which works from the other screens too:
+
+```console
+$ pfm
+```
+
+##### Search in Plain Words
+
+Press `s` and type what you need, such as `undo last commit` or `disk full`. Results appear as you type, best first, from commands and from the text of every manual. You do not need exact words: the search knows common synonyms and forgives a typing slip. Adding a word narrows the answer.
+
+Use `up` and `down` to choose a result and read it under the list. Press `enter` once when you are done typing and again to open the result in its manual. Press `esc` while editing to restore the previous search.
+
+##### Find Out Why Something Broke
+
+Press `4` for every problem in every manual, then `/` and what you see, such as `notready` or `x509`. Each row gives the symptom and the manual. `enter` opens the fix, and `r` there runs its first command.
+
+Search finds problems too. Words that describe a failure, such as `image will not pull`, put the fix above the everyday commands.
+
+##### Filter a List
+
+Press `/` in a list to keep only the rows that contain every word you type. Press `esc` while typing to cancel an edit, or after typing to clear the filter. In the command list, `a` switches between the everyday commands and all of them.
+
+##### Go Straight to a Manual
+
+Press `:` and type a name. Short names work, so `:k8s` opens Kubernetes. Press `tab` to complete a name.
+
+#### Read a Manual
+
+`enter` on a manual opens it. These keys move around in it:
+
+| Key | What it does |
+| --- | --- |
+| `up` `down`, `pgup` `pgdn` | Scroll |
+| `]` `[` | Next and previous section |
+| `i` | Contents |
+| `/` then `n` `N` | Find words, then the next and previous match |
+| `l` | Links to other manuals |
+| `x` | Every command in this manual |
+| `esc` | Back to where you were |
+
+#### Copy or Run a Command
+
+In a manual, press `tab` to pick a command and `tab` again for the next one. In a list of commands, the selected row is the one picked.
+
+Press `c` to copy it. Over SSH, `pfm` asks your own terminal to set the clipboard, so the command lands on the computer in front of you.
+
+Press `r` to run it. `pfm` takes you through three steps:
+
+1. **Fill in the blanks.** It asks for each one, such as `<namespace>`.
+2. **Check the line.** Use one simple value in each blank. If you need spaces or shell syntax, replace that value in the full command editor and quote it for your shell. Check the command, the directory and any caution. Enlarge the window if they do not fit.
+3. **Press `enter`.** A caution or an edit to the final line adds a confirmation step. Type `yes` and press `enter` again to run it. Press `esc` to cancel.
+
+The output appears in your terminal, and `enter` brings you back to the manual. `ctrl+c` stops the command and not `pfm`.
+
+Three things to know before you run one:
+
+- **It is real.** The command acts on whatever your machine is signed in to. Before a `kubectl` or `helm` command, check which cluster that is:
+
+```console
+$ kubectl config current-context
+```
+
+- **The tool must be installed.** `pfm` holds the manuals, not `helm` or `terraform`.
+- **Each reviewed command gets its own shell.** The `r` and `R` commands start in the directory where you opened `pfm`. Changes from `cd` and `export` last only until that command ends.
+
+#### Work Beside the Manual
+
+On macOS and Linux, press `F2` or `Ctrl+G` to open a shell below the manual. Type a command and press `enter` to run it immediately with your permissions. Press the same shortcut to switch back and search while the command runs. The shell keeps its directory, variables and output. Use `pgup` and `pgdn` to scroll, `Ctrl+C` to interrupt a command and `exit` to close the shell.
+
+On any platform, press uppercase `R` or type `:run echo hello` for one command. Check the command and directory, press `enter`, then type `yes` and press `enter` to run. Use `esc` to cancel. Press `enter` after the command finishes to return to the same page.
+
+The pane needs at least 40 columns and 15 rows. Open it by typing `:shell` if your keyboard uses the function keys for other tasks. It uses Bash with a plain prompt, falling back to `sh`. Use a separate terminal for full-screen programs. Type `:q!` in the manual to close both panes.
+
+#### Install a Tool
+
+Press `5` for the tools, and `/` to narrow them down, such as `yaml`. `enter` opens a tool's page: what it is for, each way to install it, and the first commands to try.
+
+`r` installs the selected tool. `pfm` picks the command that fits your system from those on the page: a package manager you have first, then a download script, then a container or a cluster. You see the command before it runs, and a script from the internet also needs a typed `yes`. If none of them fits, `pfm` says so, and the page still shows them all.
+
+The list works offline. Installing needs a connection, because the install command downloads the tool, so without one you see that command's own error.
+
+#### Use It From a Shell
+
+These commands print and exit.
+
+Find commands and pages that match:
+
+```console
+$ pfm search rotate certificates
+```
+
+Find only commands:
+
+```console
+$ pfm commands rollout restart
+```
+
+Find the fix for a failure:
+
+```console
+$ pfm problems image will not pull
+```
+
+Find a tool and every way to install it:
+
+```console
+$ pfm tools yaml
+```
+
+List the section names of a manual:
+
+```console
+$ pfm contents kubernetes
+```
+
+Print one section:
+
+```console
+$ pfm show kubernetes --section "Pod Stuck Terminating"
+```
+
+Print a whole manual through a pager:
+
+```console
+$ pfm show helm | less
+```
+
+`pfm search`, `pfm commands` and `pfm problems` print the best 20 matches; add `--all` for the rest.
+
+##### Structured Output
+
+Add `--json` to `search`, `commands`, `problems`, `tools`, `contents`, `show` or `list`. Each command comes with its manual, its section and, if it has one, its caution. This prints only the command text of the best match, using [jq](/docs/jq_yq/):
+
+```console
+$ pfm commands rollout restart --json | jq -r '.[0].command'
+```
+
+The exit status tells a script what happened:
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Something matched |
+| 1 | Nothing matched |
+| 2 | A mistake in the command, such as an unknown manual |
+
+#### Use It With a Coding Agent
+
+A coding agent can guess at a flag or look it up. With `pfm` it looks up a checked command, offline, and reads one section instead of a whole manual. Put this in the project's instructions file, such as `AGENTS.md` or `CLAUDE.md`:
+
+```text
+For platform tools (Kubernetes, Helm, Terraform, AWS and others), look up commands
+with `pfm` before relying on memory. It is offline and only prints text.
+  pfm search <words> --json                  commands and sections that match
+  pfm problems <words> --json                what goes wrong, and which section fixes it
+  pfm contents <manual>                      section names
+  pfm show <manual> --section "<name>"       read one section
+Tell me about any "caution" before you run that command.
+```
+
+These subcommands only print. They never run a command from a manual, so they are safe to allow without asking each time. [The Coding Agent Teams manual](/docs/coding_agent_teams/) covers instructions files and permissions.
+
+#### Settings
+
+Press uppercase `L` to choose a language. Use the arrow keys or `/` to filter by name or code, then press `enter` to save. Press `esc` to go back without saving. Run `pfm languages` to list the available codes. You can also type `:lang ja` or `:lang en` and press `enter` to save a choice. Use `pfm --lang ja` or `pfm --lang en` for just one session. Without a saved choice, `pfm` checks `LC_ALL`, `LC_MESSAGES` and `LANG` in order. It uses the first nonempty setting and falls back to English for other languages.
+
+English, German, Spanish, French, Hindi, Japanese and Portuguese have translated menus, detailed help and prompts. Other languages include navigation, key actions and quick help. Embedded manuals and any untranslated messages remain in English. Common search phrases work as shortcuts. For example, `pfm --lang ja search ディスク容量不足` finds the same results as `pfm search disk full`. Commands and JSON stay the same.
+
+Press `t` to go from light to dark to automatic, which follows your terminal. To choose for one run only:
+
+```console
+$ pfm --theme light
+```
+
+The language and color choices are saved in the same file.
+
+| System | File |
+| --- | --- |
+| Mac | `~/Library/Application Support/pfm/config.json` |
+| Linux | `~/.config/pfm/config.json`, or under `$XDG_CONFIG_HOME` |
+| Windows | `%AppData%\pfm\config.json` |
+
+#### When It Breaks
+
+##### `pfm` Is Not Found
+
+The shell prints `command not found: pfm`. The file is not in a directory on your `PATH`, or the shell started before you moved it there. Show the directories your shell searches:
+
+```console
+$ echo "$PATH"
+```
+
+Move the file into one of them and open a new terminal, or run it by its path, such as `./pfm`.
+
+##### macOS Will Not Open It
+
+A message says Apple could not verify the program. A web browser marks what it downloads, and macOS checks marked files. Download it again with `curl` as in [Mac](#mac), or allow it under System Settings, Privacy & Security.
+
+##### `cannot execute binary file` or `bad CPU type`
+
+You have the file for another kind of processor. Show yours, then download the match:
+
+```console
+$ uname -m
+```
+
+`arm64` and `aarch64` need the ARM file; `x86_64` needs the Intel or `amd64` one.
+
+##### It Says to Make the Window Bigger
+
+The screens need at least 40 columns and 11 rows. Make the window larger or the font smaller. The start screen shows the logo when there is room.
+
+##### `browsing needs a terminal`
+
+You ran `pfm` in a script or a pipe, where there is no screen to draw on. Use `pfm search`, `pfm commands` or `pfm show` there.
+
+##### The Copied Command Does Not Paste
+
+On Linux, copying needs `wl-copy`, `xclip` or `xsel`; install one of them. Without one, and over SSH, `pfm` asks the terminal to set the clipboard, and some terminals ignore the request or need it turned on in their settings. Inside tmux, allow it:
+
+```console
+$ tmux set -s set-clipboard on
+```
+
+##### A Command Fails When You Run It
+
+`pfm` reports the exit status, and the real message is the tool's own output above it. Check, in order: the tool is installed, every example value in the line was changed to yours, you are signed in to the right place, and any file the command reads, such as `values.yaml`, is in the directory where you started `pfm`.
+
+##### The Colors Are Wrong or Hard to Read
+
+Automatic mode asks the terminal for its background, and a few terminals do not answer. Press `t` until it looks right; the choice is saved.
+
+#### Quick Reference
+
+| Key | What it does |
+| --- | --- |
+| `s` | Search everything |
+| `0` | Start screen |
+| `1` `2` `3` | Manuals, commands, shelves |
+| `4` | Problems and their fixes |
+| `5` | Tools to install |
+| `:` | Go to a manual by name |
+| `/` | Filter a list, or find words in a manual |
+| `tab` | Pick the next command in a manual |
+| `c` | Copy the command |
+| `r` | Run the command, or install the tool |
+| `R` | Write and review one command |
+| `F2` or `Ctrl+G` | Switch between the manual and a live shell on macOS and Linux |
+| `t` | Light, dark or automatic colors |
+| `L` | Switch and save the language |
+| `?` | Every key |
+| `esc` | Back |
+| `q` | Back, or quit from the start screen |
+
+| Type | To get |
+| --- | --- |
+| `pfm` | The start screen |
+| `pfm kubernetes` | That manual |
+| `pfm rotate certificates` | That search |
+| `pfm search <words>` | Matches, printed |
+| `pfm commands <words>` | Matching commands, printed |
+| `pfm problems <words>` | Matching problems, printed |
+| `pfm tools <words>` | Matching tools and how to install them |
+| `pfm contents <manual>` | Its section names |
+| `pfm show <manual> --section "<name>"` | One section |
+| `pfm list` | Every manual |
+| `--json` | Structured output |
+| `--theme light` | Colors for this run, also `dark` and `auto` |
+| `pfm languages` | List the language codes |
+| `--lang ja` | Japanese for this session. Use any listed code |
+
+#### Sources
+
+- [The `pfm` source and its README](https://github.com/joshkor1982/platformfieldmanual/tree/main/cli): every key, option and behavior in this manual.
+- [Platform Field Manual releases](https://github.com/joshkor1982/platformfieldmanual/releases): the downloads and their checksums.
+- [Go `os.UserConfigDir`](https://pkg.go.dev/os#UserConfigDir): where settings are kept on each system.
+- [Apple, open an app from an unknown developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac): allowing a program that is not notarized.
+- [xterm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html): OSC 52, the request that sets the clipboard through the terminal.
+- [tmux, the clipboard](https://github.com/tmux/tmux/wiki/Clipboard): `set-clipboard` and terminal support.
+
+
+## Command Bible
+
 ### Command Bible Field Manual
 
 #### About This Manual
 
-This manual is the library with the prose taken out: 3,993 everyday commands from 133 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest. On the site the book is split into 5 volumes, so that each page stays small enough for a phone. The PDF and the EPUB above hold all of them.
+This manual is the library with the prose taken out: 4,719 everyday commands from 133 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest. On the site the book is split into 5 volumes, so that each page stays small enough for a phone. The PDF and the EPUB above hold all of them.
 
-Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.13.1, verified against those manuals on 2026-12-18. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
+Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.14.0, verified against those manuals on 2026-12-20. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
 
 #### What Each Entry Gives You
 
@@ -5269,11 +5665,11 @@ Each volume holds whole shelves of the library. Pick the volume by the kind of w
 
 | Volume | Shelves | Commands | Offline |
 | --- | --- | --- | --- |
-| [Volume 1: Clusters, Containers and Networks](/docs/command_bible_volume_1/) | Start Here; Orchestration and Management; Runtime; Networking | 868 | [PDF](/field-manuals/command_bible_volume_1.pdf), [EPUB](/field-manuals/epub/command_bible_volume_1.epub) |
-| [Volume 2: Machines, Provisioning and Identity](/docs/command_bible_volume_2/) | Hardware; Provisioning; Identity and Access | 915 | [PDF](/field-manuals/command_bible_volume_2.pdf), [EPUB](/field-manuals/epub/command_bible_volume_2.epub) |
+| [Volume 1: Clusters, Containers and Networks](/docs/command_bible_volume_1/) | Start Here; Orchestration and Management; Runtime; Networking | 1,293 | [PDF](/field-manuals/command_bible_volume_1.pdf), [EPUB](/field-manuals/epub/command_bible_volume_1.epub) |
+| [Volume 2: Machines, Provisioning and Identity](/docs/command_bible_volume_2/) | Hardware; Provisioning; Identity and Access | 998 | [PDF](/field-manuals/command_bible_volume_2.pdf), [EPUB](/field-manuals/epub/command_bible_volume_2.epub) |
 | [Volume 3: Security, Delivery and Cloud](/docs/command_bible_volume_3/) | Policy and Scanning; App Definition and Delivery; Cloud Providers | 1,007 | [PDF](/field-manuals/command_bible_volume_3.pdf), [EPUB](/field-manuals/epub/command_bible_volume_3.epub) |
 | [Volume 4: Data, Messaging and Observability](/docs/command_bible_volume_4/) | Data and Storage; Streaming and Messaging; Observability and Analysis | 350 | [PDF](/field-manuals/command_bible_volume_4.pdf), [EPUB](/field-manuals/epub/command_bible_volume_4.epub) |
-| [Volume 5: Languages, the Shell and Practice](/docs/command_bible_volume_5/) | Languages and Scripting; Linux and the Shell; Engineering Practice; AI and Agents | 853 | [PDF](/field-manuals/command_bible_volume_5.pdf), [EPUB](/field-manuals/epub/command_bible_volume_5.epub) |
+| [Volume 5: Languages, the Shell and Practice](/docs/command_bible_volume_5/) | Languages and Scripting; Linux and the Shell; Engineering Practice; AI and Agents | 1,071 | [PDF](/field-manuals/command_bible_volume_5.pdf), [EPUB](/field-manuals/epub/command_bible_volume_5.epub) |
 
 ##### Find a Tool
 
@@ -5504,9 +5900,9 @@ Each tool's manual lists the sources for its own commands. These are the officia
 
 #### About This Manual
 
-This is volume 1 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 868 everyday commands from 36 manuals on these shelves: Start Here; Orchestration and Management; Runtime; Networking. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
+This is volume 1 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 1,293 everyday commands from 36 manuals on these shelves: Start Here; Orchestration and Management; Runtime; Networking. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.1, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.14.0, verified against its manuals on 2026-12-20.
 
 #### Start Here
 
@@ -5674,13 +6070,39 @@ $ pfm commands rollout restart --json | jq -r '.[0].command'
 
 The full [Kubernetes manual](/docs/kubernetes/) explains each of these.
 
-###### Version, Contexts and Namespaces
+###### Install and Shell Setup
 
 **Check kubectl and Server Version**
 
 ```console
 $ kubectl version
 ```
+
+**Check the kubectl Client Version**
+
+```console
+$ kubectl version --client
+```
+
+**Enable Completion in Zsh**
+
+```console
+$ source <(kubectl completion zsh)
+```
+
+**Enable Completion in Bash**
+
+```console
+$ source <(kubectl completion bash)
+```
+
+**Shorten kubectl to k**
+
+```console
+$ alias k=kubectl
+```
+
+###### Contexts and Kubeconfig
 
 **Show the Current Context**
 
@@ -5706,6 +6128,100 @@ $ kubectl config use-context <context>
 $ kubectl config set-context --current --namespace=<namespace>
 ```
 
+**Show the Active Context's Configuration**
+
+```console
+$ kubectl config view --minify
+```
+
+**Print the Active API Server Address**
+
+```console
+$ kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'
+```
+
+**Print the Active Default Namespace**
+
+```console
+$ kubectl config view --minify -o jsonpath='{..namespace}'
+```
+
+**Run One Command in Another Context**
+
+```console
+$ kubectl --context <context> get pods -n <namespace>
+```
+
+**Use Another Kubeconfig for One Command**
+
+```console
+$ kubectl --kubeconfig <path> get nodes
+```
+
+**List Clusters in the Kubeconfig**
+
+```console
+$ kubectl config get-clusters
+```
+
+**Rename a Context**
+
+```console
+$ kubectl config rename-context <old-name> <new-name>
+```
+
+**Delete a Context**
+
+Warning: This removes the context entry from your kubeconfig, and you must recreate it to use that context again.
+
+```console
+$ kubectl config delete-context <context>
+```
+
+**Merge Kubeconfigs into One File**
+
+```console
+$ kubectl config view --flatten > merged-kubeconfig.yaml
+```
+
+###### Namespaces and Quotas
+
+**List Namespaces**
+
+```console
+$ kubectl get namespaces
+```
+
+**Create a Namespace**
+
+```console
+$ kubectl create namespace <namespace>
+```
+
+**Describe a Namespace**
+
+```console
+$ kubectl describe namespace <namespace>
+```
+
+**Create a Resource Quota**
+
+```console
+$ kubectl create quota <name> --hard=cpu=4,memory=8Gi,pods=20 -n <namespace>
+```
+
+**Show Quota Use Against Limits**
+
+```console
+$ kubectl describe resourcequota -n <namespace>
+```
+
+**Show Default Container Limits**
+
+```console
+$ kubectl describe limitrange -n <namespace>
+```
+
 ###### Resource Types and Fields
 
 **List Available Resource Types**
@@ -5714,13 +6230,43 @@ $ kubectl config set-context --current --namespace=<namespace>
 $ kubectl api-resources
 ```
 
+**List Resource Types with Their Verbs**
+
+```console
+$ kubectl api-resources -o wide
+```
+
+**List Cluster-Scoped Resource Types**
+
+```console
+$ kubectl api-resources --namespaced=false
+```
+
+**List Served API Versions**
+
+```console
+$ kubectl api-versions
+```
+
+**List Custom Resource Definitions**
+
+```console
+$ kubectl get crd
+```
+
 **Show Documentation for a Field**
 
 ```console
 $ kubectl explain deployment.spec.strategy
 ```
 
-###### Pods
+**Show a Resource's Whole Field Tree**
+
+```console
+$ kubectl explain pod.spec --recursive
+```
+
+###### Find and List Objects
 
 **List Pods in All Namespaces**
 
@@ -5734,19 +6280,67 @@ $ kubectl get pods -A
 $ kubectl get pods -l app=web -n <namespace>
 ```
 
+**List Pods by a Set of Label Values**
+
+```console
+$ kubectl get pods -l 'environment in (production,staging)' -n <namespace>
+```
+
+**List Pods Not Running**
+
+```console
+$ kubectl get pods -A --field-selector=status.phase!=Running
+```
+
+**List Pods Sorted by Age**
+
+```console
+$ kubectl get pods --sort-by=.metadata.creationTimestamp
+```
+
+**Show Pod Labels**
+
+```console
+$ kubectl get pods --show-labels
+```
+
+**Show Chosen Labels as Columns**
+
+```console
+$ kubectl get pods -L app,version -n <namespace>
+```
+
 **Watch Pods Live**
 
 ```console
 $ kubectl get pods -w
 ```
 
+**List Common Workload Objects**
+
+```console
+$ kubectl get all -n <namespace>
+```
+
+**List Several Kinds at Once**
+
+```console
+$ kubectl get deployments,services,ingresses -n <namespace>
+```
+
+**List Every Object in a Namespace**
+
+```console
+$ kubectl api-resources --verbs=list --namespaced -o name | xargs -n 1 kubectl get --show-kind --ignore-not-found -n <namespace>
+```
+
+###### Read Objects and Output Formats
+
 **Describe a Pod**
 
 ```console
 $ kubectl describe pod <pod> -n <namespace>
 ```
-
-###### Inspect and Apply Objects
 
 **Describe a Deployment**
 
@@ -5760,10 +6354,172 @@ $ kubectl describe deployment <name> -n <namespace>
 $ kubectl get deployment <name> -n <namespace> -o yaml
 ```
 
+**Save a Live Object Before Changing It**
+
+```console
+$ kubectl get deployment <name> -n <namespace> -o yaml > backup.yaml
+```
+
+**Show Which Manager Owns Each Field**
+
+```console
+$ kubectl get deployment <name> -n <namespace> -o yaml --show-managed-fields
+```
+
+**Extract One Field with JSONPath**
+
+```console
+$ kubectl get deployment <name> -o jsonpath='{.spec.template.spec.containers[0].image}'
+```
+
+**Build a Table with Custom Columns**
+
+```console
+$ kubectl get pods -o 'custom-columns=NAME:.metadata.name,NODE:.spec.nodeName,IMAGE:.spec.containers[0].image'
+```
+
+**Print One Line per Pod with JSONPath**
+
+```console
+$ kubectl get pods -n <namespace> -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.phase}{"\n"}{end}'
+```
+
+**Find the Controller That Owns a Pod**
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.metadata.ownerReferences[0].kind}/{.metadata.ownerReferences[0].name}'
+```
+
+**Show a Pod's QoS Class**
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.status.qosClass}'
+```
+
+###### Events
+
+**List Recent Events in a Namespace**
+
+```console
+$ kubectl events -n <namespace>
+```
+
+**List Warning Events Cluster-Wide**
+
+```console
+$ kubectl events -A --types=Warning
+```
+
+**Follow Events for One Pod**
+
+```console
+$ kubectl events --for pod/<pod> --watch
+```
+
+**List Events for a Deployment**
+
+```console
+$ kubectl events --for deployment/<name> -n <namespace>
+```
+
+###### Cluster-Wide Queries
+
+**Count Every Running Image**
+
+```console
+$ kubectl get pods -A -o jsonpath='{.items[*].spec.containers[*].image}' | tr -s '[[:space:]]' '\n' | sort | uniq -c
+```
+
+**Count Pods per Node**
+
+```console
+$ kubectl get pods -A -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort | uniq -c
+```
+
+**List Pods by Restart Count**
+
+```console
+$ kubectl get pods -A --sort-by='.status.containerStatuses[0].restartCount'
+```
+
+**Show Restarts for Every Container**
+
+```console
+$ kubectl get pods -A -o 'custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,RESTARTS:.status.containerStatuses[*].restartCount'
+```
+
+**List Pods That Are Not Ready**
+
+```console
+$ kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}{"/"}{.metadata.name}{"\t"}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' | grep -w False
+```
+
+**Show Memory Limits for Every Pod**
+
+```console
+$ kubectl get pods -A -o 'custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,MEMORY_LIMIT:.spec.containers[*].resources.limits.memory'
+```
+
+###### Apply and Change Objects
+
 **Apply a Manifest**
 
 ```console
 $ kubectl apply -f <file.yaml>
+```
+
+**Apply a Directory of Manifests**
+
+```console
+$ kubectl apply -f <dir> -R
+```
+
+**Preview Changes Before Applying**
+
+```console
+$ kubectl diff -f <file.yaml>
+```
+
+**Validate a Change on the Server Without Saving**
+
+```console
+$ kubectl apply -f <file.yaml> --dry-run=server
+```
+
+**Apply with Server-Side Apply**
+
+```console
+$ kubectl apply --server-side -f <file.yaml>
+```
+
+**Take Over Conflicting Fields**
+
+Warning: This overwrites fields another manager owns, such as an autoscaler or GitOps tool, and that tool may set them back.
+
+```console
+$ kubectl apply --server-side --force-conflicts -f <file.yaml>
+```
+
+**Create Objects and Fail If They Exist**
+
+```console
+$ kubectl create -f <file.yaml>
+```
+
+**Replace an Object from a File**
+
+Warning: Fields missing from the file are removed from the live object.
+
+```console
+$ kubectl replace -f <file.yaml>
+```
+
+**Delete and Recreate an Object from a File**
+
+Warning: The object is deleted first, so its pods restart and a recreated Service can get a new cluster IP.
+
+```console
+$ kubectl replace --force -f <file.yaml>
 ```
 
 **Edit a Live Object**
@@ -5772,12 +6528,206 @@ $ kubectl apply -f <file.yaml>
 $ kubectl edit deployment/<name>
 ```
 
-**Delete Objects from a Manifest**
-
-Warning: This deletes every object the manifest describes.
+**Patch a Field with a Merge Patch**
 
 ```console
-$ kubectl delete -f <file.yaml>
+$ kubectl patch deployment <name> --type merge -p '{"spec":{"replicas":3}}'
+```
+
+**Patch a List Element with a JSON Patch**
+
+```console
+$ kubectl patch deployment <name> --type json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/image","value":"<image>"}]'
+```
+
+###### Labels, Annotations and Settings
+
+**Add a Label to a Pod**
+
+```console
+$ kubectl label pod <pod> <key>=<value> -n <namespace>
+```
+
+**Pull a Pod Out of Its Service**
+
+```console
+$ kubectl label pod <pod> app=debug --overwrite -n <namespace>
+```
+
+**Remove a Label**
+
+```console
+$ kubectl label pod <pod> <key>- -n <namespace>
+```
+
+**Set an Environment Variable**
+
+```console
+$ kubectl set env deployment/<name> LOG_LEVEL=debug -n <namespace>
+```
+
+**List a Workload's Environment Variables**
+
+```console
+$ kubectl set env deployment/<name> --list -n <namespace>
+```
+
+**Set Requests and Limits**
+
+```console
+$ kubectl set resources deployment <name> -c <container> --requests=cpu=100m,memory=128Mi --limits=memory=256Mi -n <namespace>
+```
+
+###### Generate Manifests
+
+**Generate a Deployment Manifest**
+
+```console
+$ kubectl create deployment web --image=<image> --replicas=2 --dry-run=client -o yaml > deployment.yaml
+```
+
+**Generate a Pod Manifest**
+
+```console
+$ kubectl run web --image=<image> --port=8080 --labels=app=web --dry-run=client -o yaml > pod.yaml
+```
+
+**Generate a Pod That Runs a Command**
+
+```console
+$ kubectl run tools --image=busybox:1.37 --restart=Never --dry-run=client -o yaml --command -- sleep 3600
+```
+
+**Generate a Service for a Deployment**
+
+```console
+$ kubectl expose deployment web --port=80 --target-port=8080 --dry-run=client -o yaml
+```
+
+**Generate a ClusterIP Service**
+
+```console
+$ kubectl create service clusterip <service> --tcp=80:8080 --dry-run=client -o yaml
+```
+
+**Generate a ConfigMap from a File**
+
+```console
+$ kubectl create configmap <name> --from-file=<path> --dry-run=client -o yaml
+```
+
+**Generate a Namespace Manifest**
+
+```console
+$ kubectl create namespace <namespace> --dry-run=client -o yaml > namespace.yaml
+```
+
+**Generate an Ingress**
+
+```console
+$ kubectl create ingress <name> --class=<class> --rule="example.com/*=<service>:80" --dry-run=client -o yaml
+```
+
+**Generate a CronJob Manifest**
+
+```console
+$ kubectl create cronjob <cronjob-name> --image=busybox:1.37 --schedule="0 2 * * *" --dry-run=client -o yaml -- date
+```
+
+###### ConfigMaps and Secrets
+
+**Create a ConfigMap from Literals**
+
+```console
+$ kubectl create configmap <name> --from-literal=LOG_LEVEL=info --from-literal=MODE=production -n <namespace>
+```
+
+**Create a ConfigMap from an Env File**
+
+```console
+$ kubectl create configmap <name> --from-env-file=<file.env> -n <namespace>
+```
+
+**Update a ConfigMap from a File**
+
+```console
+$ kubectl create configmap <name> --from-file=<path> --dry-run=client -o yaml | kubectl apply -f -
+```
+
+**Print a ConfigMap**
+
+```console
+$ kubectl get configmap <name> -n <namespace> -o yaml
+```
+
+**Load a ConfigMap as Environment Variables**
+
+```console
+$ kubectl set env deployment/<name> --from=configmap/<configmap> -n <namespace>
+```
+
+**Create a Secret from a File**
+
+```console
+$ kubectl create secret generic <secret> --from-file=<key>=<path> -n <namespace>
+```
+
+**Create a Secret from a Literal**
+
+```console
+$ kubectl create secret generic <secret> --from-literal=<key>=<value> -n <namespace>
+```
+
+**Create a TLS Secret**
+
+```console
+$ kubectl create secret tls <secret> --cert=<cert-file> --key=<key-file> -n <namespace>
+```
+
+**Create a Registry Pull Secret**
+
+```console
+$ kubectl create secret docker-registry regcred --docker-server=<registry> --docker-username=<user> --docker-password=<password> -n <namespace>
+```
+
+**List a Secret's Keys Without Values**
+
+```console
+$ kubectl describe secret <secret> -n <namespace>
+```
+
+**Decode One Secret Value**
+
+```console
+$ kubectl get secret <secret> -n <namespace> -o jsonpath='{.data.<key>}' | base64 --decode
+```
+
+###### Kustomize
+
+**Render a Kustomize Overlay**
+
+```console
+$ kubectl kustomize <dir>
+```
+
+**Preview a Kustomize Overlay Against the Cluster**
+
+```console
+$ kubectl diff -k <dir>
+```
+
+**Apply a Kustomize Overlay**
+
+```console
+$ kubectl apply -k <dir>
+```
+
+**Delete a Kustomize Overlay's Objects**
+
+Warning: This deletes every object the overlay renders, including any claims and the data on volumes with a Delete policy.
+
+```console
+$ kubectl delete -k <dir>
 ```
 
 ###### Deployments and Rollouts
@@ -5788,22 +6738,40 @@ $ kubectl delete -f <file.yaml>
 $ kubectl set image deployment/<name> <container>=<image>
 ```
 
-**Scale a Deployment**
-
-```console
-$ kubectl scale deployment/<name> --replicas=5
-```
-
-**Restart a Deployment's Pods**
-
-```console
-$ kubectl rollout restart deployment/<name>
-```
-
 **Watch a Rollout**
 
 ```console
 $ kubectl rollout status deployment/<name>
+```
+
+**Fail a Rollout Check After a Timeout**
+
+```console
+$ kubectl rollout status deployment/<name> -n <namespace> --timeout=5m
+```
+
+**Record Why You Made a Change**
+
+```console
+$ kubectl annotate deployment/<name> kubernetes.io/change-cause="<reason>" -n <namespace>
+```
+
+**List a Deployment's ReplicaSets**
+
+```console
+$ kubectl get rs -l <label>=<value> -n <namespace>
+```
+
+**Show Rollout History**
+
+```console
+$ kubectl rollout history deployment/<name>
+```
+
+**Show One Revision's Contents**
+
+```console
+$ kubectl rollout history deployment/<name> --revision=2
 ```
 
 **Roll Back a Deployment**
@@ -5812,7 +6780,167 @@ $ kubectl rollout status deployment/<name>
 $ kubectl rollout undo deployment/<name>
 ```
 
-###### Logs, Shells and Port Forwarding
+**Roll Back to a Specific Revision**
+
+```console
+$ kubectl rollout undo deployment/<name> --to-revision=<n>
+```
+
+**Restart a Deployment's Pods**
+
+```console
+$ kubectl rollout restart deployment/<name>
+```
+
+**Pause a Rollout**
+
+```console
+$ kubectl rollout pause deployment/<name> -n <namespace>
+```
+
+**Resume a Paused Rollout**
+
+```console
+$ kubectl rollout resume deployment/<name> -n <namespace>
+```
+
+**Watch a StatefulSet Rollout**
+
+```console
+$ kubectl rollout status statefulset/<name> -n <namespace>
+```
+
+**Restart a DaemonSet's Pods**
+
+```console
+$ kubectl rollout restart daemonset/<name> -n <namespace>
+```
+
+###### Scaling and Autoscaling
+
+**Scale a Deployment**
+
+```console
+$ kubectl scale deployment/<name> --replicas=5
+```
+
+**Scale a Deployment to Zero**
+
+Warning: Every pod of the workload stops and its Service has no backends until you scale back up.
+
+```console
+$ kubectl scale deployment/<name> --replicas=0
+```
+
+**Scale a StatefulSet**
+
+```console
+$ kubectl scale statefulset/<name> --replicas=3 -n <namespace>
+```
+
+**Autoscale on CPU**
+
+```console
+$ kubectl autoscale deployment <name> --min=2 --max=10 --cpu=80%
+```
+
+**List Autoscalers and Targets**
+
+```console
+$ kubectl get hpa -n <namespace>
+```
+
+**Describe an Autoscaler**
+
+```console
+$ kubectl describe hpa <name> -n <namespace>
+```
+
+###### Jobs and CronJobs
+
+**Run a One-Off Job**
+
+```console
+$ kubectl create job <job-name> --image=busybox:1.37 -- date
+```
+
+**List CronJobs and Jobs**
+
+```console
+$ kubectl get cronjobs,jobs -n <namespace>
+```
+
+**Run a CronJob Now**
+
+```console
+$ kubectl create job <job-name> --from=cronjob/<cronjob-name>
+```
+
+**Read a Job's Log**
+
+```console
+$ kubectl logs job/<job-name> -n <namespace>
+```
+
+**Wait for a Job to Complete**
+
+```console
+$ kubectl wait --for=condition=complete job/<job-name> -n <namespace> --timeout=10m
+```
+
+**Suspend a CronJob**
+
+```console
+$ kubectl patch cronjob <cronjob-name> -n <namespace> -p '{"spec":{"suspend":true}}'
+```
+
+**Resume a CronJob**
+
+```console
+$ kubectl patch cronjob <cronjob-name> -n <namespace> -p '{"spec":{"suspend":false}}'
+```
+
+**Delete a Job and Its Pods**
+
+Warning: The Job's pods and their logs are deleted with it.
+
+```console
+$ kubectl delete job <job-name> -n <namespace>
+```
+
+###### Wait for Conditions
+
+**Wait for Pods to Be Ready**
+
+```console
+$ kubectl wait --for=condition=Ready pod -l app=web -n <namespace> --timeout=120s
+```
+
+**Wait for a Deployment to Be Available**
+
+```console
+$ kubectl wait --for=condition=Available deployment/<name> -n <namespace> --timeout=5m
+```
+
+**Wait for an Object to Be Deleted**
+
+```console
+$ kubectl wait --for=delete pod/<pod> -n <namespace> --timeout=60s
+```
+
+**Wait for a Load Balancer Address**
+
+```console
+$ kubectl wait --for=jsonpath='{.status.loadBalancer.ingress}' service/<service> -n <namespace> --timeout=5m
+```
+
+**Wait for a CRD to Be Established**
+
+```console
+$ kubectl wait --for=condition=Established crd/<crd-name> --timeout=60s
+```
+
+###### Logs
 
 **Print a Pod's Logs**
 
@@ -5832,10 +6960,54 @@ $ kubectl logs <pod> -f --tail=100
 $ kubectl logs <pod> --previous
 ```
 
+**Read One Container's Logs**
+
+```console
+$ kubectl logs <pod> -c <container>
+```
+
+**Read an Init Container's Logs**
+
+```console
+$ kubectl logs <pod> -c <init-container> -n <namespace>
+```
+
+**Read Logs from Every Pod of a Workload**
+
+```console
+$ kubectl logs deployment/<name> --all-pods=true --all-containers=true --since=1h -n <namespace>
+```
+
+**Read Logs by Label with Pod Prefixes**
+
+```console
+$ kubectl logs -l app=web -n <namespace> --all-containers --prefix --since=10m
+```
+
+**Add Timestamps to Log Lines**
+
+```console
+$ kubectl logs <pod> -n <namespace> --timestamps --since=30m
+```
+
+###### Shells, Copies and Port Forwarding
+
 **Open a Shell in a Container**
 
 ```console
 $ kubectl exec -it <pod> -- sh
+```
+
+**Run a Command in a Container**
+
+```console
+$ kubectl exec <pod> -c <container> -- env
+```
+
+**Open a Shell in a Deployment's Pod**
+
+```console
+$ kubectl exec -it deployment/<name> -n <namespace> -- sh
 ```
 
 **Forward a Local Port to a Service**
@@ -5844,13 +7016,115 @@ $ kubectl exec -it <pod> -- sh
 $ kubectl port-forward svc/<service> 8080:80
 ```
 
-###### Cluster, Nodes and Permissions
-
-**Show Cluster Info**
+**Forward a Local Port to a Pod**
 
 ```console
-$ kubectl cluster-info
+$ kubectl port-forward pod/<pod> 5432:5432
 ```
+
+**Copy a File Out of a Container**
+
+```console
+$ kubectl cp <namespace>/<pod>:/var/log/app.log ./app.log
+```
+
+**Copy a File into a Container**
+
+```console
+$ kubectl cp ./app.conf <namespace>/<pod>:/tmp/app.conf
+```
+
+###### Debug Containers
+
+**Attach an Ephemeral Debug Container**
+
+```console
+$ kubectl debug <pod> -it --image=busybox:1.37 --target=<container>
+```
+
+**Attach a Network Debug Container**
+
+```console
+$ kubectl debug <pod> -it --image=nicolaka/netshoot:v0.14 --profile=netadmin --target=<container>
+```
+
+**Debug a Copy with a Shell as Entrypoint**
+
+```console
+$ kubectl debug <pod> -it --copy-to=<debug-pod> --container=<container> -- sh
+```
+
+**Debug a Copy with a Tools Container**
+
+```console
+$ kubectl debug <pod> -it --copy-to=<debug-pod> --image=busybox:1.37 --share-processes
+```
+
+**Open a Debug Shell on a Node**
+
+```console
+$ kubectl debug node/<node> -it --image=busybox:1.37
+```
+
+**Open a Privileged Debug Shell on a Node**
+
+```console
+$ kubectl debug node/<node> -it --image=busybox:1.37 --profile=sysadmin
+```
+
+###### Pod Failure Checks
+
+**List Pods with Status and Node**
+
+```console
+$ kubectl get pods -o wide -n <namespace>
+```
+
+**Show Why a Container Last Exited**
+
+```console
+$ kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[0].lastState.terminated}'
+```
+
+**Confirm an OOMKilled Container**
+
+```console
+$ kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[*].lastState.terminated.reason}'
+```
+
+**Show Per-Container Resource Use**
+
+```console
+$ kubectl top pod <pod> --containers
+```
+
+**List a Pod's Init Containers**
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.spec.initContainers[*].name}'
+```
+
+**Show the Finalizers Holding a Pod**
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.metadata.finalizers}'
+```
+
+**Force Delete a Stuck Pod**
+
+Warning: The pod is removed without confirmation that its containers stopped, so a StatefulSet replacement can run beside a live copy and corrupt data.
+
+```console
+$ kubectl delete pod <pod> -n <namespace> --grace-period=0 --force
+```
+
+**Add a Pull Secret to a Service Account**
+
+```console
+$ kubectl patch serviceaccount <service-account> -n <namespace> -p '{"imagePullSecrets":[{"name":"regcred"}]}'
+```
+
+###### Nodes and Maintenance
 
 **List Nodes**
 
@@ -5858,16 +7132,526 @@ $ kubectl cluster-info
 $ kubectl get nodes -o wide
 ```
 
+**List Control Plane Nodes**
+
+```console
+$ kubectl get nodes -l node-role.kubernetes.io/control-plane
+```
+
+**Print a Node's Conditions**
+
+```console
+$ kubectl get node <node> -o jsonpath='{range .status.conditions[*]}{.type}={.status}{"\n"}{end}'
+```
+
+**Describe a Node**
+
+```console
+$ kubectl describe node <node>
+```
+
+**List the Pods on a Node**
+
+```console
+$ kubectl get pods -A --field-selector spec.nodeName=<node> -o wide
+```
+
+**Cordon a Node**
+
+```console
+$ kubectl cordon <node>
+```
+
+**Preview a Drain**
+
+```console
+$ kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --dry-run=client
+```
+
+**Drain a Node**
+
+Warning: Pods on the node are evicted, emptyDir data is lost, and bare pods deleted by --force do not come back.
+
+```console
+$ kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --force --grace-period=60 --timeout=5m
+```
+
+**Return a Node to Service**
+
+```console
+$ kubectl uncordon <node>
+```
+
+**Create a PodDisruptionBudget**
+
+```console
+$ kubectl create pdb <name> --selector=app=web --min-available=1 -n <namespace>
+```
+
+**List PodDisruptionBudgets**
+
+```console
+$ kubectl get pdb -A
+```
+
+**Delete a Retired Node**
+
+Warning: The Node object and every pod bound to it are removed from the API.
+
+```console
+$ kubectl delete node <node>
+```
+
+**Label a Node**
+
+```console
+$ kubectl label nodes <node> disktype=ssd
+```
+
+**Taint a Node**
+
+```console
+$ kubectl taint nodes <node> <key>=<value>:NoSchedule
+```
+
+**Remove a Taint**
+
+```console
+$ kubectl taint nodes <node> <key>:NoSchedule-
+```
+
+**List Node Taints**
+
+```console
+$ kubectl get nodes -o 'custom-columns=NAME:.metadata.name,TAINTS:.spec.taints[*].key,EFFECTS:.spec.taints[*].effect'
+```
+
+**Taint a Node and Evict Its Pods**
+
+Warning: Running pods without a matching toleration are evicted at once, without regard to PodDisruptionBudgets.
+
+```console
+$ kubectl taint nodes <node> <key>=<value>:NoExecute
+```
+
+###### Resource Use and Metrics
+
 **Show Node Resource Use**
 
 ```console
 $ kubectl top node
 ```
 
+**List Pods by Memory Use**
+
+```console
+$ kubectl top pod -A --sort-by=memory
+```
+
+**Total an App's Resource Use**
+
+```console
+$ kubectl top pod -l app=web -n <namespace> --sum
+```
+
+**Read the Kubelet's Usage Summary**
+
+```console
+$ kubectl get --raw "/api/v1/nodes/<node>/proxy/stats/summary"
+```
+
+###### Services, Ingress and DNS
+
+**List Services Everywhere**
+
+```console
+$ kubectl get svc -A
+```
+
+**Show a Service's Selector**
+
+```console
+$ kubectl get svc <service> -n <namespace> -o wide
+```
+
+**Show a Service's Backends**
+
+```console
+$ kubectl get endpointslices -n <namespace> -l kubernetes.io/service-name=<service> -o yaml
+```
+
+**Describe a Service**
+
+```console
+$ kubectl describe svc <service> -n <namespace>
+```
+
+**Test Cluster DNS from a Pod**
+
+```console
+$ kubectl run dnstest --rm -it --restart=Never --image=registry.k8s.io/e2e-test-images/agnhost:2.39 --command -- nslookup <service>.<namespace>.svc.cluster.local
+```
+
+**Test a Service Port from a Pod**
+
+```console
+$ kubectl run nettest --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- --timeout=3 http://<service>.<namespace>:<port>
+```
+
+**Read a Pod's DNS Settings**
+
+```console
+$ kubectl exec <pod> -n <namespace> -- cat /etc/resolv.conf
+```
+
+**Check the CoreDNS Pods**
+
+```console
+$ kubectl get pods -n kube-system -l k8s-app=kube-dns
+```
+
+**Read CoreDNS Logs**
+
+```console
+$ kubectl logs -n kube-system -l k8s-app=kube-dns --tail=50
+```
+
+**List Ingresses Everywhere**
+
+```console
+$ kubectl get ingress -A
+```
+
+**Describe an Ingress**
+
+```console
+$ kubectl describe ingress <name> -n <namespace>
+```
+
+**List Gateways and HTTPRoutes**
+
+```console
+$ kubectl get gateways,httproutes -A
+```
+
+###### Network Policies
+
+**List Network Policies Everywhere**
+
+```console
+$ kubectl get networkpolicy -A
+```
+
+**Describe a Network Policy**
+
+```console
+$ kubectl describe networkpolicy <name> -n <namespace>
+```
+
+**Test Access as a Labeled Caller**
+
+```console
+$ kubectl run nettest --rm -it --restart=Never --image=busybox:1.37 --labels=app=<client-app> -n <namespace> -- wget -qO- --timeout=3 http://<service>:<port>
+```
+
+###### Storage
+
+**List Claims Everywhere**
+
+```console
+$ kubectl get pvc -A
+```
+
+**Describe a Claim**
+
+```console
+$ kubectl describe pvc <claim> -n <namespace>
+```
+
+**List PersistentVolumes**
+
+```console
+$ kubectl get pv
+```
+
+**List StorageClasses**
+
+```console
+$ kubectl get storageclass
+```
+
+**Check Whether a Class Allows Expansion**
+
+```console
+$ kubectl get storageclass <class> -o jsonpath='{.allowVolumeExpansion}'
+```
+
+**Grow a Claim**
+
+```console
+$ kubectl patch pvc <claim> -n <namespace> -p '{"spec":{"resources":{"requests":{"storage":"20Gi"}}}}'
+```
+
+**Keep a Volume When Its Claim Is Deleted**
+
+```console
+$ kubectl patch pv <pv> -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+```
+
+**List Volume Attachments**
+
+```console
+$ kubectl get volumeattachments
+```
+
+**Make a StorageClass the Default**
+
+```console
+$ kubectl patch storageclass <class> -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+```
+
+###### Permissions and RBAC
+
 **Check a Permission**
 
 ```console
 $ kubectl auth can-i create deployments -n <namespace>
+```
+
+**List Your Permissions in a Namespace**
+
+```console
+$ kubectl auth can-i --list -n <namespace>
+```
+
+**Check Permission to Read Logs**
+
+```console
+$ kubectl auth can-i get pods --subresource=log -n <namespace>
+```
+
+**Check for Cluster Admin Access**
+
+```console
+$ kubectl auth can-i '*' '*' --all-namespaces
+```
+
+**Check a Service Account's Permission**
+
+```console
+$ kubectl auth can-i get pods --as=system:serviceaccount:<namespace>:<serviceaccount> -n <namespace>
+```
+
+**Show Who the Server Thinks You Are**
+
+```console
+$ kubectl auth whoami
+```
+
+**Create a Service Account**
+
+```console
+$ kubectl create serviceaccount <serviceaccount> -n <namespace>
+```
+
+**Create a Role**
+
+```console
+$ kubectl create role pod-reader --verb=get,list,watch --resource=pods -n <namespace>
+```
+
+**Bind a Role to a Service Account**
+
+```console
+$ kubectl create rolebinding pod-reader-binding --role=pod-reader --serviceaccount=<namespace>:<serviceaccount> -n <namespace>
+```
+
+**Create a ClusterRole**
+
+```console
+$ kubectl create clusterrole node-reader --verb=get,list,watch --resource=nodes
+```
+
+**Bind a ClusterRole Cluster-Wide**
+
+```console
+$ kubectl create clusterrolebinding node-reader-binding --clusterrole=node-reader --serviceaccount=<namespace>:<serviceaccount>
+```
+
+**Grant Read-Only Access in One Namespace**
+
+```console
+$ kubectl create rolebinding <name> --clusterrole=view --user=<user> -n <namespace>
+```
+
+**Set a Workload's Service Account**
+
+```console
+$ kubectl set serviceaccount deployment <name> <serviceaccount> -n <namespace>
+```
+
+**List Role Bindings with Subjects**
+
+```console
+$ kubectl get rolebindings -n <namespace> -o wide
+```
+
+**Find Who Holds Cluster Admin**
+
+```console
+$ kubectl get clusterrolebindings -o wide | grep cluster-admin
+```
+
+**Request a Short-Lived Token**
+
+```console
+$ kubectl create token <serviceaccount> -n <namespace> --duration=1h
+```
+
+###### Certificate Signing Requests
+
+**List Certificate Signing Requests**
+
+```console
+$ kubectl get csr
+```
+
+**Describe a Certificate Signing Request**
+
+```console
+$ kubectl describe csr <csr>
+```
+
+**Approve a Certificate Signing Request**
+
+```console
+$ kubectl certificate approve <csr>
+```
+
+**Deny a Certificate Signing Request**
+
+```console
+$ kubectl certificate deny <csr>
+```
+
+**Save an Issued Certificate**
+
+```console
+$ kubectl get csr <csr> -o jsonpath='{.status.certificate}' | base64 --decode > user.crt
+```
+
+###### Cluster and API Checks
+
+**Show Cluster Info**
+
+```console
+$ kubectl cluster-info
+```
+
+**Check API Server Readiness**
+
+```console
+$ kubectl get --raw '/readyz?verbose'
+```
+
+**Show the API Requests kubectl Makes**
+
+```console
+$ kubectl get pods -n <namespace> -v=6
+```
+
+**Serve the API on Localhost**
+
+```console
+$ kubectl proxy --port=8001
+```
+
+**List Aggregated API Services**
+
+```console
+$ kubectl get apiservices
+```
+
+**Dump a Namespace for Offline Analysis**
+
+```console
+$ kubectl cluster-info dump --namespaces <namespace> --output-directory=<dir>
+```
+
+**List kubectl Plugins**
+
+```console
+$ kubectl plugin list
+```
+
+**Print a Namespace's Conditions**
+
+```console
+$ kubectl get namespace <namespace> -o jsonpath='{.status.conditions}'
+```
+
+###### Delete and Clean Up
+
+**Delete Objects from a Manifest**
+
+Warning: This deletes every object the manifest describes.
+
+```console
+$ kubectl delete -f <file.yaml>
+```
+
+**Delete a Deployment**
+
+Warning: The Deployment's ReplicaSets and pods are deleted with it.
+
+```console
+$ kubectl delete deployment <name> -n <namespace>
+```
+
+**Delete Pods by Label**
+
+Warning: Every matching pod stops at once; owned pods are recreated, bare pods are gone.
+
+```console
+$ kubectl delete pods -l app=web -n <namespace>
+```
+
+**Confirm Before Deleting**
+
+Warning: Every pod you confirm is deleted.
+
+```console
+$ kubectl delete pods -l app=web -n <namespace> --interactive
+```
+
+**Delete a Deployment but Keep Its Pods**
+
+Warning: The Deployment object is deleted and its pods keep running with no controller to replace them.
+
+```console
+$ kubectl delete deployment <name> -n <namespace> --cascade=orphan
+```
+
+**Delete a Namespace and Everything in It**
+
+Warning: Every object in the namespace is deleted, including claims and the data on volumes with a Delete reclaim policy.
+
+```console
+$ kubectl delete namespace <namespace>
+```
+
+**List Failed and Evicted Pods**
+
+```console
+$ kubectl get pods -A --field-selector=status.phase=Failed
+```
+
+**Delete Failed Pods Everywhere**
+
+Warning: The failed pods and their logs are gone, so read any failure you still need to explain first.
+
+```console
+$ kubectl delete pods -A --field-selector=status.phase=Failed
 ```
 
 ##### Kubernetes Security
@@ -6018,13 +7802,49 @@ The full [Helm manual](/docs/helm/) explains each of these.
 $ brew install helm
 ```
 
+**Download a Helm Release Tarball**
+
+```console
+$ curl -fsSLO https://get.helm.sh/helm-v<x.y.z>-linux-amd64.tar.gz
+```
+
+**Download the Tarball's Checksum File**
+
+```console
+$ curl -fsSLO https://get.helm.sh/helm-v<x.y.z>-linux-amd64.tar.gz.sha256sum
+```
+
+**Verify the Tarball Checksum**
+
+```console
+$ sha256sum -c helm-v<x.y.z>-linux-amd64.tar.gz.sha256sum
+```
+
 **Print the Helm Client Version**
 
 ```console
 $ helm version --short
 ```
 
-###### Repositories
+**Load Tab Completion in This Zsh Session**
+
+```console
+$ source <(helm completion zsh)
+```
+
+**Install Zsh Completion for Every Session**
+
+```console
+$ helm completion zsh > "${fpath[1]}/_helm"
+```
+
+**Print Helm's Paths and Settings**
+
+```console
+$ helm env
+```
+
+###### Repositories and Search
 
 **Add a Chart Repository**
 
@@ -6032,10 +7852,22 @@ $ helm version --short
 $ helm repo add <name> https://charts.example.test
 ```
 
+**Add a Private Repository with a Password from Stdin**
+
+```console
+$ echo "$REPO_PASSWORD" | helm repo add <name> https://charts.example.test --username <user> --password-stdin
+```
+
 **Refresh Repository Indexes**
 
 ```console
 $ helm repo update
+```
+
+**Refresh One Repository Index**
+
+```console
+$ helm repo update <name>
 ```
 
 **List Configured Repositories**
@@ -6062,12 +7894,36 @@ $ helm search repo <keyword>
 $ helm search repo <keyword> --versions
 ```
 
-###### Charts
+**Search for a Chart Version Range**
+
+```console
+$ helm search repo <chart> --version '^6.0.0'
+```
+
+**Search Artifact Hub for a Chart**
+
+```console
+$ helm search hub <keyword> --list-repo-url
+```
+
+###### Read a Chart Before You Install
 
 **Show a Chart's Default Values**
 
 ```console
 $ helm show values <repo>/<chart>
+```
+
+**Show Default Values for a Pinned Version**
+
+```console
+$ helm show values <repo>/<chart> --version <x.y.z>
+```
+
+**Compare Default Values Between Chart Versions**
+
+```console
+$ diff <(helm show values <repo>/<chart> --version <old-version>) <(helm show values <repo>/<chart> --version <new-version>)
 ```
 
 **Show a Chart's Metadata**
@@ -6076,37 +7932,19 @@ $ helm show values <repo>/<chart>
 $ helm show chart <repo>/<chart>
 ```
 
-**Render a Chart Locally**
+**Show a Chart's README**
 
 ```console
-$ helm template <release> <repo>/<chart> -f values.yaml
+$ helm show readme <repo>/<chart>
 ```
 
-**Lint a Chart Directory**
+**Show the CRDs a Chart Ships**
 
 ```console
-$ helm lint <chart-dir> -f values.yaml
-```
-
-**Resolve and Lock Chart Dependencies**
-
-```console
-$ helm dependency update <chart-dir>
-```
-
-**Download a Chart Tarball**
-
-```console
-$ helm pull <repo>/<chart> --version <x.y.z>
+$ helm show crds <repo>/<chart>
 ```
 
 ###### Install and Upgrade Releases
-
-**Simulate an Upgrade without Applying It**
-
-```console
-$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=client
-```
 
 **Install a Release into a Namespace**
 
@@ -6126,10 +7964,52 @@ $ helm upgrade --install <release> <repo>/<chart> -n <namespace> --create-namesp
 $ helm upgrade --install <release> <repo>/<chart> --version <x.y.z> -f values.yaml
 ```
 
+**Layer Values Files per Environment**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -n <namespace> -f values.yaml -f values-prod.yaml
+```
+
+**Install from a Local Chart Directory**
+
+```console
+$ helm upgrade --install <release> <chart-dir> -n <namespace> -f values.yaml --dependency-update
+```
+
 **Override Values on the Command Line**
 
 ```console
 $ helm upgrade --install <release> <repo>/<chart> --set image.tag=<tag> --set replicaCount=3
+```
+
+**Force a Value to Stay a String**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --set-string podAnnotations.revision=0017
+```
+
+**Pass a Structured Value as JSON**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --set-json 'tolerations=[{"key":"edge","operator":"Exists"}]'
+```
+
+**Load a Value from a File**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --set-file tls.cert=./tls.crt
+```
+
+**Set One Field of a List Item**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --set 'ingress.hosts[0].host=app.example.test'
+```
+
+**Pass a Value Exactly as Written**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --set-literal 'cors.allowedOrigins=https://a.example.test,https://b.example.test'
 ```
 
 **Wait for Readiness on Upgrade**
@@ -6138,13 +8018,207 @@ $ helm upgrade --install <release> <repo>/<chart> --set image.tag=<tag> --set re
 $ helm upgrade --install <release> <repo>/<chart> --wait=watcher --timeout 10m
 ```
 
+**Wait for Jobs to Complete on Upgrade**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --wait=watcher --wait-for-jobs --timeout 10m
+```
+
 **Roll Back Automatically on a Failed Upgrade**
 
 ```console
 $ helm upgrade --install <release> <repo>/<chart> --rollback-on-failure --timeout 10m
 ```
 
-###### Releases
+**Delete New Resources When an Upgrade Fails**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --cleanup-on-fail
+```
+
+**Record a Reason in the Release History**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --description "<reason>"
+```
+
+**Keep More Revisions for Rollback**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --history-max 20
+```
+
+**Label a Release**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --labels team=<team>
+```
+
+###### Carry Values Across Upgrades
+
+**Change One Value and Reuse the Rest**
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> --version <x.y.z> --reuse-values --set image.tag=<tag>
+```
+
+**Reset to Chart Defaults and Your File**
+
+Warning: Drops every value carried over from earlier revisions, including one-off --set overrides.
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> --reset-values -f values.yaml
+```
+
+**Pick Up New Defaults and Keep Old Values**
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> --reset-then-reuse-values -f values.yaml
+```
+
+**Save a Release's Values as a File**
+
+```console
+$ helm get values <release> -n <namespace> -o yaml > current-values.yaml
+```
+
+###### Render, Lint and Dry Run
+
+**Render a Chart Locally**
+
+```console
+$ helm template <release> <repo>/<chart> -f values.yaml
+```
+
+**Render with No Cluster Access**
+
+```console
+$ KUBECONFIG=/dev/null helm template <release> <repo>/<chart> -f values.yaml
+```
+
+**Render One Template File**
+
+```console
+$ helm template <release> <repo>/<chart> --show-only templates/deployment.yaml
+```
+
+**Write Rendered Manifests to Files**
+
+```console
+$ helm template <release> <repo>/<chart> -f values.yaml --output-dir ./rendered
+```
+
+**Render for a Target Kubernetes Version**
+
+```console
+$ helm template <release> <repo>/<chart> --kube-version 1.37.0 --api-versions networking.k8s.io/v1
+```
+
+**Render with CRDs Included**
+
+```console
+$ helm template <release> <repo>/<chart> -f values.yaml --include-crds
+```
+
+**Validate Rendered Objects with the API Server**
+
+```console
+$ helm template <release> <repo>/<chart> -n <namespace> -f values.yaml | kubectl apply -n <namespace> --dry-run=server -f -
+```
+
+**Lint a Chart Directory**
+
+```console
+$ helm lint <chart-dir> -f values.yaml
+```
+
+**Lint Strictly and Fail on Warnings**
+
+```console
+$ helm lint <chart-dir> -f values.yaml --strict
+```
+
+**Lint a Chart and Its Subcharts**
+
+```console
+$ helm lint <chart-dir> --with-subcharts
+```
+
+**Simulate an Upgrade without Applying It**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=client
+```
+
+**Simulate an Upgrade Against the Cluster**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=server
+```
+
+**Debug a Failing Upgrade**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=server --debug
+```
+
+**Render a Broken Template with Detail**
+
+```console
+$ helm template <release> <repo>/<chart> -f values.yaml --debug
+```
+
+###### Diff Changes with helm-diff
+
+**Import the helm-diff Signing Key**
+
+```console
+$ curl -fsSL https://github.com/databus23.gpg | gpg --import
+```
+
+**Install the helm-diff Plugin from a Signed Tarball**
+
+```console
+$ helm plugin install https://github.com/databus23/helm-diff/releases/download/v<x.y.z>/helm-diff-linux-amd64.tgz
+```
+
+**List Installed Plugins**
+
+```console
+$ helm plugin list
+```
+
+**Diff a Pending Upgrade**
+
+```console
+$ helm diff upgrade <release> <repo>/<chart> -f values.yaml
+```
+
+**Diff an Upgrade with Context and Secrets Hidden**
+
+```console
+$ helm diff upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml -C 3 --suppress-secrets
+```
+
+**Gate a Pipeline on Pending Changes**
+
+```console
+$ helm diff upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --detailed-exitcode
+```
+
+**Diff Two Revisions of a Release**
+
+```console
+$ helm diff revision <release> <revision-a> <revision-b> -n <namespace>
+```
+
+**Preview What a Rollback Would Change**
+
+```console
+$ helm diff rollback <release> <revision> -n <namespace>
+```
+
+###### List Releases
 
 **List Releases in All Namespaces**
 
@@ -6152,22 +8226,66 @@ $ helm upgrade --install <release> <repo>/<chart> --rollback-on-failure --timeou
 $ helm list -A
 ```
 
+**List Releases in One Namespace**
+
+```console
+$ helm list -n <namespace>
+```
+
+**List Failed Releases**
+
+```console
+$ helm list -A --failed
+```
+
+**List Releases Stuck in Pending**
+
+```console
+$ helm list -A --pending
+```
+
+**List Releases Matching a Name Pattern**
+
+```console
+$ helm list -A --filter '^<prefix>'
+```
+
+**List Releases by Label**
+
+```console
+$ helm list -A -l team=<team>
+```
+
+**List Uninstalled Releases That Kept History**
+
+```console
+$ helm list -A --uninstalled
+```
+
+**List Releases as JSON**
+
+```console
+$ helm list -A -o json
+```
+
+**List Releases in Another Kube Context**
+
+```console
+$ helm list -A --kube-context <context>
+```
+
+###### Inspect One Release
+
 **Show a Release's Status**
 
 ```console
 $ helm status <release> -n <namespace>
 ```
 
-**Show a Release's Supplied Values**
+**Show a Release's Status as JSON**
 
 ```console
-$ helm get values <release> -n <namespace>
-```
-
-**Show a Release's Deployed Manifests**
-
-```console
-$ helm get manifest <release> -n <namespace>
+$ helm status <release> -n <namespace> -o json
 ```
 
 **List a Release's Revision History**
@@ -6176,12 +8294,104 @@ $ helm get manifest <release> -n <namespace>
 $ helm history <release> -n <namespace>
 ```
 
-###### Rollbacks, Uninstall and Debugging
+**Show a Release's Supplied Values**
+
+```console
+$ helm get values <release> -n <namespace>
+```
+
+**Show a Release's Computed Values**
+
+```console
+$ helm get values <release> -n <namespace> --all
+```
+
+**Inspect Values from a Past Revision**
+
+```console
+$ helm get values <release> -n <namespace> --revision <n> --all
+```
+
+**Show a Release's Deployed Manifests**
+
+```console
+$ helm get manifest <release> -n <namespace>
+```
+
+**Show the Manifests of an Earlier Revision**
+
+```console
+$ helm get manifest <release> -n <namespace> --revision <n>
+```
+
+**Read the Live State of a Release's Objects**
+
+```console
+$ helm get manifest <release> -n <namespace> | kubectl get -n <namespace> -f -
+```
+
+**Show a Release's Notes**
+
+```console
+$ helm get notes <release> -n <namespace>
+```
+
+**Show a Release's Hooks**
+
+```console
+$ helm get hooks <release> -n <namespace>
+```
+
+**Show a Release's Chart and App Version**
+
+```console
+$ helm get metadata <release> -n <namespace>
+```
+
+**Save Everything Stored for a Revision**
+
+```console
+$ helm get all <release> -n <namespace> --revision <n>
+```
+
+###### Roll Back
 
 **Roll Back a Release**
 
+Warning: Rewrites the live workload to an earlier revision; databases and migrations do not roll back with it.
+
 ```console
 $ helm rollback <release> -n <namespace>
+```
+
+**Roll Back to a Revision and Wait**
+
+Warning: Rewrites the live workload to an earlier revision; databases and migrations do not roll back with it.
+
+```console
+$ helm rollback <release> <revision> -n <namespace> --wait=watcher --timeout 10m
+```
+
+**Clean Up After a Failed Rollback**
+
+Warning: Rewrites the live workload to an earlier revision; databases and migrations do not roll back with it.
+
+```console
+$ helm rollback <release> <revision> -n <namespace> --cleanup-on-fail
+```
+
+###### Uninstall
+
+**Check a StatefulSet's PVC Retention Policy**
+
+```console
+$ kubectl get statefulset <name> -n <namespace> -o jsonpath='{.spec.persistentVolumeClaimRetentionPolicy}'
+```
+
+**Preview an Uninstall**
+
+```console
+$ helm uninstall <release> -n <namespace> --dry-run --debug
 ```
 
 **Uninstall a Release**
@@ -6192,16 +8402,292 @@ Warning: Deletes the release's deployed resources.
 $ helm uninstall <release> -n <namespace>
 ```
 
-**Debug a Failing Upgrade**
+**Uninstall and Keep the Release History**
+
+Warning: Deletes the release's deployed resources; only the history records stay.
 
 ```console
-$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=server --debug
+$ helm uninstall <release> -n <namespace> --keep-history
 ```
 
-**Inspect Values from a Past Revision**
+**Uninstall and Ignore a Missing Release**
+
+Warning: Deletes the release's deployed resources when the release exists.
 
 ```console
-$ helm get values <release> -n <namespace> --revision <n> --all
+$ helm uninstall <release> -n <namespace> --ignore-not-found
+```
+
+**Uninstall and Wait Until Resources Are Gone**
+
+Warning: Deletes the release's deployed resources.
+
+```console
+$ helm uninstall <release> -n <namespace> --wait --timeout 10m
+```
+
+**Uninstall with Foreground Deletion**
+
+Warning: Deletes the release's resources and every object they own before it finishes.
+
+```console
+$ helm uninstall <release> -n <namespace> --cascade foreground
+```
+
+**Uninstall Without Running Delete Hooks**
+
+Warning: Deletes the release's resources and skips any cleanup or backup the chart's delete hooks would run.
+
+```console
+$ helm uninstall <release> -n <namespace> --no-hooks
+```
+
+###### Create, Package and Test Charts
+
+**Create a New Chart**
+
+```console
+$ helm create <chart>
+```
+
+**Resolve and Lock Chart Dependencies**
+
+```console
+$ helm dependency update <chart-dir>
+```
+
+**Rebuild Dependencies from the Lock File**
+
+```console
+$ helm dependency build <chart-dir>
+```
+
+**List a Chart's Dependencies**
+
+```console
+$ helm dependency list <chart-dir>
+```
+
+**Package a Chart Directory**
+
+```console
+$ helm package <chart-dir>
+```
+
+**Package with a Chart and App Version**
+
+```console
+$ helm package <chart-dir> --version <x.y.z> --app-version <x.y.z>
+```
+
+**Package with Dependencies into a Folder**
+
+```console
+$ helm package <chart-dir> --dependency-update -d ./dist
+```
+
+**Run a Release's Chart Tests**
+
+```console
+$ helm test <release> -n <namespace>
+```
+
+**Run Chart Tests and Print Their Logs**
+
+```console
+$ helm test <release> -n <namespace> --logs
+```
+
+**Run One Named Chart Test**
+
+```console
+$ helm test <release> -n <namespace> --filter name=<test>
+```
+
+###### Offline Charts and OCI Registries
+
+**Download a Chart Tarball**
+
+```console
+$ helm pull <repo>/<chart> --version <x.y.z>
+```
+
+**Download and Unpack a Chart**
+
+```console
+$ helm pull <repo>/<chart> --version <x.y.z> --untar
+```
+
+**List the Images a Chart Needs**
+
+```console
+$ helm template <release> ./<chart>-<x.y.z>.tgz -f values.yaml | grep 'image:' | sort -u
+```
+
+**Install from a Chart Tarball**
+
+```console
+$ helm upgrade --install <release> ./<chart>-<x.y.z>.tgz -n <namespace> -f values.yaml
+```
+
+**Build an HTTP Repository Index**
+
+```console
+$ helm repo index ./bundle --url https://charts.example.test
+```
+
+**Log In to an OCI Registry**
+
+```console
+$ helm registry login registry.example.test -u <user>
+```
+
+**Log In to an OCI Registry from a Script**
+
+```console
+$ echo "$REGISTRY_TOKEN" | helm registry login registry.example.test -u <user> --password-stdin
+```
+
+**Push a Chart to an OCI Registry**
+
+```console
+$ helm push <chart>-<x.y.z>.tgz oci://registry.example.test/charts
+```
+
+**Pull a Chart from an OCI Registry**
+
+```console
+$ helm pull oci://registry.example.test/charts/<chart> --version <x.y.z>
+```
+
+**Pull a Chart over Plain HTTP**
+
+```console
+$ helm pull oci://registry.example.test:5000/charts/<chart> --version <x.y.z> --plain-http
+```
+
+**Install from an OCI Registry**
+
+```console
+$ helm upgrade --install <release> oci://registry.example.test/charts/<chart> --version <x.y.z>
+```
+
+**Install a Chart Pinned by Digest**
+
+```console
+$ helm upgrade --install <release> oci://registry.example.test/charts/<chart>@sha256:<digest>
+```
+
+**Log Out of an OCI Registry**
+
+```console
+$ helm registry logout registry.example.test
+```
+
+###### Sign and Verify Charts
+
+**Export a Signing Key to a Keyring File**
+
+Warning: Writes your private signing key to a file; keep it out of Git and delete it when you finish.
+
+```console
+$ gpg --export-secret-keys '<key-name>' > ./signing-keyring.gpg
+```
+
+**Package and Sign a Chart**
+
+```console
+$ helm package --sign --key '<key-name>' --keyring ./signing-keyring.gpg <chart-dir>
+```
+
+**Verify a Signed Chart Tarball**
+
+```console
+$ helm verify <chart>-<x.y.z>.tgz --keyring <keyring>
+```
+
+**Pull a Chart and Verify Its Signature**
+
+```console
+$ helm pull <repo>/<chart> --version <x.y.z> --verify --keyring <keyring>
+```
+
+**Verify a Chart During Install**
+
+```console
+$ helm upgrade --install <release> ./<chart>-<x.y.z>.tgz -n <namespace> --verify --keyring <keyring>
+```
+
+###### Recover Stuck and Broken Releases
+
+**List a Release's Revision Secrets**
+
+```console
+$ kubectl get secret -n <namespace> -l owner=helm,name=<release> -L status,version
+```
+
+**Decode a Release Secret**
+
+```console
+$ kubectl get secret sh.helm.release.v1.<release>.v<revision> -n <namespace> -o jsonpath='{.data.release}' | base64 -d | base64 -d | gzip -d | jq '.info'
+```
+
+**Save a Pending Revision's Secret**
+
+```console
+$ kubectl get secret sh.helm.release.v1.<release>.v<revision> -n <namespace> -o yaml > pending-revision.yaml
+```
+
+**Delete a Pending Revision's Secret**
+
+Warning: Erases that revision from Helm's history and does not undo anything the stuck operation already applied.
+
+```console
+$ kubectl delete secret sh.helm.release.v1.<release>.v<revision> -n <namespace>
+```
+
+**Upgrade Without Running Hooks**
+
+Warning: Skips every upgrade hook, including database migrations and backups the chart runs as hooks.
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --no-hooks
+```
+
+**Replace Objects Instead of Patching**
+
+Warning: Overwrites each whole object, removing fields other tools or controllers set, and can restart Pods.
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --force-replace
+```
+
+**Take Back Fields from Another Field Manager**
+
+Warning: Overwrites fields that another tool or person manages, so their change is lost.
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --force-conflicts
+```
+
+**Adopt Existing Resources into a Release**
+
+Warning: Takes over objects another release or tool created, and a later uninstall deletes them.
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -n <namespace> --take-ownership
+```
+
+**Apply a Chart's CRDs Server-Side**
+
+```console
+$ kubectl apply --server-side -f <chart-dir>/crds/
+```
+
+**Install Without the Chart's CRDs**
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --skip-crds
 ```
 
 ##### Istio
@@ -6806,6 +9292,20 @@ $ sudo systemctl enable --now docker
 $ systemctl status docker
 ```
 
+**Read the Docker Daemon's Log**
+
+```console
+$ sudo journalctl -u docker --since "1 hour ago"
+```
+
+**Restart the Docker Daemon**
+
+Warning: Without live-restore set in daemon.json, every running container stops while the daemon restarts.
+
+```console
+$ sudo systemctl restart docker
+```
+
 **Add a User to the docker Group**
 
 ```console
@@ -6830,7 +9330,13 @@ $ docker version --format '{{.Server.Version}}'
 $ docker info --format '{{.ServerVersion}} {{.OperatingSystem}} {{.Architecture}}'
 ```
 
-###### Images
+**Check Which Image Store the Engine Uses**
+
+```console
+$ docker info --format '{{.Driver}}'
+```
+
+###### Pull and Inspect Images
 
 **List Images**
 
@@ -6844,40 +9350,34 @@ $ docker images
 $ docker pull <image>:<tag>
 ```
 
-**Build an Image from a Dockerfile**
+**Pull an Image by Digest**
 
 ```console
-$ docker build -t <name>:<tag> .
-```
-
-**Build With a Fresh Base Image**
-
-```console
-$ docker build --pull -t <name>:<tag> .
-```
-
-**Build One Stage of a Dockerfile**
-
-```console
-$ docker build --target test -t <name>:test .
-```
-
-**Show Full Build Output**
-
-```console
-$ docker build --progress=plain -t <name>:<tag> .
-```
-
-**Build for Another Architecture**
-
-```console
-$ docker build --platform linux/arm64 -t <name>:<tag> .
+$ docker pull <image>@sha256:<digest>
 ```
 
 **Pull Another Architecture's Variant**
 
 ```console
 $ docker pull --platform linux/arm64 <image>
+```
+
+**Print an Image's Registry Digest**
+
+```console
+$ docker image inspect <name>:<tag> --format '{{index .RepoDigests 0}}'
+```
+
+**Print an Image's Platform**
+
+```console
+$ docker image inspect --format '{{.Os}}/{{.Architecture}}' <image>
+```
+
+**Show an Image's Layers**
+
+```console
+$ docker history <name>:<tag>
 ```
 
 **Show an Image's Entrypoint, Command and User**
@@ -6916,6 +9416,74 @@ $ docker create --name extract <image>
 $ docker cp extract:<path> ./
 ```
 
+###### Build Images
+
+**Build an Image from a Dockerfile**
+
+```console
+$ docker build -t <name>:<tag> .
+```
+
+**Build From a Named Dockerfile**
+
+```console
+$ docker build -t <name>:<tag> -f Dockerfile.prod .
+```
+
+**Pass a Build Argument**
+
+```console
+$ docker build -t <name>:<tag> --build-arg VERSION=1.4.0 .
+```
+
+**Build With a Fresh Base Image**
+
+```console
+$ docker build --pull -t <name>:<tag> .
+```
+
+**Build Without the Layer Cache**
+
+```console
+$ docker build --no-cache -t <name>:<tag> .
+```
+
+**Build One Stage of a Dockerfile**
+
+```console
+$ docker build --target test -t <name>:test .
+```
+
+**Show Full Build Output**
+
+```console
+$ docker build --progress=plain -t <name>:<tag> .
+```
+
+**Build for Another Architecture**
+
+```console
+$ docker build --platform linux/arm64 -t <name>:<tag> .
+```
+
+**Check a Dockerfile Without Building**
+
+```console
+$ docker build --check .
+```
+
+**Pass a Secret to a Build**
+
+```console
+$ docker build --secret id=api_token,src=token.txt -t <name>:<tag> .
+```
+
+**Forward Your SSH Agent to a Build**
+
+```console
+$ docker build --ssh default -t <name>:<tag> .
+```
+
 ###### Build for Several Architectures
 
 **List Builders and Their Platforms**
@@ -6936,6 +9504,12 @@ $ docker run --privileged --rm tonistiigi/binfmt --install all
 
 ```console
 $ docker buildx create --name multiarch --driver docker-container --use --bootstrap
+```
+
+**Start and Inspect the Current Builder**
+
+```console
+$ docker buildx inspect --bootstrap
 ```
 
 **Build and Push for x86 and ARM**
@@ -6968,6 +9542,32 @@ $ docker run --rm --platform linux/arm64 <name>:<tag> uname -m
 $ docker buildx use default
 ```
 
+###### Build Cache, Attestations and Bake
+
+**Build With a Shared Registry Cache**
+
+```console
+$ docker buildx build --cache-from type=registry,ref=registry.example.test/<name>:buildcache --cache-to type=registry,ref=registry.example.test/<name>:buildcache,mode=max -t registry.example.test/<name>:<tag> --push .
+```
+
+**Push With an SBOM and Provenance**
+
+```console
+$ docker buildx build --sbom=true --provenance=mode=max -t registry.example.test/<name>:<tag> --push .
+```
+
+**Read an Image's SBOM From the Registry**
+
+```console
+$ docker buildx imagetools inspect registry.example.test/<name>:<tag> --format '{{json .SBOM}}'
+```
+
+**Build Every Target in a Bake File**
+
+```console
+$ docker buildx bake
+```
+
 ###### Move Images Offline
 
 **Save Images to a Tar**
@@ -6980,6 +9580,12 @@ $ docker save -o images.tar <name>:<tag> <other>:<tag>
 
 ```console
 $ docker save <name>:<tag> | gzip > image.tar.gz
+```
+
+**Save Every Image a Compose Stack Uses**
+
+```console
+$ docker save -o stack.tar $(docker compose config --images)
 ```
 
 **Load Images From a Tar**
@@ -7002,18 +9608,6 @@ $ docker save <name>:<tag> | ssh <user>@<host> docker load
 
 ###### Run Containers
 
-**List Running Containers**
-
-```console
-$ docker ps
-```
-
-**List All Containers**
-
-```console
-$ docker ps -a
-```
-
 **Run a Container in the Background**
 
 ```console
@@ -7026,10 +9620,34 @@ $ docker run -d --name <name> <image>
 $ docker run --rm -it <image> sh
 ```
 
-**Publish a Container Port**
+**Run a Service That Restarts After Reboot**
 
 ```console
-$ docker run -d -p 8080:80 <image>
+$ docker run -d --name <name> --restart unless-stopped <image>
+```
+
+**Set an Environment Variable**
+
+```console
+$ docker run -d --name <name> -e <key>=<value> <image>
+```
+
+**Load Environment Variables From a File**
+
+```console
+$ docker run -d --name <name> --env-file app.env <image>
+```
+
+**Run With Memory and CPU Limits**
+
+```console
+$ docker run -d --name <name> --memory 512m --cpus 1 <image>
+```
+
+**Add a Health Check at Run Time**
+
+```console
+$ docker run -d --name <name> --health-cmd "curl --fail http://localhost:8080/ || exit 1" --health-interval 30s <image>
 ```
 
 **Run a Container with a Volume**
@@ -7062,12 +9680,6 @@ $ docker run --rm --entrypoint <command> <image> --help
 $ docker run --rm --network none <image> <command>
 ```
 
-**Reach the Host From a Container**
-
-```console
-$ docker run -d --add-host host.docker.internal:host-gateway <image>
-```
-
 **Label a Container**
 
 ```console
@@ -7083,6 +9695,18 @@ $ docker rm -f $(docker ps -aq --filter label=<key>=<value>)
 ```
 
 ###### List and Filter Containers
+
+**List Running Containers**
+
+```console
+$ docker ps
+```
+
+**List All Containers**
+
+```console
+$ docker ps -a
+```
 
 **Show a Short Container Table**
 
@@ -7114,44 +9738,18 @@ $ docker ps -aq --filter status=exited
 $ docker ps -a --filter ancestor=<image>
 ```
 
-###### Manage Running Containers
+**List Unhealthy Containers**
+
+```console
+$ docker ps --filter health=unhealthy
+```
+
+###### Exec Into Containers and Copy Files
 
 **Open a Shell in a Container**
 
 ```console
 $ docker exec -it <name> sh
-```
-
-**Follow a Container's Logs**
-
-```console
-$ docker logs -f <name>
-```
-
-**Watch Container Resource Usage**
-
-```console
-$ docker stats
-```
-
-**Stop a Container**
-
-```console
-$ docker stop <name>
-```
-
-**Start a Stopped Container**
-
-```console
-$ docker start <name>
-```
-
-**Force Remove a Container**
-
-Warning: This force-removes the container, deleting its state and any data not kept in a volume.
-
-```console
-$ docker rm -f <name>
 ```
 
 **Run a Command as Root**
@@ -7172,10 +9770,36 @@ $ docker exec -i <name> sh -c 'cat > /tmp/config.yaml' < config.yaml
 $ docker exec -d <name> <command>
 ```
 
-**List Processes in a Container**
+**Copy a File Out of a Container**
 
 ```console
-$ docker top <name>
+$ docker cp <name>:<path> ./
+```
+
+**Copy a File Into a Container**
+
+```console
+$ docker cp ./<file> <name>:<path>
+```
+
+###### Logs and Events
+
+**Show a Container's Logs**
+
+```console
+$ docker logs <name>
+```
+
+**Follow a Container's Logs**
+
+```console
+$ docker logs -f <name>
+```
+
+**Show the Last Lines With Timestamps**
+
+```console
+$ docker logs --tail 100 -t <name>
 ```
 
 **Show Recent Logs**
@@ -7188,6 +9812,56 @@ $ docker logs --since 10m <name>
 
 ```console
 $ docker logs <name> 2>&1 | grep -i error
+```
+
+**Watch Events for One Container**
+
+```console
+$ docker events --filter container=<name>
+```
+
+**Show the Last Hour's Events**
+
+```console
+$ docker events --since 1h --until "$(date +%s)"
+```
+
+###### Manage Running Containers
+
+**Watch Container Resource Usage**
+
+```console
+$ docker stats
+```
+
+**Take One Resource Snapshot**
+
+```console
+$ docker stats --no-stream
+```
+
+**List Processes in a Container**
+
+```console
+$ docker top <name>
+```
+
+**Stop a Container**
+
+```console
+$ docker stop <name>
+```
+
+**Stop With a Longer Grace Period**
+
+```console
+$ docker stop -t 60 <name>
+```
+
+**Start a Stopped Container**
+
+```console
+$ docker start <name>
 ```
 
 **Restart a Container**
@@ -7208,6 +9882,28 @@ $ docker kill -s HUP <name>
 $ docker update --restart unless-stopped <name>
 ```
 
+**Raise a Running Container's Memory Limit**
+
+```console
+$ docker update --memory 1g --memory-swap 1g <name>
+```
+
+**Remove a Stopped Container**
+
+Warning: Deletes the container's writable layer; anything not in a volume is gone.
+
+```console
+$ docker rm <name>
+```
+
+**Force Remove a Container**
+
+Warning: This force-removes the container, deleting its state and any data not kept in a volume.
+
+```console
+$ docker rm -f <name>
+```
+
 **Stop All Running Containers**
 
 Warning: This stops every running container on the host.
@@ -7222,6 +9918,18 @@ $ docker stop $(docker ps -q)
 
 ```console
 $ docker inspect --format '{{.State.ExitCode}} {{.State.OOMKilled}}' <name>
+```
+
+**Print Status and Start Error**
+
+```console
+$ docker inspect --format '{{.State.Status}} {{.State.Error}}' <name>
+```
+
+**Show Health-Check Results**
+
+```console
+$ docker inspect --format '{{json .State.Health}}' <name>
 ```
 
 **Show a Container's Mounts**
@@ -7242,6 +9950,24 @@ $ docker inspect --format '{{.HostConfig.NetworkMode}} {{.HostConfig.RestartPoli
 $ docker inspect <name> | jq '.[0].Config.Labels'
 ```
 
+**Open a Shell Instead of the Entrypoint**
+
+```console
+$ docker run --rm -it --entrypoint sh <image>
+```
+
+**List Files Changed in a Container**
+
+```console
+$ docker diff <name>
+```
+
+**Save a Stopped Container as an Image**
+
+```console
+$ docker commit <name> <image>:debug
+```
+
 **Print a Container's Host PID**
 
 ```console
@@ -7260,6 +9986,56 @@ $ sudo nsenter -t <pid> -n ss -ltn
 $ docker run --rm -it --network container:<name> busybox sh
 ```
 
+**Share a Container's Processes and Network**
+
+```console
+$ docker run --rm -it --pid container:<name> --network container:<name> busybox sh
+```
+
+###### Publish Ports
+
+**Publish a Container Port**
+
+```console
+$ docker run -d -p 8080:80 <image>
+```
+
+**Publish a Port on Loopback Only**
+
+```console
+$ docker run -d -p 127.0.0.1:8080:80 <image>
+```
+
+**Show a Container's Published Ports**
+
+```console
+$ docker port <name>
+```
+
+**Find the Container Holding a Port**
+
+```console
+$ docker ps --filter publish=8080
+```
+
+**Find the Host Process Holding a Port**
+
+```console
+$ sudo ss -ltnp 'sport = :8080'
+```
+
+**Reach the Host From a Container**
+
+```console
+$ docker run -d --add-host host.docker.internal:host-gateway <image>
+```
+
+**Use the Host's Network Stack**
+
+```console
+$ docker run -d --network host <image>
+```
+
 ###### Networks
 
 **Create a Network**
@@ -7268,10 +10044,22 @@ $ docker run --rm -it --network container:<name> busybox sh
 $ docker network create <net>
 ```
 
+**Run a Container on a Network**
+
+```console
+$ docker run -d --name <name> --network <net> <image>
+```
+
 **List Networks With Drivers**
 
 ```console
 $ docker network ls --format '{{.Name}} {{.Driver}}'
+```
+
+**Show a Network's Subnet and Members**
+
+```console
+$ docker network inspect <net>
 ```
 
 **Create an Internal Network**
@@ -7304,6 +10092,24 @@ $ docker network connect --alias <alias> <net> <name>
 $ docker network inspect <net> --format '{{range .Containers}}{{.Name}} {{end}}'
 ```
 
+**Test DNS Between Containers**
+
+```console
+$ docker exec <name> getent hosts <other-name>
+```
+
+**Show a Container's DNS Resolver**
+
+```console
+$ docker exec <name> cat /etc/resolv.conf
+```
+
+**Print a Container's IP Addresses**
+
+```console
+$ docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' <name>
+```
+
 **Detach a Container From a Network**
 
 ```console
@@ -7322,7 +10128,7 @@ $ docker network rm <net>
 $ docker network prune
 ```
 
-###### Volumes
+###### Volumes and Mounts
 
 **Create a Volume**
 
@@ -7348,6 +10154,50 @@ $ docker volume ls --filter dangling=true
 $ docker volume inspect <vol> --format '{{.Mountpoint}}'
 ```
 
+**Bind-Mount a Host Directory Read-Only**
+
+```console
+$ docker run -d -v /srv/config:/etc/app:ro <image>
+```
+
+**Bind-Mount and Fail on a Missing Path**
+
+```console
+$ docker run -d --mount type=bind,src=/srv/config,dst=/etc/app,readonly <image>
+```
+
+**Relabel a Bind Mount for SELinux**
+
+```console
+$ docker run -d -v /srv/appdata:/data:Z <image>
+```
+
+**Back Up a Volume to a Tar**
+
+```console
+$ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine tar czf /backup/<vol>.tar.gz -C /data .
+```
+
+**Restore a Volume From a Tar**
+
+Warning: Overwrites files of the same name already in the volume.
+
+```console
+$ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine tar xzf /backup/<vol>.tar.gz -C /data
+```
+
+**List a Volume's Files**
+
+```console
+$ docker run --rm -v <vol>:/data alpine ls -la /data
+```
+
+**Copy One Volume Into Another**
+
+```console
+$ docker run --rm -v <src-vol>:/from -v <dst-vol>:/to alpine cp -a /from/. /to/
+```
+
 **Remove a Volume**
 
 Warning: This deletes the volume's data permanently.
@@ -7364,6 +10214,12 @@ $ docker volume rm <vol>
 $ docker login registry.example.test
 ```
 
+**Log In With a Token From a File**
+
+```console
+$ docker login registry.example.test --username <user> --password-stdin < token.txt
+```
+
 **Tag an Image for a Registry**
 
 ```console
@@ -7376,10 +10232,22 @@ $ docker tag <name>:<tag> registry.example.test/<project>/<name>:<tag>
 $ docker push registry.example.test/<project>/<name>:<tag>
 ```
 
-**Log In With a Token From a File**
+**Push Every Tag of a Repository**
 
 ```console
-$ docker login registry.example.test --username <user> --password-stdin < token.txt
+$ docker push --all-tags registry.example.test/<project>/<name>
+```
+
+**Retag a Multi-Platform Image in the Registry**
+
+```console
+$ docker buildx imagetools create -t registry.example.test/<name>:<new-tag> registry.example.test/<name>:<tag>
+```
+
+**Log Out of a Registry**
+
+```console
+$ docker logout registry.example.test
 ```
 
 ###### Copy Images Between Registries
@@ -7388,6 +10256,12 @@ $ docker login registry.example.test --username <user> --password-stdin < token.
 
 ```console
 $ skopeo copy docker://nginx:1.27 docker-archive:nginx.tar:nginx:1.27
+```
+
+**Copy an Archive Into a Registry**
+
+```console
+$ skopeo copy docker-archive:nginx.tar docker://registry.example.test/nginx:1.27
 ```
 
 **Copy Every Architecture Between Registries**
@@ -7406,6 +10280,12 @@ $ skopeo inspect --format '{{.Digest}}' docker://nginx:1.27
 
 ```console
 $ skopeo inspect --raw docker://nginx:1.27
+```
+
+**List a Remote Repository's Tags With Skopeo**
+
+```console
+$ skopeo list-tags docker://<image>
 ```
 
 **Copy an ARM Image From an x86 Machine**
@@ -7470,6 +10350,12 @@ $ crane push image.tar registry.example.test/<image>
 $ docker compose up -d
 ```
 
+**Start and Wait for Healthy**
+
+```console
+$ docker compose up -d --wait
+```
+
 **Check Compose Service Status**
 
 ```console
@@ -7482,22 +10368,16 @@ $ docker compose ps
 $ docker compose logs -f <service>
 ```
 
-**Stop and Remove a Compose Stack**
+**Open a Shell in a Compose Service**
 
 ```console
-$ docker compose down
+$ docker compose exec <service> sh
 ```
 
-**Start and Wait for Healthy**
+**Restart One Compose Service**
 
 ```console
-$ docker compose up -d --wait
-```
-
-**Pull Newer Images for a Stack**
-
-```console
-$ docker compose pull
+$ docker compose restart <service>
 ```
 
 **Run a One-Off Command in a Service**
@@ -7518,11 +10398,65 @@ $ docker compose run --rm -T <service> <command>
 $ docker compose ls
 ```
 
-**List the Services in a File**
+**Stop and Remove a Compose Stack**
 
 ```console
-$ docker compose config --services
+$ docker compose down
 ```
+
+**Take Down a Stack and Its Orphans**
+
+```console
+$ docker compose down --remove-orphans
+```
+
+**Remove a Stack and Its Volumes**
+
+Warning: Deletes the stack's named volumes, databases included.
+
+```console
+$ docker compose down --volumes
+```
+
+###### Compose Updates and Rebuilds
+
+**Pull Newer Images for a Stack**
+
+```console
+$ docker compose pull
+```
+
+**Rebuild Images and Start a Stack**
+
+```console
+$ docker compose up -d --build
+```
+
+**Recreate One Service Without Its Dependencies**
+
+```console
+$ docker compose up -d --no-deps <service>
+```
+
+**Force a Service's Container to Be Recreated**
+
+```console
+$ docker compose up -d --force-recreate <service>
+```
+
+**Run Several Copies of a Service**
+
+```console
+$ docker compose up -d --scale <service>=3
+```
+
+**Rebuild a Service When Its Source Changes**
+
+```console
+$ docker compose watch
+```
+
+###### Compose Files, Profiles and Environments
 
 **Validate and Print the Merged File**
 
@@ -7530,10 +10464,34 @@ $ docker compose config --services
 $ docker compose config
 ```
 
-**Take Down a Stack and Its Orphans**
+**List the Services in a File**
 
 ```console
-$ docker compose down --remove-orphans
+$ docker compose config --services
+```
+
+**List the Images a Stack Uses**
+
+```console
+$ docker compose config --images
+```
+
+**Start a Stack With an Optional Profile**
+
+```console
+$ docker compose --profile debug up -d
+```
+
+**Start With Explicit Compose Files**
+
+```console
+$ docker compose -f compose.yaml -f compose.prod.yaml up -d
+```
+
+**Start With an Environment File**
+
+```console
+$ docker compose --env-file .env.prod up -d
 ```
 
 ###### Remote Engines
@@ -7556,6 +10514,12 @@ $ docker context create <context> --docker host=ssh://<user>@<host>
 $ docker --context <context> ps
 ```
 
+**Deploy a Compose Stack to a Remote Engine**
+
+```console
+$ docker --context <context> compose up -d
+```
+
 **Switch to a Context**
 
 ```console
@@ -7574,6 +10538,96 @@ $ docker context ls
 $ docker context show
 ```
 
+**Show the Current Context's Endpoint**
+
+```console
+$ docker context inspect
+```
+
+**Switch Back to the Local Engine**
+
+```console
+$ docker context use default
+```
+
+###### Harden a Container
+
+**Drop All Capabilities but One**
+
+```console
+$ docker run -d --cap-drop ALL --cap-add NET_BIND_SERVICE <image>
+```
+
+**Block Privilege Escalation**
+
+```console
+$ docker run -d --security-opt no-new-privileges <image>
+```
+
+**Run as a Non-Root User**
+
+```console
+$ docker run -d --user 1000:1000 <image>
+```
+
+**Run With a Read-Only Root Filesystem**
+
+```console
+$ docker run -d --read-only --tmpfs /tmp <image>
+```
+
+**Limit the Number of Processes**
+
+```console
+$ docker run -d --pids-limit 256 <image>
+```
+
+**Check a Container's Effective User**
+
+```console
+$ docker exec <name> id
+```
+
+###### Rootless Mode
+
+**Check Your Subordinate ID Range**
+
+```console
+$ grep "^$USER:" /etc/subuid /etc/subgid
+```
+
+**Stop and Disable the Rootful Daemon**
+
+Warning: Stops every container the rootful daemon runs.
+
+```console
+$ sudo systemctl disable --now docker.service docker.socket
+```
+
+**Set Up Rootless Docker**
+
+```console
+$ dockerd-rootless-setuptool.sh install
+```
+
+**Check the Rootless Daemon**
+
+```console
+$ systemctl --user status docker
+```
+
+**Point Other Tools at the Rootless Socket**
+
+```console
+$ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
+```
+
+**Keep Rootless Containers Running After Logout**
+
+```console
+$ sudo loginctl enable-linger <user>
+```
+
 ###### Disk Usage and Cleanup
 
 **Show Docker Disk Usage**
@@ -7588,6 +10642,12 @@ $ docker system df
 $ docker system df -v
 ```
 
+**Show Each Container's Disk Size**
+
+```console
+$ docker ps -a --size
+```
+
 **Remove Stopped Containers**
 
 ```console
@@ -7600,10 +10660,26 @@ $ docker container prune
 $ docker container prune --filter until=24h
 ```
 
+**Remove Dangling Images**
+
+Warning: Removes untagged images; a rebuild of an older version cannot reuse their layers.
+
+```console
+$ docker image prune
+```
+
 **Remove Old Build Cache**
 
 ```console
 $ docker builder prune --filter until=48h
+```
+
+**Remove All Build Cache**
+
+Warning: The next builds run every step again from scratch.
+
+```console
+$ docker builder prune
 ```
 
 **Remove Unused Images Older Than a Week**
@@ -7612,6 +10688,14 @@ Warning: Hosts without registry access cannot pull removed images back.
 
 ```console
 $ docker image prune -a --filter until=168h
+```
+
+**Remove Stopped Containers, Networks and Dangling Images**
+
+Warning: Removes every stopped container and any data in its writable layer.
+
+```console
+$ docker system prune
 ```
 
 **Remove All Unused Volumes**
@@ -7628,6 +10712,32 @@ Warning: Deletes every stopped container, unused network, unused image and anony
 
 ```console
 $ docker system prune -a --volumes
+```
+
+###### Container Logs on Disk
+
+**Cap a Container's Log Size**
+
+```console
+$ docker run -d --log-opt max-size=10m --log-opt max-file=3 <image>
+```
+
+**Find a Container's Log File**
+
+```console
+$ docker inspect --format '{{.LogPath}}' <name>
+```
+
+**Find the Largest Container Logs**
+
+```console
+$ sudo du -h $(docker inspect --format '{{.LogPath}}' $(docker ps -q)) | sort -h | tail -5
+```
+
+**Save a Container's Logs to a File**
+
+```console
+$ docker logs <name> 2>&1 | gzip > <evidence-dir>/<name>.log.gz
 ```
 
 ##### Podman
@@ -11220,9 +14330,9 @@ $ time grpcurl -plaintext -d '<json>' <host>:50051 <service>/<method>
 
 #### About This Manual
 
-This is volume 2 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 915 everyday commands from 24 manuals on these shelves: Hardware; Provisioning; Identity and Access. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
+This is volume 2 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 998 everyday commands from 24 manuals on these shelves: Hardware; Provisioning; Identity and Access. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.1, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.14.0, verified against its manuals on 2026-12-20.
 
 #### Hardware
 
@@ -12608,13 +15718,63 @@ $ qemu-img resize <image>.qcow2 +20G
 
 The full [Terraform manual](/docs/terraform/) explains each of these.
 
-###### Install and Initialize
+###### Install and Version
+
+**Download a Release Archive**
+
+```console
+$ curl -LO https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip
+```
+
+**Download the Release Checksums**
+
+```console
+$ curl -LO https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_SHA256SUMS
+```
+
+**Verify the Archive Checksum**
+
+```console
+$ sha256sum --check --ignore-missing terraform_1.17.3_SHA256SUMS
+```
+
+**Install the Binary on the Path**
+
+```console
+$ sudo install -m 0755 terraform /usr/local/bin/terraform
+```
+
+**Add the HashiCorp Homebrew Tap**
+
+```console
+$ brew tap hashicorp/tap
+```
+
+**Install Terraform With Homebrew**
+
+```console
+$ brew install hashicorp/tap/terraform
+```
 
 **Check the Installed Version**
 
 ```console
 $ terraform version
 ```
+
+**Print the Version as JSON**
+
+```console
+$ terraform version -json
+```
+
+**Turn On Tab Completion**
+
+```console
+$ terraform -install-autocomplete
+```
+
+###### Initialize and Backends
 
 **Initialize a Working Directory**
 
@@ -12626,6 +15786,12 @@ $ terraform init
 
 ```console
 $ terraform init -upgrade
+```
+
+**Reconfigure the Backend Without Copying State**
+
+```console
+$ terraform init -reconfigure
 ```
 
 **Initialize With a Backend Settings File**
@@ -12654,6 +15820,14 @@ Warning: Back up the state first and migrate from one machine only; two concurre
 $ terraform init -migrate-state
 ```
 
+**Migrate State Without Prompts**
+
+Warning: It copies state into the new backend without asking, so run it once, from one machine, after a backup.
+
+```console
+$ terraform init -migrate-state -force-copy
+```
+
 **Initialize Without the Backend**
 
 ```console
@@ -12666,10 +15840,44 @@ $ terraform init -backend=false
 $ terraform -chdir=environments/prod init
 ```
 
+**Initialize Without Prompts**
+
+```console
+$ terraform init -input=false
+```
+
 **Fail CI on a Lock File Change**
 
 ```console
 $ terraform init -lockfile=readonly
+```
+
+###### Modules
+
+**Download Modules Only**
+
+```console
+$ terraform get
+```
+
+**Update Downloaded Modules**
+
+```console
+$ terraform get -update
+```
+
+**List Modules and Resolved Versions**
+
+```console
+$ terraform modules -json
+```
+
+###### Format, Validate and Test
+
+**Format the Current Directory**
+
+```console
+$ terraform fmt
 ```
 
 **Format the Whole Tree**
@@ -12690,7 +15898,39 @@ $ terraform fmt -recursive -check -diff
 $ terraform validate
 ```
 
-###### Plan and Apply
+**Validate With JSON Output**
+
+```console
+$ terraform validate -json
+```
+
+**Run Module Tests**
+
+Warning: Run blocks that apply create real infrastructure that costs money; a failed cleanup can leave it running.
+
+```console
+$ terraform test
+```
+
+**Run One Test File**
+
+```console
+$ terraform test -filter=tests/<file>.tftest.hcl
+```
+
+**Run Tests With Plan and State Output**
+
+```console
+$ terraform test -verbose
+```
+
+**Write a JUnit Test Report**
+
+```console
+$ terraform test -junit-xml=test-results.xml
+```
+
+###### Plan and Review
 
 **Preview a Plan**
 
@@ -12722,11 +15962,55 @@ $ terraform show -json release.tfplan
 $ terraform show -json release.tfplan | jq -r '.resource_changes[] | select(.change.actions != ["no-op"]) | "\(.change.actions | join(",")) \(.address)"'
 ```
 
+**List What a Saved Plan Deletes**
+
+```console
+$ terraform show -json release.tfplan | jq -r '.resource_changes[] | select(.change.actions | index("delete")) | .address'
+```
+
+**Find What Forces a Replacement**
+
+```console
+$ terraform show release.tfplan | grep -n 'forces replacement'
+```
+
+**Save a Plan as Plain Text**
+
+```console
+$ terraform show -no-color release.tfplan > plan.txt
+```
+
 **Gate CI on Pending Changes**
 
 ```console
 $ terraform plan -detailed-exitcode
 ```
+
+**Plan in CI Without Prompts**
+
+```console
+$ terraform plan -input=false -out=release.tfplan
+```
+
+**Stream the Plan as JSON**
+
+```console
+$ terraform plan -json
+```
+
+**Plan Without Refreshing**
+
+```console
+$ terraform plan -refresh=false
+```
+
+**Wait for a Held State Lock**
+
+```console
+$ terraform plan -lock-timeout=5m
+```
+
+###### Variables
 
 **Plan with a Variables File**
 
@@ -12740,31 +16024,25 @@ $ terraform plan -var-file=prod.tfvars
 $ terraform plan -var-file=prod.tfvars -out=prod.tfplan
 ```
 
+**Layer Two Variables Files**
+
+```console
+$ terraform plan -var-file=common.tfvars -var-file=prod.tfvars
+```
+
 **Set One Variable Inline**
 
 ```console
 $ terraform plan -var 'instance_count=3'
 ```
 
-**Plan the Replacement of One Resource**
+**Set a Variable From the Environment**
 
 ```console
-$ terraform plan -replace=<addr>
+$ TF_VAR_instance_count=3 terraform plan
 ```
 
-**Plan Only One Resource**
-
-Warning: Leaves the rest of the configuration unapplied; follow it with a full plan.
-
-```console
-$ terraform plan -target=<addr>
-```
-
-**Target Resources With Keyed Addresses**
-
-```console
-$ terraform plan -target='module.network.aws_subnet.this["app"]' -target=module.network.aws_route_table.main
-```
+###### Apply, Replace and Target
 
 **Apply Changes Interactively**
 
@@ -12778,20 +16056,10 @@ $ terraform apply
 $ terraform apply release.tfplan
 ```
 
-**Replace One Resource During Apply**
-
-Warning: Destroys and re-creates the resource; read the plan before you confirm.
+**Apply a Saved Plan in CI**
 
 ```console
-$ terraform apply -replace=<addr>
-```
-
-**Apply Only One Resource**
-
-Warning: Leaves the rest of the configuration unapplied; follow it with a full plan.
-
-```console
-$ terraform apply -target=<addr>
+$ terraform apply -input=false release.tfplan
 ```
 
 **Apply Without a Prompt**
@@ -12808,7 +16076,49 @@ $ terraform apply -auto-approve
 $ terraform apply -parallelism=3
 ```
 
-###### Outputs
+**Plan the Replacement of One Resource**
+
+```console
+$ terraform plan -replace=<addr>
+```
+
+**Replace One Resource During Apply**
+
+Warning: Destroys and re-creates the resource; read the plan before you confirm.
+
+```console
+$ terraform apply -replace=<addr>
+```
+
+**Remove a Taint Mark**
+
+```console
+$ terraform untaint <addr>
+```
+
+**Plan Only One Resource**
+
+Warning: Leaves the rest of the configuration unapplied; follow it with a full plan.
+
+```console
+$ terraform plan -target=<addr>
+```
+
+**Target Resources With Keyed Addresses**
+
+```console
+$ terraform plan -target='module.network.aws_subnet.this["app"]' -target=module.network.aws_route_table.main
+```
+
+**Apply Only One Resource**
+
+Warning: Leaves the rest of the configuration unapplied; follow it with a full plan.
+
+```console
+$ terraform apply -target=<addr>
+```
+
+###### Outputs and Console
 
 **Print All Output Values**
 
@@ -12848,13 +16158,25 @@ $ (umask 077 && terraform output -raw <output-name> > <keyfile>.pem)
 $ terraform console
 ```
 
+**Evaluate One Expression**
+
+```console
+$ echo 'cidrsubnet("10.20.0.0/16", 8, 4)' | terraform console
+```
+
 **Open the Console With an Environment's Variables**
 
 ```console
 $ terraform console -var-file=prod.tfvars
 ```
 
-###### State Management
+**Open the Console Against a Fresh Plan**
+
+```console
+$ terraform console -plan
+```
+
+###### Read the State
 
 **List Resources in State**
 
@@ -12866,6 +16188,12 @@ $ terraform state list
 
 ```console
 $ terraform state list module.vpc
+```
+
+**Check Whether State Knows a Name**
+
+```console
+$ terraform state list | grep <name>
 ```
 
 **Show One Resource's State**
@@ -12892,11 +16220,31 @@ $ terraform state list -id=<provider-specific-id>
 $ terraform show
 ```
 
+**Show the State as JSON**
+
+```console
+$ terraform show -json
+```
+
 **Read the Raw State**
 
 ```console
 $ terraform state pull
 ```
+
+**Print the State Serial and Lineage**
+
+```console
+$ terraform state pull | jq '{serial, lineage}'
+```
+
+**Search the State for Secrets**
+
+```console
+$ terraform state pull | grep -i -E 'password|secret|token'
+```
+
+###### Move, Forget and Adopt Resources
 
 **Back Up the State With a Timestamp**
 
@@ -12914,6 +16262,12 @@ $ terraform state mv -dry-run 'aws_subnet.this["app"]' 'aws_subnet.this["applica
 
 ```console
 $ terraform state mv <old-addr> <new-addr>
+```
+
+**Move a Resource Into a Module**
+
+```console
+$ terraform state mv aws_instance.web module.app.aws_instance.web
 ```
 
 **Rename a Keyed Resource in State**
@@ -12958,6 +16312,8 @@ $ terraform plan -generate-config-out=generated.tf
 $ terraform state replace-provider registry.terraform.io/<old-namespace>/<type> registry.terraform.io/<new-namespace>/<type>
 ```
 
+###### Recover the State
+
 **Upload a Repaired State File**
 
 Warning: Overwrites the remote state completely.
@@ -12966,10 +16322,122 @@ Warning: Overwrites the remote state completely.
 $ terraform state push errored.tfstate
 ```
 
+**List Stored Versions of the State Object**
+
+```console
+$ aws s3api list-object-versions --bucket <bucket> --prefix <key> --query 'Versions[].[VersionId,LastModified,Size]' --output table
+```
+
+**Download an Earlier State Version**
+
+```console
+$ aws s3api get-object --bucket <bucket> --key <key> --version-id <version-id> restored.tfstate
+```
+
+**Check a Restored State's Lineage**
+
+```console
+$ jq '{serial, lineage}' restored.tfstate
+```
+
+**Upload an Older State Over the Current One**
+
+Warning: It overwrites the current state, so Terraform forgets every object created after that version.
+
+```console
+$ terraform state push -force restored.tfstate
+```
+
+###### Workspaces
+
+**List Workspaces**
+
+```console
+$ terraform workspace list
+```
+
+**Show the Current Workspace**
+
+```console
+$ terraform workspace show
+```
+
+**Create a Workspace**
+
+```console
+$ terraform workspace new staging
+```
+
+**Switch Workspaces**
+
+```console
+$ terraform workspace select staging
+```
+
+**Switch, Creating the Workspace if Missing**
+
+```console
+$ terraform workspace select -or-create staging
+```
+
+**Select a Workspace From the Environment**
+
+```console
+$ TF_WORKSPACE=staging terraform plan
+```
+
+**Delete a Workspace**
+
+Warning: It deletes that workspace's state file.
+
+```console
+$ terraform workspace delete staging
+```
+
+**Delete a Workspace That Still Tracks Resources**
+
+Warning: Its resources keep running with nothing managing them, and the state that tracked them is gone.
+
+```console
+$ terraform workspace delete -force staging
+```
+
+###### Drift and State Locks
+
+**Detect Drift Without Proposing Fixes**
+
+```console
+$ terraform plan -refresh-only
+```
+
+**Detect Drift With an Exit Code**
+
+```console
+$ terraform plan -refresh-only -detailed-exitcode
+```
+
+**Run a Scheduled Drift Check**
+
+```console
+$ terraform plan -refresh-only -detailed-exitcode -lock-timeout=10m
+```
+
+**Accept Drift Into State**
+
+```console
+$ terraform apply -refresh-only
+```
+
 **Plan Without Taking the Lock**
 
 ```console
 $ terraform plan -lock=false
+```
+
+**Read a Stuck DynamoDB Lock**
+
+```console
+$ aws dynamodb get-item --table-name <lock-table> --key '{"LockID": {"S": "example-tfstate/network/terraform.tfstate"}}'
 ```
 
 **Release a Stuck State Lock**
@@ -12988,54 +16456,26 @@ Warning: Only after you confirm the lock holder has stopped and no other run sta
 $ terraform force-unlock -force <lock-id>
 ```
 
-###### Workspaces and Lifecycle
-
-**List Workspaces**
-
-```console
-$ terraform workspace list
-```
-
-**Show the Current Workspace**
-
-```console
-$ terraform workspace show
-```
-
-**Switch Workspaces**
-
-```console
-$ terraform workspace select staging
-```
-
-**Switch, Creating the Workspace if Missing**
-
-```console
-$ terraform workspace select -or-create staging
-```
-
-**Detect Drift Without Proposing Fixes**
-
-```console
-$ terraform plan -refresh-only
-```
-
-**Detect Drift With an Exit Code**
-
-```console
-$ terraform plan -refresh-only -detailed-exitcode
-```
-
-**Accept Drift Into State**
-
-```console
-$ terraform apply -refresh-only
-```
+###### Destroy
 
 **Preview a Destroy**
 
 ```console
 $ terraform plan -destroy
+```
+
+**Save a Destroy Plan**
+
+```console
+$ terraform plan -destroy -out=destroy.tfplan
+```
+
+**Apply a Saved Destroy Plan**
+
+Warning: It deletes everything the saved plan lists, with no prompt.
+
+```console
+$ terraform apply destroy.tfplan
 ```
 
 **Destroy Infrastructure**
@@ -13046,7 +16486,15 @@ Warning: Destroys every resource the configuration manages, with a confirmation 
 $ terraform destroy
 ```
 
-###### Providers and Debugging
+**Destroy One Resource and Its Dependents**
+
+Warning: It also deletes every resource that depends on the target.
+
+```console
+$ terraform destroy -target=<addr>
+```
+
+###### Providers and Offline Mirrors
 
 **Show Required Providers**
 
@@ -13072,22 +16520,86 @@ $ terraform providers mirror -platform=linux_amd64 /opt/terraform/providers
 $ terraform init -plugin-dir=/opt/terraform/providers
 ```
 
-**Print the Dependency Graph**
+**Initialize With a Custom CLI Configuration**
 
 ```console
-$ terraform graph
+$ TF_CLI_CONFIG_FILE=/opt/terraform/mirror.tfrc terraform init
 ```
 
-**Render the Dependency Graph as an Image**
+**Lock Checksums From a Local Mirror**
 
 ```console
-$ terraform graph | dot -Tsvg > graph.svg
+$ terraform providers lock -fs-mirror=/opt/terraform/providers -platform=linux_amd64
 ```
+
+**Dump Every Provider Schema**
+
+```console
+$ terraform providers schema -json
+```
+
+**List the Attributes of One Resource Type**
+
+```console
+$ terraform providers schema -json | jq '.provider_schemas["registry.terraform.io/hashicorp/aws"].resource_schemas.aws_instance.block.attributes | keys'
+```
+
+###### Environment Variables
+
+**Mark the Run as Automation**
+
+```console
+$ export TF_IN_AUTOMATION=1
+```
+
+**Turn Off Prompts for Every Command**
+
+```console
+$ export TF_INPUT=0
+```
+
+**Add Flags to One Subcommand**
+
+```console
+$ TF_CLI_ARGS_plan="-lock-timeout=5m" terraform plan
+```
+
+**Create a Provider Cache Directory**
+
+```console
+$ mkdir -p "$HOME/.terraform.d/plugin-cache"
+```
+
+**Share One Provider Cache**
+
+```console
+$ export TF_PLUGIN_CACHE_DIR="$HOME/.terraform.d/plugin-cache"
+```
+
+**Use a Separate Data Directory per Environment**
+
+```console
+$ export TF_DATA_DIR=.terraform-prod
+```
+
+**Give the Registry More Time**
+
+```console
+$ export TF_REGISTRY_CLIENT_TIMEOUT=30
+```
+
+###### Debugging and Graphs
 
 **Turn On Debug Logs for One Run**
 
 ```console
 $ TF_LOG=DEBUG terraform plan
+```
+
+**Debug a Backend That Init Cannot Reach**
+
+```console
+$ TF_LOG=DEBUG terraform init
 ```
 
 **Write a Trace Log to a File**
@@ -13100,6 +16612,152 @@ $ TF_LOG=TRACE TF_LOG_PATH=./terraform.log terraform apply release.tfplan
 
 ```console
 $ TF_LOG_PROVIDER=TRACE terraform plan
+```
+
+**Capture a Crash Report**
+
+```console
+$ terraform plan 2> crash.txt
+```
+
+**Print the Dependency Graph**
+
+```console
+$ terraform graph
+```
+
+**Render the Dependency Graph as an Image**
+
+```console
+$ terraform graph | dot -Tsvg > graph.svg
+```
+
+**Highlight a Dependency Cycle**
+
+```console
+$ terraform graph -type=plan -draw-cycles | dot -Tsvg > cycles.svg
+```
+
+**Print the Graph as Mermaid**
+
+```console
+$ terraform graph -format=mermaid
+```
+
+###### OpenTofu Core Cycle
+
+**Install OpenTofu With Homebrew**
+
+```console
+$ brew install opentofu
+```
+
+**Check the OpenTofu Version**
+
+```console
+$ tofu version
+```
+
+**Initialize With OpenTofu**
+
+```console
+$ tofu init
+```
+
+**Check Formatting With OpenTofu**
+
+```console
+$ tofu fmt -recursive -check
+```
+
+**Validate With OpenTofu**
+
+```console
+$ tofu validate
+```
+
+**Save a Plan With OpenTofu**
+
+```console
+$ tofu plan -out=release.tfplan
+```
+
+**Apply a Saved Plan With OpenTofu**
+
+```console
+$ tofu apply release.tfplan
+```
+
+**List State With OpenTofu**
+
+```console
+$ tofu state list
+```
+
+**Run Tests With OpenTofu**
+
+Warning: Run blocks that apply create real infrastructure; a failed cleanup can leave it running.
+
+```console
+$ tofu test
+```
+
+**Destroy With OpenTofu**
+
+Warning: It deletes every resource in the state; the only recovery is rebuilding and restoring data from backups.
+
+```console
+$ tofu destroy
+```
+
+###### OpenTofu Migration and Features
+
+**Confirm OpenTofu Proposes No Changes**
+
+```console
+$ tofu plan -detailed-exitcode
+```
+
+**Apply Once After Moving to OpenTofu**
+
+```console
+$ tofu apply
+```
+
+**Pass Variables to Init for Early Evaluation**
+
+```console
+$ tofu init -var-file=prod.tfvars
+```
+
+**Plan Everything Except One Resource**
+
+Warning: The excluded resource and its dependents stay unapplied, so follow it with a full plan.
+
+```console
+$ tofu plan -exclude=<addr>
+```
+
+**Exclude Addresses Listed in a File**
+
+Warning: Every listed address and its dependents stay unapplied, so follow it with a full plan.
+
+```console
+$ tofu plan -exclude-file=exclude.txt
+```
+
+**Pass Encryption Settings From the Environment**
+
+Warning: Losing the key or passphrase it names makes the encrypted state unreadable.
+
+```console
+$ export TF_ENCRYPTION="$(cat encryption.hcl)"
+```
+
+**Build an OpenTofu Provider Mirror**
+
+```console
+$ tofu providers mirror -platform=linux_amd64 /opt/tofu/providers
 ```
 
 ##### Ansible
@@ -17178,7 +20836,7 @@ $ age -d -i <identity.key> <file.age>
 
 This is volume 3 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 1,007 everyday commands from 30 manuals on these shelves: Policy and Scanning; App Definition and Delivery; Cloud Providers. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.1, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.14.0, verified against its manuals on 2026-12-20.
 
 #### Policy and Scanning
 
@@ -23774,7 +27432,7 @@ $ az network vnet peering delete --resource-group rg-hub --vnet-name vnet-hub --
 
 This is volume 4 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 350 everyday commands from 22 manuals on these shelves: Data and Storage; Streaming and Messaging; Observability and Analysis. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.1, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.14.0, verified against its manuals on 2026-12-20.
 
 #### Data and Storage
 
@@ -26158,9 +29816,9 @@ $ kubectl logs -n <namespace> <pod-name> --previous
 
 #### About This Manual
 
-This is volume 5 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 853 everyday commands from 21 manuals on these shelves: Languages and Scripting; Linux and the Shell; Engineering Practice; AI and Agents. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
+This is volume 5 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 1,071 everyday commands from 21 manuals on these shelves: Languages and Scripting; Linux and the Shell; Engineering Practice; AI and Agents. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.1, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.14.0, verified against its manuals on 2026-12-20.
 
 #### Languages and Scripting
 
@@ -26168,12 +29826,228 @@ The Command Bible's first page explains how to read an entry, lists every tool b
 
 The full [Bash manual](/docs/bash/) explains each of these.
 
-###### Expansion and Arithmetic
+###### Start a Script Safely
+
+**Check Syntax Without Running**
+
+```console
+$ bash -n script.sh
+```
+
+**Run a Script in Strict Mode Without Editing It**
+
+```console
+$ bash -euo pipefail <script.sh>
+```
+
+**Make a Script Executable**
+
+```console
+$ chmod +x <script.sh>
+```
+
+**List Shell Options and Their State**
+
+```console
+$ set -o
+```
+
+**Print the Bash Version**
+
+```console
+$ echo "$BASH_VERSION"
+```
+
+**See set -e Ignored in a Tested Function**
+
+```console
+$ bash -c 'set -e; f() { false; echo "still running"; }; f || echo "f failed"'
+```
+
+**See pipefail Report a SIGPIPE**
+
+```console
+$ bash -c 'set -o pipefail; yes | grep -q y; echo "status=$?"'
+```
+
+###### Parameter Expansion
 
 **Strip Path Parts with Parameter Expansion**
 
 ```console
 $ path=/srv/backups/db-2026-12-12.tar.gz; echo "${path##*/} ${path%/*} ${path%%.*}"
+```
+
+**Use a Default for an Unset Variable**
+
+```console
+$ echo "${LOG_LEVEL:-info}"
+```
+
+**Stop When a Required Value Is Empty**
+
+```console
+$ backup_dir=; echo "${backup_dir:?backup_dir is not set}"
+```
+
+**Print a Value's Length**
+
+```console
+$ s=example.test; echo "${#s}"
+```
+
+**Take a Substring**
+
+```console
+$ v=v1.28.3; echo "${v:1:4}"
+```
+
+**Replace Every Match in a Value**
+
+```console
+$ v=a-b-c; echo "${v//-/_}"
+```
+
+**Change a Value to Upper or Lower Case**
+
+```console
+$ env=Prod; echo "${env^^} ${env,,}"
+```
+
+**Expand a Variable Named by Another**
+
+```console
+$ name=HOME; echo "${!name}"
+```
+
+**Quote a Value for Reuse in a Shell**
+
+```console
+$ v="a b'c"; echo "${v@Q}"
+```
+
+**Set a Variable for One Command**
+
+```console
+$ LOG_LEVEL=debug bash -c 'echo "$LOG_LEVEL"'
+```
+
+**Show How $@ and $* Split Arguments**
+
+```console
+$ show() { printf '[%s]' "$@"; echo; }; set -- "a b" c; show "$@"; show "$*"; show $*
+```
+
+###### Arrays and Associative Arrays
+
+**Create an Array and Count It**
+
+```console
+$ hosts=(web-1 web-2 "db 1"); echo "${#hosts[@]}"
+```
+
+**Append to an Array and Loop over It**
+
+```console
+$ hosts+=(cache-1); for h in "${hosts[@]}"; do echo "$h"; done
+```
+
+**Print an Array's Last Element**
+
+```console
+$ echo "${hosts[-1]}"
+```
+
+**Read a File into an Array**
+
+```console
+$ mapfile -t hosts < <file>
+```
+
+**Read Command Output into an Array**
+
+```console
+$ mapfile -t pods < <(kubectl get pods -o name)
+```
+
+**Split a String into an Array**
+
+```console
+$ IFS=, read -r -a parts <<< "a,b,c"; declare -p parts
+```
+
+**Join an Array with Commas**
+
+```console
+$ (IFS=,; echo "${hosts[*]}")
+```
+
+**Loop over an Associative Array**
+
+```console
+$ declare -A port=([http]=80 [https]=443); for k in "${!port[@]}"; do echo "$k=${port[$k]}"; done
+```
+
+**Test Whether a Key Exists**
+
+```console
+$ [[ -v port[https] ]] && echo "https is set"
+```
+
+**Expand a Possibly Empty Array Under set -u**
+
+```console
+$ set -u; arr=(); echo "[${arr[@]+"${arr[@]}"}]"; set +u
+```
+
+###### Tests and Arithmetic
+
+**Test Whether a File Exists**
+
+```console
+$ [[ -f <file> ]] && echo "file exists"
+```
+
+**Test Whether a Variable Is Empty**
+
+```console
+$ [[ -z ${TOKEN:-} ]] && echo "TOKEN is empty"
+```
+
+**Match a Wildcard Pattern**
+
+```console
+$ host=web-3; [[ $host == web-* ]] && echo "web tier"
+```
+
+**Match a Regex and Use Its Groups**
+
+```console
+$ [[ v1.28.3 =~ ^v([0-9]+)\.([0-9]+) ]] && echo "${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+```
+
+**Compare Numbers**
+
+```console
+$ free_gb=12; (( free_gb < 20 )) && echo "low disk"
+```
+
+**Check for Root**
+
+```console
+$ (( EUID == 0 )) || echo "run this as root"
+```
+
+**Branch with case on One Line**
+
+```console
+$ env=prod; case $env in prod) echo 3 ;; staging) echo 2 ;; *) echo 1 ;; esac
+```
+
+**Do Integer Arithmetic**
+
+```console
+$ echo $(( 7 / 2 )) $(( 7 % 2 )) $(( 2 ** 10 ))
 ```
 
 **Force Base 10 for a Leading Zero**
@@ -26182,12 +30056,490 @@ $ path=/srv/backups/db-2026-12-12.tar.gz; echo "${path##*/} ${path%/*} ${path%%.
 $ m=08; echo $(( 10#$m + 1 ))
 ```
 
+**Time a Step with SECONDS**
+
+```console
+$ start=$SECONDS; sleep 2; echo "took $(( SECONDS - start ))s"
+```
+
+###### Loops
+
+**Loop over a Range**
+
+```console
+$ for i in {1..5}; do echo "node-$i"; done
+```
+
+**Loop with a C-Style Counter**
+
+```console
+$ n=3; for (( i = 0; i < n; i++ )); do echo "$i"; done
+```
+
+**Loop over Files Only When They Match**
+
+Warning: Replaces each .log file with a compressed .log.gz file.
+
+```console
+$ shopt -s nullglob; for f in *.log; do gzip -- "$f"; done
+```
+
+**Loop over Files in Every Subfolder**
+
+```console
+$ shopt -s globstar; for f in **/*.yaml; do echo "$f"; done
+```
+
+**Read a File Line by Line**
+
+```console
+$ while IFS= read -r line; do printf '%s\n' "$line"; done < <file>
+```
+
+**Split Each Line into Fields**
+
+```console
+$ while IFS=: read -r user _ uid _; do echo "$user $uid"; done < /etc/passwd
+```
+
+**Loop over find Results Safely**
+
+```console
+$ while IFS= read -r -d '' f; do echo "$f"; done < <(find . -type f -name '*.conf' -print0)
+```
+
+**Keep Loop Variables with Process Substitution**
+
+```console
+$ count=0; while read -r _; do count=$((count + 1)); done < <(printf 'a\nb\n'); echo "$count"
+```
+
+**See a Piped Loop Lose Its Variables**
+
+```console
+$ count=0; printf 'a\nb\n' | while read -r l; do count=$((count + 1)); done; echo "$count"
+```
+
+###### Functions
+
+**Define and Call a Function**
+
+```console
+$ greet() { local name=${1:-world}; echo "hello $name"; }; greet ops
+```
+
+**Print a Function's Definition**
+
+```console
+$ declare -f <function>
+```
+
+**Export a Function to Child Shells**
+
+```console
+$ export -f greet; bash -c 'greet child'
+```
+
+**Print the Caller of a Function**
+
+```console
+$ f() { caller 0; }; g() { f; }; g
+```
+
+###### Exit Codes and Traps
+
+**Save an Exit Status Before It Changes**
+
+```console
+$ grep -q ERROR app.log; status=$?; echo "grep returned $status"
+```
+
+**Show Each Pipeline Stage's Status**
+
+```console
+$ bash -c 'yes | grep -q y; echo "${PIPESTATUS[@]}"'
+```
+
+**Report the Failing Line with an ERR Trap**
+
+```console
+$ bash -c 'set -Ee; trap "echo \"error: line \$LINENO: \$BASH_COMMAND\" >&2" ERR; true; false'
+```
+
+**Name the Signal Behind an Exit Status**
+
+```console
+$ kill -l 143
+```
+
+**Clean Up a Temp Folder on Exit**
+
+```console
+$ bash -c 'd=$(mktemp -d); trap "rm -rf -- \"$d\"" EXIT; touch "$d/work"; echo "working in $d"'
+```
+
+**Create a Private Temp File**
+
+```console
+$ mktemp "${TMPDIR:-/tmp}/report.XXXXXX"
+```
+
+###### Redirection
+
+**Send Both Streams to a File in Bash**
+
+```console
+$ <command> &> <file>.log
+```
+
+**Print a Message to stderr**
+
+```console
+$ echo "error: bad input" >&2
+```
+
+**Feed a String with a Here-String**
+
+```console
+$ version=1.28.3; read -r major minor _ <<< "${version//./ }"; echo "$major $minor"
+```
+
+**Write a Log Through File Descriptor 3**
+
+```console
+$ exec 3>> run.log; echo "step 1 done" >&3; exec 3>&-
+```
+
+**Refuse to Overwrite Files with >**
+
+```console
+$ set -o noclobber
+```
+
+###### Background Jobs
+
+**Start a Background Job and Print Its PID**
+
+```console
+$ sleep 300 & echo "started $!"
+```
+
+**List Jobs with Their PIDs**
+
+```console
+$ jobs -l
+```
+
+**Bring a Job to the Foreground**
+
+```console
+$ fg %1
+```
+
+**Resume a Stopped Job in the Background**
+
+```console
+$ bg %1
+```
+
+**Detach a Job from the Shell**
+
+```console
+$ disown %1
+```
+
+**Wait for a Job and Get Its Status**
+
+```console
+$ sleep 1 & pid=$!; wait "$pid"; echo "status $?"
+```
+
+**Wait for the First Job to Finish**
+
+```console
+$ (sleep 1; exit 3) & (sleep 2) & wait -n; echo "first finished with $?"
+```
+
+**Run at Most Four Jobs at Once**
+
+Warning: Replaces each .log file with a compressed .log.gz file.
+
+```console
+$ for f in *.log; do gzip -- "$f" & (( $(jobs -rp | wc -l) >= 4 )) && wait -n; done; wait
+```
+
+**Run SSH on Many Hosts in Parallel**
+
+```console
+$ xargs -P 4 -I{} ssh -n {} uptime < hosts.txt
+```
+
 ###### Retry and Wait
 
 **Wait for a TCP Port with a Deadline**
 
 ```console
 $ timeout 30 bash -c 'until (exec 3<>/dev/tcp/127.0.0.1/8080) 2>/dev/null; do sleep 1; done'
+```
+
+###### History
+
+**Show Recent History**
+
+```console
+$ history 20
+```
+
+**Show History with Times**
+
+```console
+$ HISTTIMEFORMAT='%F %T ' history 10
+```
+
+**Rerun the Last Command as Root**
+
+Warning: Runs the previous command again as root; check it with history first.
+
+```console
+$ sudo !!
+```
+
+**Reuse the Last Argument**
+
+```console
+$ cd !$
+```
+
+**Rerun the Last Command with a Change**
+
+```console
+$ fc -s web-1=web-2
+```
+
+**Keep Duplicates and Space-Prefixed Commands Out of History**
+
+```console
+$ export HISTCONTROL=ignoreboth
+```
+
+**Save History Now**
+
+```console
+$ history -a
+```
+
+###### Aliases and Startup Files
+
+**Define an Alias**
+
+```console
+$ alias k=kubectl
+```
+
+**Reload Your Profile**
+
+```console
+$ source ~/.bashrc
+```
+
+**Load a Library of Functions**
+
+```console
+$ source <file>.sh
+```
+
+**Start Bash Without Startup Files**
+
+```console
+$ bash --norc --noprofile
+```
+
+###### Find What a Name Runs
+
+**Show What a Name Runs**
+
+```console
+$ type -a ls
+```
+
+**Print the Kind of a Name**
+
+```console
+$ type -t <name>
+```
+
+**List Remembered Command Paths**
+
+```console
+$ hash
+```
+
+**Forget Remembered Command Paths**
+
+```console
+$ hash -r
+```
+
+**Fail Early When a Tool Is Missing**
+
+```console
+$ command -v jq >/dev/null 2>&1 || echo "jq is required" >&2
+```
+
+**List Commands Starting with a Prefix**
+
+```console
+$ compgen -c <prefix>
+```
+
+**Read Help for a Builtin**
+
+```console
+$ help <builtin>
+```
+
+###### Globbing and shopt
+
+**Turn On Extended Globs**
+
+```console
+$ shopt -s extglob
+```
+
+**List Everything Except Log Files**
+
+```console
+$ ls -d !(*.log)
+```
+
+**Include Dot Files in Globs**
+
+```console
+$ shopt -s dotglob
+```
+
+**Fail When a Glob Matches Nothing**
+
+```console
+$ shopt -s failglob
+```
+
+**Create Several Folders with Braces**
+
+```console
+$ mkdir -p logs/{app,db,web}
+```
+
+**Copy a File to a Backup Beside It**
+
+```console
+$ cp <file>{,.bak}
+```
+
+###### Output Formatting and Options
+
+**Print Aligned Columns**
+
+```console
+$ printf '%-10s %5s\n' NAME PORT web 80 db 5432
+```
+
+**Pad a Number with Zeros**
+
+```console
+$ printf '%03d\n' 7
+```
+
+**Print the Time Without date**
+
+```console
+$ printf '%(%Y-%m-%dT%H:%M:%S)T\n' -1
+```
+
+**Store Formatted Output in a Variable**
+
+```console
+$ printf -v stamp '%(%Y%m%d)T' -1; echo "backup-$stamp.tar.gz"
+```
+
+**Print the Unix Time from Bash**
+
+```console
+$ echo "$EPOCHSECONDS"
+```
+
+**Try getopts at the Prompt**
+
+```console
+$ set -- -v -f urls.txt; while getopts ':f:v' opt; do echo "$opt ${OPTARG:-}"; done
+```
+
+**Run the Endpoint Checker Verbosely**
+
+```console
+$ bash scripts/check-endpoints.sh -v -f scripts/urls.txt
+```
+
+###### Trace and Inspect
+
+**Trace with File and Line Numbers**
+
+```console
+$ PS4='+ ${BASH_SOURCE}:${LINENO}: ' bash -x script.sh
+```
+
+**Save a Trace to a File**
+
+```console
+$ bash -x script.sh 2> trace.log
+```
+
+**Send the Trace to Its Own File Descriptor**
+
+```console
+$ BASH_XTRACEFD=4 bash -x <script.sh> 4> trace.log
+```
+
+**Trace Commands at the Prompt**
+
+```console
+$ set -x; echo "${HOME%/*}"; set +x
+```
+
+**Print Script Lines as Bash Reads Them**
+
+```console
+$ bash -v <script.sh>
+```
+
+**Print the Subshell Depth**
+
+```console
+$ echo "$BASH_SUBSHELL"; ( echo "$BASH_SUBSHELL" )
+```
+
+**Show a Variable Exactly**
+
+```console
+$ declare -p hosts
+```
+
+**Show Hidden Characters in a Value**
+
+```console
+$ printf '%q\n' "$line"
+```
+
+**Run in a Bare Environment**
+
+```console
+$ env -i PATH=/usr/bin:/bin bash script.sh
+```
+
+**Run Under the macOS Bash 3.2**
+
+```console
+$ docker run --rm -v "$PWD:/w" bash:3.2 bash /w/script.sh
 ```
 
 ###### Run Scripts on Remote Hosts
@@ -26214,56 +30566,6 @@ $ ssh <user>@<host> 'sudo -n bash -s' < check-disk.sh
 
 ```console
 $ ssh <user>@<host> bash -s <<'EOF'
-```
-
-###### Trace and Inspect
-
-**Check Syntax Without Running**
-
-```console
-$ bash -n script.sh
-```
-
-**Trace with File and Line Numbers**
-
-```console
-$ PS4='+ ${BASH_SOURCE}:${LINENO}: ' bash -x script.sh
-```
-
-**Save a Trace to a File**
-
-```console
-$ bash -x script.sh 2> trace.log
-```
-
-**Show a Variable Exactly**
-
-```console
-$ declare -p hosts
-```
-
-**Show Hidden Characters in a Value**
-
-```console
-$ printf '%q\n' "$line"
-```
-
-**Show What a Name Runs**
-
-```console
-$ type -a ls
-```
-
-**Run in a Bare Environment**
-
-```console
-$ env -i PATH=/usr/bin:/bin bash script.sh
-```
-
-**Run Under the macOS Bash 3.2**
-
-```console
-$ docker run --rm -v "$PWD:/w" bash:3.2 bash /w/script.sh
 ```
 
 ###### Linting and Testing
@@ -26472,15 +30774,71 @@ $ cd ~ && env -i HOME="$HOME" PATH=/usr/bin:/bin /bin/sh -c '/opt/scripts/job.sh
 $ flock -n /run/lock/job.lock /opt/scripts/job.sh
 ```
 
-**Show Each Pipeline Stage's Status**
-
-```console
-$ bash -c 'yes | grep -q y; echo "${PIPESTATUS[@]}"'
-```
-
 ##### Python
 
 The full [Python manual](/docs/python/) explains each of these.
+
+###### Interpreter and Versions
+
+**Print the Python Version**
+
+```console
+$ python3 --version
+```
+
+**Check Which Python Interpreter Is Running**
+
+```console
+$ python3 -c "import sys; print(sys.executable)"
+```
+
+**List Every python3 on PATH**
+
+```console
+$ which -a python3
+```
+
+**Fail Unless Python Is 3.12 or Newer**
+
+```console
+$ python3 -c "import sys; sys.exit(sys.version_info < (3, 12))"
+```
+
+**Show Where Packages Install**
+
+```console
+$ python3 -c "import sysconfig; print(sysconfig.get_paths()['purelib'])"
+```
+
+**Show the Module Search Path**
+
+```console
+$ python3 -m site
+```
+
+**Install a Python Version with uv**
+
+```console
+$ uv python install <version>
+```
+
+**Pin the Project's Python Version**
+
+```console
+$ uv python pin <version>
+```
+
+**Show Python's Default Text Encoding**
+
+```console
+$ python3 -c "import locale; print(locale.getpreferredencoding(False))"
+```
+
+**Check Whether the GIL Is Enabled**
+
+```console
+$ python3 -c "import sys; print(sys._is_gil_enabled())"
+```
 
 ###### Virtual Environments and Setup
 
@@ -26496,10 +30854,10 @@ $ python3 -m venv .venv
 $ source .venv/bin/activate
 ```
 
-**Install the venv Module on Debian or Ubuntu**
+**Leave a Virtual Environment**
 
 ```console
-$ sudo apt install python3-venv
+$ deactivate
 ```
 
 **Check Whether You Are in a Virtual Environment**
@@ -26508,18 +30866,228 @@ $ sudo apt install python3-venv
 $ python3 -c "import sys; print(sys.prefix == sys.base_prefix)"
 ```
 
-**Check Which Python Interpreter Is Running**
+**Run a Venv's Python Without Activating**
 
 ```console
-$ python3 -c "import sys; print(sys.executable)"
+$ <venv>/bin/python <script.py>
 ```
 
-###### Package Management
+**Create a Venv with the Newest pip**
+
+```console
+$ python3 -m venv --upgrade-deps .venv
+```
+
+**Recreate a Virtual Environment in Place**
+
+Warning: Removes every package installed in the environment.
+
+```console
+$ python3 -m venv --clear .venv
+```
+
+**Show a Venv's Base Interpreter**
+
+```console
+$ cat .venv/pyvenv.cfg
+```
+
+**Create a Venv with uv for a Python Version**
+
+```console
+$ uv venv --python <version>
+```
+
+**Install the venv Module on Debian or Ubuntu**
+
+```console
+$ sudo apt install python3-venv
+```
+
+###### Install Packages with pip
 
 **Install a Package with pip**
 
 ```console
 $ python -m pip install <package>
+```
+
+**Install an Exact Version**
+
+```console
+$ python -m pip install '<package>==<version>'
+```
+
+**Install from a Requirements File**
+
+```console
+$ python -m pip install -r requirements.txt
+```
+
+**Install with a Constraints File**
+
+```console
+$ python -m pip install -c constraints.txt -r requirements.txt
+```
+
+**Upgrade a Package**
+
+```console
+$ python -m pip install --upgrade <package>
+```
+
+**Upgrade pip Itself**
+
+```console
+$ python -m pip install --upgrade pip
+```
+
+**Preview an Install Without Changing Anything**
+
+```console
+$ python -m pip install --dry-run <package>
+```
+
+**Uninstall a Package Without a Prompt**
+
+Warning: Packages that depend on it stay installed and fail at import.
+
+```console
+$ python -m pip uninstall -y <package>
+```
+
+**Install the Current Project in Editable Mode**
+
+```console
+$ python -m pip install -e .
+```
+
+**Install Only Packages with Matching Hashes**
+
+```console
+$ python -m pip install --require-hashes -r requirements.txt
+```
+
+**Install from a Private Index**
+
+```console
+$ PIP_INDEX_URL=https://pypi.example.test/simple python -m pip install <package>
+```
+
+**Trust a Private CA for One Install**
+
+```console
+$ python -m pip install --cert <ca-bundle.pem> <package>
+```
+
+**Install Without the pip Cache**
+
+```console
+$ python -m pip install --no-cache-dir -r requirements.txt
+```
+
+**Bootstrap pip with ensurepip**
+
+```console
+$ python3 -m ensurepip --upgrade
+```
+
+###### Inspect Installed Packages
+
+**Show an Installed Package**
+
+```console
+$ python3 -m pip show <package>
+```
+
+**List Installed Packages**
+
+```console
+$ python -m pip list
+```
+
+**List Outdated Packages**
+
+```console
+$ python -m pip list --outdated
+```
+
+**List Files a Package Installed**
+
+```console
+$ python -m pip show -f <package>
+```
+
+**Freeze Installed Versions to a File**
+
+Warning: Overwrites requirements.txt.
+
+```console
+$ python -m pip freeze > requirements.txt
+```
+
+**Check for Broken Dependencies**
+
+```console
+$ python -m pip check
+```
+
+**List Versions Available on the Index**
+
+```console
+$ python -m pip index versions <package>
+```
+
+**Print a Package Version from Python**
+
+```console
+$ python3 -c "import importlib.metadata as m; print(m.version('<package>'))"
+```
+
+**Show Which File a Module Loads From**
+
+```console
+$ python3 -c "import <module>; print(<module>.__file__)"
+```
+
+**Show the Dependency Tree with uv**
+
+```console
+$ uv tree
+```
+
+**Show Why a Package Is Installed**
+
+```console
+$ uv tree --invert --package <package>
+```
+
+**List pip Settings in Effect**
+
+```console
+$ python -m pip config list
+```
+
+**Show pip Cache Location and Size**
+
+```console
+$ python -m pip cache info
+```
+
+**Empty the pip Cache**
+
+Warning: Deletes every cached download; later installs fetch again.
+
+```console
+$ python -m pip cache purge
+```
+
+###### Projects with uv
+
+**Start a Project with uv**
+
+```console
+$ uv init --bare
 ```
 
 **Add a Dependency with uv**
@@ -26528,11 +31096,43 @@ $ python -m pip install <package>
 $ uv add <package>
 ```
 
+**Add Development Tools with uv**
+
+```console
+$ uv add --dev pytest mypy
+```
+
+**Remove a Dependency with uv**
+
+```console
+$ uv remove <package>
+```
+
 **Sync Dependencies with uv**
 
 ```console
 $ uv sync
 ```
+
+**Sync Exactly What the Lock Records**
+
+```console
+$ uv sync --locked
+```
+
+**Sync Without Dev Dependencies**
+
+```console
+$ uv sync --no-dev
+```
+
+**Upgrade One Locked Package**
+
+```console
+$ uv lock --upgrade-package <package>
+```
+
+###### Command-Line Tools with pipx and uvx
 
 **Install a CLI Tool with pipx**
 
@@ -26540,10 +31140,340 @@ $ uv sync
 $ pipx install ruff
 ```
 
-**Show an Installed Package**
+**List pipx Tools**
 
 ```console
-$ python3 -m pip show <package>
+$ pipx list
+```
+
+**Upgrade Every pipx Tool**
+
+```console
+$ pipx upgrade-all
+```
+
+**Run the Newest Release of a Tool**
+
+```console
+$ uvx ruff@latest check .
+```
+
+###### Offline Installs
+
+**Export Locked Dependencies to Requirements**
+
+```console
+$ uv export --format requirements.txt --no-dev -o requirements.txt
+```
+
+**Download Wheels for an Offline Install**
+
+```console
+$ python3 -m pip download --only-binary=:all: -d wheels -r requirements.txt
+```
+
+**Download Wheels for Another Platform**
+
+```console
+$ python3 -m pip download --only-binary=:all: --platform manylinux2014_x86_64 --python-version <version> -d wheels -r requirements.txt
+```
+
+**Build a Wheel for a Package Without One**
+
+```console
+$ python3 -m pip wheel --no-deps -w wheels <package>==<version>
+```
+
+**Print a Wheel's Hash Line**
+
+```console
+$ python -m pip hash wheels/<file>.whl
+```
+
+**Install Packages from Local Wheels**
+
+```console
+$ python -m pip install --no-index --find-links wheels -r requirements.txt
+```
+
+###### Run Code and Interpreter Options
+
+**Run Inline Code with Arguments**
+
+```console
+$ python3 -c "import sys; print(sum(int(x) for x in sys.argv[1:]))" 3 4 5
+```
+
+**Open the REPL After a Script Runs**
+
+```console
+$ python3 -i <script.py>
+```
+
+**Run in Isolated Mode**
+
+```console
+$ python3 -I <script.py>
+```
+
+**Run Without Writing pycache**
+
+```console
+$ python3 -B <script.py>
+```
+
+**Run with Asserts Removed**
+
+```console
+$ python3 -O <script.py>
+```
+
+**Turn Warnings into Errors**
+
+```console
+$ python3 -W error <script.py>
+```
+
+**Run in Development Mode**
+
+```console
+$ python3 -X dev <script.py>
+```
+
+**Disable Output Buffering When Piping**
+
+```console
+$ python3 -u <file> | cat
+```
+
+###### Environment Variables
+
+**Import from a src Folder Without Installing**
+
+```console
+$ PYTHONPATH=src python3 -m <package>
+```
+
+**Unbuffer Output for Every Process**
+
+```console
+$ PYTHONUNBUFFERED=1 python3 <script.py>
+```
+
+**Stop Writing pyc Files**
+
+```console
+$ PYTHONDONTWRITEBYTECODE=1 python3 <script.py>
+```
+
+**Turn Warnings into Errors in Child Processes**
+
+```console
+$ PYTHONWARNINGS=error python3 <script.py>
+```
+
+**Force UTF-8 Mode**
+
+```console
+$ PYTHONUTF8=1 python3 <script.py>
+```
+
+**Use a Custom CA Bundle**
+
+```console
+$ SSL_CERT_FILE=<ca-bundle.pem> python3 <script.py>
+```
+
+###### Standard Library Tools
+
+**Pretty Print JSON from Stdin**
+
+```console
+$ echo '{"b":2,"a":1}' | python3 -m json.tool --sort-keys
+```
+
+**Validate a JSON File**
+
+```console
+$ python3 -m json.tool <file>.json > /dev/null
+```
+
+**Serve over HTTP on Localhost Only**
+
+```console
+$ python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+**Create a Zip Archive**
+
+```console
+$ python3 -m zipfile -c <archive>.zip <dir>/
+```
+
+**Extract a Zip Archive**
+
+```console
+$ python3 -m zipfile -e <archive>.zip <dir>/
+```
+
+**List a tar Archive**
+
+```console
+$ python3 -m tarfile -l <archive>.tar.gz
+```
+
+**Extract a tar Archive**
+
+```console
+$ python3 -m tarfile -e <archive>.tar.gz <dir>/
+```
+
+**Time a Snippet**
+
+```console
+$ python3 -m timeit -s "import json" "json.dumps({'a': 1})"
+```
+
+**Generate a UUID**
+
+```console
+$ python3 -m uuid
+```
+
+**Generate a Secure Random Token**
+
+```console
+$ python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+**Print a Month's Calendar**
+
+```console
+$ python3 -m calendar 2026 12
+```
+
+**Convert a Unix Timestamp to UTC**
+
+```console
+$ python3 -c "import datetime; print(datetime.datetime.fromtimestamp(1700000000, datetime.UTC).isoformat())"
+```
+
+**Convert CSV to JSON**
+
+```console
+$ python3 -c "import csv, json, sys; print(json.dumps(list(csv.DictReader(sys.stdin)), indent=2))" < <file>.csv
+```
+
+**Percent-Encode a String for a URL**
+
+```console
+$ python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1], safe=''))" '<text>'
+```
+
+**Open an SQLite Database**
+
+```console
+$ python3 -m sqlite3 <file>.db
+```
+
+###### Network Checks
+
+**Check a TCP Port Accepts Connections**
+
+```console
+$ python3 -c "import socket; socket.create_connection(('<host>', <port>), timeout=3)"
+```
+
+**Request a URL and Print the Status**
+
+```console
+$ python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5).status)"
+```
+
+**Resolve a Host Name**
+
+```console
+$ python3 -c "import socket; print(socket.gethostbyname('<host>'))"
+```
+
+**Print a Server's TLS Certificate**
+
+```console
+$ python3 -c "import ssl; print(ssl.get_server_certificate(('<host>', 443)))"
+```
+
+**Check Python's Default CA Paths**
+
+```console
+$ python3 -c "import ssl; print(ssl.get_default_verify_paths())"
+```
+
+###### Debugging and Profiling
+
+**Debug a Script from Its First Line**
+
+```console
+$ python3 -m pdb <script.py>
+```
+
+**Stop in the Debugger on an Uncaught Exception**
+
+```console
+$ python3 -m pdb -c continue <script.py>
+```
+
+**Attach the Debugger to a Running Process**
+
+```console
+$ sudo python3 -m pdb -p <pid>
+```
+
+**Turn Off Every breakpoint Call**
+
+```console
+$ PYTHONBREAKPOINT=0 python3 <script.py>
+```
+
+**Print Tracebacks on a Hard Crash**
+
+```console
+$ python3 -X faulthandler <script.py>
+```
+
+**Show Where a Leaked File Was Opened**
+
+```console
+$ python3 -X dev -X tracemalloc=10 <script.py>
+```
+
+**Find Slow Imports**
+
+```console
+$ python3 -X importtime -c "import <module>"
+```
+
+**Profile a Script by Cumulative Time**
+
+```console
+$ python3 -m cProfile -s cumtime <script.py>
+```
+
+**Save a Profile to a File**
+
+```console
+$ python3 -m cProfile -o <file>.prof <script.py>
+```
+
+**List asyncio Tasks in a Running Process**
+
+```console
+$ python3 -m asyncio ps <pid>
+```
+
+**Check Syntax Without Running**
+
+```console
+$ python3 -m py_compile <script.py>
 ```
 
 ###### Testing and Linting
@@ -26560,10 +31490,104 @@ $ uv run pytest
 $ uvx pytest -q
 ```
 
+**Stop at the First Failing Test**
+
+```console
+$ uvx pytest -x
+```
+
+**Run Tests Matching a Name**
+
+```console
+$ uvx pytest -k <expression>
+```
+
+**Rerun Only the Last Failures**
+
+```console
+$ uvx pytest --lf
+```
+
+**Show the Slowest Tests**
+
+```console
+$ uvx pytest --durations=10
+```
+
+**Debug a Failing Test**
+
+```console
+$ uvx pytest --pdb
+```
+
+**Write a JUnit Report from pytest**
+
+```console
+$ uvx pytest --junit-xml=<dir>/junit.xml
+```
+
+**Measure Test Coverage**
+
+```console
+$ uv run --with coverage coverage run -m pytest
+```
+
+**Show Lines Tests Missed**
+
+```console
+$ uv run --with coverage coverage report -m
+```
+
+**Run unittest Tests Without pytest**
+
+```console
+$ python3 -m unittest discover -s tests -v
+```
+
+**Run Docstring Examples as Tests**
+
+```console
+$ python3 -m doctest -v <file>.py
+```
+
 **Type Check with mypy**
 
 ```console
 $ uvx mypy --strict <file>
+```
+
+**Type Check with the Locked mypy**
+
+```console
+$ uv run mypy --strict <file>
+```
+
+**Lint with Ruff**
+
+```console
+$ uvx ruff check .
+```
+
+**Apply Ruff's Safe Fixes**
+
+Warning: Edits files in place; commit first and review the diff.
+
+```console
+$ uvx ruff check --fix .
+```
+
+**Check Formatting Without Changing Files**
+
+```console
+$ uvx ruff format --check .
+```
+
+**Format Code with Ruff**
+
+Warning: Rewrites files in place.
+
+```console
+$ uvx ruff format .
 ```
 
 **Find Bare except Clauses with Ruff**
@@ -26572,30 +31596,56 @@ $ uvx mypy --strict <file>
 $ uvx ruff check --select E722 .
 ```
 
+**Find shell=True Calls with Ruff**
+
+```console
+$ uvx ruff check --select S602 .
+```
+
 **Find Suppressed Type Errors**
 
 ```console
 $ grep -rnE "type: ignore|cast\(" --include='*.py' .
 ```
 
-###### Offline Installs and Docker Compose
+###### Packaging and Distribution
 
-**Export Locked Dependencies to Requirements**
+**Build a Wheel and Source Distribution**
 
 ```console
-$ uv export --format requirements.txt --no-dev -o requirements.txt
+$ uv build
 ```
 
-**Download Wheels for an Offline Install**
+**List the Files in a Wheel**
 
 ```console
-$ python3 -m pip download --only-binary=:all: -d wheels -r requirements.txt
+$ python3 -m zipfile -l <file>.whl
 ```
 
-**Install Packages from Local Wheels**
+**Check Package Metadata Before Upload**
 
 ```console
-$ python -m pip install --no-index --find-links wheels -r requirements.txt
+$ uvx twine check dist/*
+```
+
+**Bundle a Package as One pyz File**
+
+```console
+$ python3 -m zipapp <dir> -m '<package>:main' -p '/usr/bin/env python3' -o <tool>.pyz
+```
+
+**Precompile Modules to Bytecode**
+
+```console
+$ python3 -m compileall -q <dir>/
+```
+
+###### Deploy a Service
+
+**Build the Service Image**
+
+```console
+$ docker build -t <image>:<tag> .
 ```
 
 **Start a Service with Docker Compose**
@@ -26614,26 +31664,6 @@ $ docker compose ps
 
 ```console
 $ curl -f http://127.0.0.1:8080/healthz
-```
-
-###### Scripting and Troubleshooting
-
-**Pretty Print JSON from Stdin**
-
-```console
-$ echo '{"b":2,"a":1}' | python3 -m json.tool --sort-keys
-```
-
-**Disable Output Buffering When Piping**
-
-```console
-$ python3 -u <file> | cat
-```
-
-**Check Python's Default CA Paths**
-
-```console
-$ python3 -c "import ssl; print(ssl.get_default_verify_paths())"
 ```
 
 ##### Go
@@ -31676,397 +36706,6 @@ $ temporal task-queue describe --task-queue <queue>
 - [Volume 4: Data, Messaging and Observability](/docs/command_bible_volume_4/): Data and Storage; Streaming and Messaging; Observability and Analysis.
 
 
-### PFM CLI Field Manual
-
-#### About This Manual
-
-This manual covers `pfm`, the Platform Field Manual as a terminal program: installing it, finding things, reading, copying and running commands, and using it from scripts and coding agents. It does not teach the tools the commands belong to; each has its own manual. You need a terminal and a little shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)). To download it, go to [the PFM CLI page](/cli/). If something is wrong, go to [When It Breaks](#when-it-breaks).
-
-This guide covers `pfm` 1.12.0. The language picker and shell pane require that version or later. Run `pfm --version` to check your copy.
-
-#### What It Is
-
-`pfm` is one file that holds the whole library: every manual, every command, and the search. You copy it to a machine and run it. It has no installer, no database and nothing else to download, and it never uses the network itself, so it works the same on a plane, in a closed network or on a server you reached over SSH.
-
-It works in two ways:
-
-- **On screen.** `pfm` on its own opens a full-screen view. You search, read, copy a command or run it, and you stay in one place.
-- **In a shell.** `pfm search`, `pfm commands` and `pfm show` print text or JSON and exit. Scripts and coding agents use these.
-
-A few words come up throughout:
-
-- A **manual** covers one tool or topic, such as Kubernetes or Git.
-- A **shelf** is a group of manuals, such as Networking. The shelves are the categories on this site.
-- An **everyday command** is one from [the Command Bible](/docs/command_bible/): short, common and labeled with what it does. `pfm` also holds every other command in the manuals.
-- A **blank** is a name in angle brackets, such as `<namespace>`, that you replace with your own.
-- A **problem** is one entry from a manual's "When It Breaks" section: what you see, why, and the fix.
-- A **tool** is a program worth installing, from this site's [Cool Resources](/resources/). `pfm` holds those that a terminal can use.
-- A **caution** says what a command can destroy or break.
-
-##### From a Question to a Result
-
-The figure follows one question, "restart a deployment", from your words to a command that has run.
-
-<figure class="pfm-fig">
-  <img class="fig-l" src="/diagrams/pfm_cli-light.svg" alt="From a question to a result in pfm. 1: you type what you need, such as restart a deployment, and pfm searches the manuals packed inside it, with no network. 2: enter opens the best answer in its manual. There, c copies the command. 3: r takes the command to a screen where you fill in the blanks and check the line. 4: enter runs it in a shell on your computer, with your own tools and sign-ins. 5: the output appears in your terminal, and enter returns you to the manual." width="760" height="356" loading="lazy" />
-  <img class="fig-d" src="/diagrams/pfm_cli-dark.svg" alt="" aria-hidden="true" width="760" height="356" loading="lazy" />
-  <figcaption>Search, then enter to read (1, 2), r to check (3), enter to run (4), and the output comes back to your terminal (5).</figcaption>
-</figure>
-
-Nothing runs until you press `enter` on the finished line. A command then uses the tools, files and sign-ins already on your machine, as if you had typed it yourself.
-
-#### Install It
-
-Each edition has a ready-made file for each kind of computer. These links always lead to the newest edition.
-
-##### Mac
-
-Download and unpack it in one step, for a Mac with Apple silicon (use `pfm-macos-intel.tar.gz` for an Intel Mac):
-
-```console
-$ curl -fsSL https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-macos-arm64.tar.gz | tar -xz
-```
-
-Move it to a directory on your `PATH`, so `pfm` works from anywhere:
-
-```console
-$ sudo mv pfm /usr/local/bin/
-```
-
-Use `curl` as shown. The program is not notarized by Apple, so macOS blocks a copy that a web browser downloaded until you allow it under System Settings, Privacy & Security.
-
-##### Linux
-
-Download and unpack it, for an x86-64 machine (use `pfm-linux-arm64.tar.gz` for ARM):
-
-```console
-$ curl -fsSL https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-linux-amd64.tar.gz | tar -xz
-```
-
-Put it on your `PATH`:
-
-```console
-$ sudo install -m 0755 pfm /usr/local/bin/pfm
-```
-
-It is a static program, so it needs no packages and does not care which distribution you run.
-
-##### Windows
-
-Download `pfm-windows-amd64.zip` from [the release page](https://github.com/joshkor1982/platformfieldmanual/releases/latest), unpack it, and run `pfm.exe` in Windows Terminal. Commands run in Bash if you have it and in `cmd` if you do not. The manuals are written for Bash, so many commands need it.
-
-##### A Machine With No Internet
-
-Download the file on a connected computer, along with the checksums:
-
-```console
-$ curl -fsSLO https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-checksums.txt
-```
-
-Carry both across, then check that the file arrived intact (on a Mac, use `shasum -a 256` in place of `sha256sum`):
-
-```console
-$ sha256sum --check --ignore-missing pfm-checksums.txt
-```
-
-A checksum shows that the file is whole, not who made it. Each download is also signed with the workflow and commit that built it. Before you carry it across, check that with the [GitHub CLI](https://cli.github.com/):
-
-```console
-$ gh attestation verify pfm-linux-amd64.tar.gz --repo joshkor1982/platformfieldmanual
-```
-
-##### Check, Update and Remove
-
-Print the edition you have:
-
-```console
-$ pfm --version
-```
-
-`pfm` never checks for updates, because it never uses the network. To get newer manuals, download the newer edition over the old file. To remove it, delete the file. The only thing it leaves behind is the settings file in [Settings](#settings).
-
-#### Find What You Need
-
-`pfm` opens on a start screen with seven choices. Pick one with the arrow keys and `enter`, or press the key printed beside it, which works from the other screens too:
-
-```console
-$ pfm
-```
-
-##### Search in Plain Words
-
-Press `s` and type what you need, such as `undo last commit` or `disk full`. Results appear as you type, best first, from commands and from the text of every manual. You do not need exact words: the search knows common synonyms and forgives a typing slip. Adding a word narrows the answer.
-
-Use `up` and `down` to choose a result and read it under the list. Press `enter` once when you are done typing and again to open the result in its manual. Press `esc` while editing to restore the previous search.
-
-##### Find Out Why Something Broke
-
-Press `4` for every problem in every manual, then `/` and what you see, such as `notready` or `x509`. Each row gives the symptom and the manual. `enter` opens the fix, and `r` there runs its first command.
-
-Search finds problems too. Words that describe a failure, such as `image will not pull`, put the fix above the everyday commands.
-
-##### Filter a List
-
-Press `/` in a list to keep only the rows that contain every word you type. Press `esc` while typing to cancel an edit, or after typing to clear the filter. In the command list, `a` switches between the everyday commands and all of them.
-
-##### Go Straight to a Manual
-
-Press `:` and type a name. Short names work, so `:k8s` opens Kubernetes. Press `tab` to complete a name.
-
-#### Read a Manual
-
-`enter` on a manual opens it. These keys move around in it:
-
-| Key | What it does |
-| --- | --- |
-| `up` `down`, `pgup` `pgdn` | Scroll |
-| `]` `[` | Next and previous section |
-| `i` | Contents |
-| `/` then `n` `N` | Find words, then the next and previous match |
-| `l` | Links to other manuals |
-| `x` | Every command in this manual |
-| `esc` | Back to where you were |
-
-#### Copy or Run a Command
-
-In a manual, press `tab` to pick a command and `tab` again for the next one. In a list of commands, the selected row is the one picked.
-
-Press `c` to copy it. Over SSH, `pfm` asks your own terminal to set the clipboard, so the command lands on the computer in front of you.
-
-Press `r` to run it. `pfm` takes you through three steps:
-
-1. **Fill in the blanks.** It asks for each one, such as `<namespace>`.
-2. **Check the line.** Use one simple value in each blank. If you need spaces or shell syntax, replace that value in the full command editor and quote it for your shell. Check the command, the directory and any caution. Enlarge the window if they do not fit.
-3. **Press `enter`.** A caution or an edit to the final line adds a confirmation step. Type `yes` and press `enter` again to run it. Press `esc` to cancel.
-
-The output appears in your terminal, and `enter` brings you back to the manual. `ctrl+c` stops the command and not `pfm`.
-
-Three things to know before you run one:
-
-- **It is real.** The command acts on whatever your machine is signed in to. Before a `kubectl` or `helm` command, check which cluster that is:
-
-```console
-$ kubectl config current-context
-```
-
-- **The tool must be installed.** `pfm` holds the manuals, not `helm` or `terraform`.
-- **Each reviewed command gets its own shell.** The `r` and `R` commands start in the directory where you opened `pfm`. Changes from `cd` and `export` last only until that command ends.
-
-#### Work Beside the Manual
-
-On macOS and Linux, press `F2` or `Ctrl+G` to open a shell below the manual. Type a command and press `enter` to run it immediately with your permissions. Press the same shortcut to switch back and search while the command runs. The shell keeps its directory, variables and output. Use `pgup` and `pgdn` to scroll, `Ctrl+C` to interrupt a command and `exit` to close the shell.
-
-On any platform, press uppercase `R` or type `:run echo hello` for one command. Check the command and directory, press `enter`, then type `yes` and press `enter` to run. Use `esc` to cancel. Press `enter` after the command finishes to return to the same page.
-
-The pane needs at least 40 columns and 15 rows. Open it by typing `:shell` if your keyboard uses the function keys for other tasks. It uses Bash with a plain prompt, falling back to `sh`. Use a separate terminal for full-screen programs. Type `:q!` in the manual to close both panes.
-
-#### Install a Tool
-
-Press `5` for the tools, and `/` to narrow them down, such as `yaml`. `enter` opens a tool's page: what it is for, each way to install it, and the first commands to try.
-
-`r` installs the selected tool. `pfm` picks the command that fits your system from those on the page: a package manager you have first, then a download script, then a container or a cluster. You see the command before it runs, and a script from the internet also needs a typed `yes`. If none of them fits, `pfm` says so, and the page still shows them all.
-
-The list works offline. Installing needs a connection, because the install command downloads the tool, so without one you see that command's own error.
-
-#### Use It From a Shell
-
-These commands print and exit.
-
-Find commands and pages that match:
-
-```console
-$ pfm search rotate certificates
-```
-
-Find only commands:
-
-```console
-$ pfm commands rollout restart
-```
-
-Find the fix for a failure:
-
-```console
-$ pfm problems image will not pull
-```
-
-Find a tool and every way to install it:
-
-```console
-$ pfm tools yaml
-```
-
-List the section names of a manual:
-
-```console
-$ pfm contents kubernetes
-```
-
-Print one section:
-
-```console
-$ pfm show kubernetes --section "Pod Stuck Terminating"
-```
-
-Print a whole manual through a pager:
-
-```console
-$ pfm show helm | less
-```
-
-`pfm search`, `pfm commands` and `pfm problems` print the best 20 matches; add `--all` for the rest.
-
-##### Structured Output
-
-Add `--json` to `search`, `commands`, `problems`, `tools`, `contents`, `show` or `list`. Each command comes with its manual, its section and, if it has one, its caution. This prints only the command text of the best match, using [jq](/docs/jq_yq/):
-
-```console
-$ pfm commands rollout restart --json | jq -r '.[0].command'
-```
-
-The exit status tells a script what happened:
-
-| Status | Meaning |
-| --- | --- |
-| 0 | Something matched |
-| 1 | Nothing matched |
-| 2 | A mistake in the command, such as an unknown manual |
-
-#### Use It With a Coding Agent
-
-A coding agent can guess at a flag or look it up. With `pfm` it looks up a checked command, offline, and reads one section instead of a whole manual. Put this in the project's instructions file, such as `AGENTS.md` or `CLAUDE.md`:
-
-```text
-For platform tools (Kubernetes, Helm, Terraform, AWS and others), look up commands
-with `pfm` before relying on memory. It is offline and only prints text.
-  pfm search <words> --json                  commands and sections that match
-  pfm problems <words> --json                what goes wrong, and which section fixes it
-  pfm contents <manual>                      section names
-  pfm show <manual> --section "<name>"       read one section
-Tell me about any "caution" before you run that command.
-```
-
-These subcommands only print. They never run a command from a manual, so they are safe to allow without asking each time. [The Coding Agent Teams manual](/docs/coding_agent_teams/) covers instructions files and permissions.
-
-#### Settings
-
-Press uppercase `L` to choose a language. Use the arrow keys or `/` to filter by name or code, then press `enter` to save. Press `esc` to go back without saving. Run `pfm languages` to list the available codes. You can also type `:lang ja` or `:lang en` and press `enter` to save a choice. Use `pfm --lang ja` or `pfm --lang en` for just one session. Without a saved choice, `pfm` checks `LC_ALL`, `LC_MESSAGES` and `LANG` in order. It uses the first nonempty setting and falls back to English for other languages.
-
-English, German, Spanish, French, Hindi, Japanese and Portuguese have translated menus, detailed help and prompts. Other languages include navigation, key actions and quick help. Embedded manuals and any untranslated messages remain in English. Common search phrases work as shortcuts. For example, `pfm --lang ja search ディスク容量不足` finds the same results as `pfm search disk full`. Commands and JSON stay the same.
-
-Press `t` to go from light to dark to automatic, which follows your terminal. To choose for one run only:
-
-```console
-$ pfm --theme light
-```
-
-The language and color choices are saved in the same file.
-
-| System | File |
-| --- | --- |
-| Mac | `~/Library/Application Support/pfm/config.json` |
-| Linux | `~/.config/pfm/config.json`, or under `$XDG_CONFIG_HOME` |
-| Windows | `%AppData%\pfm\config.json` |
-
-#### When It Breaks
-
-##### `pfm` Is Not Found
-
-The shell prints `command not found: pfm`. The file is not in a directory on your `PATH`, or the shell started before you moved it there. Show the directories your shell searches:
-
-```console
-$ echo "$PATH"
-```
-
-Move the file into one of them and open a new terminal, or run it by its path, such as `./pfm`.
-
-##### macOS Will Not Open It
-
-A message says Apple could not verify the program. A web browser marks what it downloads, and macOS checks marked files. Download it again with `curl` as in [Mac](#mac), or allow it under System Settings, Privacy & Security.
-
-##### `cannot execute binary file` or `bad CPU type`
-
-You have the file for another kind of processor. Show yours, then download the match:
-
-```console
-$ uname -m
-```
-
-`arm64` and `aarch64` need the ARM file; `x86_64` needs the Intel or `amd64` one.
-
-##### It Says to Make the Window Bigger
-
-The screens need at least 40 columns and 11 rows. Make the window larger or the font smaller. The start screen shows the logo when there is room.
-
-##### `browsing needs a terminal`
-
-You ran `pfm` in a script or a pipe, where there is no screen to draw on. Use `pfm search`, `pfm commands` or `pfm show` there.
-
-##### The Copied Command Does Not Paste
-
-On Linux, copying needs `wl-copy`, `xclip` or `xsel`; install one of them. Without one, and over SSH, `pfm` asks the terminal to set the clipboard, and some terminals ignore the request or need it turned on in their settings. Inside tmux, allow it:
-
-```console
-$ tmux set -s set-clipboard on
-```
-
-##### A Command Fails When You Run It
-
-`pfm` reports the exit status, and the real message is the tool's own output above it. Check, in order: the tool is installed, every example value in the line was changed to yours, you are signed in to the right place, and any file the command reads, such as `values.yaml`, is in the directory where you started `pfm`.
-
-##### The Colors Are Wrong or Hard to Read
-
-Automatic mode asks the terminal for its background, and a few terminals do not answer. Press `t` until it looks right; the choice is saved.
-
-#### Quick Reference
-
-| Key | What it does |
-| --- | --- |
-| `s` | Search everything |
-| `0` | Start screen |
-| `1` `2` `3` | Manuals, commands, shelves |
-| `4` | Problems and their fixes |
-| `5` | Tools to install |
-| `:` | Go to a manual by name |
-| `/` | Filter a list, or find words in a manual |
-| `tab` | Pick the next command in a manual |
-| `c` | Copy the command |
-| `r` | Run the command, or install the tool |
-| `R` | Write and review one command |
-| `F2` or `Ctrl+G` | Switch between the manual and a live shell on macOS and Linux |
-| `t` | Light, dark or automatic colors |
-| `L` | Switch and save the language |
-| `?` | Every key |
-| `esc` | Back |
-| `q` | Back, or quit from the start screen |
-
-| Type | To get |
-| --- | --- |
-| `pfm` | The start screen |
-| `pfm kubernetes` | That manual |
-| `pfm rotate certificates` | That search |
-| `pfm search <words>` | Matches, printed |
-| `pfm commands <words>` | Matching commands, printed |
-| `pfm problems <words>` | Matching problems, printed |
-| `pfm tools <words>` | Matching tools and how to install them |
-| `pfm contents <manual>` | Its section names |
-| `pfm show <manual> --section "<name>"` | One section |
-| `pfm list` | Every manual |
-| `--json` | Structured output |
-| `--theme light` | Colors for this run, also `dark` and `auto` |
-| `pfm languages` | List the language codes |
-| `--lang ja` | Japanese for this session. Use any listed code |
-
-#### Sources
-
-- [The `pfm` source and its README](https://github.com/joshkor1982/platformfieldmanual/tree/main/cli): every key, option and behavior in this manual.
-- [Platform Field Manual releases](https://github.com/joshkor1982/platformfieldmanual/releases): the downloads and their checksums.
-- [Go `os.UserConfigDir`](https://pkg.go.dev/os#UserConfigDir): where settings are kept on each system.
-- [Apple, open an app from an unknown developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac): allowing a program that is not notarized.
-- [xterm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html): OSC 52, the request that sets the clipboard through the terminal.
-- [tmux, the clipboard](https://github.com/tmux/tmux/wiki/Clipboard): `set-clipboard` and terminal support.
-
-
 ## Orchestration and Management
 
 ### Kubernetes Field Manual
@@ -32190,6 +36829,30 @@ Print the client version, and the server version when a cluster is reachable:
 $ kubectl version
 ```
 
+Print only the client version, which needs no cluster, when you want to confirm which binary is on your path:
+
+```console
+$ kubectl version --client
+```
+
+Tab completion fills in subcommands, flags and live object names such as pod names, which saves typing and avoids typos in long names. Load it into the current Zsh session. To keep it, add the same line to `~/.zshrc`; if Zsh then reports `command not found: compdef`, put `autoload -Uz compinit && compinit` above it:
+
+```console
+$ source <(kubectl completion zsh)
+```
+
+In Bash, install your distribution's `bash-completion` package, then load the Bash version:
+
+```console
+$ source <(kubectl completion bash)
+```
+
+Many engineers shorten `kubectl` to `k` because they type it hundreds of times a day. Zsh completes the alias with no extra setup; Bash needs the extra `complete` line from the [kubectl install guide](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/). This manual spells out `kubectl` in every command:
+
+```console
+$ alias k=kubectl
+```
+
 #### Choose the Cluster and Namespace
 
 Before `kubectl` can do anything, it needs to know which cluster to talk to, as whom, and in which namespace. `kubectl` reads these connection details from a kubeconfig file, `~/.kube/config` by default or the files named in the `KUBECONFIG` variable. A kubeconfig holds clusters (the API server address and the certificate authority (CA) certificate that proves the server is genuine), users (credentials) and contexts. A context binds one cluster, one user and a default namespace under one name, for example `staging-admin`. Check the active context before every destructive command, because the same command against the wrong context changes the wrong cluster. If you do not have a usable file yet, start with [Set Up a Missing Kubeconfig](#set-up-a-missing-kubeconfig).
@@ -32234,6 +36897,48 @@ Use another kubeconfig for one command:
 
 ```console
 $ kubectl --kubeconfig <path> get nodes
+```
+
+Run one command against another context without switching, so your shell does not stay pointed at a cluster you only meant to look at:
+
+```console
+$ kubectl --context <context> get pods -n <namespace>
+```
+
+Print the namespace the active context defaults to. An empty result means `default`:
+
+```console
+$ kubectl config view --minify -o jsonpath='{..namespace}'
+```
+
+List the cluster entries in the kubeconfig, when a context points at a cluster name you cannot find:
+
+```console
+$ kubectl config get-clusters
+```
+
+List the user entries, the credentials a context can use:
+
+```console
+$ kubectl config get-users
+```
+
+Give a context a name you can tell apart at a glance, such as `staging-admin`. Cloud login tools often generate long names that differ only near the end:
+
+```console
+$ kubectl config rename-context <old-name> <new-name>
+```
+
+Remove a context you no longer use, so nobody selects a stale entry by mistake. This deletes only the local context entry; remove the matching cluster and user entries with `config delete-cluster` and `config delete-user`:
+
+```console
+$ kubectl config delete-context <context>
+```
+
+Write the merged view of every file in `KUBECONFIG` to one self-contained file, with certificates and tokens embedded, when a tool needs a single file. The output holds live credentials, so set its mode to `600` and keep it out of Git:
+
+```console
+$ kubectl config view --flatten > merged-kubeconfig.yaml
 ```
 
 Most commands in this manual also take `-n <namespace>` to work in another namespace for one command, and `-A` (all namespaces) to list across every namespace. Without `-n`, a command uses the context's default namespace, which is `default` unless you set another.
@@ -32307,6 +37012,46 @@ Use your actual context and namespace. `yes` from the authorization check means 
 For future interactive shells, put the chosen export in `~/.zshrc` for Zsh or the appropriate Bash startup file (`~/.bashrc` for an interactive non-login shell). Edit the existing setting rather than appending duplicates. Remove it and run `unset KUBECONFIG` to return to the default `~/.kube/config` selection.
 
 To read both an existing default file and the separate file on Linux or macOS, use `export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/staging.yaml"`. Windows uses a semicolon separator. The first file's value wins when names collide, including the selected context, so use distinct entry names and an explicit `--context` when needed. Continue using `--kubeconfig` for edits so the destination is unambiguous. The [kubeconfig loading rules](https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/) explain merging and write destinations.
+
+##### List and Create Namespaces
+
+A namespace separates one team's or one app's objects from another's, and many clusters give each namespace its own quota and access rules. Find the right namespace before you point a command at it.
+
+List every namespace and its status:
+
+```console
+$ kubectl get namespaces
+```
+
+Create a namespace for a new app or team:
+
+```console
+$ kubectl create namespace <namespace>
+```
+
+Read a namespace's status, labels, quotas and limit ranges in one view:
+
+```console
+$ kubectl describe namespace <namespace>
+```
+
+A ResourceQuota caps the total CPU, memory and object count a namespace may request, so one team cannot take a shared cluster's capacity. Once a quota covers CPU or memory, the API server rejects any new pod in that namespace that does not set requests for them, unless a LimitRange supplies defaults. Create a quota:
+
+```console
+$ kubectl create quota <name> --hard=cpu=4,memory=8Gi,pods=20 -n <namespace>
+```
+
+Show how much of each quota is used against its hard limit, when new pods fail with `exceeded quota`:
+
+```console
+$ kubectl describe resourcequota -n <namespace>
+```
+
+A LimitRange sets default and maximum requests and limits for each container in a namespace. Read it when containers get resource values that nobody wrote in the manifest:
+
+```console
+$ kubectl describe limitrange -n <namespace>
+```
 
 #### Deploy a Workload
 
@@ -32452,6 +37197,24 @@ List the API versions the server serves:
 $ kubectl api-versions
 ```
 
+Add the verbs each type supports, when you need to know whether a resource can be listed, watched or patched before you write a role for it:
+
+```console
+$ kubectl api-resources -o wide
+```
+
+List the types in one API group, here `apps`:
+
+```console
+$ kubectl api-resources --api-group=apps
+```
+
+List the custom resource definitions that add-ons installed, to see which extra kinds the cluster accepts:
+
+```console
+$ kubectl get crd
+```
+
 Print the documentation for one field:
 
 ```console
@@ -32476,6 +37239,30 @@ List pods matching a label selector:
 $ kubectl get pods -l app=web -n <namespace>
 ```
 
+Match a set of label values, here every pod whose `environment` label is `production` or `staging`. Quote the selector so the shell does not read the parentheses:
+
+```console
+$ kubectl get pods -l 'environment in (production,staging)' -n <namespace>
+```
+
+List the common workload objects in a namespace in one table. `all` covers pods, Services, Deployments, ReplicaSets, StatefulSets, DaemonSets, Jobs, CronJobs and HorizontalPodAutoscalers; it leaves out ConfigMaps, Secrets, Ingresses, claims and custom resources:
+
+```console
+$ kubectl get all -n <namespace>
+```
+
+Name the kinds you want instead, comma-separated, when `all` shows too much or too little:
+
+```console
+$ kubectl get deployments,services,ingresses -n <namespace>
+```
+
+List every object of every namespaced type in a namespace, including the ones `get all` misses. Use it before you delete a namespace, or when a namespace will not finish deleting:
+
+```console
+$ kubectl api-resources --verbs=list --namespaced -o name | xargs -n 1 kubectl get --show-kind --ignore-not-found -n <namespace>
+```
+
 List pods by a field selector, here every pod not in the `Running` phase:
 
 ```console
@@ -32492,6 +37279,18 @@ Show labels alongside the listing:
 
 ```console
 $ kubectl get pods --show-labels
+```
+
+Show chosen labels as their own columns, which reads better than `--show-labels` when pods carry many labels:
+
+```console
+$ kubectl get pods -L app,version -n <namespace>
+```
+
+Print only `kind/name` for each object, the form other commands and scripts take as input:
+
+```console
+$ kubectl get pods -o name -n <namespace>
 ```
 
 Watch a listing update live:
@@ -32518,6 +37317,24 @@ $ kubectl get deployment <name> -n <namespace> -o yaml
 
 Since v1.37, `-o kyaml` prints the same object in KYAML, a stricter subset of YAML that quotes values so they cannot be misread (for example, `no` read as `false`); every KYAML file is also valid YAML.
 
+Print JSON instead when you pipe the output to a tool such as `jq`:
+
+```console
+$ kubectl get pods -n <namespace> -o json
+```
+
+Save the live object to a file before you change it by hand, so you can apply the old version back if the change goes wrong:
+
+```console
+$ kubectl get deployment <name> -n <namespace> -o yaml > backup.yaml
+```
+
+`get -o yaml` hides `metadata.managedFields`, the record of which client last set each field. Show it when server-side apply reports a conflict and you need to know which tool owns a field:
+
+```console
+$ kubectl get deployment <name> -n <namespace> -o yaml --show-managed-fields
+```
+
 Extract one field with JSONPath, here the first container image:
 
 ```console
@@ -32528,6 +37345,24 @@ Build your own table with custom columns:
 
 ```console
 $ kubectl get pods -o 'custom-columns=NAME:.metadata.name,NODE:.spec.nodeName,IMAGE:.spec.containers[0].image'
+```
+
+Print one line per object with JSONPath `range`, which loops over a list. `{"\t"}` and `{"\n"}` add a tab and a line break:
+
+```console
+$ kubectl get pods -n <namespace> -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.phase}{"\n"}{end}'
+```
+
+Find the controller that owns a pod, such as a ReplicaSet or a Job, before you delete or change the pod; a pod with an owner comes back when you delete it:
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.metadata.ownerReferences[0].kind}/{.metadata.ownerReferences[0].name}'
+```
+
+Print a pod's quality of service class. Under memory pressure the kubelet evicts `BestEffort` pods (no requests or limits) first and `Guaranteed` pods (requests equal limits) last:
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.status.qosClass}'
 ```
 
 Events are short records that controllers and the kubelet write when something happens to an object: scheduled, pulled, failed, killed. They are kept for one hour by default, so read them early.
@@ -32550,9 +37385,55 @@ Follow the events for one object as they happen:
 $ kubectl events --for pod/<pod> --watch
 ```
 
+List the events for a Deployment, which show its scaling decisions; pod-level failures appear on the pods and their ReplicaSet:
+
+```console
+$ kubectl events --for deployment/<name> -n <namespace>
+```
+
 :::note
 `kubectl events` replaces `kubectl get events` for triage: it sorts events by time and filters with `--for` and `--types`.
 :::
+
+#### Query Many Objects at Once
+
+Some questions cover the whole cluster: which images run, how pods spread across nodes, which pods restart. JSONPath and custom columns answer them in one command, and standard shell tools count the results. Run them before an upgrade, during an audit, or when you inherit a cluster you do not know.
+
+List every container image running in the cluster, with a count of pods for each. Old tags and `latest` stand out here:
+
+```console
+$ kubectl get pods -A -o jsonpath='{.items[*].spec.containers[*].image}' | tr -s '[[:space:]]' '\n' | sort | uniq -c
+```
+
+Count pods per node, to spot a node that carries far more than the rest. Pods not yet scheduled count under an empty node name:
+
+```console
+$ kubectl get pods -A -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort | uniq -c
+```
+
+List pods by restart count, with the most restarts last. It sorts by the first container in each pod:
+
+```console
+$ kubectl get pods -A --sort-by='.status.containerStatuses[0].restartCount'
+```
+
+Show the restart count of every container, for pods that run sidecars:
+
+```console
+$ kubectl get pods -A -o 'custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,RESTARTS:.status.containerStatuses[*].restartCount'
+```
+
+List every pod whose `Ready` condition is `False`. A `Running` pod can still be unready, and an unready pod gets no Service traffic:
+
+```console
+$ kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}{"/"}{.metadata.name}{"\t"}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' | grep -w False
+```
+
+Show each pod's memory limits. `<none>` marks a container with no limit, which can use all of its node's memory:
+
+```console
+$ kubectl get pods -A -o 'custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,MEMORY_LIMIT:.spec.containers[*].resources.limits.memory'
+```
 
 #### Create and Change Objects
 
@@ -32576,10 +37457,58 @@ Show what an apply would change, without changing it:
 $ kubectl diff -f <file.yaml>
 ```
 
+Send the change through the API server's validation and admission checks without saving it. A server dry run catches errors that `diff` and client checks miss, such as a policy webhook rejecting the object:
+
+```console
+$ kubectl apply -f <file.yaml> --dry-run=server
+```
+
+Apply with server-side apply, where the API server merges the change and records which manager owns each field. It reports a conflict instead of silently overwriting a field that another tool, such as an autoscaler or a GitOps controller, set:
+
+```console
+$ kubectl apply --server-side -f <file.yaml>
+```
+
+Take ownership of the conflicting fields when you are sure your file should win:
+
+```console
+$ kubectl apply --server-side --force-conflicts -f <file.yaml>
+```
+
+Show the configuration the last client-side `kubectl apply` recorded on the object, which is what the next apply compares against:
+
+```console
+$ kubectl apply view-last-applied deployment/<name> -n <namespace>
+```
+
+Create the objects in a manifest and fail if any already exists, when you must not overwrite something that is there:
+
+```console
+$ kubectl create -f <file.yaml>
+```
+
+Replace an object with the file's version. Unlike `apply`, `replace` sends the whole object, so any field missing from the file is removed:
+
+```console
+$ kubectl replace -f <file.yaml>
+```
+
+Some fields are immutable, such as a Deployment's selector or a Job's pod template, and the API server rejects changes to them. Delete and recreate the object from the file in one step:
+
+```console
+$ kubectl replace --force -f <file.yaml>
+```
+
 Edit a live object in your editor:
 
 ```console
 $ kubectl edit deployment/<name>
+```
+
+Choose the editor for one edit. `kubectl edit` uses `KUBE_EDITOR`, then `EDITOR`, then `vi`:
+
+```console
+$ KUBE_EDITOR=nano kubectl edit deployment/<name>
 ```
 
 Patch one field with a merge patch, a partial object that the API server merges into the live one:
@@ -32593,6 +37522,56 @@ Patch a list element with a JSON patch, a list of operations on field paths. Use
 ```console
 $ kubectl patch deployment <name> --type json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/image","value":"<image>"}]'
 ```
+
+##### Change Labels, Annotations and Settings
+
+Labels decide which pods a Service and a ReplicaSet select, so changing one can move a pod in or out of traffic. Annotations carry notes and tool settings and change nothing about selection.
+
+Add a label to an object:
+
+```console
+$ kubectl label pod <pod> <key>=<value> -n <namespace>
+```
+
+Pull a misbehaving pod out of its Service and its ReplicaSet without deleting it, by overwriting the label they select on. The ReplicaSet starts a replacement, and the old pod stays running for you to inspect; delete it when you finish:
+
+```console
+$ kubectl label pod <pod> app=debug --overwrite -n <namespace>
+```
+
+Remove a label (note the trailing hyphen):
+
+```console
+$ kubectl label pod <pod> <key>- -n <namespace>
+```
+
+Set an environment variable on a workload, which starts a rollout:
+
+```console
+$ kubectl set env deployment/<name> LOG_LEVEL=debug -n <namespace>
+```
+
+List the environment variables a workload's containers get, including ones that come from ConfigMaps and Secrets:
+
+```console
+$ kubectl set env deployment/<name> --list -n <namespace>
+```
+
+Remove an environment variable (note the trailing hyphen):
+
+```console
+$ kubectl set env deployment/<name> LOG_LEVEL- -n <namespace>
+```
+
+Set a container's requests and limits, which starts a rollout. Base the values on measured use from `kubectl top`, not guesses:
+
+```console
+$ kubectl set resources deployment <name> -c <container> --requests=cpu=100m,memory=128Mi --limits=memory=256Mi -n <namespace>
+```
+
+##### Generate Manifests With Dry Run
+
+Writing a manifest from memory is slow and error-prone. `--dry-run=client -o yaml` makes `kubectl create`, `run` and `expose` print the object they would create instead of creating it; redirect the output to a file, edit it, and apply it. This is the fastest way to start a manifest and a standard technique in the Kubernetes certification exams.
 
 Generate a Deployment manifest without touching the cluster:
 
@@ -32612,11 +37591,39 @@ Generate a ConfigMap manifest from a file:
 $ kubectl create configmap <name> --from-file=<path> --dry-run=client -o yaml
 ```
 
-Run a CronJob now as a one-off Job:
+Generate a single-pod manifest with a port and labels. `kubectl run` asks the API server which kinds it serves, so it needs a working context even in a dry run:
 
 ```console
-$ kubectl create job <job-name> --from=cronjob/<cronjob-name>
+$ kubectl run web --image=<image> --port=8080 --labels=app=web --dry-run=client -o yaml > pod.yaml
 ```
+
+Generate a pod that runs a command of your choice in place of the image's entrypoint, useful for a utility pod that stays up while you work in it. Flags go before `--`; everything after it is the command:
+
+```console
+$ kubectl run tools --image=busybox:1.37 --restart=Never --dry-run=client -o yaml --command -- sleep 3600
+```
+
+Generate a ClusterIP Service. It selects pods labeled `app=<service>`, so edit the selector if your pods use another label:
+
+```console
+$ kubectl create service clusterip <service> --tcp=80:8080 --dry-run=client -o yaml
+```
+
+Generate a NodePort Service for a Deployment, which opens the same port on every node for access from outside the cluster:
+
+```console
+$ kubectl expose deployment <name> --type=NodePort --port=80 --target-port=8080 --dry-run=client -o yaml
+```
+
+Generate a Namespace manifest to keep with the app's other files:
+
+```console
+$ kubectl create namespace <namespace> --dry-run=client -o yaml > namespace.yaml
+```
+
+The same flags work for every generator in this manual: Jobs and CronJobs in [Run Jobs and CronJobs](#run-jobs-and-cronjobs), ConfigMaps and Secrets in [Manage ConfigMaps and Secrets](#manage-configmaps-and-secrets), roles and bindings in [Grant Access With Roles and Bindings](#grant-access-with-roles-and-bindings), and Ingresses in [Check Services and Network Paths](#check-services-and-network-paths).
+
+##### Delete Objects
 
 :::caution
 `kubectl delete` removes the object and, for a Deployment, every pod under it. Confirm the context and namespace first.
@@ -32626,6 +37633,136 @@ Delete the objects a manifest describes:
 
 ```console
 $ kubectl delete -f <file.yaml>
+```
+
+Delete a Deployment and, with it, its ReplicaSets and pods:
+
+```console
+$ kubectl delete deployment <name> -n <namespace>
+```
+
+Delete every pod that matches a label. Pods that a controller owns come back as new pods, so this restarts them all at once rather than one at a time:
+
+```console
+$ kubectl delete pods -l app=web -n <namespace>
+```
+
+Ask for confirmation before the delete runs, a guard for selectors and `--all` that may match more than you expect:
+
+```console
+$ kubectl delete pods -l app=web -n <namespace> --interactive
+```
+
+Delete a Deployment but leave its ReplicaSet and pods running without an owner. Use it when you must recreate a Deployment, for example to change an immutable field, without taking the app down. A new Deployment whose selector matches the orphaned ReplicaSet's labels adopts it, then rolls out any template change:
+
+```console
+$ kubectl delete deployment <name> -n <namespace> --cascade=orphan
+```
+
+#### Manage ConfigMaps and Secrets
+
+Apps read settings and credentials that change more often than the image. A ConfigMap holds plain settings and a Secret holds credentials; pods read either as environment variables or as files in a mounted volume. Environment variables are read once, when the container starts, so a pod sees a changed value only after a restart. Mounted files update in place after a short delay, except files mounted with `subPath`. [The Secrets manual](/docs/secrets/) covers encryption at rest and external secret stores.
+
+Create a ConfigMap from literal key-value pairs:
+
+```console
+$ kubectl create configmap <name> --from-literal=LOG_LEVEL=info --from-literal=MODE=production -n <namespace>
+```
+
+Create a ConfigMap from an env file, one `KEY=value` per line, which keeps the values in a file you can review:
+
+```console
+$ kubectl create configmap <name> --from-env-file=<file.env> -n <namespace>
+```
+
+`kubectl create` fails when the object already exists. Update a ConfigMap from a file in place by generating it and piping it to `apply`; `-f -` reads the manifest from standard input:
+
+```console
+$ kubectl create configmap <name> --from-file=<path> --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Print a ConfigMap's keys and values:
+
+```console
+$ kubectl get configmap <name> -n <namespace> -o yaml
+```
+
+Load every key of a ConfigMap into a workload as environment variables, which starts a rollout:
+
+```console
+$ kubectl set env deployment/<name> --from=configmap/<configmap> -n <namespace>
+```
+
+Create a Secret from a file. Prefer files to `--from-literal` for real credentials, because a literal value stays in your shell history:
+
+```console
+$ kubectl create secret generic <secret> --from-file=<key>=<path> -n <namespace>
+```
+
+Create a Secret from a literal value, for test values only:
+
+```console
+$ kubectl create secret generic <secret> --from-literal=<key>=<value> -n <namespace>
+```
+
+Create a TLS Secret from a certificate and its private key, the form Ingress controllers read:
+
+```console
+$ kubectl create secret tls <secret> --cert=<cert-file> --key=<key-file> -n <namespace>
+```
+
+List a Secret's keys and the size of each value without printing the values:
+
+```console
+$ kubectl describe secret <secret> -n <namespace>
+```
+
+Secret values are stored base64-encoded, which is an encoding, not encryption. Decode one value to check it. The value then appears on your screen, so clear the terminal afterwards. For a key with dots, escape them, as in `{.data.tls\.crt}`:
+
+```console
+$ kubectl get secret <secret> -n <namespace> -o jsonpath='{.data.<key>}' | base64 --decode
+```
+
+#### Build Manifests With Kustomize
+
+The same app usually runs in several environments that differ in a few values: the namespace, the replica count, the image tag. Kustomize, built into `kubectl`, keeps one base set of manifests and a small overlay per environment that patches the base, with no templating language. `kubectl version --client` prints the bundled Kustomize version, which can lag the standalone `kustomize` release.
+
+A directory becomes a Kustomize target when it holds a `kustomization.yaml`. This overlay, saved as `overlays/staging/kustomization.yaml`, reuses the base in `base/`, moves everything into the `staging` namespace, pins the image tag and sets three replicas:
+
+```yaml
+resources:
+- ../../base
+namespace: staging
+images:
+- name: nginx
+  newTag: "1.29.8"
+replicas:
+- name: web
+  count: 3
+```
+
+Render the overlay to standard output, to read exactly what would be applied:
+
+```console
+$ kubectl kustomize <dir>
+```
+
+Compare the rendered overlay with the live cluster:
+
+```console
+$ kubectl diff -k <dir>
+```
+
+Apply the rendered overlay:
+
+```console
+$ kubectl apply -k <dir>
+```
+
+Delete every object the overlay renders:
+
+```console
+$ kubectl delete -k <dir>
 ```
 
 #### Roll Out and Roll Back a Change
@@ -32642,6 +37779,24 @@ Watch a rollout until it completes or fails:
 
 ```console
 $ kubectl rollout status deployment/<name>
+```
+
+Wait at most five minutes and exit nonzero if the rollout has not finished, the form to use in a pipeline so a stuck rollout fails the job:
+
+```console
+$ kubectl rollout status deployment/<name> -n <namespace> --timeout=5m
+```
+
+Record why you made a change. The `CHANGE-CAUSE` column of the history shows this annotation for the revision it was set on:
+
+```console
+$ kubectl annotate deployment/<name> kubernetes.io/change-cause="<reason>" -n <namespace>
+```
+
+List the ReplicaSets behind a Deployment, one per revision, with how many pods each runs. During a rollout the new one grows as the old one shrinks:
+
+```console
+$ kubectl get rs -l <label>=<value> -n <namespace>
 ```
 
 List the revision history:
@@ -32678,6 +37833,30 @@ Restart every pod in a workload with a fresh rolling update:
 $ kubectl rollout restart deployment/<name>
 ```
 
+Pause a Deployment so several changes, such as an image and its resources, go out as one rollout instead of one each. Changes made while paused do not start pods:
+
+```console
+$ kubectl rollout pause deployment/<name> -n <namespace>
+```
+
+Resume the Deployment, which starts one rollout with every change made while it was paused:
+
+```console
+$ kubectl rollout resume deployment/<name> -n <namespace>
+```
+
+StatefulSets and DaemonSets roll out too, one pod at a time by default. Watch a StatefulSet replace its pods in order, highest ordinal first:
+
+```console
+$ kubectl rollout status statefulset/<name> -n <namespace>
+```
+
+Restart every pod of a DaemonSet, one node at a time, for example after you change the ConfigMap a node agent reads:
+
+```console
+$ kubectl rollout restart daemonset/<name> -n <namespace>
+```
+
 #### Scaling
 
 Once a workload runs the right version, the next question is how many copies of it run. Scaling changes how many pods a workload runs, either by hand or automatically with a HorizontalPodAutoscaler (HPA), which adjusts the replica count from observed load.
@@ -32698,6 +37877,18 @@ Stop a workload without deleting it:
 $ kubectl scale deployment/<name> --replicas=0
 ```
 
+Scale only if the workload still has the replica count you expect, so you do not overwrite a change someone else or an autoscaler just made:
+
+```console
+$ kubectl scale deployment/<name> --current-replicas=2 --replicas=3
+```
+
+Scale a StatefulSet. It removes pods from the highest ordinal down, one at a time, and keeps their PersistentVolumeClaims, so scaling back up reattaches the same data:
+
+```console
+$ kubectl scale statefulset/<name> --replicas=3 -n <namespace>
+```
+
 Create an HPA that targets 80 percent of requested CPU:
 
 ```console
@@ -32710,6 +37901,110 @@ Check what the autoscaler is doing. The `TARGETS` column shows current use again
 
 ```console
 $ kubectl get hpa -n <namespace>
+```
+
+Read an autoscaler's conditions and recent scaling events. `ScalingLimited` means it wants more or fewer pods than `--min` and `--max` allow:
+
+```console
+$ kubectl describe hpa <name> -n <namespace>
+```
+
+#### Run Jobs and CronJobs
+
+A Job runs pods until a set number of them finish successfully, for work that ends: a migration, a report, a backup. A CronJob creates a Job on a schedule. Finished Jobs and their pods stay until you delete them or the Job's `ttlSecondsAfterFinished` runs out, which keeps their logs available.
+
+Run a one-off Job:
+
+```console
+$ kubectl create job <job-name> --image=busybox:1.37 -- date
+```
+
+Generate a CronJob manifest that runs at 02:00 every day. The schedule uses standard cron syntax and the controller's time zone unless the manifest sets `spec.timeZone`:
+
+```console
+$ kubectl create cronjob <cronjob-name> --image=busybox:1.37 --schedule="0 2 * * *" --dry-run=client -o yaml -- date
+```
+
+List CronJobs with their schedule and last run, and Jobs with their completions:
+
+```console
+$ kubectl get cronjobs,jobs -n <namespace>
+```
+
+Run a CronJob now as a one-off Job:
+
+```console
+$ kubectl create job <job-name> --from=cronjob/<cronjob-name>
+```
+
+List the pods a Job created. The Job controller labels each one with the Job's name:
+
+```console
+$ kubectl get pods -l job-name=<job-name> -n <namespace>
+```
+
+Read the log of a Job's pod:
+
+```console
+$ kubectl logs job/<job-name> -n <namespace>
+```
+
+Wait for a Job to finish, for example before the next step of a deploy script:
+
+```console
+$ kubectl wait --for=condition=complete job/<job-name> -n <namespace> --timeout=10m
+```
+
+Suspend a CronJob so it creates no new Jobs, for example during maintenance. Jobs already running continue:
+
+```console
+$ kubectl patch cronjob <cronjob-name> -n <namespace> -p '{"spec":{"suspend":true}}'
+```
+
+Resume the CronJob:
+
+```console
+$ kubectl patch cronjob <cronjob-name> -n <namespace> -p '{"spec":{"suspend":false}}'
+```
+
+Delete a finished Job together with its pods:
+
+```console
+$ kubectl delete job <job-name> -n <namespace>
+```
+
+#### Wait for a Condition
+
+Scripts and pipelines need to block until the cluster reaches a state, instead of sleeping for a guessed time. `kubectl wait` returns as soon as the condition holds and exits nonzero when `--timeout` runs out.
+
+Wait until every pod with a label is ready:
+
+```console
+$ kubectl wait --for=condition=Ready pod -l app=web -n <namespace> --timeout=120s
+```
+
+Wait until a Deployment has its minimum number of available pods:
+
+```console
+$ kubectl wait --for=condition=Available deployment/<name> -n <namespace> --timeout=5m
+```
+
+Wait until an object is gone, after a delete that you ran with `--wait=false`:
+
+```console
+$ kubectl wait --for=delete pod/<pod> -n <namespace> --timeout=60s
+```
+
+Wait for any field to appear, here the external address of a LoadBalancer Service:
+
+```console
+$ kubectl wait --for=jsonpath='{.status.loadBalancer.ingress}' service/<service> -n <namespace> --timeout=5m
+```
+
+After you install a custom resource definition, wait until the API server serves it before you apply objects of that kind; applying too early fails with `no matches for kind`:
+
+```console
+$ kubectl wait --for=condition=Established crd/<crd-name> --timeout=60s
 ```
 
 #### Debug a Pod
@@ -32746,6 +38041,18 @@ Read the last hour of logs from every container in every pod of a workload. Only
 $ kubectl logs deployment/<name> --all-pods=true --all-containers=true --since=1h -n <namespace>
 ```
 
+Read the recent logs of every pod that matches a label, with each line prefixed by its pod and container name. `kubectl` opens at most five log streams at once unless you raise `--max-log-requests`:
+
+```console
+$ kubectl logs -l app=web -n <namespace> --all-containers --prefix --since=10m
+```
+
+Add timestamps to each line, to line the log up with events and with other services' logs:
+
+```console
+$ kubectl logs <pod> -n <namespace> --timestamps --since=30m
+```
+
 Open a shell inside a container:
 
 ```console
@@ -32756,6 +38063,18 @@ Run one command in a specific container:
 
 ```console
 $ kubectl exec <pod> -c <container> -- env
+```
+
+Open a shell in one pod of a Deployment without looking up a pod name first; `kubectl` picks a pod for you:
+
+```console
+$ kubectl exec -it deployment/<name> -n <namespace> -- sh
+```
+
+Attach to the main process of a running container to see its output and type into it, for an app that reads from the terminal. With `-it`, Ctrl+C goes to that process and can stop it, so use `exec` when you want a shell:
+
+```console
+$ kubectl attach <pod> -c <container> -it
 ```
 
 Forward a local port to a Service:
@@ -32774,6 +38093,12 @@ Copy a file out of a container (the image must contain `tar`):
 
 ```console
 $ kubectl cp <namespace>/<pod>:/var/log/app.log ./app.log
+```
+
+Copy a file into a container, for example a test configuration. The copy disappears when the container restarts:
+
+```console
+$ kubectl cp ./app.conf <namespace>/<pod>:/tmp/app.conf
 ```
 
 Many production images contain no shell at all. An ephemeral container is a temporary container you add to a running pod, from an image that does have the tools, without restarting the pod.
@@ -32802,10 +38127,22 @@ Debug a crashing pod by copying it with a shell in place of the failing command:
 $ kubectl debug <pod> -it --copy-to=<debug-pod> --container=<container> -- sh
 ```
 
+Debug a copy of the pod with an extra tools container beside the original ones, when the cluster does not allow ephemeral containers. The copy shares one process namespace, so the tools container sees the app's processes:
+
+```console
+$ kubectl debug <pod> -it --copy-to=<debug-pod> --image=busybox:1.37 --share-processes
+```
+
 Debug a node from a pod in the host namespaces, with the host filesystem at `/host`:
 
 ```console
 $ kubectl debug node/<node> -it --image=busybox:1.37
+```
+
+Debug a node with full privileges, for work such as reading kernel state or running host tools. Inside the pod, `chroot /host` gives you the node's own shell and binaries:
+
+```console
+$ kubectl debug node/<node> -it --image=busybox:1.37 --profile=sysadmin
 ```
 
 :::note
@@ -32822,10 +38159,46 @@ List nodes with addresses, versions and runtime:
 $ kubectl get nodes -o wide
 ```
 
+List the control plane nodes on a self-managed cluster. Managed services such as EKS, GKE and AKS hide them:
+
+```console
+$ kubectl get nodes -l node-role.kubernetes.io/control-plane
+```
+
+Show each node's zone and instance type as columns, from the well-known labels that cloud providers set, to check how a workload spreads across zones:
+
+```console
+$ kubectl get nodes -L topology.kubernetes.io/zone,node.kubernetes.io/instance-type
+```
+
+Print each condition of one node and its status. A healthy node shows `Ready=True` and `False` for `MemoryPressure`, `DiskPressure` and `PIDPressure`:
+
+```console
+$ kubectl get node <node> -o jsonpath='{range .status.conditions[*]}{.type}={.status}{"\n"}{end}'
+```
+
+Show what each node offers the scheduler after system reservations, which is less than the machine's raw capacity:
+
+```console
+$ kubectl get nodes -o 'custom-columns=NAME:.metadata.name,CPU:.status.allocatable.cpu,MEMORY:.status.allocatable.memory,PODS:.status.allocatable.pods'
+```
+
+List the pods running on one node, to see what a drain will move:
+
+```console
+$ kubectl get pods -A --field-selector spec.nodeName=<node> -o wide
+```
+
 Mark a node unschedulable before maintenance:
 
 ```console
 $ kubectl cordon <node>
+```
+
+Preview a drain. It lists the pods it would evict and reports pods it cannot remove, such as pods that no controller manages, and changes nothing. It does not check PodDisruptionBudgets:
+
+```console
+$ kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --dry-run=client
 ```
 
 :::caution
@@ -32844,6 +38217,30 @@ Return the node to service after the work is done:
 $ kubectl uncordon <node>
 ```
 
+Give an app a PodDisruptionBudget before node maintenance, so a drain never takes all of its pods down at once. This one keeps at least one pod labeled `app=web` available:
+
+```console
+$ kubectl create pdb <name> --selector=app=web --min-available=1 -n <namespace>
+```
+
+Remove a node you have retired, after draining it. If the machine boots again with a working kubelet, it registers itself again:
+
+```console
+$ kubectl delete node <node>
+```
+
+Label a node so pods with a matching `nodeSelector` or node affinity, such as `disktype: ssd`, schedule only there:
+
+```console
+$ kubectl label nodes <node> disktype=ssd
+```
+
+Remove that label. Pods already running stay where they are:
+
+```console
+$ kubectl label nodes <node> disktype-
+```
+
 A taint keeps pods off a node unless they carry a matching toleration. For example, a taint `gpu=true:NoSchedule` keeps ordinary pods off a GPU node, and only pods that tolerate `gpu=true` schedule there. Taint a node so only tolerating pods schedule there:
 
 ```console
@@ -32854,6 +38251,18 @@ Remove that taint (note the trailing hyphen):
 
 ```console
 $ kubectl taint nodes <node> <key>:NoSchedule-
+```
+
+List the taint keys and effects on every node, when pods stay `Pending` with `untolerated taint`:
+
+```console
+$ kubectl get nodes -o 'custom-columns=NAME:.metadata.name,TAINTS:.spec.taints[*].key,EFFECTS:.spec.taints[*].effect'
+```
+
+A `NoExecute` taint also evicts running pods that do not tolerate it, which empties a node faster than a drain but ignores PodDisruptionBudgets:
+
+```console
+$ kubectl taint nodes <node> <key>=<value>:NoExecute
 ```
 
 Show node CPU and memory use (needs metrics-server):
@@ -32868,6 +38277,18 @@ Show the pods using the most memory, cluster-wide:
 $ kubectl top pod -A --sort-by=memory
 ```
 
+Total the CPU and memory of every pod in an app, a measured starting point for its requests and its namespace quota:
+
+```console
+$ kubectl top pod -l app=web -n <namespace> --sum
+```
+
+Read the kubelet's own summary of node and pod use, including ephemeral storage and filesystem use, which `kubectl top` does not show. Use it when pods are evicted for disk pressure:
+
+```console
+$ kubectl get --raw "/api/v1/nodes/<node>/proxy/stats/summary"
+```
+
 #### Check Services and Network Paths
 
 Pods that run but cannot be reached are the next common problem. A Service gives a set of pods one stable address, and cluster DNS gives the Service a name: `<service>.<namespace>.svc.cluster.local`, served by CoreDNS ([the CoreDNS manual](/docs/coredns/)). Start Service troubleshooting with its endpoints, because a Service with no ready backends looks like a network failure from the caller's side.
@@ -32876,6 +38297,12 @@ List Services everywhere:
 
 ```console
 $ kubectl get svc -A
+```
+
+Show one Service's type, cluster IP, ports and selector in one line, to compare the selector with the pods' labels:
+
+```console
+$ kubectl get svc <service> -n <namespace> -o wide
 ```
 
 Show every EndpointSlice behind one Service, with each endpoint's address and its `ready`, `serving` and `terminating` conditions. Compare the addresses and ports with the pods; an endpoint listed with `ready: false` does not receive ordinary Service traffic:
@@ -32906,6 +38333,36 @@ Test raw reachability to a Service port from a temporary pod:
 $ kubectl run nettest --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- --timeout=3 http://<service>.<namespace>:<port>
 ```
 
+An Ingress routes outside HTTP and HTTPS traffic to Services by host name and path, through an Ingress controller such as ingress-nginx. List the Ingresses with their hosts and the address of the controller that serves them:
+
+```console
+$ kubectl get ingress -A
+```
+
+Read an Ingress's rules and backends, and the controller's events about it:
+
+```console
+$ kubectl describe ingress <name> -n <namespace>
+```
+
+List the Ingress classes, which name the installed controllers. An Ingress whose `ingressClassName` matches no class is served by nothing:
+
+```console
+$ kubectl get ingressclass
+```
+
+Generate an Ingress that sends every path on one host to a Service. A path ending in `*` becomes a `Prefix` match; without it, the match is `Exact`:
+
+```console
+$ kubectl create ingress <name> --class=<class> --rule="example.com/*=<service>:80" --dry-run=client -o yaml
+```
+
+Clusters that use the newer Gateway API instead of Ingress route traffic with Gateways and HTTPRoutes, which are custom resources. List them when the Gateway API definitions are installed:
+
+```console
+$ kubectl get gateways,httproutes -A
+```
+
 A NetworkPolicy limits which pods may talk to which. Once any policy selects a pod for a direction (ingress or egress), only traffic that some policy allows passes in that direction. [The Kubernetes Security manual](/docs/kubernetes_security/) covers writing policies.
 
 List NetworkPolicies everywhere:
@@ -32918,6 +38375,12 @@ Read what one policy selects and allows:
 
 ```console
 $ kubectl describe networkpolicy <name> -n <namespace>
+```
+
+Policies select pods by label, so test from a temporary pod that carries the same labels as the real caller. A timeout here, while the same test from a pod without those labels succeeds, points at a policy:
+
+```console
+$ kubectl run nettest --rm -it --restart=Never --image=busybox:1.37 --labels=app=<client-app> -n <namespace> -- wget -qO- --timeout=3 http://<service>:<port>
 ```
 
 #### Check Storage Claims
@@ -32954,6 +38417,30 @@ Print a StorageClass's binding mode; `WaitForFirstConsumer` means the claim bind
 $ kubectl get storageclass <class> -o jsonpath='{.volumeBindingMode}'
 ```
 
+Check whether a StorageClass lets you grow its volumes:
+
+```console
+$ kubectl get storageclass <class> -o jsonpath='{.allowVolumeExpansion}'
+```
+
+Grow a claim when its class prints `true`. Volumes can grow but never shrink, and some drivers finish the filesystem resize only when a pod next mounts the volume:
+
+```console
+$ kubectl patch pvc <claim> -n <namespace> -p '{"spec":{"resources":{"requests":{"storage":"20Gi"}}}}'
+```
+
+A PersistentVolume with reclaim policy `Delete` is destroyed, with its data, when its claim is deleted. Switch it to `Retain` before you delete a claim, a namespace or an app whose data you want to keep:
+
+```console
+$ kubectl patch pv <pv> -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+```
+
+List which node each volume is attached to. A volume still attached to an old node causes `Multi-Attach error` events on the new pod:
+
+```console
+$ kubectl get volumeattachments
+```
+
 #### Check What You Are Allowed to Do
 
 Every request you make is checked against the cluster's authorization rules, usually role-based access control (RBAC). These commands tell you what you, or a workload's service account, may do. [The Kubernetes Security manual](/docs/kubernetes_security/) covers designing roles and auditing who holds them.
@@ -32970,16 +38457,204 @@ List everything you may do in a namespace:
 $ kubectl auth can-i --list -n <namespace>
 ```
 
+Ask whether you may read pod logs. Logs are the `pods/log` subresource, so a role can allow `get pods` and still deny logs:
+
+```console
+$ kubectl auth can-i get pods --subresource=log -n <namespace>
+```
+
+Ask whether you may do everything everywhere, which is true only for cluster administrators. Use it to confirm you are not working with more power than the task needs:
+
+```console
+$ kubectl auth can-i '*' '*' --all-namespaces
+```
+
 Ask on behalf of a service account (needs permission to impersonate):
 
 ```console
 $ kubectl auth can-i get pods --as=system:serviceaccount:<namespace>:<serviceaccount> -n <namespace>
 ```
 
+List everything a service account may do in a namespace, when a workload fails with `forbidden` and you need its full permission set:
+
+```console
+$ kubectl auth can-i --list --as=system:serviceaccount:<namespace>:<serviceaccount> -n <namespace>
+```
+
 Ask the server who it thinks you are:
 
 ```console
 $ kubectl auth whoami
+```
+
+##### Grant Access With Roles and Bindings
+
+RBAC grants access in two parts. A Role lists allowed verbs on resources in one namespace, and a ClusterRole does the same cluster-wide or for reuse in many namespaces. A RoleBinding or ClusterRoleBinding gives a role to subjects: users, groups or service accounts. A service account is the identity a pod uses to call the API. These commands create each part for a common case; every one also takes `--dry-run=client -o yaml` to produce a manifest instead. Grant the least access that works. [The Kubernetes Security manual](/docs/kubernetes_security/) covers role design and audits.
+
+Create a service account for a workload:
+
+```console
+$ kubectl create serviceaccount <serviceaccount> -n <namespace>
+```
+
+Create a Role that may read pods in one namespace:
+
+```console
+$ kubectl create role pod-reader --verb=get,list,watch --resource=pods -n <namespace>
+```
+
+Bind that Role to the service account:
+
+```console
+$ kubectl create rolebinding pod-reader-binding --role=pod-reader --serviceaccount=<namespace>:<serviceaccount> -n <namespace>
+```
+
+Create a ClusterRole for a cluster-scoped resource, here nodes, which a namespaced Role cannot grant:
+
+```console
+$ kubectl create clusterrole node-reader --verb=get,list,watch --resource=nodes
+```
+
+Bind the ClusterRole across the whole cluster:
+
+```console
+$ kubectl create clusterrolebinding node-reader-binding --clusterrole=node-reader --serviceaccount=<namespace>:<serviceaccount>
+```
+
+Give a user the built-in read-only `view` ClusterRole in one namespace only. A RoleBinding that references a ClusterRole limits it to the binding's namespace:
+
+```console
+$ kubectl create rolebinding <name> --clusterrole=view --user=<user> -n <namespace>
+```
+
+Make a workload run as the service account, which starts a rollout:
+
+```console
+$ kubectl set serviceaccount deployment <name> <serviceaccount> -n <namespace>
+```
+
+List the bindings in a namespace with the role and the users, groups and service accounts each one grants it to:
+
+```console
+$ kubectl get rolebindings -n <namespace> -o wide
+```
+
+Find who holds `cluster-admin`, the role that can do anything. Review this list regularly:
+
+```console
+$ kubectl get clusterrolebindings -o wide | grep cluster-admin
+```
+
+Read the rules of a role:
+
+```console
+$ kubectl describe role <role> -n <namespace>
+```
+
+Request a short-lived token for a service account, for a test or a tool outside the cluster. The token grants that account's access to anyone who holds it, so do not paste it into tickets or logs:
+
+```console
+$ kubectl create token <serviceaccount> -n <namespace> --duration=1h
+```
+
+#### Approve Certificate Signing Requests
+
+A CertificateSigningRequest (CSR) is an API object that asks the cluster's certificate authority to sign a certificate. Kubelets create them to get client and serving certificates, and administrators create them to issue a client certificate to a new user. Some requests are approved automatically; the rest wait in `Pending` until someone with permission approves them. A cluster whose kubelets request serving certificates but has no approver for them shows `Pending` CSRs, and `kubectl logs` and metrics-server then fail with TLS errors against those kubelets.
+
+List the requests and their condition:
+
+```console
+$ kubectl get csr
+```
+
+Read who asked, for which signer and with which subject, before you approve anything. Approve only requests you expect:
+
+```console
+$ kubectl describe csr <csr>
+```
+
+Approve a request:
+
+```console
+$ kubectl certificate approve <csr>
+```
+
+Deny a request you did not expect:
+
+```console
+$ kubectl certificate deny <csr>
+```
+
+Save the signed certificate from an approved request, for example to build a new user's kubeconfig:
+
+```console
+$ kubectl get csr <csr> -o jsonpath='{.status.certificate}' | base64 --decode > user.crt
+```
+
+#### Inspect the Cluster and the API
+
+Every `kubectl` command is an HTTPS call to the API server. When a command misbehaves, or when you need data that no `kubectl` subcommand shows, look at those calls directly.
+
+Show the HTTP requests `kubectl` makes, with each URL, response code and duration, to see where a slow or failing command spends its time. Level 6 omits request and response bodies; higher levels print them and can expose Secrets:
+
+```console
+$ kubectl get pods -n <namespace> -v=6
+```
+
+Read any API path with your current credentials, here one Deployment by its REST path:
+
+```console
+$ kubectl get --raw /apis/apps/v1/namespaces/<namespace>/deployments/<name>
+```
+
+Serve the API on `127.0.0.1:8001` with your credentials, so `curl` or a browser can call it without handling tokens. Stop it with Ctrl+C when you finish:
+
+```console
+$ kubectl proxy --port=8001
+```
+
+Call the API through the proxy from a second terminal:
+
+```console
+$ curl http://127.0.0.1:8001/api/v1/namespaces/<namespace>/pods
+```
+
+Write the state of a namespace, its objects, events and pod logs, to a directory for offline analysis or a support case. Pod logs can contain sensitive data, so review the files before you share them:
+
+```console
+$ kubectl cluster-info dump --namespaces <namespace> --output-directory=<dir>
+```
+
+`kubectl` runs any executable on your path named `kubectl-<name>` as `kubectl <name>`. The [Krew](https://krew.sigs.k8s.io/) plugin manager installs and updates such plugins. List the plugins `kubectl` can find:
+
+```console
+$ kubectl plugin list
+```
+
+#### Clean Up Finished and Failed Pods
+
+Pods that end stay in the API until something deletes them: `Failed` pods, including pods the kubelet evicted for resource pressure, and `Succeeded` pods from Jobs. The control plane deletes terminated pods only when their number passes a large threshold, 12,500 by default, so they pile up and clutter every listing. Read the list first, then delete.
+
+List every failed pod; evicted pods show `Evicted` in the `STATUS` column:
+
+```console
+$ kubectl get pods -A --field-selector=status.phase=Failed
+```
+
+:::caution
+Deleting a pod deletes its logs. Read the logs and events of any failure you still need to explain before you clean up.
+:::
+
+Delete every failed pod in the cluster:
+
+```console
+$ kubectl delete pods -A --field-selector=status.phase=Failed
+```
+
+Delete the completed pods in one namespace:
+
+```console
+$ kubectl delete pods -n <namespace> --field-selector=status.phase=Succeeded
 ```
 
 #### Back Up Cluster State
@@ -33037,6 +38712,7 @@ $ kubectl logs <pod> -n <namespace> --previous
 | --- | --- |
 | `Pending` | [Pod Stuck Pending](#pod-stuck-pending) |
 | `CrashLoopBackOff` | [Pod Keeps Restarting](#pod-keeps-restarting-crashloopbackoff) |
+| `Init:0/1`, `Init:Error`, `Init:CrashLoopBackOff` | [Pod Stuck in Init](#pod-stuck-in-init) |
 | `ImagePullBackOff`, `ErrImagePull` | [Image Will Not Pull](#image-will-not-pull-imagepullbackoff) |
 | `CreateContainerConfigError` | [Pod Shows CreateContainerConfigError](#pod-shows-createcontainerconfigerror) |
 | `OOMKilled` in last state | [Container Killed for Memory](#container-killed-for-memory-oomkilled) |
@@ -33047,6 +38723,7 @@ $ kubectl logs <pod> -n <namespace> --previous
 | New pods never become ready after a change | [Rollout Never Finishes](#rollout-never-finishes) |
 | `kubectl drain` repeats an eviction error | [Drain Never Finishes](#drain-never-finishes) |
 | PersistentVolumeClaim `Pending` | [PVC Stuck Pending](#pvc-stuck-pending) |
+| Namespace `Terminating` that never ends | [Namespace Stuck Terminating](#namespace-stuck-terminating) |
 | `kubectl top` fails, HPA shows `<unknown>` | [`kubectl top` Says Metrics API Not Available](#kubectl-top-says-metrics-api-not-available) |
 | `Unauthorized`, `x509`, or `localhost:8080` refused | [Context or Auth Errors](#context-or-auth-errors) |
 | Every `kubectl` command hangs or times out | [API Server Unreachable](#api-server-unreachable) |
@@ -33102,6 +38779,24 @@ A nonzero exit code means the program, or a wrapper script that launched it, rep
 ```console
 $ kubectl debug <pod> -it --copy-to=<debug-pod> --container=<container> -- sh
 ```
+
+##### Pod Stuck in Init
+
+Symptom: the pod's status shows `Init:0/1`, `Init:Error` or `Init:CrashLoopBackOff`. Init containers run one after another before the app containers start, and each must exit successfully before the next one runs. A common init container waits for a database or runs a migration, so this status often means a dependency is down.
+
+List the pod's init containers, in the order they run:
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.spec.initContainers[*].name}'
+```
+
+Read the log of the init container that has not finished:
+
+```console
+$ kubectl logs <pod> -c <init-container> -n <namespace>
+```
+
+`describe pod` shows each init container's state and exit code. An init container that waits forever on a Service needs that Service to have ready endpoints; see [Service Unreachable](#service-unreachable). One that fails needs the same fixes as any crashing container.
 
 ##### Image Will Not Pull (ImagePullBackOff)
 
@@ -33343,6 +39038,12 @@ Check the DNS pods; CoreDNS keeps the `k8s-app=kube-dns` label for compatibility
 $ kubectl get pods -n kube-system -l k8s-app=kube-dns
 ```
 
+Read the resolver configuration of an affected pod. `nameserver` should be the cluster DNS Service IP, and `search` should list the pod's namespace domains:
+
+```console
+$ kubectl exec <pod> -n <namespace> -- cat /etc/resolv.conf
+```
+
 Read their logs for errors:
 
 ```console
@@ -33378,6 +39079,26 @@ $ kubectl get storageclass
 ```console
 $ kubectl patch storageclass <class> -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
 ```
+
+##### Namespace Stuck Terminating
+
+Symptom: `kubectl get namespaces` shows a namespace in `Terminating` for minutes or hours after you deleted it.
+
+The namespace controller deletes every object in the namespace before it removes the namespace. It waits when an object carries a finalizer that no running controller clears, or when it cannot list a resource type because an aggregated API, one served by an add-on rather than the API server, is down.
+
+Read the namespace's conditions; they name the resource types and finalizers it is waiting on:
+
+```console
+$ kubectl get namespace <namespace> -o jsonpath='{.status.conditions}'
+```
+
+Check the aggregated APIs. A line with `False` in the `AVAILABLE` column blocks namespace deletion everywhere:
+
+```console
+$ kubectl get apiservices
+```
+
+List what is left in the namespace with the every-type command in [Find Resource Types and Objects](#find-resource-types-and-objects), then read the finalizers on each leftover object with `kubectl get <kind> <name> -n <namespace> -o jsonpath='{.metadata.finalizers}'`. Fix or reinstall the controller that owns the finalizer, or restore the failing API service, and the deletion finishes on its own. Removing a finalizer by hand skips that controller's cleanup, which can leave cloud load balancers, volumes or DNS records behind.
 
 ##### `kubectl top` Says Metrics API Not Available
 
@@ -33467,10 +39188,15 @@ These are the commands and values you come back for. The body sections above exp
 | Preview a change | `kubectl diff -f <file>` |
 | Apply a change | `kubectl apply -f <file>` |
 | Generate a manifest | `kubectl create <kind> ... --dry-run=client -o yaml` |
+| Generate a pod manifest | `kubectl run <name> --image=<image> --dry-run=client -o yaml` |
+| Apply a Kustomize overlay | `kubectl apply -k <dir>` |
+| Decode a Secret value | `kubectl get secret <secret> -o jsonpath='{.data.<key>}' \| base64 --decode` |
 | Change an image now | `kubectl set image deployment/<name> <container>=<image>` |
 | Watch a rollout | `kubectl rollout status deployment/<name>` |
 | Roll back | `kubectl rollout undo deployment/<name>` |
 | Restart pods | `kubectl rollout restart deployment/<name>` |
+| Wait for ready pods | `kubectl wait --for=condition=Ready pod -l <label>=<value> --timeout=120s` |
+| Run a CronJob now | `kubectl create job <job-name> --from=cronjob/<cronjob-name>` |
 | Scale | `kubectl scale deployment/<name> --replicas=<n>` |
 | Autoscale | `kubectl autoscale deployment <name> --min=2 --max=10 --cpu=80%` |
 | Log of the crashed instance | `kubectl logs <pod> --previous` |
@@ -33481,11 +39207,13 @@ These are the commands and values you come back for. The body sections above exp
 | Cordon a node | `kubectl cordon <node>` |
 | Drain a node | `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data` |
 | Return a node to service | `kubectl uncordon <node>` |
+| Pods on one node | `kubectl get pods -A --field-selector spec.nodeName=<node>` |
 | Disruption budgets | `kubectl get pdb -A` |
 | Service backends and conditions | `kubectl get endpointslices -l kubernetes.io/service-name=<service> -o yaml` |
 | Resource use | `kubectl top pod -A --sort-by=memory` |
 | Permission check | `kubectl auth can-i <verb> <resource> -n <namespace>` |
 | Who am I | `kubectl auth whoami` |
+| Approve a CSR | `kubectl certificate approve <csr>` |
 | API server readiness | `kubectl get --raw '/readyz?verbose'` |
 
 | Status Or Code | Meaning |
@@ -33526,6 +39254,25 @@ These are the commands and values you come back for. The body sections above exp
 - [https://kubernetes.io/docs/tasks/run-application/force-delete-stateful-set-pod/](https://kubernetes.io/docs/tasks/run-application/force-delete-stateful-set-pod/) (pods stuck Terminating on an unreachable node, force deletion and its risk)
 - [https://github.com/kubernetes-sigs/metrics-server](https://github.com/kubernetes-sigs/metrics-server) (metrics-server install and the `metrics.k8s.io` API)
 - [https://github.com/kubernetes/kubernetes/blob/master/pkg/printers/internalversion/printers.go](https://github.com/kubernetes/kubernetes/blob/master/pkg/printers/internalversion/printers.go) (format of the HorizontalPodAutoscaler `TARGETS` column, such as `cpu: 45%/80%`)
+- [https://kubernetes.io/docs/reference/kubectl/quick-reference/](https://kubernetes.io/docs/reference/kubectl/quick-reference/) (kubectl one-liners: restart-count sort, label and field selectors, node conditions)
+- [https://kubernetes.io/docs/reference/kubectl/jsonpath/](https://kubernetes.io/docs/reference/kubectl/jsonpath/) (JSONPath `range`, filters and escaping)
+- [https://kubernetes.io/docs/tasks/access-application-cluster/list-all-running-container-images/](https://kubernetes.io/docs/tasks/access-application-cluster/list-all-running-container-images/) (listing every running image with a count)
+- [https://kubernetes.io/docs/tasks/tools/included/optional-kubectl-configs-zsh/](https://kubernetes.io/docs/tasks/tools/included/optional-kubectl-configs-zsh/) (Zsh completion and the `compinit` error)
+- [https://kubernetes.io/docs/reference/using-api/server-side-apply/](https://kubernetes.io/docs/reference/using-api/server-side-apply/) (field managers, conflicts and `--force-conflicts`)
+- [https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/](https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/) (Kustomize bases, overlays, `kubectl kustomize` and `apply -k`)
+- [https://kubernetes.io/docs/tasks/configmap-secret/managing-secret-using-kubectl/](https://kubernetes.io/docs/tasks/configmap-secret/managing-secret-using-kubectl/) (creating Secrets and decoding a value)
+- [https://kubernetes.io/docs/concepts/configuration/configmap/#mounted-configmaps-are-updated-automatically](https://kubernetes.io/docs/concepts/configuration/configmap/#mounted-configmaps-are-updated-automatically) (mounted ConfigMaps update, environment variables and `subPath` mounts do not)
+- [https://kubernetes.io/docs/concepts/policy/resource-quotas/](https://kubernetes.io/docs/concepts/policy/resource-quotas/) (quotas and the requirement to set requests)
+- [https://kubernetes.io/docs/reference/access-authn-authz/rbac/](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) (Roles, ClusterRoles, bindings, and a RoleBinding to a ClusterRole)
+- [https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/](https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/) (CSR approval, kubelet serving certificates, issuing a user certificate)
+- [https://kubernetes.io/docs/concepts/workloads/controllers/job/](https://kubernetes.io/docs/concepts/workloads/controllers/job/) (Job completion, the `job-name` label, `ttlSecondsAfterFinished`)
+- [https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/) (schedule syntax, time zones, suspend)
+- [https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-garbage-collection](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-garbage-collection) (terminated pods and the garbage collection threshold)
+- [https://kubernetes.io/docs/concepts/storage/persistent-volumes/](https://kubernetes.io/docs/concepts/storage/persistent-volumes/) (volume expansion and reclaim policies)
+- [https://kubernetes.io/docs/tasks/administer-cluster/change-pv-reclaim-policy/](https://kubernetes.io/docs/tasks/administer-cluster/change-pv-reclaim-policy/) (switching a PersistentVolume to `Retain`)
+- [https://kubernetes.io/docs/reference/instrumentation/node-metrics/](https://kubernetes.io/docs/reference/instrumentation/node-metrics/) (the kubelet summary API through `kubectl get --raw`)
+- [https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/](https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/) (finalizers and objects that do not finish deleting)
+- [https://kubernetes.io/docs/tasks/extend-kubectl/kubectl-plugins/](https://kubernetes.io/docs/tasks/extend-kubectl/kubectl-plugins/) (plugin discovery and `kubectl plugin list`)
 
 
 ### Kubernetes RBAC and Pod Security Field Manual
@@ -36631,6 +42378,24 @@ $ helm version --short
 
 The GitHub release page also publishes a GPG signature (`.asc`) for each tarball. The Helm install guide shows how to import the maintainers' keys and check the signature with `gpg --verify`.
 
+Turn on tab completion in your current zsh session, so you can complete subcommands, flags and even release names from the cluster:
+
+```console
+$ source <(helm completion zsh)
+```
+
+Install the completion file once so every new zsh session has it. The first directory in `fpath` must be writable by you, and `compinit` must run in your `~/.zshrc`:
+
+```console
+$ helm completion zsh > "${fpath[1]}/_helm"
+```
+
+Print the paths and settings Helm is using, such as where it keeps its cache, its repository list and its registry login file. Check this first when Helm on one machine sees different repositories or credentials than on another:
+
+```console
+$ helm env
+```
+
 #### Deploy a Chart
 
 Every other example in this manual uses placeholders (`<repo>/<chart>`) because the commands apply to any chart. This section installs one real, actively maintained chart from start to finish, so you have a working release to practice the rest of the manual against. You need a cluster you are allowed to change and a kubeconfig that points at it.
@@ -36731,10 +42496,22 @@ Add a chart repository:
 $ helm repo add <name> https://charts.example.test
 ```
 
+Add a private repository that needs a login. `--password-stdin` reads the password from standard input, so it never appears in your shell history or the process list. Set `REPO_PASSWORD` in your environment first, from your secrets manager:
+
+```console
+$ echo "$REPO_PASSWORD" | helm repo add <name> https://charts.example.test --username <user> --password-stdin
+```
+
 Refresh every repository index. Run this before a search, because the local index does not update on its own:
 
 ```console
 $ helm repo update
+```
+
+Refresh only one repository. This is faster when you have many repositories configured, and it keeps one unreachable repository from slowing every refresh:
+
+```console
+$ helm repo update <name>
 ```
 
 List configured repositories:
@@ -36767,16 +42544,46 @@ Limit the search to a semantic version range. The range `^6.0.0` means 6.0.0 or 
 $ helm search repo <chart> --version '^6.0.0'
 ```
 
+Search Artifact Hub, the public catalog of charts from many publishers, when you do not yet know which repository has the chart you need. This needs internet access, and it searches the catalog, not your configured repositories:
+
+```console
+$ helm search hub <keyword> --list-repo-url
+```
+
 Print a chart's default values before you install it. This is the list of every setting you can override:
 
 ```console
 $ helm show values <repo>/<chart>
 ```
 
+Read the defaults of the exact version you plan to install, because defaults change between chart versions:
+
+```console
+$ helm show values <repo>/<chart> --version <x.y.z>
+```
+
+Compare the defaults of two chart versions before an upgrade. Renamed keys, removed keys and changed defaults show up here, and your values file may need the same changes:
+
+```console
+$ diff <(helm show values <repo>/<chart> --version <old-version>) <(helm show values <repo>/<chart> --version <new-version>)
+```
+
 Print a chart's metadata (name, chart version, app version, maintainers):
 
 ```console
 $ helm show chart <repo>/<chart>
+```
+
+Read the chart's README, which usually documents the important values, upgrade notes and breaking changes:
+
+```console
+$ helm show readme <repo>/<chart>
+```
+
+List the CustomResourceDefinitions the chart ships in its `crds/` directory. Helm installs these once and never upgrades them, so check them before you install a chart that adds new object kinds:
+
+```console
+$ helm show crds <repo>/<chart>
 ```
 
 #### Install and Upgrade Releases
@@ -36799,6 +42606,18 @@ Pin the chart version so a scripted upgrade never moves to a newer chart on its 
 
 ```console
 $ helm upgrade --install <release> <repo>/<chart> --version <x.y.z> -f values.yaml
+```
+
+Layer values files: shared settings in the first file, one environment's differences in the second. When two files set the same key, the file to the right wins:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -n <namespace> -f values.yaml -f values-prod.yaml
+```
+
+Install from a chart directory on your machine, such as a chart you are developing. `--dependency-update` downloads any subcharts that are missing from its `charts/` directory first:
+
+```console
+$ helm upgrade --install <release> <chart-dir> -n <namespace> -f values.yaml --dependency-update
 ```
 
 Override single values on the command line:
@@ -36827,12 +42646,44 @@ Load one value from a file, such as a certificate or a long script:
 $ helm upgrade --install <release> <repo>/<chart> --set-file tls.cert=./tls.crt
 ```
 
+Set one field of an item in a list by its index. Quote the argument so zsh does not treat the square brackets as a file pattern:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --set 'ingress.hosts[0].host=app.example.test'
+```
+
+Pass a value exactly as written. `--set` splits on commas and reads dots as nesting, so a value such as a list of origins breaks apart; `--set-literal` keeps the whole string:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --set-literal 'cors.allowedOrigins=https://a.example.test,https://b.example.test'
+```
+
+Three flags decide what happens to the values from the previous revision. By default, `helm upgrade` uses only the chart defaults and the values you pass on this run. `--reuse-values` starts from the last release's values instead, which is convenient for a one-value change, but it also ignores any new defaults a newer chart version adds. `--reset-values` throws the old values away and uses only the chart defaults plus this run's flags. `--reset-then-reuse-values` starts from the new chart's defaults, then applies the last release's values, then this run's flags; [Values Lost or Old Values Reappear](#values-lost-or-old-values-reappear) shows it.
+
+Change one value and keep every other value from the last revision, on the same chart version:
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> --version <x.y.z> --reuse-values --set image.tag=<tag>
+```
+
+Drop every value carried over from earlier revisions and start again from the chart defaults and your file:
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> --reset-values -f values.yaml
+```
+
 By default, Helm 4 returns as soon as the objects are applied and any hooks finish. It does not wait for Pods to become ready. The `watcher` wait strategy tracks each object's status until it is ready or `--timeout` (default 5 minutes) expires.
 
 Wait for the workloads to become ready, and fail the release if they do not within the timeout:
 
 ```console
 $ helm upgrade --install <release> <repo>/<chart> --wait=watcher --timeout 10m
+```
+
+Also wait for the chart's Jobs to complete, such as a database migration that is not a hook. Without `--wait-for-jobs`, Helm does not wait for Jobs to finish:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> --wait=watcher --wait-for-jobs --timeout 10m
 ```
 
 Roll back automatically if the upgrade fails (Helm 3 called this `--atomic`):
@@ -36842,6 +42693,46 @@ $ helm upgrade --install <release> <repo>/<chart> --rollback-on-failure --timeou
 ```
 
 Choose these flags on purpose. Without `--wait=watcher`, an upgrade that leaves a Pod crash-looping still ends with the release marked `deployed`. With it, the same upgrade fails, but your pipeline waits for up to `--timeout`. `--rollback-on-failure` adds automatic recovery, but it removes the failing state before you can look at it, so capture Kubernetes events before you retry.
+
+Delete the new objects this upgrade created if it fails, so a failed upgrade does not leave half-created resources that block the next attempt:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --cleanup-on-fail
+```
+
+Record why you made the change. The text appears in the `DESCRIPTION` column of `helm history`, which helps whoever reads the history during an incident:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --description "<reason>"
+```
+
+Keep more revisions than the default of 10, so you can roll back further:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --history-max 20
+```
+
+Attach labels to the release record, such as the owning team. You can then filter `helm list` by them:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --labels team=<team>
+```
+
+:::caution
+`--no-hooks` skips every pre-upgrade and post-upgrade hook, including database migrations and backups that the chart runs as hooks. `--force-replace` sends each whole object in place of the live one, which removes fields that other tools or controllers set on it and can restart Pods. Use either only when you know what the chart's hooks and resources do.
+:::
+
+Upgrade without running the chart's hooks, for example when a broken hook blocks every upgrade and you need to ship the fix for it:
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --no-hooks
+```
+
+Replace each object whole instead of patching it, when patches keep leaving stale fields behind (Helm 3 called this `--force`). It does not get around a `field is immutable` error:
+
+```console
+$ helm upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --force-replace
+```
 
 #### Inspect a Running Release
 
@@ -36867,10 +42758,52 @@ $ helm list -A --pending
 
 `helm list` shows releases in every state by default. The state flags (`--deployed`, `--failed`, `--pending`, `--superseded`, `--uninstalled`, `--uninstalling`) narrow it; Helm 4 has no `--all` flag.
 
+List releases in one namespace. Without `-n` or `-A`, Helm lists only the namespace your kubeconfig context points at, which is why a release can seem to be missing:
+
+```console
+$ helm list -n <namespace>
+```
+
+List releases whose names match a regular expression:
+
+```console
+$ helm list -A --filter '^<prefix>'
+```
+
+List releases by a label you attached with `--labels`:
+
+```console
+$ helm list -A -l team=<team>
+```
+
+List releases that were uninstalled with `--keep-history`, which still hold their history and can be rolled back:
+
+```console
+$ helm list -A --uninstalled
+```
+
+Print the list as JSON for a script or a report, for example to pipe into `jq`:
+
+```console
+$ helm list -A -o json
+```
+
 Show one release's status, revision, and notes:
 
 ```console
 $ helm status <release> -n <namespace>
+```
+
+Print the status as JSON, which includes the release's description and timestamps, for a script that gates a pipeline on `deployed`:
+
+```console
+$ helm status <release> -n <namespace> -o json
+```
+
+Show the status of an earlier revision:
+
+```console
+$ helm status <release> -n <namespace> --revision <n>
 ```
 
 Show the values you supplied:
@@ -36885,16 +42818,64 @@ Show every computed value, defaults included:
 $ helm get values <release> -n <namespace> --all
 ```
 
+Save the values the release is running as a file. `-o yaml` leaves out the `USER-SUPPLIED VALUES:` header, so the file works as a values file. Use it when nobody kept the values in Git and you need them for the next upgrade:
+
+```console
+$ helm get values <release> -n <namespace> -o yaml > current-values.yaml
+```
+
 Print the manifests Helm believes are deployed:
 
 ```console
 $ helm get manifest <release> -n <namespace>
 ```
 
+Print the manifests of an earlier revision, to see what a rollback would apply:
+
+```console
+$ helm get manifest <release> -n <namespace> --revision <n>
+```
+
+Read the live state of every object in the release. Helm prints what it applied, and `kubectl` fetches each of those objects from the cluster, so you see which ones are missing or not ready:
+
+```console
+$ helm get manifest <release> -n <namespace> | kubectl get -n <namespace> -f -
+```
+
+Print the notes the chart showed after install, which often hold the service URL or the command that reads a generated password:
+
+```console
+$ helm get notes <release> -n <namespace>
+```
+
+Print the release's hooks, such as migration Jobs. `helm get manifest` leaves hooks out:
+
+```console
+$ helm get hooks <release> -n <namespace>
+```
+
+Print the release's chart name, chart version, app version, revision and status in one short block:
+
+```console
+$ helm get metadata <release> -n <namespace>
+```
+
+Print everything Helm stored for one revision: values, computed values, hooks, manifests and notes. Save it before a risky change:
+
+```console
+$ helm get all <release> -n <namespace> --revision <n>
+```
+
 List the release's revision history:
 
 ```console
 $ helm history <release> -n <namespace>
+```
+
+Show only the newest revisions of a release with a long history:
+
+```console
+$ helm history <release> -n <namespace> --max 5
 ```
 
 #### Render and Check a Chart Before You Apply It
@@ -36931,6 +42912,30 @@ Lint a chart directory. Lint checks the chart's structure and templates and repo
 $ helm lint <chart-dir> -f values.yaml
 ```
 
+Fail the lint on warnings too, not only on errors. Use this in CI, so a warning cannot pile up unnoticed:
+
+```console
+$ helm lint <chart-dir> -f values.yaml --strict
+```
+
+Lint the chart's subcharts as well as the chart itself:
+
+```console
+$ helm lint <chart-dir> --with-subcharts
+```
+
+Include the chart's `crds/` directory in the rendered output. `helm template` leaves CRDs out by default, so add this when the output goes to a GitOps repository that must create them:
+
+```console
+$ helm template <release> <repo>/<chart> -f values.yaml --include-crds
+```
+
+Send the rendered objects to the cluster's API server for validation without saving them. Unlike Helm's own dry runs, a server-side `kubectl` dry run passes each object through the cluster's admission controllers, so it catches a policy that would reject the object:
+
+```console
+$ helm template <release> <repo>/<chart> -n <namespace> -f values.yaml | kubectl apply -n <namespace> --dry-run=server -f -
+```
+
 Simulate an upgrade without applying it, with server lookups turned off:
 
 ```console
@@ -36944,6 +42949,12 @@ $ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=serve
 ```
 
 Neither dry run works offline. `helm upgrade --install` reads the release history from the cluster to decide between install and upgrade, even with `--dry-run=client`. To render a chart with no cluster access, use `helm template` on a chart you have locally, as shown above. `--dry-run=client` avoids applying anything, but template `lookup` functions (which read existing objects from the cluster) return nothing. `--dry-run=server` lets `lookup` return real objects, and capability checks see the cluster's own versions, so its output is closer to what this cluster would receive. It still runs no hooks and applies nothing, so it does not prove that admission policies accept the objects or that the rollout succeeds. Follow it with your admission checks and a controlled deployment test. Both print rendered Secrets; add `--hide-secret` when the output goes to a shared log.
+
+Run the server-side simulation with Secrets left out of the output, so you can paste it into a ticket or a shared CI log:
+
+```console
+$ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=server --hide-secret
+```
 
 ##### Plugins and `helm-diff`
 
@@ -36973,6 +42984,36 @@ Diff a pending upgrade against the deployed release:
 
 ```console
 $ helm diff upgrade <release> <repo>/<chart> -f values.yaml
+```
+
+Show only the changed lines with three lines of context around each, and hide the contents of Secrets, so a large diff stays readable and safe to share:
+
+```console
+$ helm diff upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml -C 3 --suppress-secrets
+```
+
+Gate a pipeline on the diff. `--detailed-exitcode` makes the command exit with status 2 when there are changes, so a job can stop for approval or skip an upgrade that would change nothing:
+
+```console
+$ helm diff upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --detailed-exitcode
+```
+
+Compare two revisions of a release, to see exactly what an earlier upgrade changed:
+
+```console
+$ helm diff revision <release> <revision-a> <revision-b> -n <namespace>
+```
+
+Preview what a rollback to a revision would change before you run it:
+
+```console
+$ helm diff rollback <release> <revision> -n <namespace>
+```
+
+Remove a plugin. To move a plugin installed from a tarball to a newer release, remove it and install the newer signed tarball, because `helm plugin update` cannot update a plugin installed from a tarball URL:
+
+```console
+$ helm plugin uninstall diff
 ```
 
 #### Validate Values With a JSON Schema
@@ -37290,10 +43331,56 @@ Succeed even if the release is already gone, for idempotent scripts:
 $ helm uninstall <release> -n <namespace> --ignore-not-found
 ```
 
+Wait until the deleted resources are gone before the command returns, so a script that reinstalls the release next does not collide with objects that are still terminating:
+
+```console
+$ helm uninstall <release> -n <namespace> --wait --timeout 10m
+```
+
+Uninstall without running the chart's delete hooks, when a pre-delete hook hangs or fails and blocks the uninstall. The hooks often do cleanup or a final backup, so check what they do first:
+
+```console
+$ helm uninstall <release> -n <namespace> --no-hooks
+```
+
 Choose the Kubernetes delete propagation, which decides what happens to objects the deleted ones own, such as the Pods of a ReplicaSet. `background` (the default) deletes the owner at once and lets Kubernetes delete the dependents afterward. `foreground` deletes the dependents first and the owner last; add `--wait` to make Helm return only after they are gone. `orphan` deletes the owner and leaves the dependents running:
 
 ```console
 $ helm uninstall <release> -n <namespace> --cascade foreground
+```
+
+#### Create, Package and Test a Chart
+
+When no published chart fits, or you ship your own application, you write a chart. Helm can start one for you, package it as a versioned tarball for a repository, and run its test hooks after install. The commands below cover that loop; [Validate Values With a JSON Schema](#validate-values-with-a-json-schema) covers checking its values.
+
+Create a new chart directory from Helm's starter template. It includes a working Deployment, Service, Ingress, ServiceAccount, HorizontalPodAutoscaler and a test hook, which you edit down to what you need:
+
+```console
+$ helm create <chart>
+```
+
+Package the chart with the chart version and app version set at build time, so CI can stamp the release number without editing `Chart.yaml`:
+
+```console
+$ helm package <chart-dir> --version <x.y.z> --app-version <x.y.z>
+```
+
+Download the chart's dependencies and package it in one step, and write the tarball to a separate folder that CI can publish from:
+
+```console
+$ helm package <chart-dir> --dependency-update -d ./dist
+```
+
+Run the release's test hooks and print each test Pod's logs, so a failed test shows why it failed instead of only `FAILED`:
+
+```console
+$ helm test <release> -n <namespace> --logs
+```
+
+Run only one named test from a chart that ships several:
+
+```console
+$ helm test <release> -n <namespace> --filter name=<test>
 ```
 
 #### Manage Chart Dependencies
@@ -37346,12 +43433,36 @@ Install directly from the tarball, no repository needed:
 $ helm upgrade --install <release> ./<chart>-<x.y.z>.tgz -n <namespace> -f values.yaml
 ```
 
+Download a chart into a folder you carry across, instead of the current directory:
+
+```console
+$ helm pull <repo>/<chart> --version <x.y.z> -d ./bundle
+```
+
+List every container image the chart renders with your values, including test hook images, so you know which images to carry across too. It does not find images that an operator pulls later at run time, so read the chart's README for those:
+
+```console
+$ helm template <release> ./<chart>-<x.y.z>.tgz -f values.yaml | grep 'image:' | sort -u
+```
+
+Serve your own HTTP chart repository from a folder of packaged charts. `helm repo index` writes the `index.yaml` that `helm repo add` reads; upload the folder to any static web server at the URL you give:
+
+```console
+$ helm repo index ./bundle --url https://charts.example.test
+```
+
 Helm also stores charts in OCI registries, which suits an airgap that already runs a container registry such as [Harbor](/docs/harbor/). OCI charts need no `helm repo add`; you address them by their full `oci://` path.
 
 Log in to an OCI registry, passing only the host name:
 
 ```console
 $ helm registry login registry.example.test -u <user>
+```
+
+Log in from a script or CI job without a prompt. `--password-stdin` reads the token from standard input, so it stays out of the command line, the shell history and the job log. Set `REGISTRY_TOKEN` from your CI system's secret store:
+
+```console
+$ echo "$REGISTRY_TOKEN" | helm registry login registry.example.test -u <user> --password-stdin
 ```
 
 Push a packaged chart:
@@ -37392,6 +43503,40 @@ Log out when you are done on a shared machine:
 $ helm registry logout registry.example.test
 ```
 
+#### Sign and Verify Charts
+
+A chart carried across an airgap or pulled from a shared repository could be altered on the way. Helm can sign a chart with a GPG key: `helm package --sign` writes a provenance file, `<chart>-<x.y.z>.tgz.prov`, beside the tarball. The provenance file records the tarball's SHA-256 checksum and is signed with your private key. Anyone with your public key can then check that the tarball is the one you signed. Keep the `.prov` file next to the `.tgz` everywhere the chart goes.
+
+Signing needs your private key in a keyring file. GnuPG 2.1 and later keep private keys in their own store, so export the key first. The exported file is your signing key: keep it out of Git and delete it when you finish:
+
+```console
+$ gpg --export-secret-keys '<key-name>' > ./signing-keyring.gpg
+```
+
+Package and sign the chart. `--key` takes part of the key's user ID, such as the name or email address, not its fingerprint:
+
+```console
+$ helm package --sign --key '<key-name>' --keyring ./signing-keyring.gpg <chart-dir>
+```
+
+Check a chart tarball against its `.prov` file and the signer's public key. Helm 4.3 and later read the modern GnuPG keybox directly; pass `--keyring` when the public key is not in the default keyring:
+
+```console
+$ helm verify <chart>-<x.y.z>.tgz --keyring <keyring>
+```
+
+Download a chart and its provenance file, and refuse the download if the signature does not check out:
+
+```console
+$ helm pull <repo>/<chart> --version <x.y.z> --verify --keyring <keyring>
+```
+
+Verify the chart as part of the install, so an altered tarball never reaches the cluster:
+
+```console
+$ helm upgrade --install <release> ./<chart>-<x.y.z>.tgz -n <namespace> --verify --keyring <keyring>
+```
+
 #### Debug a Failing Render or Upgrade
 
 When a render or an upgrade fails with an unclear error, make Helm print the rendered manifests and values it used. `--debug` adds that detail to the output.
@@ -37414,6 +43559,22 @@ Check what Helm stored for a suspect revision:
 $ helm get values <release> -n <namespace> --revision <n> --all
 ```
 
+##### Read the Release Record Without Helm
+
+Every `helm` command that reads a release reads the Secrets named `sh.helm.release.v1.<release>.v<revision>`. When Helm itself fails, for example on a release stuck in a pending state, or when you need to know what a CI job left behind, read those Secrets with `kubectl`. Each one carries the labels `owner=helm`, `name`, `status` and `version`, and holds the whole release, compressed, in its `release` field.
+
+List a release's revision Secrets with each revision's status as a column:
+
+```console
+$ kubectl get secret -n <namespace> -l owner=helm,name=<release> -L status,version
+```
+
+Decode one revision and print its status and description. The field is base64-encoded twice (once by Helm, once by Kubernetes) around gzip-compressed JSON, so it takes two decodes and a decompress. Change `.info` to `.config` for the values you supplied, or to `.manifest` for the applied YAML:
+
+```console
+$ kubectl get secret sh.helm.release.v1.<release>.v<revision> -n <namespace> -o jsonpath='{.data.release}' | base64 -d | base64 -d | gzip -d | jq '.info'
+```
+
 #### When It Breaks
 
 Each entry below is named by the error or symptom you see. Find yours, run the command that tells the causes apart, then apply the fix.
@@ -37429,6 +43590,8 @@ Confirm the stuck revision, and find the newest revision whose status is `deploy
 ```console
 $ helm history <release> -n <namespace>
 ```
+
+If `helm history` itself fails, list the revisions and their status labels straight from the Secrets, as [Read the Release Record Without Helm](#read-the-release-record-without-helm) shows.
 
 Roll back to that revision by number, which clears the pending state. Without a number, `helm rollback` targets the revision immediately before the current one, whatever its status, so always name the revision:
 
@@ -37693,7 +43856,7 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 | Task | Command |
 | --- | --- |
 | Install or upgrade | `helm upgrade --install <release> <chart> -n <namespace> --create-namespace -f values.yaml --version <x.y.z>` |
-| Run a chart's tests | `helm test <release> -n <namespace>` |
+| Run a chart's tests | `helm test <release> -n <namespace>` (add `--logs` to see why one failed) |
 | Wait for readiness | add `--wait=watcher --timeout 10m` |
 | Roll back on failure | add `--rollback-on-failure` (Helm 3: `--atomic`) |
 | Preview against the cluster | add `--dry-run=server` |
@@ -37705,11 +43868,15 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 | List releases | `helm list -A` (`--failed`, `--pending`) |
 | Release history | `helm history <release> -n <namespace>` |
 | Values in use | `helm get values <release> -n <namespace> --all` |
+| Save values in use as a file | `helm get values <release> -n <namespace> -o yaml > current-values.yaml` |
+| Everything stored for a revision | `helm get all <release> -n <namespace> --revision <n>` |
 | Roll back | `helm rollback <release> [<revision>] -n <namespace>` |
 | Uninstall | `helm uninstall <release> -n <namespace>` |
 | Pull for an airgap | `helm pull <chart> --version <x.y.z>` |
 | Push to OCI | `helm push <chart>-<x.y.z>.tgz oci://<registry>/<path>` |
 | Lock dependencies | `helm dependency update <chart-dir>` |
+| Sign a chart | `helm package --sign --key '<key-name>' --keyring <keyring> <chart-dir>` |
+| Verify a chart | `helm verify <chart>-<x.y.z>.tgz --keyring <keyring>` |
 
 | Setting | Default |
 | --- | --- |
@@ -37723,6 +43890,7 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 #### Sources
 
 - [Helm CLI reference](https://helm.sh/docs/helm/) (Helm 4.3 commands and flags: install, upgrade, rollback, uninstall, list, get, pull, push, template, plugin install; `--history-max` default)
+- [helm completion zsh](https://helm.sh/docs/helm/helm_completion_zsh/) (loading zsh completion for one session or every session)
 - [Helm 4 overview](https://helm.sh/docs/overview/) (changes from Helm 3: renamed flags, server-side apply, plugins, post-renderers, registry login, install by digest)
 - [Helm 3 end of life](https://helm.sh/blog/helm-v3-end-of-life) (final Helm 3 feature release and security-fix end date)
 - [Installing Helm](https://helm.sh/docs/intro/install/) (package managers, binary releases, checksum and signature verification)
@@ -37731,6 +43899,8 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 - [Charts: schema files](https://helm.sh/docs/topics/charts/#schema-files) (`values.schema.json`, the commands that validate it, subchart schemas and `--skip-schema-validation`)
 - [JSON Schema 2020-12](https://json-schema.org/draft/2020-12) (the `type`, `required`, `enum`, bounds and `additionalProperties` keywords)
 - [helm-values-schema-json](https://github.com/losisin/helm-values-schema-json) and [its releases](https://github.com/losisin/helm-values-schema-json/releases) (third-party schema generator, its flags and defaults, version 2.6.1 and its release assets)
+- [Helm source, Secrets storage driver](https://github.com/helm/helm/blob/v4.3.3/pkg/storage/driver/secrets.go) and [its encoding](https://github.com/helm/helm/blob/v4.3.3/pkg/storage/driver/util.go) (release Secret labels and the gzip and base64 encoding of the release record)
+- [Helm source, plugin HTTP installer](https://github.com/helm/helm/blob/v4.3.3/internal/plugin/installer/http_installer.go) (`helm plugin update` is not implemented for plugins installed from a tarball URL)
 - [Chart hooks](https://helm.sh/docs/topics/charts_hooks/) (hook annotations, run points and delete policies)
 - [Chart tests](https://helm.sh/docs/topics/chart_tests/) (test hooks run by `helm test`)
 - [Helm 3 changes: three-way strategic merge patches](https://helm.sh/docs/v3/faq/changes_since_helm2/#improved-upgrade-strategy-3-way-strategic-merge-patches) (a manually changed field restored on upgrade)
@@ -37738,8 +43908,8 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 - [StatefulSet PVC retention](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention) (`persistentVolumeClaimRetentionPolicy` and its defaults)
 - [Custom resource definitions best practices](https://helm.sh/docs/chart_best_practices/custom_resource_definitions/) (CRDs installed once, never upgraded or deleted)
 - [Registries](https://helm.sh/docs/topics/registries/) (OCI registry support)
-- [Provenance and integrity](https://helm.sh/docs/topics/provenance/) (provenance files and keyring formats)
-- [helm-diff](https://github.com/databus23/helm-diff) (third-party diff plugin and its signed Helm 4 install)
+- [Provenance and integrity](https://helm.sh/docs/topics/provenance/) (provenance files and keyring formats, exporting the private key for `helm package --sign`, `helm verify`)
+- [helm-diff](https://github.com/databus23/helm-diff) (third-party diff plugin and its signed Helm 4 install; `diff upgrade` flags `-C`, `--suppress-secrets` and `--detailed-exitcode`; `diff revision` and `diff rollback`)
 - [podinfo on Artifact Hub](https://artifacthub.io/packages/helm/podinfo/podinfo) and [podinfo chart repository](https://github.com/stefanprodan/podinfo) (the chart installed in Deploy a Chart, its values and test hooks)
 
 
@@ -43194,6 +49364,12 @@ Print the daemon's version, operating system and CPU architecture on one line, w
 $ docker info --format '{{.ServerVersion}} {{.OperatingSystem}} {{.Architecture}}'
 ```
 
+Check which image store the engine uses before you move images between hosts. The containerd image store reports `overlayfs`, and the older storage driver reports `overlay2`:
+
+```console
+$ docker info --format '{{.Driver}}'
+```
+
 Run a test container that prints a message and exits:
 
 ```console
@@ -43311,6 +49487,24 @@ Build for another CPU architecture, for example an ARM image on an x86 machine:
 $ docker build --platform linux/arm64 -t <name>:<tag> .
 ```
 
+Run the Dockerfile's build checks without building anything. The checks flag common mistakes, such as a shell-form `CMD` or a misspelled stage name, and the command exits nonzero when one fails, so it suits a CI step:
+
+```console
+$ docker build --check .
+```
+
+Never pass a password or token with `--build-arg`: build arguments stay readable in the image's history. Pass the value as a **build secret** instead. The Dockerfile reads it in one step with `RUN --mount=type=secret,id=api_token`, which mounts the file at `/run/secrets/api_token` for that step only, and no layer keeps it:
+
+```console
+$ docker build --secret id=api_token,src=token.txt -t <name>:<tag> .
+```
+
+Forward your SSH agent to the build, so a step written as `RUN --mount=type=ssh git clone <url>` can fetch a private repository without copying a key into the image:
+
+```console
+$ docker build --ssh default -t <name>:<tag> .
+```
+
 Add a second tag to an existing image:
 
 ```console
@@ -43345,6 +49539,12 @@ Create a builder that runs BuildKit in its own container, which can build severa
 $ docker buildx create --name multiarch --driver docker-container --use --bootstrap
 ```
 
+Show the current builder's driver, status and platforms, starting it first if it is stopped. Run it when a build hangs at the start or reports a missing platform:
+
+```console
+$ docker buildx inspect --bootstrap
+```
+
 Build for x86 and ARM in one command and push the image index straight to a registry. A multi-platform result goes to a registry with `--push`, because the classic image store holds one platform per tag:
 
 ```console
@@ -43373,6 +49573,32 @@ On a host that uses the containerd image store, the Engine 29 default described 
 
 ```console
 $ docker buildx use default
+```
+
+##### Share Build Cache, Attach Attestations and Bake
+
+A CI runner usually starts with an empty build cache, so every job rebuilds every layer. Buildx can store the cache in a registry and read it back on the next run. A registry cache needs a builder that uses the `docker-container` driver, such as the `multiarch` builder above, or a daemon that uses the containerd image store. `mode=max` caches the layers of every stage, not only the final one. Build with the cache read from and written to the registry:
+
+```console
+$ docker buildx build --cache-from type=registry,ref=registry.example.test/<name>:buildcache --cache-to type=registry,ref=registry.example.test/<name>:buildcache,mode=max -t registry.example.test/<name>:<tag> --push .
+```
+
+An **attestation** is a record about the image that the registry stores next to it. A software bill of materials (SBOM) lists the packages inside the image, and **provenance** records how, where and from what source it was built, which a supply-chain policy can then check. Attach both as you push:
+
+```console
+$ docker buildx build --sbom=true --provenance=mode=max -t registry.example.test/<name>:<tag> --push .
+```
+
+Read the SBOM back from the registry, for example to confirm the attestation was pushed:
+
+```console
+$ docker buildx imagetools inspect registry.example.test/<name>:<tag> --format '{{json .SBOM}}'
+```
+
+**Bake** builds several images from one definition file instead of a long `docker buildx build` line per image. It reads `docker-bake.hcl` or a Compose file in the current directory and builds every target in its `default` group, in parallel where it can:
+
+```console
+$ docker buildx bake
 ```
 
 ##### Inspect Images
@@ -43491,6 +49717,12 @@ Confirm the image arrived on the target:
 $ ssh <user>@<host> "docker image inspect --format '{{.Id}}' <name>:<tag>"
 ```
 
+To carry a whole Compose stack, save every image its file names into one archive. `config --images` prints the image references after variables are filled in, so the archive matches what `up` will start:
+
+```console
+$ docker save -o stack.tar $(docker compose config --images)
+```
+
 `save` keeps the repository and tag names inside the archive, so the loaded image appears under the same name. Use `save` and `load` for images. `export` and `import` are different commands: they flatten a container's filesystem and lose history and metadata. For whole application bundles carried into a disconnected cluster, see the [Zarf Field Manual](/docs/zarf/).
 
 #### Run, Stop and Remove Containers
@@ -43531,6 +49763,30 @@ Run a long-lived service with a restart policy, resource limits, a non-root user
 $ docker run -d --name <name> --restart unless-stopped \
     --memory 512m --cpus 1 --user 1000:1000 \
     --read-only --tmpfs /tmp -p 127.0.0.1:8080:8080 <image>
+```
+
+Pass one setting to the program as an environment variable, the usual way containerized programs take configuration:
+
+```console
+$ docker run -d --name <name> -e <key>=<value> <image>
+```
+
+Load many variables from a file of `KEY=value` lines instead, which keeps them out of your shell history and the process list:
+
+```console
+$ docker run -d --name <name> --env-file app.env <image>
+```
+
+Cap memory and CPU so one runaway container cannot starve the rest of the host. Above the memory limit the kernel kills the process, and `docker inspect` then reports `OOMKilled true`:
+
+```console
+$ docker run -d --name <name> --memory 512m --cpus 1 <image>
+```
+
+Add a health check when the image has none, so `docker ps` reports `healthy` or `unhealthy` instead of only `Up`. The command must exist inside the image:
+
+```console
+$ docker run -d --name <name> --health-cmd "curl --fail http://localhost:8080/ || exit 1" --health-interval 30s <image>
 ```
 
 The restart policy decides what Docker does when the container's process exits or the daemon restarts:
@@ -43586,10 +49842,22 @@ List every container, running or not, that was created from one image:
 $ docker ps -a --filter ancestor=<image>
 ```
 
+List only the containers whose health check is failing, the first thing to check when a service misbehaves on a busy host:
+
+```console
+$ docker ps --filter health=unhealthy
+```
+
 Stop a container gracefully. Docker sends SIGTERM, then sends SIGKILL (an immediate kill) after 10 seconds by default:
 
 ```console
 $ docker stop <name>
+```
+
+Give a slow program more time to shut down cleanly, for example a database that flushes to disk on SIGTERM:
+
+```console
+$ docker stop -t 60 <name>
 ```
 
 Start a stopped container again:
@@ -43614,6 +49882,12 @@ Change the restart policy of an existing container without recreating it:
 
 ```console
 $ docker update --restart unless-stopped <name>
+```
+
+Raise the memory limit of a running container that keeps getting OOM-killed, without recreating it. Set `--memory-swap` to the same value, because Docker refuses a memory limit above the swap limit already set:
+
+```console
+$ docker update --memory 1g --memory-swap 1g <name>
 ```
 
 :::caution
@@ -43792,6 +50066,12 @@ Print its restart count and whether the kernel's OOM killer stopped it:
 $ docker inspect --format '{{.RestartCount}} {{.State.OOMKilled}}' <name>
 ```
 
+Print the container's state and the error Docker recorded when it last failed to start, such as a missing executable or a mount that could not be made:
+
+```console
+$ docker inspect --format '{{.State.Status}} {{.State.Error}}' <name>
+```
+
 ##### Read Any Field With Inspect Templates
 
 `docker inspect` prints a large JSON document, and `--format` (or its short form `-f`) pulls out the part you need with a Go template. A few pieces cover most needs:
@@ -43840,6 +50120,12 @@ Without root on the host, join a throwaway tool container to the other container
 
 ```console
 $ docker run --rm -it --network container:<name> busybox sh
+```
+
+Join the process namespace as well, so `ps` in the tool container lists the target's processes. Use it on a distroless image, which has no shell for `docker exec`:
+
+```console
+$ docker run --rm -it --pid container:<name> --network container:<name> busybox sh
 ```
 
 #### Networks and Published Ports
@@ -43906,10 +50192,22 @@ Show what a container published:
 $ docker port <name>
 ```
 
+Run on the host's own network stack instead of a container network, for a program that must see the host's interfaces or handle heavy multicast traffic. The container gets no network isolation, and Docker ignores `-p` because the program binds host ports directly:
+
+```console
+$ docker run -d --network host <image>
+```
+
 Test DNS from one container to another on the same network:
 
 ```console
 $ docker exec <name> getent hosts <other-name>
+```
+
+Show which resolver the container asks. On a user-defined network it is Docker's embedded server, `127.0.0.11`, which answers container names and forwards everything else to the host's resolvers:
+
+```console
+$ docker exec <name> cat /etc/resolv.conf
 ```
 
 Print a container's address on each network:
@@ -44019,8 +50317,7 @@ $ docker volume inspect <vol> --format '{{.Mountpoint}}'
 A file-copy backup is consistent only when nothing is writing to the volume, so first stop every container that writes to it. For a live database, use the database's own backup or dump tool instead; a tar of live database files is not a consistent backup (see the [Backup and Recovery Field Manual](/docs/backup_recovery/)). Then archive the volume to a tar on the host with a short-lived container:
 
 ```console
-$ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine \
-    tar czf /backup/<vol>.tar.gz -C /data .
+$ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine tar czf /backup/<vol>.tar.gz -C /data .
 ```
 
 :::caution
@@ -44030,8 +50327,19 @@ A restore overwrites files of the same name in the volume. Restore into a new, e
 Restore the archive into a volume, again with every writer stopped:
 
 ```console
-$ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine \
-    tar xzf /backup/<vol>.tar.gz -C /data
+$ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine tar xzf /backup/<vol>.tar.gz -C /data
+```
+
+List a volume's files without starting the application that uses it, for example to confirm a restore landed:
+
+```console
+$ docker run --rm -v <vol>:/data alpine ls -la /data
+```
+
+Copy one volume into another, for example to rename a volume or to test an upgrade against a copy of real data. Stop every writer to the source first; `cp -a` keeps owners, permissions and timestamps:
+
+```console
+$ docker run --rm -v <src-vol>:/from -v <dst-vol>:/to alpine cp -a /from/. /to/
 ```
 
 Print volume names only, one per line, for a script:
@@ -44179,6 +50487,12 @@ List the service names in the file, one per line:
 $ docker compose config --services
 ```
 
+List every image the stack uses, with variables filled in, to pull, scan or carry them ahead of a deploy:
+
+```console
+$ docker compose config --images
+```
+
 List every Compose project running on this host, with the file each came from:
 
 ```console
@@ -44189,6 +50503,24 @@ Show the last 100 lines of one service's log, then exit:
 
 ```console
 $ docker compose logs --tail 100 <service>
+```
+
+Recreate one service after you change it, and leave the services it depends on, such as its database, running as they are:
+
+```console
+$ docker compose up -d --no-deps <service>
+```
+
+Run several copies of a stateless service. Remove any fixed host port from the service first, because only one copy can hold a given host port:
+
+```console
+$ docker compose up -d --scale <service>=3
+```
+
+While you develop, rebuild or sync a service whenever its source files change. The service needs a `develop.watch` section in `compose.yaml` that names the paths to watch and the action for each:
+
+```console
+$ docker compose watch
 ```
 
 This stack is a lab starting point. For production, put TLS (Transport Layer Security, the encryption behind HTTPS) in front of the service instead of publishing it in plain HTTP (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), pass credentials through an environment file or a secrets manager rather than inline values (see the [Secrets Management Field Manual](/docs/secrets/)), and decide how the named volume's data is backed up (see the [Backup and Recovery Field Manual](/docs/backup_recovery/)).
@@ -44253,6 +50585,12 @@ Name the files for an environment explicitly instead:
 $ docker compose -f compose.yaml -f compose.prod.yaml up -d
 ```
 
+Compose fills `${VARIABLE}` references in the file from the shell and from a `.env` file next to it. Read the values for one environment from another file instead, so one Compose file serves every environment:
+
+```console
+$ docker compose --env-file .env.prod up -d
+```
+
 A later file does not always replace the whole earlier setting. Compose merges mappings key by key, appends most lists, and merges `ports`, `volumes`, `secrets` and `configs` by their identity, so a production override that lists a different published port keeps the original port as well. Check the merge result with `docker compose config` before you deploy it, and use the `!reset` or `!override` YAML tags when you need to remove or fully replace an earlier value.
 
 #### Push Images to a Registry
@@ -44287,6 +50625,18 @@ Log out, removing the stored credential:
 
 ```console
 $ docker logout registry.example.test
+```
+
+Push every local tag of one repository in one command, for example `1.4.2`, `1.4` and `1` after a release:
+
+```console
+$ docker push --all-tags registry.example.test/<project>/<name>
+```
+
+Add a tag to an image that is already in the registry, every platform included, without pulling it. Use it to promote a tested multi-platform build, for example from a candidate tag to a release tag:
+
+```console
+$ docker buildx imagetools create -t registry.example.test/<name>:<new-tag> registry.example.test/<name>:<tag>
 ```
 
 A registry whose certificate is signed by a private certificate authority (CA) needs that CA at `/etc/docker/certs.d/<host>[:<port>]/ca.crt` on every client; the [Harbor Field Manual](/docs/harbor/) and the [TLS and Certificates Field Manual](/docs/tls_certificates/) cover the details.
@@ -44447,10 +50797,32 @@ The table lists the prune commands and what each removes. Judge the risk by what
 | `docker volume prune` | Anonymous volumes no container uses; add `--all` for named ones too. |
 | `docker system prune` | Stopped containers, unused networks, dangling images, build cache. |
 
+Show each container's writable-layer size, the space you lose or gain when you remove it. A large size on a running container usually means the program writes data or logs inside the container instead of to a volume:
+
+```console
+$ docker ps -a --size
+```
+
 Remove stopped containers:
 
 ```console
 $ docker container prune
+```
+
+Remove dangling images, the untagged leftovers of rebuilds. Tagged images stay:
+
+```console
+$ docker image prune
+```
+
+:::caution
+`system prune` removes every stopped container, and with it any data in its writable layer.
+:::
+
+Remove stopped containers, unused networks, dangling images and build cache in one step, while keeping tagged images and all volumes:
+
+```console
+$ docker system prune
 ```
 
 Remove build cache older than two days:
@@ -44564,6 +50936,12 @@ Switch back to the local daemon:
 $ docker context use default
 ```
 
+Compose follows the context too, so you can deploy a stack from your machine to the remote engine. Paths in bind mounts refer to the remote host's filesystem, not yours:
+
+```console
+$ docker --context <context> compose up -d
+```
+
 Because `docker context use` changes every terminal, a forgotten remote context sends your next `rm` or `prune` to the wrong host. Prefer `--context` on single commands, and check with `docker context show` before anything destructive.
 
 #### Harden a Container
@@ -44592,6 +50970,12 @@ Limit the number of processes, which stops a fork bomb (a process that copies it
 
 ```console
 $ docker run -d --pids-limit 256 <image>
+```
+
+Mount the root filesystem read-only, so an attacker cannot drop tools or change binaries, and give the program a writable `/tmp` in memory for its scratch files:
+
+```console
+$ docker run -d --read-only --tmpfs /tmp <image>
 ```
 
 Combine a read-only root, tmpfs scratch space and the flags above for any service that does not need to write its own filesystem. Never run `--privileged`, and never mount `/var/run/docker.sock` into a container you do not fully trust; whoever holds the socket holds root on the host.
@@ -44682,6 +51066,12 @@ If it is not active, start it:
 
 ```console
 $ sudo systemctl start docker
+```
+
+If the service fails to start, read the daemon's own log for the reason, often a syntax error in `/etc/docker/daemon.json` or a full disk:
+
+```console
+$ sudo journalctl -u docker --since "1 hour ago"
 ```
 
 If the daemon runs but you get `permission denied` on the socket, your user is not in the `docker` group.
@@ -44814,6 +51204,24 @@ Bypass the entrypoint and look around:
 
 ```console
 $ docker run --rm -it --entrypoint sh <image>
+```
+
+List the files the container added (`A`), changed (`C`) or deleted (`D`) in its writable layer, which shows what the program wrote before it died:
+
+```console
+$ docker diff <name>
+```
+
+Save the stopped container, writable layer included, as a new image you can open and search. The original container stays untouched as evidence:
+
+```console
+$ docker commit <name> <image>:debug
+```
+
+Open a shell in that snapshot, with the entrypoint bypassed so the crash does not repeat:
+
+```console
+$ docker run --rm -it --entrypoint sh <image>:debug
 ```
 
 An exit code of 0 a few seconds after start usually means the main process moved itself to the background or finished its work. The process in `CMD` must stay in the foreground for the container to keep running.
@@ -45031,6 +51439,7 @@ $ docker compose -f /path/to/compose.yaml up -d
 - [skopeo copy](https://github.com/containers/skopeo/blob/main/docs/skopeo-copy.1.md): transports and flags.
 - [skopeo sync](https://github.com/containers/skopeo/blob/main/docs/skopeo-sync.1.md) and [skopeo(1)](https://github.com/containers/skopeo/blob/main/docs/skopeo.1.md): copying whole repositories and the global `--override-arch` option.
 - [crane command reference](https://github.com/google/go-containerregistry/blob/main/cmd/crane/doc/crane.md): `copy`, `ls`, `digest`, `manifest`, `config`, `pull`, `push` and `export`.
+- [Build secrets](https://docs.docker.com/build/building/secrets/), [Cache storage backends](https://docs.docker.com/build/cache/backends/), [Build attestations](https://docs.docker.com/build/metadata/attestations/) and [Bake](https://docs.docker.com/build/bake/): secret and SSH mounts, the registry cache and its driver requirement, SBOM and provenance, and `docker buildx bake`.
 - [Multi-platform builds](https://docs.docker.com/build/building/multi-platform/) and [docker buildx build](https://docs.docker.com/reference/cli/docker/buildx/build/): builders, QEMU emulation, `--push` and `--load`.
 - [Format command and log output](https://docs.docker.com/go/formatting/): Go templates for `--format`.
 - [Docker contexts](https://docs.docker.com/engine/manage-resources/contexts/): remote engines over SSH.
@@ -75914,6 +82323,30 @@ $ terraform version
 
 The first lines of the output are `Terraform v1.17.3` and the platform, `on linux_amd64`.
 
+Print the same facts as JSON, with the provider versions the directory selected, so a CI job can check them without parsing text:
+
+```console
+$ terraform version -json
+```
+
+On a macOS workstation, install from HashiCorp's own Homebrew tap instead of the archive. Add the tap once, because Homebrew's core formula stopped at the last release before the license change:
+
+```console
+$ brew tap hashicorp/tap
+```
+
+Install Terraform from the tap:
+
+```console
+$ brew install hashicorp/tap/terraform
+```
+
+Turn on tab completion for command names and some arguments in zsh or bash, then restart the shell so it takes effect:
+
+```console
+$ terraform -install-autocomplete
+```
+
 OpenTofu publishes the same kind of archives, checksums and signatures on its GitHub releases page, and package instructions at [opentofu.org](https://opentofu.org/docs/intro/install/).
 
 Pin the tool and each provider in the configuration. `required_version` makes Terraform stop with an error when its own version does not meet the constraint. In a provider's `version`, `~> 6.0` allows any 6.x release and refuses 7.0:
@@ -75977,6 +82410,12 @@ Change backends and carry the state across:
 $ terraform init -migrate-state
 ```
 
+Answer yes to every state copy prompt during a migration, for a script that has already backed up the state and checked that nobody else is running:
+
+```console
+$ terraform init -migrate-state -force-copy
+```
+
 You can leave some backend settings out of the `backend` block and pass them at init instead. This lets one configuration serve several environments. A backend settings file holds plain `key = value` lines:
 
 ```hcl
@@ -76025,6 +82464,47 @@ $ terraform init -lockfile=readonly
 
 `-lockfile=readonly` and `-upgrade` contradict each other; init rejects the pair. Installing providers from a local directory on a disconnected host is covered in [Provider Lock Files and Offline Mirrors](#provider-lock-files-and-offline-mirrors).
 
+#### Use Modules and Pin Their Versions
+
+A module call is a `module` block that names a source, such as a registry address or a Git URL, and passes in variables. Init downloads each module's code into `.terraform/modules`. The lock file pins providers but not modules, so pin each module yourself, or two runs a week apart can install different module code.
+
+Pin a registry module with `version`. Here `~> 2.1` allows 2.1 and any later 2.x release and refuses 3.0:
+
+```hcl
+module "network" {
+  source  = "example-org/network/aws"
+  version = "~> 2.1"
+
+  cidr_block = "10.20.0.0/16"
+}
+```
+
+A Git source has no `version` argument. Pin it to a tag with `ref` in the URL instead:
+
+```hcl
+module "network" {
+  source = "git::https://example.test/modules/network.git?ref=v2.1.0"
+}
+```
+
+Download the modules a configuration calls, without touching providers or the backend, after you add or change a `module` block:
+
+```console
+$ terraform get
+```
+
+Check downloaded modules for newer versions within their constraints and fetch them, for example after a module author tags a release:
+
+```console
+$ terraform get -update
+```
+
+List every module call with the version init resolved, as JSON for a dependency audit (Terraform 1.10):
+
+```console
+$ terraform modules -json
+```
+
 #### Format and Validate Before You Plan
 
 Formatting and validation catch mistakes before Terraform contacts any API. They run without cloud credentials, so they belong at the start of every pipeline and before every plan.
@@ -76065,7 +82545,37 @@ Validate needs an initialized directory. On a fresh checkout without backend acc
 $ terraform init -backend=false
 ```
 
-Terraform also runs module tests written in `.tftest.hcl` files with `terraform test` (Terraform 1.6; `tofu test` in OpenTofu). [The Testing manual](/docs/testing/) owns that topic, along with `tflint` and policy checks against plan JSON.
+##### Run Module Tests
+
+Terraform also runs module tests written in `.tftest.hcl` files with `terraform test` (Terraform 1.6; `tofu test` in OpenTofu). Each file holds `run` blocks that plan or apply the configuration and check `assert` conditions against the result. [The Testing manual](/docs/testing/) owns how to write tests, along with `tflint` and policy checks against plan JSON.
+
+:::caution
+A `run` block with `command = apply`, the default, creates real infrastructure, which can cost money, and Terraform destroys it when the file finishes. Run tests with credentials for a test account, and check the output for resources the cleanup could not destroy.
+:::
+
+Run every test file in the current directory and in `tests/`:
+
+```console
+$ terraform test
+```
+
+Run one test file while you work on it, giving its path from the working directory:
+
+```console
+$ terraform test -filter=tests/<file>.tftest.hcl
+```
+
+Print the plan or state of each run block as it runs, to see why an assertion failed:
+
+```console
+$ terraform test -verbose
+```
+
+Write a JUnit XML report, the format most CI systems display as test results:
+
+```console
+$ terraform test -junit-xml=test-results.xml
+```
 
 #### Plan and Apply
 
@@ -76111,6 +82621,42 @@ $ terraform plan -detailed-exitcode
 
 With `-detailed-exitcode`, plan exits 0 for no changes, 1 for an error, and 2 when changes are pending.
 
+Stop a review when the saved plan deletes anything, by listing only the addresses whose actions include `delete`. A replacement shows here too, because it deletes the old object:
+
+```console
+$ terraform show -json release.tfplan | jq -r '.resource_changes[] | select(.change.actions | index("delete")) | .address'
+```
+
+Write a plain text copy of the saved plan, without color codes, to paste into a pull request comment:
+
+```console
+$ terraform show -no-color release.tfplan > plan.txt
+```
+
+Plan in CI without any prompt, so a missing variable fails the job instead of leaving it waiting for input:
+
+```console
+$ terraform plan -input=false -out=release.tfplan
+```
+
+Stream the plan as JSON lines, one message per event, for a tool that parses progress and errors. It implies `-input=false`:
+
+```console
+$ terraform plan -json
+```
+
+Skip the refresh for a faster plan on a large state when you know nothing changed outside Terraform. The plan then cannot show drift:
+
+```console
+$ terraform plan -refresh=false
+```
+
+Wait up to five minutes for another run's state lock instead of failing at once:
+
+```console
+$ terraform plan -lock-timeout=5m
+```
+
 ##### Pass Values Into a Plan
 
 Variables let one configuration build several environments, such as a small staging copy and a larger production copy. The configuration declares each variable, and you supply its value at plan time.
@@ -76148,6 +82694,12 @@ Plan one environment from its variables file into a saved plan, so the apply use
 $ terraform plan -var-file=prod.tfvars -out=prod.tfplan
 ```
 
+Layer a file of shared values under one environment's file. Terraform reads them in order, so the environment file wins for any variable both set:
+
+```console
+$ terraform plan -var-file=common.tfvars -var-file=prod.tfvars
+```
+
 Every command that evaluates the configuration needs the same variables as plan, including `import`, `console` and `apply` without a saved plan. A required variable you forget makes the command prompt for it, or fail with `-input=false`.
 
 Terraform also reads variables from the environment, named `TF_VAR_` followed by the variable name, such as `TF_VAR_instance_count`. When the same variable is set in several places, the highest entry in this list wins:
@@ -76158,6 +82710,12 @@ Terraform also reads variables from the environment, named `TF_VAR_` followed by
 4. `terraform.tfvars`.
 5. `TF_VAR_` environment variables.
 6. The variable's `default`.
+
+Set a variable for one command through the environment, the way CI systems inject values from their own secret store:
+
+```console
+$ TF_VAR_instance_count=3 terraform plan
+```
 
 Terraform loads `terraform.tfvars` and `*.auto.tfvars` files automatically, with no flag. Keep secrets out of committed `.tfvars` files; [A Secret Appears in Plan Output or State](#a-secret-appears-in-plan-output-or-state) explains where they end up.
 
@@ -76211,6 +82769,12 @@ Apply a saved plan file. There is no prompt, because the plan was already review
 
 ```console
 $ terraform apply release.tfplan
+```
+
+Apply a saved plan in CI with prompts turned off, so the job fails instead of waiting if anything asks for input:
+
+```console
+$ terraform apply -input=false release.tfplan
 ```
 
 :::caution
@@ -76300,6 +82864,12 @@ Open the console with one environment's variables, so `var.` references resolve 
 $ terraform console -var-file=prod.tfvars
 ```
 
+Evaluate expressions against a fresh plan instead of the current state, to see what a change will produce before you apply it:
+
+```console
+$ terraform console -plan
+```
+
 #### Read the State
 
 State is how Terraform knows that `aws_s3_bucket.logs` is a particular bucket. Before you change state, or when a plan surprises you, read what the state records.
@@ -76338,6 +82908,12 @@ Print every resource in the state with its recorded attributes, in the same huma
 
 ```console
 $ terraform show
+```
+
+Print the same state as JSON, for a script or a policy tool that reads every attribute:
+
+```console
+$ terraform show -json
 ```
 
 Export the current state to standard output, in the state format the installed Terraform supports. The export suits inspection and most recovery tasks, but it is not necessarily a byte-for-byte copy of the backend object; when exact historical snapshots matter, keep the backend's own object versions as well:
@@ -76512,6 +83088,40 @@ Upload a repaired state file to the backend:
 $ terraform state push errored.tfstate
 ```
 
+##### Restore an Earlier State Version
+
+When a bad state push, a wrong `state rm` or a damaged apply leaves the state wrong, the backend's own history is the way back. With the S3 backend and versioning turned on for the bucket, every write of the state is kept as an object version. The steps below find the last good version, download it and upload it as the current state.
+
+List the stored versions of the state object with the time each was written, to pick the last good one:
+
+```console
+$ aws s3api list-object-versions --bucket <bucket> --prefix <key> --query 'Versions[].[VersionId,LastModified,Size]' --output table
+```
+
+Download that version to a local file:
+
+```console
+$ aws s3api get-object --bucket <bucket> --key <key> --version-id <version-id> restored.tfstate
+```
+
+Check that the file belongs to the same history as the current state. The lineage must match the one `terraform state pull | jq '{serial, lineage}'` prints, and the serial is lower:
+
+```console
+$ jq '{serial, lineage}' restored.tfstate
+```
+
+:::caution
+Restoring an older version makes Terraform forget every object created after it was written. Take a fresh `state pull` backup first, so you can undo the restore.
+:::
+
+Upload the restored file as the current state. `-force` is needed because its serial is lower than the stored one:
+
+```console
+$ terraform state push -force restored.tfstate
+```
+
+Run `terraform plan` and read it closely. Objects created after the restored version now show as new resources to create; adopt them with `import` blocks instead of letting the apply create duplicates.
+
 #### Workspaces
 
 A workspace is a second, separate state for the same configuration and backend, often used for short-lived copies such as a staging environment. The configuration reads the active name as `terraform.workspace`.
@@ -76546,6 +83156,12 @@ Switch, creating the workspace if it is missing (Terraform 1.4):
 $ terraform workspace select -or-create staging
 ```
 
+Select a workspace for one command through the environment, the way CI jobs do instead of running `workspace select`:
+
+```console
+$ TF_WORKSPACE=staging terraform plan
+```
+
 Check `workspace show` before every apply in a directory that uses workspaces. Applying production changes into the wrong workspace is the most common mistake with this feature. Since Terraform 1.15, applying a saved plan in a different workspace from the one that made it fails with an error.
 
 :::caution
@@ -76556,6 +83172,12 @@ Delete a workspace you are not currently on:
 
 ```console
 $ terraform workspace delete staging
+```
+
+Delete a workspace whose state still tracks resources, only when another state has taken those resources over or you mean to abandon them:
+
+```console
+$ terraform workspace delete -force staging
 ```
 
 #### Keep State Accurate: Drift and Lock Contention
@@ -76728,6 +83350,18 @@ Preview exactly what a destroy would delete:
 $ terraform plan -destroy
 ```
 
+Save the destroy plan to a file, so the teardown that runs is the one someone reviewed:
+
+```console
+$ terraform plan -destroy -out=destroy.tfplan
+```
+
+Apply the saved destroy plan. There is no prompt, because the plan file is the approval:
+
+```console
+$ terraform apply destroy.tfplan
+```
+
 Destroy everything, with a confirmation prompt:
 
 ```console
@@ -76802,7 +83436,19 @@ provider_installation {
 }
 ```
 
+Point one run at a CLI configuration file of your own, such as the mirror settings above saved beside the mirror, without touching `~/.terraformrc`:
+
+```console
+$ TF_CLI_CONFIG_FILE=/opt/terraform/mirror.tfrc terraform init
+```
+
 With OpenTofu, `tofu providers mirror` stores providers under `registry.opentofu.org`, so use that hostname in both patterns. A mirror built for one tool does not satisfy the other.
+
+If the lock file lacks checksums for the disconnected host's platform, record them on that host from the copied mirror, because the registry is out of reach:
+
+```console
+$ terraform providers lock -fs-mirror=/opt/terraform/providers -platform=linux_amd64
+```
 
 Dump the full schema of every installed provider as JSON:
 
@@ -76810,7 +83456,61 @@ Dump the full schema of every installed provider as JSON:
 $ terraform providers schema -json
 ```
 
-Pipe that to `jq` to answer "what arguments does this resource take" without leaving the terminal.
+Pipe that to `jq` to answer "what arguments does this resource take" without leaving the terminal. List the argument and attribute names of one resource type:
+
+```console
+$ terraform providers schema -json | jq '.provider_schemas["registry.terraform.io/hashicorp/aws"].resource_schemas.aws_instance.block.attributes | keys'
+```
+
+Nested blocks, such as `root_block_device`, sit under `.block.block_types` instead of `.block.attributes`.
+
+#### Change Behavior With Environment Variables
+
+Terraform reads a set of environment variables that change how every command behaves. Set them in a CI job's definition or in your shell profile, instead of repeating the same flags on every command. Three are covered where they matter: `TF_VAR_` names in [Pass Values Into a Plan](#pass-values-into-a-plan), `TF_WORKSPACE` in [Workspaces](#workspaces), and `TF_LOG` in [Turn On Debug Logs](#turn-on-debug-logs). Each variable below works the same way with `tofu`.
+
+Tell Terraform it runs in automation, so its output stops suggesting commands to run next, which nobody reading a CI log can act on:
+
+```console
+$ export TF_IN_AUTOMATION=1
+```
+
+Turn off prompts for every command, the same as adding `-input=false` to each:
+
+```console
+$ export TF_INPUT=0
+```
+
+Add flags to one subcommand from the environment. `TF_CLI_ARGS_plan` reaches `plan` only. Prefer it over plain `TF_CLI_ARGS`, which inserts its flags into every command, including commands that reject them:
+
+```console
+$ TF_CLI_ARGS_plan="-lock-timeout=5m" terraform plan
+```
+
+Every working directory downloads its own copy of each provider, which wastes time and disk when you have many. A shared plugin cache keeps one copy. Create the cache directory first, because Terraform does not create it:
+
+```console
+$ mkdir -p "$HOME/.terraform.d/plugin-cache"
+```
+
+Turn the cache on for every later init:
+
+```console
+$ export TF_PLUGIN_CACHE_DIR="$HOME/.terraform.d/plugin-cache"
+```
+
+Terraform uses a cached provider only when it matches a checksum in the lock file, so keep committing `.terraform.lock.hcl`.
+
+Keep the per-directory data that init writes, including the saved backend settings, somewhere other than `.terraform`. With one data directory per environment, one checkout can hold several initialized backends at once. Set it the same way for every command that follows, or those commands read the default `.terraform` instead:
+
+```console
+$ export TF_DATA_DIR=.terraform-prod
+```
+
+Give a slow registry or mirror more time to answer than the default of 10 seconds, when init fails with a registry timeout:
+
+```console
+$ export TF_REGISTRY_CLIENT_TIMEOUT=30
+```
 
 #### Manage a Helm Release From Terraform
 
@@ -76920,6 +83620,202 @@ Print the exact CLI and provider versions, the first fact every bug report needs
 ```console
 $ terraform version
 ```
+
+#### Work With OpenTofu
+
+OpenTofu's command line mirrors Terraform's, so every command earlier in this manual works with `tofu` in place of `terraform`, apart from the features [Terraform and OpenTofu](#terraform-and-opentofu) lists for one tool only. This section shows the everyday cycle once with `tofu`, then the steps to move a configuration between the two tools, then the OpenTofu features Terraform does not have.
+
+##### Install OpenTofu and Run the Core Cycle
+
+Install OpenTofu on macOS or Linux with Homebrew, from the core formula:
+
+```console
+$ brew install opentofu
+```
+
+Confirm the version. The first line reads `OpenTofu v1.13.11` on the release this manual covers:
+
+```console
+$ tofu version
+```
+
+Initialize the working directory. Providers with short names, such as `hashicorp/aws`, now come from `registry.opentofu.org`:
+
+```console
+$ tofu init
+```
+
+Check formatting across the tree without changing files, as the first step of a pipeline:
+
+```console
+$ tofu fmt -recursive -check
+```
+
+Validate the configuration:
+
+```console
+$ tofu validate
+```
+
+Save a plan for review:
+
+```console
+$ tofu plan -out=release.tfplan
+```
+
+Apply the reviewed plan:
+
+```console
+$ tofu apply release.tfplan
+```
+
+List the resources in state:
+
+```console
+$ tofu state list
+```
+
+Run the module tests. OpenTofu reads `.tftest.hcl` files and its own `.tofutest.hcl` files, and prefers the `.tofutest.hcl` file when two share a name, so one module can carry tests for each tool:
+
+```console
+$ tofu test
+```
+
+Destroy everything the state tracks, with a confirmation prompt. The cautions in [Destroy Infrastructure](#destroy-infrastructure) apply unchanged:
+
+```console
+$ tofu destroy
+```
+
+##### Move a Configuration From Terraform to OpenTofu
+
+The move changes which binary reads the configuration and writes the state; the infrastructure itself stays as it is. OpenTofu's migration guide describes it as reversible, provided you keep a backup. First take a state backup with `terraform state pull`, as [Edit the State: Move, Forget and Adopt Resources](#edit-the-state-move-forget-and-adopt-resources) shows, and stop every pipeline that runs Terraform against this state. Then run `tofu init` in the same directory.
+
+Confirm that OpenTofu reads the state and proposes nothing. Exit code 0 means no changes; 2 means stop and find out why before you apply anything:
+
+```console
+$ tofu plan -detailed-exitcode
+```
+
+Run an apply, the last step of the migration guide, so OpenTofu writes the state. It must report no changes:
+
+```console
+$ tofu apply
+```
+
+Then make a small, harmless change, such as a tag, and take it through plan and apply to prove the whole cycle works before you switch the pipelines over.
+
+To move back to Terraform, stop running `tofu`, restore the backup if OpenTofu wrote the state ([Restore an Earlier State Version](#restore-an-earlier-state-version) shows how), and run `terraform init` and `terraform plan`, which must show no changes. This only works while the configuration uses no OpenTofu-only feature. Decrypt an encrypted state first, as [Encrypt State and Plan Files](#encrypt-state-and-plan-files) describes.
+
+##### Pass Variables to Init
+
+OpenTofu evaluates variables and locals early (1.8), so a backend block and a module `source` can use them. This backend picks its state key from a variable, so one configuration serves every environment without a separate backend settings file:
+
+```hcl
+variable "environment" {
+  type = string
+}
+
+terraform {
+  backend "s3" {
+    bucket       = "example-tfstate"
+    key          = "${var.environment}/terraform.tfstate"
+    region       = "us-east-1"
+    use_lockfile = true
+  }
+}
+```
+
+Init needs those values, because it configures the backend and downloads modules before any plan. Pass the environment's variables file at init:
+
+```console
+$ tofu init -var-file=prod.tfvars
+```
+
+##### Leave Resources Out of a Plan
+
+`-target` names what to include; OpenTofu also has the opposite, `-exclude` (1.9), which plans everything except the named resource and the resources that depend on it. Use it for recovery, for example to hold back a failing change to one resource while the rest ships, and follow it with a full plan.
+
+Plan everything except one resource and its dependents:
+
+```console
+$ tofu plan -exclude=<addr>
+```
+
+Read a long list of addresses from a file instead of the command line (1.10). The file holds one address per line; lines that start with `#` are comments. `-target-file` works the same way for targeting:
+
+```console
+$ tofu plan -exclude-file=exclude.txt
+```
+
+`-target` and `-target-file` cannot be combined with `-exclude` or `-exclude-file` in one command.
+
+##### Encrypt State and Plan Files
+
+OpenTofu can encrypt state and plan files on the client before they reach the backend (1.7), so a reader of the bucket sees ciphertext instead of secrets. You configure an `encryption` block with a key provider, which supplies the key, and a method, which encrypts with it. `pbkdf2` derives a key from a passphrase of at least 16 characters; `aws_kms`, `gcp_kms`, `azure_vault` and `openbao` take keys from a key management service.
+
+An existing state is unencrypted, and once encryption is on, OpenTofu refuses to read plain text. The `fallback` block lets it read the old unencrypted state once while it writes the new encrypted one:
+
+```hcl
+variable "state_passphrase" {
+  type      = string
+  sensitive = true
+}
+
+terraform {
+  encryption {
+    key_provider "pbkdf2" "main" {
+      passphrase = var.state_passphrase
+    }
+
+    method "aes_gcm" "main" {
+      keys = key_provider.pbkdf2.main
+    }
+
+    method "unencrypted" "migrate" {}
+
+    state {
+      method = method.aes_gcm.main
+
+      fallback {
+        method = method.unencrypted.migrate
+      }
+    }
+
+    plan {
+      method = method.aes_gcm.main
+
+      fallback {
+        method = method.unencrypted.migrate
+      }
+    }
+  }
+}
+```
+
+Run `tofu apply` to write the state encrypted, then delete both `fallback` blocks. Add `enforced = true` inside `state` and `plan` so OpenTofu refuses to write either one unencrypted.
+
+:::caution
+Losing the passphrase or the key means losing the state. Keep the key in a secret store with its own backup, and never change the method until a migration finishes.
+:::
+
+Keep the encryption settings out of the committed code, for example in a file your CI system injects, by passing them in the `TF_ENCRYPTION` environment variable. OpenTofu merges them with any `encryption` block, and the environment wins:
+
+```console
+$ export TF_ENCRYPTION="$(cat encryption.hcl)"
+```
+
+To go back to an unencrypted state, reverse the migration: make `unencrypted` the primary method, move `aes_gcm` into `fallback`, set `enforced = false`, and apply.
+
+##### Build an OpenTofu Provider Mirror
+
+A disconnected host running OpenTofu needs a mirror built by `tofu`, because OpenTofu installs providers from its own registry. Build it on a connected machine for a Linux destination on x86-64:
+
+```console
+$ tofu providers mirror -platform=linux_amd64 /opt/tofu/providers
+```
+
+The CLI configuration from [Provider Lock Files and Offline Mirrors](#provider-lock-files-and-offline-mirrors) then points at this directory, with `registry.opentofu.org/*/*` in both patterns.
 
 #### When It Breaks
 
@@ -77091,6 +83987,18 @@ Render the graph as an image when the text is too long to follow. The `dot` prog
 $ terraform graph | dot -Tsvg > graph.svg
 ```
 
+Color the edges of the loop itself. `-draw-cycles` works only with a full operation graph, which `-type` selects:
+
+```console
+$ terraform graph -type=plan -draw-cycles | dot -Tsvg > cycles.svg
+```
+
+Print the graph as a Mermaid diagram instead, which GitHub and GitLab render inside Markdown (Terraform 1.16):
+
+```console
+$ terraform graph -format=mermaid
+```
+
 The usual causes: two resources referencing each other's attributes, or a `depends_on` pointing back up a chain. Break the loop by moving the shared value into a variable, a `locals` entry, or a third resource both can depend on.
 
 ##### A Helm Release Is Stuck Pending
@@ -77167,6 +84075,9 @@ A secret that reached a state file others could read is leaked: rotate it. [The 
 | Build an offline provider mirror | `terraform providers mirror <dir>` |
 | Release a dead lock | `terraform force-unlock <lock-id>` |
 | Debug log to a file | `TF_LOG=DEBUG TF_LOG_PATH=<file> terraform <command>` |
+| Run module tests | `terraform test`, `tofu test` |
+| Restore an earlier state version | `terraform state push -force <file>` |
+| Plan all but one resource (OpenTofu) | `tofu plan -exclude=<addr>` |
 
 | Plan symbol | Meaning |
 | --- | --- |
@@ -77202,6 +84113,10 @@ For OpenTofu, replace `terraform` with `tofu` and `registry.terraform.io` with `
 - [Provisioners](https://developer.hashicorp.com/terraform/language/provisioners): HashiCorp's guidance to exhaust alternatives before using provisioners.
 - [HashiCorp licensing FAQ](https://www.hashicorp.com/license-faq): the move to the Business Source License.
 - [OpenTofu documentation](https://opentofu.org/docs/), [migration guide](https://opentofu.org/docs/intro/migration/) and [releases](https://github.com/opentofu/opentofu/releases): OpenTofu versions, migration steps, state encryption, `-exclude`, CLI configuration locations and the default registry.
+- [Environment variables](https://developer.hashicorp.com/terraform/cli/config/environment-variables): `TF_IN_AUTOMATION`, `TF_INPUT`, `TF_CLI_ARGS`, `TF_DATA_DIR`, `TF_WORKSPACE`, `TF_PLUGIN_CACHE_DIR` and `TF_REGISTRY_CLIENT_TIMEOUT`.
+- [`terraform test`](https://developer.hashicorp.com/terraform/cli/commands/test) and [module sources](https://developer.hashicorp.com/terraform/language/modules/sources): test options and the real infrastructure tests create, and pinning registry and Git modules.
+- [Amazon S3 versioning](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html) and the [`list-object-versions`](https://docs.aws.amazon.com/cli/latest/reference/s3api/list-object-versions.html) and [`get-object`](https://docs.aws.amazon.com/cli/latest/reference/s3api/get-object.html) commands: restoring an earlier state version.
+- [OpenTofu state and plan encryption](https://opentofu.org/docs/language/state/encryption/), [`tofu plan`](https://opentofu.org/docs/cli/commands/plan/), [`tofu init`](https://opentofu.org/docs/cli/commands/init/), [`tofu test`](https://opentofu.org/docs/cli/commands/test/), [targeting files](https://opentofu.org/docs/cli/state/resource-addressing/) and [Homebrew install](https://opentofu.org/docs/intro/install/homebrew/): key providers, the fallback migration, `TF_ENCRYPTION`, `-exclude`, `-exclude-file`, early variables at init and `.tofutest.hcl` files.
 - [OpenTofu at the CNCF](https://www.cncf.io/projects/opentofu/): Sandbox acceptance date.
 
 
@@ -148490,7 +155405,7 @@ Fluent Bit fits when you need a small agent on every node of a large fleet, with
 
 #### About This Manual
 
-This manual covers Bash as a scripting language for platform work: strict mode, quoting, parameter expansion, arrays, functions, tests and arithmetic, loops, exit codes, `trap`, `getopts`, here-documents, subshells, reading input, portability, ShellCheck, bats-core, and running a finished script on Kubernetes or Docker Compose. It is for an engineer who types commands at a prompt and now writes scripts that run with nobody watching. The commands a script calls (`find`, `grep`, `sed`, `awk`, `xargs`), pipes and redirection are in [the Shell and Coreutils manual](/docs/shell_coreutils/); read it first or alongside this one. To start a new script, read [Start Every Script in Strict Mode](#start-every-script-in-strict-mode) and [Quote Every Expansion](#quote-every-expansion). To fix a script that fails, go to [When It Breaks](#when-it-breaks). To run a finished script once or on a schedule, go to [Deploy a Bash Script](#deploy-a-bash-script).
+This manual covers Bash as a scripting language for platform work: strict mode, quoting, parameter expansion, arrays, functions, tests and arithmetic, loops, exit codes, `trap`, `getopts`, here-documents, subshells, reading input, portability, file descriptors, background jobs, `shopt` globbing, `printf`, ShellCheck, bats-core, and running a finished script on Kubernetes or Docker Compose. It also covers the interactive shell: history, aliases and finding out what a name runs. It is for an engineer who types commands at a prompt and now writes scripts that run with nobody watching. The commands a script calls (`find`, `grep`, `sed`, `awk`, `xargs`), pipes and redirection are in [the Shell and Coreutils manual](/docs/shell_coreutils/); read it first or alongside this one. To start a new script, read [Start Every Script in Strict Mode](#start-every-script-in-strict-mode) and [Quote Every Expansion](#quote-every-expansion). To fix a script that fails, go to [When It Breaks](#when-it-breaks). To run a finished script once or on a schedule, go to [Deploy a Bash Script](#deploy-a-bash-script).
 
 Everything was checked on 2026-12-12 against the GNU Bash Reference Manual and the projects' release notes. The manual was written against **Bash 5.3**, released 2025-07-05 and at patch level 5.3.20 when checked, with notes for the **Bash 3.2.57** that macOS ships as `/bin/bash`. Tooling covers **ShellCheck 0.12.0** (2026-12-02) and **bats-core 1.14.0** (2026-07-21), and the deploy examples pin the official `bash:5.3.20-alpine3.25` image.
 
@@ -148563,6 +155478,24 @@ status=141
 
 Capture the output in a variable first, then test the variable, for example `units=$(systemctl list-units)` followed by `[[ $units == *nginx* ]]`. ShellCheck 0.12.0 warns about this pattern as SC2337.
 
+Try strict mode on an existing script before you add the line to it. Options given to `bash` apply to the whole script, so you see which line would stop it:
+
+```console
+$ bash -euo pipefail script.sh
+```
+
+Give a script execute permission, so you can run it as `./script.sh` and its shebang picks the interpreter:
+
+```console
+$ chmod +x script.sh
+```
+
+List every `set -o` option and whether it is on in the current shell, to check what a sourced file or your profile turned on:
+
+```console
+$ set -o
+```
+
 #### Quote Every Expansion
 
 Strict mode stops a script that fails; quoting stops one that succeeds at the wrong thing. In ordinary command arguments, Bash splits an **unquoted** parameter or command substitution on the characters in `IFS`, the internal field separator variable (space, tab and newline by default), and then expands any `*`, `?` or `[` in the pieces against file names. Double quotes turn both steps off and still expand variables. Assignment values, such as `x=$value`, and the inside of `[[ ]]` follow different rules, covered below. [The Shell and Coreutils manual](/docs/shell_coreutils/#quoting-rules) covers the quote types; this section covers scripts.
@@ -148624,6 +155557,64 @@ Require a value before a destructive command. If `backup_dir` is empty, `rm -rf 
 rm -rf -- "${backup_dir:?backup_dir is not set}/old"
 ```
 
+##### Try Each Expansion at the Prompt
+
+Each line below runs as written at a Bash prompt, so you can check an expansion before you put it in a script.
+
+Use a default when a variable is unset or empty, the usual way to give an optional setting a value:
+
+```console
+$ echo "${LOG_LEVEL:-info}"
+```
+
+Stop with a message when a required value is empty. In a script, this ends the script before the value is used:
+
+```console
+$ backup_dir=; echo "${backup_dir:?backup_dir is not set}"
+```
+
+Print the length of a value, to check a limit such as the 63 characters of a Kubernetes name:
+
+```console
+$ s=example.test; echo "${#s}"
+```
+
+Take part of a value by offset and length, here the version number without its leading `v`:
+
+```console
+$ v=v1.28.3; echo "${v:1:4}"
+```
+
+Replace every match in a value, here every hyphen with an underscore to build an environment variable name:
+
+```console
+$ v=a-b-c; echo "${v//-/_}"
+```
+
+Change a value to uppercase or lowercase, to compare input without caring about case (Bash 4.0 and later):
+
+```console
+$ env=Prod; echo "${env^^} ${env,,}"
+```
+
+Expand the variable whose name another variable holds, which is called indirect expansion:
+
+```console
+$ name=HOME; echo "${!name}"
+```
+
+Print a value quoted so that it can be pasted back into a shell as one word, to log a command line that contains spaces or quotes (Bash 4.4 and later):
+
+```console
+$ v="a b'c"; echo "${v@Q}"
+```
+
+Set a variable for one command only. The child process sees it, and your shell keeps its old value:
+
+```console
+$ LOG_LEVEL=debug bash -c 'echo "$LOG_LEVEL"'
+```
+
 #### Store Lists in Arrays
 
 Arrays hold lists of hosts, files and arguments without the splitting problems of space-separated strings. An **indexed array** is numbered from 0:
@@ -148648,6 +155639,76 @@ done
 ```
 
 `"${!port[@]}"` lists the keys in no guaranteed order. `[[ -v port[ssh] ]]` tests whether a key exists (Bash 4.3 and later).
+
+##### Work With Arrays at the Prompt
+
+These one-liners show each array operation on its own, so you can check the result before you rely on it in a script.
+
+Create an array and print how many elements it holds. The quoted `"db 1"` stays one element:
+
+```console
+$ hosts=(web-1 web-2 "db 1"); echo "${#hosts[@]}"
+```
+
+Append an element and loop over the whole array, one element per pass:
+
+```console
+$ hosts+=(cache-1); for h in "${hosts[@]}"; do echo "$h"; done
+```
+
+Take a slice: two elements starting at index 1:
+
+```console
+$ echo "${hosts[@]:1:2}"
+```
+
+Print the last element with a negative index (Bash 4.3 and later):
+
+```console
+$ echo "${hosts[-1]}"
+```
+
+Read a file into an array, one line per element, without splitting lines on spaces (Bash 4.0 and later):
+
+```console
+$ mapfile -t hosts < hosts.txt
+```
+
+Read a command's output into an array, here the names of the pods in the current namespace:
+
+```console
+$ mapfile -t pods < <(kubectl get pods -o name)
+```
+
+Split a comma-separated string into an array. Setting `IFS` in front of `read` changes it for that command only:
+
+```console
+$ IFS=, read -r -a parts <<< "a,b,c"; declare -p parts
+```
+
+Join an array into one string with a comma between elements. The subshell keeps the changed `IFS` from leaking into your shell:
+
+```console
+$ (IFS=,; echo "${hosts[*]}")
+```
+
+Create an associative array and print each key with its value:
+
+```console
+$ declare -A port=([http]=80 [https]=443); for k in "${!port[@]}"; do echo "$k=${port[$k]}"; done
+```
+
+Test whether a key exists before you read it, so `set -u` does not stop the script (Bash 4.3 and later):
+
+```console
+$ [[ -v port[https] ]] && echo "https is set"
+```
+
+Expand an array that may be empty without an `unbound variable` error under `set -u` on Bash before 4.4:
+
+```console
+$ set -u; arr=(); echo "[${arr[@]+"${arr[@]}"}]"; set +u
+```
 
 #### Write Functions With Local Scope
 
@@ -148679,6 +155740,30 @@ path=$(config_path web)
 ```bash
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
 die() { log "error: $*"; exit 1; }
+```
+
+Define a function at the prompt and call it, to try one before you add it to a script:
+
+```console
+$ greet() { local name=${1:-world}; echo "hello $name"; }; greet ops
+```
+
+Print a function's definition as Bash sees it, to check what a sourced library or your profile defined:
+
+```console
+$ declare -f greet
+```
+
+Export a function so that child Bash processes, such as `bash -c` or `xargs` running `bash`, can call it:
+
+```console
+$ export -f greet; bash -c 'greet child'
+```
+
+Print the line, function and file that called the current function. `caller` is the start of a stack trace in an error handler:
+
+```console
+$ f() { caller 0; }; g() { f; }; g
 ```
 
 #### Test Conditions and Do Arithmetic
@@ -148720,6 +155805,68 @@ case $env in
   staging) replicas=2 ;;
   *) replicas=1 ;;
 esac
+```
+
+Each test below runs at the prompt and prints a word only when the test is true.
+
+Test whether a regular file exists:
+
+```console
+$ [[ -f hosts.txt ]] && echo "file exists"
+```
+
+Test whether a variable is empty or unset, with a default that keeps `set -u` quiet:
+
+```console
+$ [[ -z ${TOKEN:-} ]] && echo "TOKEN is empty"
+```
+
+Match a value against a wildcard pattern. The right side is not quoted, so `*` is a pattern, not a literal star:
+
+```console
+$ host=web-3; [[ $host == web-* ]] && echo "web tier"
+```
+
+Match a regular expression and use the captured groups from `BASH_REMATCH`, here the major and minor parts of a version:
+
+```console
+$ [[ v1.28.3 =~ ^v([0-9]+)\.([0-9]+) ]] && echo "${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+```
+
+Compare numbers in `(( ))`, where `>` means greater than, not redirection:
+
+```console
+$ free_gb=12; (( free_gb < 20 )) && echo "low disk"
+```
+
+Check that the shell runs as root before a step that needs it. `EUID` is the effective user ID, and root is 0:
+
+```console
+$ (( EUID == 0 )) || echo "run this as root"
+```
+
+Branch on a value with `case` on one line, each pattern ending in `;;`:
+
+```console
+$ env=prod; case $env in prod) echo 3 ;; staging) echo 2 ;; *) echo 1 ;; esac
+```
+
+Do integer arithmetic. `/` drops the remainder, `%` gives it, and `**` is a power:
+
+```console
+$ echo $(( 7 / 2 )) $(( 7 % 2 )) $(( 2 ** 10 ))
+```
+
+Convert a hexadecimal value to decimal with a base prefix:
+
+```console
+$ echo $(( 16#ff ))
+```
+
+Measure how long a step takes with `SECONDS`, which counts seconds since the shell started:
+
+```console
+$ start=$SECONDS; sleep 2; echo "took $(( SECONDS - start ))s"
 ```
 
 #### Loop Over Files and Lines Safely
@@ -148772,6 +155919,56 @@ $ count=0; printf 'a\nb\n' | while read -r l; do count=$((count + 1)); done; ech
 
 The same loop written `while ...; done < <(printf 'a\nb\n')` prints 2. [Know When You Are in a Subshell](#know-when-you-are-in-a-subshell) lists every place Bash starts one. When a command inside the loop also reads stdin, such as `ssh`, see [the Shell and Coreutils manual](/docs/shell_coreutils/#a-loop-over-hosts-stops-after-the-first-one).
 
+The same loops fit on one line at the prompt, which is how you run them once by hand.
+
+Loop over a range of numbers with brace expansion:
+
+```console
+$ for i in {1..5}; do echo "node-$i"; done
+```
+
+Loop with a C-style counter, when the limit is in a variable. Brace expansion cannot use a variable:
+
+```console
+$ n=3; for (( i = 0; i < n; i++ )); do echo "$i"; done
+```
+
+Loop over matching files, with no pass at all when nothing matches:
+
+```console
+$ shopt -s nullglob; for f in *.log; do gzip -- "$f"; done
+```
+
+Loop over files in every subfolder with `**` (Bash 4.0 and later):
+
+```console
+$ shopt -s globstar; for f in **/*.yaml; do echo "$f"; done
+```
+
+Read a file line by line, keeping spaces and backslashes:
+
+```console
+$ while IFS= read -r line; do printf '%s\n' "$line"; done < hosts.txt
+```
+
+Split each line into fields on a separator, here the name and user ID from `/etc/passwd`. `_` takes the fields you skip:
+
+```console
+$ while IFS=: read -r user _ uid _; do echo "$user $uid"; done < /etc/passwd
+```
+
+Loop over file names from `find` safely, including names with spaces or newlines:
+
+```console
+$ while IFS= read -r -d '' f; do echo "$f"; done < <(find . -type f -name '*.conf' -print0)
+```
+
+Feed a loop with process substitution, so a counter set inside it keeps its value after `done`. This prints 2, where the pipe version above prints 0:
+
+```console
+$ count=0; while read -r _; do count=$((count + 1)); done < <(printf 'a\nb\n'); echo "$count"
+```
+
 #### Handle Errors and Exit Codes
 
 Strict mode catches the failures you did not plan for. This section handles the failures you expect. [The Shell and Coreutils manual](/docs/shell_coreutils/#exit-codes) lists what common exit statuses mean. Give your scripts a small, documented set so that cron and Kubernetes can react: 0 for success, 1 for "ran and found a problem", 2 for a usage error.
@@ -148804,6 +156001,24 @@ trap 'echo "error: line $LINENO: $BASH_COMMAND exited $?" >&2' ERR
 
 If line 5 of the script runs `false` inside a function, the trap prints `error: line 5: false exited 1` and the script exits with status 1.
 
+Save a command's status in a variable on the very next line, before another command replaces `$?`:
+
+```console
+$ grep -q ERROR app.log; status=$?; echo "grep returned $status"
+```
+
+Try the ERR trap on one line to see what it reports. The `\$` keeps `LINENO` and `BASH_COMMAND` from expanding until the trap runs:
+
+```console
+$ bash -c 'set -Ee; trap "echo \"error: line \$LINENO: \$BASH_COMMAND\" >&2" ERR; true; false'
+```
+
+Turn an exit status above 128 into the name of the signal that ended the process, here 143:
+
+```console
+$ kill -l 143
+```
+
 #### Clean Up With `trap`
 
 A script that creates temporary files or takes a lock must undo that however it ends. A **signal** is a notice the kernel sends to a process: Ctrl-C sends `SIGINT`, and `SIGTERM` is the standard request to stop. `trap` runs a command when the shell receives a signal or exits. The `EXIT` trap runs on every exit: normal completion, `exit`, a `set -e` failure, and termination by `SIGINT` or `SIGTERM`. Nothing runs on `SIGKILL`, which ends the process at once.
@@ -148819,6 +156034,18 @@ trap cleanup EXIT
 ```
 
 `mktemp -d` creates a directory with an unpredictable name that only you can read; never build temporary names from `$$` in a shared `/tmp`. Set the trap right after creating the resource, and use a function or single quotes so variables expand when the trap runs.
+
+Try the cleanup pattern on one line. The directory exists while the command runs and is gone after it exits, however it exits:
+
+```console
+$ bash -c 'd=$(mktemp -d); trap "rm -rf -- \"$d\"" EXIT; touch "$d/work"; echo "working in $d"'
+```
+
+Create a temporary file from a template in `TMPDIR`, or in `/tmp` when it is unset. The `X` characters become random letters, and only you can read the file:
+
+```console
+$ mktemp "${TMPDIR:-/tmp}/report.XXXXXX"
+```
 
 A process killed by a signal exits with 128 plus the signal number: 130 for `SIGINT` (Ctrl-C), 137 for `SIGKILL`, 143 for `SIGTERM`. Kubernetes and Docker stop a container with `SIGTERM`, then `SIGKILL` after a grace period. A Bash script running as the container's first process (process ID 1, or PID 1) ignores `SIGTERM` unless it traps it, and Bash runs a trap only after the current foreground command finishes. To stop promptly, trap the signal and wait on background work, because `wait` returns as soon as a trapped signal arrives:
 
@@ -148993,6 +156220,12 @@ Each line goes to stderr and starts with a UTC timestamp. When both URLs answer,
 
 `getopts` handles only single letters. For long options such as `--file`, loop with `while (( $# ))`, `case "$1"` and `shift`.
 
+Watch `getopts` parse a command line at the prompt. `set --` sets the positional arguments it reads:
+
+```console
+$ set -- -v -f urls.txt; while getopts ':f:v' opt; do echo "$opt ${OPTARG:-}"; done
+```
+
 #### Feed Text With Here-Documents
 
 The `usage` function uses a **here-document**: text fed to a command's standard input (stdin), ending at a line that holds only the delimiter. With an unquoted delimiter (`<<EOF`), variables and `$(...)` expand inside; with a quoted one (`<<'EOF'`), the text passes through exactly, which is what you want when writing out a file that contains `$`. `<<-` strips leading **tab** characters, not spaces, so editors that turn tabs into spaces break it.
@@ -149106,12 +156339,314 @@ if (( BASH_VERSINFO[0] < 4 )); then
 fi
 ```
 
+Print the version of the Bash you are running, to check it against this table:
+
+```console
+$ echo "$BASH_VERSION"
+```
+
 Differences between GNU and BSD commands are in [the Shell and Coreutils manual](/docs/shell_coreutils/#sed--i-works-on-linux-but-fails-on-macos).
 
 Run a script under the Bash 3.2 that macOS ships, in the official image, to catch Bash 4 features before a Mac user does:
 
 ```console
 $ docker run --rm -v "$PWD:/w" bash:3.2 bash /w/script.sh
+```
+
+#### Redirect Output and File Descriptors
+
+Every process starts with three open files: standard input (file descriptor 0), standard output (1) and standard error (2). Redirection points them somewhere else. [The Shell and Coreutils manual](/docs/shell_coreutils/) covers the portable `> file 2>&1` forms; these are the Bash forms you meet in scripts.
+
+Send standard output and standard error to one file with Bash's short form, which `sh` does not support:
+
+```console
+$ ./build.sh &> build.log
+```
+
+Print a message to standard error, so it reaches the person running the script and stays out of the data a caller captures:
+
+```console
+$ echo "error: bad input" >&2
+```
+
+Feed one string to a command's standard input with a here-string, here to split a version into parts without a pipe or a subshell:
+
+```console
+$ version=1.28.3; read -r major minor _ <<< "${version//./ }"; echo "$major $minor"
+```
+
+Open file descriptor 3 for appending to a log, write to it, and close it again. A script opens it once at the top and writes `>&3` wherever it logs:
+
+```console
+$ exec 3>> run.log; echo "step 1 done" >&3; exec 3>&-
+```
+
+Stop `>` from overwriting an existing file in this shell, which protects you from a typo that would empty a file. `>|` still overwrites on purpose:
+
+```console
+$ set -o noclobber
+```
+
+#### Run Jobs in the Background
+
+A **job** is a command the shell started and still tracks. Background jobs let one shell run several commands at once, and `wait` collects their results. The interactive commands `fg`, `bg` and `disown` work on job numbers such as `%1`.
+
+Start a command in the background and print its process ID, which `$!` holds until the next background command:
+
+```console
+$ sleep 300 & echo "started $!"
+```
+
+List the shell's jobs with their process IDs and states:
+
+```console
+$ jobs -l
+```
+
+Bring job 1 to the foreground, so it reads from the terminal and Ctrl-C stops it:
+
+```console
+$ fg %1
+```
+
+Resume a job you stopped with Ctrl-Z, running it in the background:
+
+```console
+$ bg %1
+```
+
+Remove job 1 from the shell's job table, so closing the terminal does not send it `SIGHUP` and stop it:
+
+```console
+$ disown %1
+```
+
+Wait for one background process and get its exit status, which a bare `wait` with no arguments does not report:
+
+```console
+$ sleep 1 & pid=$!; wait "$pid"; echo "status $?"
+```
+
+Wait for whichever background job finishes first and get its status (Bash 4.3 and later):
+
+```console
+$ (sleep 1; exit 3) & (sleep 2) & wait -n; echo "first finished with $?"
+```
+
+Compress every log file in parallel, never more than four at a time. `jobs -rp` lists the running jobs, and `wait -n` frees a slot:
+
+```console
+$ for f in *.log; do gzip -- "$f" & (( $(jobs -rp | wc -l) >= 4 )) && wait -n; done; wait
+```
+
+Run a command on many hosts in parallel, up to four at once, with `xargs -P`. `ssh -n` keeps each connection from reading standard input, which parallel jobs must not share:
+
+```console
+$ xargs -P 4 -I{} ssh -n {} uptime < hosts.txt
+```
+
+#### Use the Interactive Shell
+
+The same Bash that runs scripts is the prompt you type at. History, aliases and command lookup make that prompt faster and show you what a name runs.
+
+##### Reuse Commands From History
+
+Show the last 20 commands with their history numbers:
+
+```console
+$ history 20
+```
+
+Show history with the date and time each command ran. Put the `HISTTIMEFORMAT` setting in your profile to keep it on:
+
+```console
+$ HISTTIMEFORMAT='%F %T ' history 10
+```
+
+Run the previous command again as root, when it failed with `Permission denied`:
+
+```console
+$ sudo !!
+```
+
+Reuse the last argument of the previous command, such as the folder you just created:
+
+```console
+$ cd !$
+```
+
+Run the previous command again with one string replaced, such as a different host name:
+
+```console
+$ fc -s web-1=web-2
+```
+
+Keep duplicate commands out of history, along with any command you start with a space, so a one-off command you do not want kept never reaches the history file:
+
+```console
+$ export HISTCONTROL=ignoreboth
+```
+
+Write this session's new commands to the history file now, instead of when the shell exits, so another terminal can see them:
+
+```console
+$ history -a
+```
+
+##### Define Aliases and Load Profile Files
+
+Define an alias, a short name for a longer command, for this shell:
+
+```console
+$ alias k=kubectl
+```
+
+Remove an alias, when it hides a command you want to run directly:
+
+```console
+$ unalias k
+```
+
+Load your profile again after you edit it, so the current shell picks up new aliases and functions:
+
+```console
+$ source ~/.bashrc
+```
+
+Load a file of shared functions into the current shell or script. `source` runs the file in the current shell, so its functions and variables stay defined:
+
+```console
+$ source lib/common.sh
+```
+
+Start a shell that reads no profile or rc file, to find out whether your profile causes a problem:
+
+```console
+$ bash --norc --noprofile
+```
+
+##### Find Out What a Name Runs
+
+Print only the kind of a name: `alias`, `function`, `builtin`, `keyword` or `file`:
+
+```console
+$ type -t cd
+```
+
+Run the real command and skip an alias or function with the same name:
+
+```console
+$ command ls
+```
+
+List the paths Bash remembered for commands it already ran. Bash runs the remembered path even after you install a newer copy elsewhere on `PATH`:
+
+```console
+$ hash
+```
+
+Forget every remembered path, after you install or move a program and Bash still runs the old one:
+
+```console
+$ hash -r
+```
+
+Fail early with a clear message when a script needs a tool that is not installed:
+
+```console
+$ command -v jq >/dev/null 2>&1 || echo "jq is required" >&2
+```
+
+List every command, function, alias and builtin whose name starts with a prefix, the same list Tab completion uses:
+
+```console
+$ compgen -c kube
+```
+
+Print the help for a Bash builtin, which has no manual page of its own:
+
+```console
+$ help trap
+```
+
+#### Control Globbing With `shopt`
+
+`shopt` turns Bash's optional behaviors on and off, and several of them change how wildcards match. Set them near the top of a script, on their own lines, because some must be on before Bash reads the lines that use them.
+
+Turn on extended patterns such as `!(pattern)`, `+(pattern)` and `@(a|b)`. Run it on its own line: Bash reads a whole line before running it, so a pattern on the same line as `shopt -s extglob` is a syntax error:
+
+```console
+$ shopt -s extglob
+```
+
+List everything in the folder except log files, with the extended pattern `!(...)`. Check the list before you pass the same pattern to `rm`:
+
+```console
+$ ls -d !(*.log)
+```
+
+Make wildcards include file names that start with a dot, which `*` skips by default:
+
+```console
+$ shopt -s dotglob
+```
+
+Make a pattern that matches nothing an error instead of passing the literal pattern to the command:
+
+```console
+$ shopt -s failglob
+```
+
+Check whether an option is on, without printing anything, for use in a test:
+
+```console
+$ shopt -q extglob && echo "extglob is on"
+```
+
+Create several folders in one command with brace expansion, which Bash expands before any file is matched:
+
+```console
+$ mkdir -p logs/{app,db,web}
+```
+
+Copy a file to a backup next to it. `app.conf{,.bak}` expands to `app.conf app.conf.bak`:
+
+```console
+$ cp app.conf{,.bak}
+```
+
+#### Format Output With `printf`
+
+`printf` prints exactly what its format says, the same on every system, while `echo` handles backslashes and options differently between shells. Use it for any output a person or a program reads.
+
+Print aligned columns. `%-10s` pads a string to 10 characters on the left, and the format repeats for each extra pair of arguments:
+
+```console
+$ printf '%-10s %5s\n' NAME PORT web 80 db 5432
+```
+
+Pad a number with zeros, for file names that sort in order:
+
+```console
+$ printf '%03d\n' 7
+```
+
+Print the current time without starting `date`. `%(...)T` takes a `strftime` format, and `-1` means now (Bash 4.2 and later):
+
+```console
+$ printf '%(%Y-%m-%dT%H:%M:%S)T\n' -1
+```
+
+Store formatted output in a variable without a subshell, here a date stamp for a file name:
+
+```console
+$ printf -v stamp '%(%Y%m%d)T' -1; echo "backup-$stamp.tar.gz"
+```
+
+Print the current Unix time from a Bash variable, with no external command (Bash 5.0 and later):
+
+```console
+$ echo "$EPOCHSECONDS"
 ```
 
 #### Trace and Inspect a Script
@@ -149166,6 +156701,30 @@ Reproduce the bare environment that cron and some CI runners give a script. `env
 
 ```console
 $ env -i PATH=/usr/bin:/bin bash script.sh
+```
+
+Trace commands in the current shell, then turn tracing off again, to see how Bash expands a line before it runs:
+
+```console
+$ set -x; echo "${HOME%/*}"; set +x
+```
+
+Print each line of a script as Bash reads it, before expansion, which shows where a quoting or here-document problem starts:
+
+```console
+$ bash -v script.sh
+```
+
+Send the trace to its own file through file descriptor 4, so it does not mix with the script's error messages (Bash 4.1 and later):
+
+```console
+$ BASH_XTRACEFD=4 bash -x script.sh 4> trace.log
+```
+
+Print how deep in subshells a command runs. `0` is the main shell, and each `( )`, pipe stage or `$( )` adds one:
+
+```console
+$ echo "$BASH_SUBSHELL"; ( echo "$BASH_SUBSHELL" )
 ```
 
 #### Lint Every Script With ShellCheck
@@ -149237,7 +156796,7 @@ tool $opts
 
 Put project-wide settings, such as `external-sources=true`, in a `.shellcheckrc` at the repository root, and fail the build on findings; [the Pipelines manual](/docs/pipelines/) shows how to add the job.
 
-#### Test Scripts With bats-core
+#### Test Scripts With `bats-core`
 
 ShellCheck finds likely bugs in how a script is written; tests show that it does the right thing. bats-core runs test files in which each test is a Bash block marked `@test`, and a test passes when every command in it succeeds.
 
@@ -149751,6 +157310,16 @@ $ flock -n /run/lock/job.lock /opt/scripts/job.sh
 | Lint, following `source` | `shellcheck -x script.sh` |
 | Warnings and errors only | `shellcheck -S warning *.sh` |
 | Run matching tests, show output | `bats -f '<regex>' test/`, `bats --print-output-on-failure test/` |
+| Both streams to one file | `cmd &> file.log` |
+| Background job, then its status | `cmd & pid=$!; wait "$pid"; echo $?` |
+| First job to finish | `wait -n` (Bash 4.3 and later) |
+| Jobs in the foreground, background | `fg %1`, `bg %1`, `disown %1` |
+| Rerun with a change | `sudo !!`, `fc -s old=new` |
+| History with times | `HISTTIMEFORMAT='%F %T ' history 10` |
+| Extended and recursive globs | `shopt -s extglob`, `shopt -s globstar` |
+| Time stamp without `date` | `printf '%(%Y-%m-%dT%H:%M:%S)T\n' -1` |
+| What a name is, forget cached paths | `type -t <name>`, `hash -r` |
+| Trace to a separate file | `BASH_XTRACEFD=4 bash -x script.sh 4> trace.log` |
 
 | Exit status | Meaning |
 | --- | --- |
@@ -149767,6 +157336,8 @@ $ flock -n /run/lock/job.lock /opt/scripts/job.sh
 - [Official `bash` container image](https://hub.docker.com/_/bash): the `5.3.20-alpine3.25` and `3.2` tags.
 - [ShellCheck v0.12.0 release](https://github.com/koalaman/shellcheck/releases/tag/v0.12.0) and [ShellCheck wiki](https://www.shellcheck.net/wiki/): release date, SC2337, every SC code, directives and `.shellcheckrc`.
 - [bats-core v1.14.0 release](https://github.com/bats-core/bats-core/releases/tag/v1.14.0) and [bats-core documentation](https://bats-core.readthedocs.io/): release date, `run` and `set -e`, `--allow-empty-suite`, `setup`, `$BATS_TEST_TMPDIR` and installation.
+- [GNU Bash Reference Manual: Job Control](https://www.gnu.org/software/bash/manual/html_node/Job-Control.html), [History Interaction](https://www.gnu.org/software/bash/manual/html_node/Using-History-Interactively.html), [The Shopt Builtin](https://www.gnu.org/software/bash/manual/html_node/The-Shopt-Builtin.html) and [Bash Builtins](https://www.gnu.org/software/bash/manual/html_node/Bash-Builtins.html): `jobs`, `fg`, `bg`, `disown`, `wait -n`, history expansion and `fc`, `extglob`, `globstar`, `dotglob`, `failglob`, `printf -v`, `%(...)T`, `mapfile`, `caller`, `compgen` and `help`.
+- [Bash Variables](https://www.gnu.org/software/bash/manual/html_node/Bash-Variables.html): `BASH_XTRACEFD`, `BASH_SUBSHELL`, `EPOCHSECONDS`, `HISTCONTROL`, `HISTTIMEFORMAT` and `SECONDS`.
 - [POSIX.1-2024 Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): what portable `sh` guarantees, including `set -o pipefail`.
 - [ShellCheck manual page](https://github.com/koalaman/shellcheck/blob/master/shellcheck.1.md): `-x`, `-S`, `--shell`, and the `gcc` and `diff` output formats.
 - [flock(1) manual page](https://man7.org/linux/man-pages/man1/flock.1.html): `flock -n` and its util-linux origin.
@@ -149807,6 +157378,64 @@ Before you write code, you decide which interpreter runs it and where its packag
   <figcaption>Project packages go only into .venv, built from pyproject.toml and pinned by uv.lock. The system Python and the tool environments never receive them.</figcaption>
 </figure>
 
+##### Find the Interpreter and Its Version
+
+A host often has several Python interpreters: the operating system's, one from Homebrew or a package repository, and ones that `uv` manages. Before you debug an install or a script, find out which one answers to `python3` and what version it is.
+
+Print the version of the `python3` on your `PATH`, the first thing to check when a script needs a newer feature:
+
+```console
+$ python3 --version
+```
+
+Print the full version with the compiler and build date, which tells two builds of the same version apart:
+
+```console
+$ python3 -VV
+```
+
+List every `python3` on your `PATH` in the order the shell searches them, to see which one a bare `python3` runs and which ones it hides:
+
+```console
+$ which -a python3
+```
+
+Exit with status 1 when the interpreter is older than 3.12, so an install script can stop early with a clear check instead of failing later on new syntax:
+
+```console
+$ python3 -c "import sys; sys.exit(sys.version_info < (3, 12))"
+```
+
+Print the `site-packages` folder this interpreter installs into, to see where a package went or why another interpreter cannot import it:
+
+```console
+$ python3 -c "import sysconfig; print(sysconfig.get_paths()['purelib'])"
+```
+
+Print the module search path, `sys.path`, and whether the per-user `site-packages` folder is on it, when an import finds the wrong copy of a module:
+
+```console
+$ python3 -m site
+```
+
+When the host has no suitable Python, `uv` can download and manage one for you without touching the system Python. Install CPython 3.14:
+
+```console
+$ uv python install 3.14
+```
+
+Pin the project to that version. `uv` writes it to a `.python-version` file that every later `uv` command in the project reads, so the whole team runs the same series:
+
+```console
+$ uv python pin 3.14
+```
+
+Print the path of the interpreter `uv` would use in the current directory, to confirm the pin and the `.venv` agree:
+
+```console
+$ uv python find
+```
+
 ##### Use a Virtual Environment, Not the System Python
 
 The `python3` that comes with the operating system is the system Python. It belongs to the operating system and its package manager, so do not install your own packages into it. If you install packages into it with `sudo pip`, you can replace a version that a system tool depends on and break the host. Recent Debian and Ubuntu releases and Homebrew block this with an `externally-managed-environment` error. On a locked-down host you may also have no write access. Give every project its own environment instead.
@@ -149834,6 +157463,52 @@ $ python -m pip install httpx
 :::note
 Activation is optional: it only changes `PATH` in the current shell. `.venv/bin/python script.py` runs the same interpreter without activating anything. Use that form in a systemd unit or a cron job, where no shell runs the activate script.
 :::
+
+##### Manage a Virtual Environment
+
+A virtual environment is a folder you can throw away and rebuild, so treat it as disposable and keep what defines it in `requirements.txt` or `pyproject.toml`. These commands cover its everyday life.
+
+Leave the active environment and return to the interpreter your shell had before:
+
+```console
+$ deactivate
+```
+
+Run a script with the environment's interpreter without activating it, the form to use in a systemd unit, a crontab line or a container entry point:
+
+```console
+$ .venv/bin/python script.py
+```
+
+Create an environment and upgrade its `pip` to the newest release in the same step, so you do not install with the older `pip` that the interpreter bundled:
+
+```console
+$ python3 -m venv --upgrade-deps .venv
+```
+
+Empty an existing environment and create it again in the same folder, when packages are in a state you no longer trust. Every package in it is removed:
+
+```console
+$ python3 -m venv --clear .venv
+```
+
+Give the environment a prompt name, so the shell shows `(tracktools)` instead of `(.venv)` and you can tell projects apart:
+
+```console
+$ python3 -m venv --prompt tracktools .venv
+```
+
+Show which base interpreter and version an environment was built from. An environment points at that interpreter, so an upgrade or removal of it breaks the environment:
+
+```console
+$ cat .venv/pyvenv.cfg
+```
+
+Create an environment with `uv` for a chosen Python version, which also works on hosts that lack the `venv` module or the version you need:
+
+```console
+$ uv venv --python 3.12
+```
 
 ##### Manage Dependencies With `uv` and `pyproject.toml`
 
@@ -149874,6 +157549,48 @@ $ uv add httpx
 
 Commit `uv.lock` so that a rebuild on another machine, or offline on an edge device, installs the same versions.
 
+Remove a dependency you no longer use. `uv` takes it out of `pyproject.toml` and `uv.lock` and uninstalls it from the environment:
+
+```console
+$ uv remove httpx
+```
+
+Upgrade one locked package to its newest allowed version and leave every other pin alone, the safe way to take a single security fix:
+
+```console
+$ uv lock --upgrade-package httpx
+```
+
+Install exactly what `uv.lock` records and fail if the lock no longer matches `pyproject.toml`. Use this in CI and image builds, where a silent re-lock would ship versions nobody reviewed:
+
+```console
+$ uv sync --locked
+```
+
+Install the runtime dependencies only, without the `dev` group, for a production environment or a container image:
+
+```console
+$ uv sync --no-dev
+```
+
+Run a script with an extra package that the project does not declare, for a one-off task. `uv` adds the package for this run only:
+
+```console
+$ uv run --with rich script.py
+```
+
+Use `uv`'s faster `pip`-compatible interface in a project that is not managed by `uv`, such as one that only has a `requirements.txt`. Activate the environment first:
+
+```console
+$ uv pip install -r requirements.txt
+```
+
+Resolve a short list of direct dependencies in `requirements.in` into a fully pinned `requirements.txt`, for a project that keeps requirements files instead of `uv.lock`:
+
+```console
+$ uv pip compile requirements.in -o requirements.txt
+```
+
 ##### Run Command-Line Tools With `pipx` and `uvx`
 
 A command-line tool written in Python, such as a linter or a formatter, is not a dependency of your project. It is a program you run. If you install it into your project environment, its dependencies can conflict with your project's. `pipx` installs each tool into its own environment and puts only the tool's command on your `PATH`. `uvx` (short for `uv tool run`) does the same on demand: it downloads the tool, caches it and runs it. Later runs reuse the cached or installed version rather than checking for a newer one; `uvx <tool>@latest` asks for the newest release, and `uvx <tool>@<version>` for a specific one.
@@ -149890,9 +157607,231 @@ Run `mypy` once without installing it:
 $ uvx mypy --strict script.py
 ```
 
+Run the newest release of a tool, instead of the version `uvx` cached on an earlier run:
+
+```console
+$ uvx ruff@latest check .
+```
+
+Run a pinned version of a tool, so a lint result does not change when the tool releases new rules:
+
+```console
+$ uvx ruff@0.17.7 check .
+```
+
+List the tools `pipx` installed and the commands each one provides:
+
+```console
+$ pipx list
+```
+
+Upgrade every tool `pipx` installed, each in its own environment:
+
+```console
+$ pipx upgrade-all
+```
+
+Remove a tool and its environment:
+
+```console
+$ pipx uninstall ruff
+```
+
+`uv` can also install a tool for good, the same job as `pipx install`. Install `ruff` this way:
+
+```console
+$ uv tool install ruff
+```
+
+List the tools `uv` installed:
+
+```console
+$ uv tool list
+```
+
 :::tip
 On a connected workstation, use `uvx <tool>` when you need a tool once and `pipx install <tool>` when you want it on your `PATH` for good. Neither can download from a package index that the host cannot reach; [Install Packages on a Disconnected Host](#install-packages-on-a-disconnected-host) shows how to carry packages in.
 :::
+
+#### Install and Inspect Packages With `pip`
+
+`uv` is the faster tool for project work, but `pip` is on every host that has Python, and most Dockerfiles, CI jobs and runbooks call it. Run it as `python -m pip`, not as a bare `pip`: the `-m` form installs into the interpreter you name, so packages never land in a different Python than the one that runs your code. Run these commands inside an active virtual environment.
+
+##### Install, Upgrade and Remove Packages
+
+Install an exact version, so the same install on another host gets the same code. Quote the argument so the shell does not read `=` or `<` in it:
+
+```console
+$ python -m pip install 'httpx==0.28.1'
+```
+
+Install every package a requirements file lists, the usual way to rebuild an environment from a pinned list:
+
+```console
+$ python -m pip install -r requirements.txt
+```
+
+Install from a requirements file while a constraints file caps the versions of everything, including dependencies you do not list yourself. Teams use one shared constraints file to keep several services on the same versions:
+
+```console
+$ python -m pip install -c constraints.txt -r requirements.txt
+```
+
+Upgrade one package to its newest release:
+
+```console
+$ python -m pip install --upgrade httpx
+```
+
+Upgrade `pip` itself, which fixes many failures to find a wheel for a newer platform:
+
+```console
+$ python -m pip install --upgrade pip
+```
+
+Show what an install would change without changing anything, to review a dependency update before you apply it:
+
+```console
+$ python -m pip install --dry-run httpx
+```
+
+Remove a package without a confirmation prompt. Packages that depended on it stay installed and break at import time:
+
+```console
+$ python -m pip uninstall -y httpx
+```
+
+Install the project in the current folder in editable mode, so code changes take effect without a reinstall. Use it while you develop a package:
+
+```console
+$ python -m pip install -e .
+```
+
+Install only packages whose files match the hashes in the requirements file. `pip` stops on any package without a hash or with a hash that does not match, which protects an install from a changed or substituted file:
+
+```console
+$ python -m pip install --require-hashes -r requirements.txt
+```
+
+Install from an internal package index or mirror instead of PyPI for this one command. `pip` reads every option from a `PIP_` environment variable of the same name:
+
+```console
+$ PIP_INDEX_URL=https://pypi.example.test/simple python -m pip install httpx
+```
+
+Trust a private certificate authority for one install, when a proxy or an internal index signs its traffic with a CA that Python does not know:
+
+```console
+$ python -m pip install --cert corp-ca.pem httpx
+```
+
+Install without writing to or reading from the `pip` cache. Use it in a Dockerfile `RUN` line, so the cache does not add size to the image layer:
+
+```console
+$ python -m pip install --no-cache-dir -r requirements.txt
+```
+
+Install or repair `pip` in an interpreter that lacks it, from the copy that ships inside Python, with no network needed:
+
+```console
+$ python3 -m ensurepip --upgrade
+```
+
+##### Inspect What Is Installed
+
+List every installed package and its version:
+
+```console
+$ python -m pip list
+```
+
+List installed packages that have a newer release on the index, before you plan an upgrade:
+
+```console
+$ python -m pip list --outdated
+```
+
+List only the packages that nothing else depends on, which are usually the ones you installed on purpose:
+
+```console
+$ python -m pip list --not-required
+```
+
+List every file a package installed, including the commands it put in `bin`:
+
+```console
+$ python -m pip show -f httpx
+```
+
+Write the exact versions of everything installed to a requirements file, to record a working environment. The command replaces the file:
+
+```console
+$ python -m pip freeze > requirements.txt
+```
+
+Check that every installed package has the dependencies it declares, in compatible versions. Run it after a manual install or upgrade:
+
+```console
+$ python -m pip check
+```
+
+List the versions of a package that the index offers, to choose a pin or confirm a release exists:
+
+```console
+$ python -m pip index versions httpx
+```
+
+Print the installed version of a package from Python itself, which works even in an environment without `pip`:
+
+```console
+$ python3 -c "import importlib.metadata as m; print(m.version('httpx'))"
+```
+
+Print the file a module is loaded from, to find out which copy wins when two are installed:
+
+```console
+$ python3 -c "import httpx; print(httpx.__file__)"
+```
+
+Show the dependency tree of a `uv` project, to see which package pulled in another:
+
+```console
+$ uv tree
+```
+
+Show only the packages that depend on one package, to find out why it is installed:
+
+```console
+$ uv tree --invert --package certifi
+```
+
+##### Configure `pip` and Its Cache
+
+`pip` reads settings from configuration files and `PIP_` environment variables. When an install uses an index or option you did not pass, look here first.
+
+List the `pip` settings in effect from every configuration file:
+
+```console
+$ python -m pip config list
+```
+
+Set the default index for your user, so every install uses an internal mirror without an option:
+
+```console
+$ python -m pip config set global.index-url https://pypi.example.test/simple
+```
+
+Show where the `pip` cache lives and how much space it uses:
+
+```console
+$ python -m pip cache info
+```
+
+Delete everything in the `pip` cache, to free disk space or to force fresh downloads after a bad file:
+
+```console
+$ python -m pip cache purge
+```
 
 #### Write Idiomatic Python
 
@@ -150230,6 +158169,108 @@ The four tests pass:
 A fixture is a function marked `@pytest.fixture` that builds something a test needs, such as a temporary directory, a fake server or a database handle. A test receives the fixture by naming it as a parameter. The built-in `tmp_path` fixture gives each test its own temporary directory, so you can test code that reads and writes files without touching real files.
 :::
 
+##### Run Part of a Suite and Find Slow Tests
+
+A full suite is the gate before a merge, but while you fix one failure you want a faster loop. These options narrow and explain a run. Each works the same with `uv run pytest`.
+
+Stop at the first failing test, so its output is the last thing on the screen:
+
+```console
+$ uvx pytest -x
+```
+
+Run only the tests whose names match an expression, while you work on one behavior:
+
+```console
+$ uvx pytest -k parse_bad
+```
+
+Run only the tests that failed in the previous run, then the rest once they pass:
+
+```console
+$ uvx pytest --lf
+```
+
+Show the ten slowest tests and fixtures, to find what makes the suite slow:
+
+```console
+$ uvx pytest --durations=10
+```
+
+Open the debugger at the point where a test fails, with the test's local variables available:
+
+```console
+$ uvx pytest --pdb
+```
+
+Show `print` output while the tests run, instead of only for failing tests:
+
+```console
+$ uvx pytest -s
+```
+
+Write a JUnit XML report that a CI system can display, alongside the normal output:
+
+```console
+$ uvx pytest --junit-xml=reports/junit.xml
+```
+
+Measure which lines the tests run, with `coverage` added to the project environment for this run only:
+
+```console
+$ uv run --with coverage coverage run -m pytest
+```
+
+Print the coverage report with the line numbers that no test ran:
+
+```console
+$ uv run --with coverage coverage report -m
+```
+
+##### Run Tests Without Installing Anything
+
+On a host where you cannot install `pytest`, the standard library still runs tests. `unittest` is the built-in test framework, and `doctest` runs the examples written in docstrings.
+
+Find and run every `unittest` test in the `tests` folder, with one line per test:
+
+```console
+$ python3 -m unittest discover -s tests -v
+```
+
+Run the examples in a module's docstrings and check that each prints what the docstring says:
+
+```console
+$ python3 -m doctest -v track.py
+```
+
+##### Lint and Format With `ruff`
+
+`ruff` is a fast linter and formatter that replaces several older tools. Run it before review so a reviewer sees logic, not style.
+
+Check every Python file under the current folder against the configured rules:
+
+```console
+$ uvx ruff check .
+```
+
+Apply the fixes `ruff` knows are safe, such as removing unused imports. It edits files, so commit first and review the diff:
+
+```console
+$ uvx ruff check --fix .
+```
+
+Check formatting without changing anything, and exit non-zero when a file would change, which is the form for a CI job:
+
+```console
+$ uvx ruff format --check .
+```
+
+Format every file in place:
+
+```console
+$ uvx ruff format .
+```
+
 #### Run Python From the Command Line
 
 Not every task needs a script file. The `python3` command runs short snippets and built-in tools directly from the shell, and two options cover most of this use.
@@ -150252,6 +158293,296 @@ $ echo '{"b":2,"a":1}' | python3 -m json.tool --sort-keys
 ```
 
 When a command is something people will run more than once, turn it into a script that uses `argparse`. You get `--help`, a usage message on a bad argument, typed values and subcommands, so the tool documents itself and fails with a clear message. [Lab 2](#lab-2-summarize-a-log-with-argparse) builds one.
+
+##### Change How the Interpreter Runs
+
+Options before the script name change how Python runs it, without editing the code. These are the ones you reach for when a script behaves differently on a server than on your laptop.
+
+Run a script and then open the interactive prompt with all its variables still set, to inspect the state a script ended in:
+
+```console
+$ python3 -i script.py
+```
+
+Run in isolated mode, which ignores every `PYTHON` environment variable and the per-user `site-packages` folder and does not add the script's folder to the import path. Use it for scripts that run as root, so nothing in the caller's environment changes what gets imported:
+
+```console
+$ python3 -I script.py
+```
+
+Run without writing `__pycache__` folders, for a script on a read-only filesystem or in a folder you want to keep clean:
+
+```console
+$ python3 -B script.py
+```
+
+Run with `assert` statements removed. Never rely on `assert` to check input, because this option, which some deployments set, skips those checks:
+
+```console
+$ python3 -O script.py
+```
+
+Turn every warning into an exception, so a deprecation shows up as a failure in CI before the next Python release removes the feature:
+
+```console
+$ python3 -W error script.py
+```
+
+Run in development mode, which shows hidden warnings such as `DeprecationWarning` and `ResourceWarning` and adds extra checks. Use it when you test, not in production, because it is slower:
+
+```console
+$ python3 -X dev script.py
+```
+
+##### Set Behavior With Environment Variables
+
+Environment variables change the same behavior as the options above, and they reach every Python process a script or container starts, not only the first one. Set them in a Dockerfile, a Kubernetes manifest or a systemd unit.
+
+Run a package from a `src` folder without installing it, by adding the folder to the import path for one command:
+
+```console
+$ PYTHONPATH=src python3 -m tracktools
+```
+
+Turn off output buffering for every Python process in a container, so log lines reach `docker logs` and `kubectl logs` as they happen:
+
+```console
+$ PYTHONUNBUFFERED=1 python3 script.py
+```
+
+Stop Python from writing `.pyc` files, which keeps an image layer or a mounted source folder free of `__pycache__` folders:
+
+```console
+$ PYTHONDONTWRITEBYTECODE=1 python3 script.py
+```
+
+Turn warnings into errors for this process and every Python process it starts, such as the test runner's workers:
+
+```console
+$ PYTHONWARNINGS=error python3 script.py
+```
+
+Force UTF-8 for files, pipes and the terminal, whatever the host's locale says, which ends most `UnicodeDecodeError` failures on minimal container images:
+
+```console
+$ PYTHONUTF8=1 python3 script.py
+```
+
+Point Python's `ssl` module at a CA bundle that includes your organization's root certificate, when a script fails with `CERTIFICATE_VERIFY_FAILED` behind an inspecting proxy:
+
+```console
+$ SSL_CERT_FILE=corp-ca-bundle.pem python3 script.py
+```
+
+##### Replace Other Tools With Standard Library Modules
+
+Many standard library modules have a command-line interface. They work on any host that has Python, including minimal images and Windows machines that lack the usual Unix tools.
+
+Serve the current folder over HTTP on the loopback address only. By default `http.server` listens on every interface, which exposes the folder to the whole network:
+
+```console
+$ python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Check that a file is valid JSON. The command prints nothing and exits 0 for valid JSON, and prints the position of the first error and exits 1 otherwise:
+
+```console
+$ python3 -m json.tool config.json > /dev/null
+```
+
+Create a zip archive of a folder, for a host where `zip` is not installed:
+
+```console
+$ python3 -m zipfile -c bundle.zip reports/
+```
+
+Extract a zip archive into a folder:
+
+```console
+$ python3 -m zipfile -e bundle.zip restore/
+```
+
+List what a tar archive holds, including a compressed one, without the `tar` command:
+
+```console
+$ python3 -m tarfile -l backup.tar.gz
+```
+
+Extract a tar archive into a folder. Python 3.14 refuses members that would land outside that folder, such as absolute paths or `../` entries:
+
+```console
+$ python3 -m tarfile -e backup.tar.gz restore/
+```
+
+Decode a base64 file, for a host or a Windows machine without the `base64` command:
+
+```console
+$ python3 -m base64 -d ca.pem.b64
+```
+
+Time a short snippet many times and print the best result, to compare two ways of writing the same code. `-s` runs setup code once:
+
+```console
+$ python3 -m timeit -s "import json" "json.dumps({'a': 1})"
+```
+
+Generate a random UUID, for a request ID or a unique resource name:
+
+```console
+$ python3 -m uuid
+```
+
+Generate a random token from the operating system's secure random source, for an API key or a bootstrap password. Do not use the `random` module for secrets:
+
+```console
+$ python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Print a month's calendar, to count days for a maintenance window or a certificate expiry:
+
+```console
+$ python3 -m calendar 2026 12
+```
+
+Convert a Unix timestamp to an ISO 8601 time in UTC. Unlike `date`, the command is the same on Linux and macOS:
+
+```console
+$ python3 -c "import datetime; print(datetime.datetime.fromtimestamp(1700000000, datetime.UTC).isoformat())"
+```
+
+Convert a CSV file with a header row into JSON, one object per row, to feed `jq` or an API:
+
+```console
+$ python3 -c "import csv, json, sys; print(json.dumps(list(csv.DictReader(sys.stdin)), indent=2))" < hosts.csv
+```
+
+Print a file's SHA-256 checksum, for a host that has neither `sha256sum` nor `shasum`:
+
+```console
+$ python3 -c "import hashlib, sys; print(hashlib.file_digest(open(sys.argv[1], 'rb'), 'sha256').hexdigest())" image.img
+```
+
+Percent-encode a string for use in a URL path or query, such as a password with `@` or `/` in a connection string:
+
+```console
+$ python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1], safe=''))" 'p@ss/word'
+```
+
+Open an SQLite database at an interactive SQL prompt, for a host where the `sqlite3` program is not installed:
+
+```console
+$ python3 -m sqlite3 app.db
+```
+
+Read the documentation of a module or function at the terminal, which works offline:
+
+```console
+$ python3 -m pydoc subprocess.run
+```
+
+##### Check the Network Without Extra Tools
+
+Slim container images often have Python but no `curl`, `nc` or `dig`. These one-liners answer the same questions with the standard library. Each exits non-zero with a traceback that names the error when the check fails.
+
+Check that a TCP port accepts connections within three seconds:
+
+```console
+$ python3 -c "import socket; socket.create_connection(('db.example.test', 5432), timeout=3)"
+```
+
+Request a URL and print the HTTP status, as a health check in an image without `curl`:
+
+```console
+$ python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5).status)"
+```
+
+Resolve a host name the way the program's own code does, through the same resolver library, when DNS answers differ between tools:
+
+```console
+$ python3 -c "import socket; print(socket.gethostbyname('db.example.test'))"
+```
+
+Print the certificate a TLS server presents, to check which certificate a service or a proxy in front of it serves:
+
+```console
+$ python3 -c "import ssl; print(ssl.get_server_certificate(('example.test', 443)))"
+```
+
+#### Debug and Profile a Script
+
+When a script is wrong or slow, measure before you change it. Python ships a debugger, a profiler and several diagnostic switches, so none of these commands needs a package.
+
+Start a script under the debugger, `pdb`, stopped at its first line. Type `n` to run the next line, `s` to step into a call, `p <expression>` to print a value and `c` to continue:
+
+```console
+$ python3 -m pdb script.py
+```
+
+Run a script at full speed and stop in the debugger only when an uncaught exception happens, at the line that raised it:
+
+```console
+$ python3 -m pdb -c continue script.py
+```
+
+Attach the debugger to a Python process that is already running, such as a service that hangs. This needs Python 3.14 or later on both sides and the same permissions as tracing the process; on Linux that is usually root:
+
+```console
+$ sudo python3 -m pdb -p 4242
+```
+
+Run a script with every `breakpoint()` call turned off, when a forgotten one stops an unattended run:
+
+```console
+$ PYTHONBREAKPOINT=0 python3 script.py
+```
+
+Print the Python traceback of every thread when the process crashes with a signal such as a segmentation fault, which otherwise ends it with no Python output:
+
+```console
+$ python3 -X faulthandler script.py
+```
+
+Show where an unclosed file or socket was opened. Development mode prints a `ResourceWarning` for it, and `tracemalloc` adds the traceback of the line that created it:
+
+```console
+$ python3 -X dev -X tracemalloc=10 script.py
+```
+
+Print how long each import takes, to find out why a command-line tool takes seconds to start. The report goes to standard error:
+
+```console
+$ python3 -X importtime -c "import httpx"
+```
+
+Profile a script and sort the report by cumulative time, which puts the slow call paths at the top:
+
+```console
+$ python3 -m cProfile -s cumtime script.py
+```
+
+Save a profile to a file, to compare runs or to read it later:
+
+```console
+$ python3 -m cProfile -o run.prof script.py
+```
+
+Open a saved profile in the statistics browser. Type `sort cumtime`, then `stats 20` to print the 20 slowest entries:
+
+```console
+$ python3 -m pstats run.prof
+```
+
+List the `asyncio` tasks of a running process and what each one is waiting on, to find a stuck coroutine in a live service. Like the debugger attach above, it needs Python 3.14 or later and permission to trace the process:
+
+```console
+$ python3 -m asyncio ps 4242
+```
+
+Check a file for syntax errors without running it, a fast first check in CI or before you copy a script to a host:
+
+```console
+$ python3 -m py_compile script.py
+```
 
 #### Map Bash and Go Habits to Python
 
@@ -150637,6 +158968,46 @@ Success: no issues found in 3 source files
 
 Passing tests and a clean strict type check are what a reviewer expects before this code merges.
 
+#### Package a Project for Distribution
+
+A tool that other teams install, or that you carry to hosts as a file, needs a package: a wheel that `pip` installs, or a single zip application that Python runs directly. These commands build, check and ship one. They assume a `pyproject.toml` with a `[build-system]` table, which `uv init --package` writes.
+
+Build a wheel and a source distribution into the `dist` folder with `uv`'s build backend:
+
+```console
+$ uv build
+```
+
+List the files a wheel contains, to confirm that your modules and data files made it in and that no test data or secrets did:
+
+```console
+$ python3 -m zipfile -l dist/tracktools-0.1.0-py3-none-any.whl
+```
+
+Check the package metadata before you upload, so the index does not reject it or show a broken project page:
+
+```console
+$ uvx twine check dist/*
+```
+
+Bundle a package into one `.pyz` file that any host with Python runs, with no install step. `-m` names the function to call and `-p` writes the interpreter line:
+
+```console
+$ python3 -m zipapp src -m 'tracktools:main' -p '/usr/bin/env python3' -o tracktools.pyz
+```
+
+Run the bundled application:
+
+```console
+$ python3 tracktools.pyz
+```
+
+Compile every module under a folder to bytecode ahead of time, so the first run on a read-only filesystem does not try to write `__pycache__`:
+
+```console
+$ python3 -m compileall -q src/
+```
+
 #### Deploy a Python Service
 
 After you can build and test a tool, the next step is to run a Python service somewhere other than your laptop. The standard library includes an HTTP server, so this example service has no third-party dependencies, and both [Docker](/docs/docker/) Compose and plain [Kubernetes](/docs/kubernetes/) manifests apply directly. This section does not use Helm. Helm packages a Kubernetes application for repeated installs with different settings, and this single health service has nothing to configure. When you have a real service with its own settings, [the Helm manual](/docs/helm/) covers packaging it.
@@ -150862,7 +159233,23 @@ Download a wheel for every package the file lists into a `wheels` directory. Run
 $ python3 -m pip download --only-binary=:all: -d wheels -r requirements.txt
 ```
 
-If a package has no compatible wheel, the command fails and names it. Build that wheel on the connected build host (`python3 -m pip wheel --no-deps -w wheels <package>==<version>`), test it, and record its hash in the requirements file you approve, since it is not the artifact the lock describes.
+When the connected machine does not match the target, name the target's platform and Python version, and `pip` downloads wheels built for it. This example fetches Linux x86-64 wheels for Python 3.14 from a Mac:
+
+```console
+$ python3 -m pip download --only-binary=:all: --platform manylinux2014_x86_64 --python-version 3.14 -d wheels -r requirements.txt
+```
+
+If a package has no compatible wheel, the command fails and names it. Build that wheel on the connected build host, test it, and record its hash in the requirements file you approve, since it is not the artifact the lock describes:
+
+```console
+$ python3 -m pip wheel --no-deps -w wheels <package>==<version>
+```
+
+Print the hash line for a wheel, in the `--hash=sha256:` form a requirements file uses:
+
+```console
+$ python -m pip hash wheels/<file>.whl
+```
 
 Rehearse the install on a machine with networking turned off before you carry the bundle in. Copy `requirements.txt` and the `wheels` directory to the disconnected host with whatever transfer your site approves. On that host, create and activate a virtual environment as in [Use a Virtual Environment, Not the System Python](#use-a-virtual-environment-not-the-system-python), then install from the directory only, without contacting any index:
 
@@ -151040,6 +159427,14 @@ Fix: pass `flush=True` to `print` for lines that must appear at once, set `PYTHO
 | `python3 -u`, `PYTHONUNBUFFERED=1` | Turn off output buffering |
 | `docker build -t <image> .`, `docker compose up -d` | Build the image, start the service |
 | `docker tag`, `docker push` | Name the image for a registry and upload it |
+| `python -m pip install -r requirements.txt`, `python -m pip freeze` | Install from a pinned list, record what is installed |
+| `python -m pip list --outdated`, `python -m pip check` | Find upgrades, find broken dependencies |
+| `uv sync --locked`, `uv lock --upgrade-package <pkg>` | Install exactly the lock, upgrade one locked package |
+| `python3 -I`, `python3 -X dev`, `python3 -W error` | Isolated run, development checks, warnings as errors |
+| `python3 -m pdb -c continue <script>` | Stop in the debugger at an uncaught exception |
+| `python3 -m cProfile -s cumtime <script>` | Profile and sort by cumulative time |
+| `python3 -X importtime -c "import <mod>"` | Show how long each import takes |
+| `uv build`, `python3 -m zipapp` | Build a wheel, bundle a tool as one `.pyz` file |
 | `kubectl apply -f manifests.yaml` | Apply the Namespace, Deployment and Service |
 
 #### Sources
@@ -151063,6 +159458,13 @@ Fix: pass `flush=True` to `print` for lines that must appear at once, set `PYTHO
 - [PEP 8](https://peps.python.org/pep-0008/): the style conventions the ecosystem enforces.
 - [Official Python Docker image](https://hub.docker.com/_/python): base image variants and tags, including the Debian codename used in the deploy section.
 - [PEP 3333](https://peps.python.org/pep-3333/) and [the ASGI specification](https://asgi.readthedocs.io/en/latest/): the WSGI and ASGI server interfaces named in the deploy section.
+- [Python command line and environment](https://docs.python.org/3/using/cmdline.html): `-I`, `-B`, `-O`, `-W`, `-X dev`, `-X importtime`, `-X faulthandler`, `PYTHONPATH`, `PYTHONUNBUFFERED`, `PYTHONUTF8` and the other variables.
+- [venv](https://docs.python.org/3/library/venv.html): `--clear`, `--upgrade-deps` and `--prompt`.
+- [pip user guide and command reference](https://pip.pypa.io/en/stable/cli/): `list`, `show`, `freeze`, `check`, `index`, `config`, `cache`, `hash`, `wheel`, constraints, `--require-hashes` and `--dry-run`.
+- [pdb](https://docs.python.org/3/library/pdb.html), [The Python Profilers](https://docs.python.org/3/library/profile.html), [tracemalloc](https://docs.python.org/3/library/tracemalloc.html) and [asyncio introspection](https://docs.python.org/3/library/asyncio-graph.html): debugging, attaching with `-p`, profiling and `python -m asyncio ps`.
+- [Modules command-line interface](https://docs.python.org/3/library/cmdline.html): the standard library modules that run with `python -m`, including `zipfile`, `tarfile`, `uuid`, `sqlite3` and `zipapp`.
+- [pipx](https://pipx.pypa.io/) and [uv tools](https://docs.astral.sh/uv/guides/tools/): installing and upgrading command-line tools.
+- [Ruff](https://docs.astral.sh/ruff/), [coverage.py](https://coverage.readthedocs.io/) and [twine](https://twine.readthedocs.io/): linting and formatting, coverage measurement, and `twine check`.
 - [Kubernetes liveness, readiness, and startup probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/): probe semantics and configuration fields.
 
 

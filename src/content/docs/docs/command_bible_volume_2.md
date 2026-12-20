@@ -2,7 +2,7 @@
 title: "Command Bible Volume 2 Field Manual"
 description: "Command Bible Volume 2, Machines, Provisioning and Identity: its everyday commands, one line each under a label that says what it does."
 sidebar:
-  label: "Command Bible Volume 2"
+  label: "Command Bible Vol 2"
   order: 140
 ---
 
@@ -10,9 +10,9 @@ Download the [Command Bible Volume 2 PDF](/field-manuals/command_bible_volume_2.
 
 ## About This Manual
 
-This is volume 2 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 915 everyday commands from 24 manuals on these shelves: Hardware; Provisioning; Identity and Access. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
+This is volume 2 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 998 everyday commands from 24 manuals on these shelves: Hardware; Provisioning; Identity and Access. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.13.1, verified against its manuals on 2026-12-18.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.14.0, verified against its manuals on 2026-12-20.
 
 ## Hardware
 
@@ -1398,13 +1398,63 @@ $ qemu-img resize <image>.qcow2 +20G
 
 The full [Terraform manual](/docs/terraform/) explains each of these.
 
-#### Install and Initialize
+#### Install and Version
+
+**Download a Release Archive**
+
+```console
+$ curl -LO https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip
+```
+
+**Download the Release Checksums**
+
+```console
+$ curl -LO https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_SHA256SUMS
+```
+
+**Verify the Archive Checksum**
+
+```console
+$ sha256sum --check --ignore-missing terraform_1.17.3_SHA256SUMS
+```
+
+**Install the Binary on the Path**
+
+```console
+$ sudo install -m 0755 terraform /usr/local/bin/terraform
+```
+
+**Add the HashiCorp Homebrew Tap**
+
+```console
+$ brew tap hashicorp/tap
+```
+
+**Install Terraform With Homebrew**
+
+```console
+$ brew install hashicorp/tap/terraform
+```
 
 **Check the Installed Version**
 
 ```console
 $ terraform version
 ```
+
+**Print the Version as JSON**
+
+```console
+$ terraform version -json
+```
+
+**Turn On Tab Completion**
+
+```console
+$ terraform -install-autocomplete
+```
+
+#### Initialize and Backends
 
 **Initialize a Working Directory**
 
@@ -1416,6 +1466,12 @@ $ terraform init
 
 ```console
 $ terraform init -upgrade
+```
+
+**Reconfigure the Backend Without Copying State**
+
+```console
+$ terraform init -reconfigure
 ```
 
 **Initialize With a Backend Settings File**
@@ -1444,6 +1500,14 @@ Warning: Back up the state first and migrate from one machine only; two concurre
 $ terraform init -migrate-state
 ```
 
+**Migrate State Without Prompts**
+
+Warning: It copies state into the new backend without asking, so run it once, from one machine, after a backup.
+
+```console
+$ terraform init -migrate-state -force-copy
+```
+
 **Initialize Without the Backend**
 
 ```console
@@ -1456,10 +1520,44 @@ $ terraform init -backend=false
 $ terraform -chdir=environments/prod init
 ```
 
+**Initialize Without Prompts**
+
+```console
+$ terraform init -input=false
+```
+
 **Fail CI on a Lock File Change**
 
 ```console
 $ terraform init -lockfile=readonly
+```
+
+#### Modules
+
+**Download Modules Only**
+
+```console
+$ terraform get
+```
+
+**Update Downloaded Modules**
+
+```console
+$ terraform get -update
+```
+
+**List Modules and Resolved Versions**
+
+```console
+$ terraform modules -json
+```
+
+#### Format, Validate and Test
+
+**Format the Current Directory**
+
+```console
+$ terraform fmt
 ```
 
 **Format the Whole Tree**
@@ -1480,7 +1578,39 @@ $ terraform fmt -recursive -check -diff
 $ terraform validate
 ```
 
-#### Plan and Apply
+**Validate With JSON Output**
+
+```console
+$ terraform validate -json
+```
+
+**Run Module Tests**
+
+Warning: Run blocks that apply create real infrastructure that costs money; a failed cleanup can leave it running.
+
+```console
+$ terraform test
+```
+
+**Run One Test File**
+
+```console
+$ terraform test -filter=tests/<file>.tftest.hcl
+```
+
+**Run Tests With Plan and State Output**
+
+```console
+$ terraform test -verbose
+```
+
+**Write a JUnit Test Report**
+
+```console
+$ terraform test -junit-xml=test-results.xml
+```
+
+#### Plan and Review
 
 **Preview a Plan**
 
@@ -1512,11 +1642,55 @@ $ terraform show -json release.tfplan
 $ terraform show -json release.tfplan | jq -r '.resource_changes[] | select(.change.actions != ["no-op"]) | "\(.change.actions | join(",")) \(.address)"'
 ```
 
+**List What a Saved Plan Deletes**
+
+```console
+$ terraform show -json release.tfplan | jq -r '.resource_changes[] | select(.change.actions | index("delete")) | .address'
+```
+
+**Find What Forces a Replacement**
+
+```console
+$ terraform show release.tfplan | grep -n 'forces replacement'
+```
+
+**Save a Plan as Plain Text**
+
+```console
+$ terraform show -no-color release.tfplan > plan.txt
+```
+
 **Gate CI on Pending Changes**
 
 ```console
 $ terraform plan -detailed-exitcode
 ```
+
+**Plan in CI Without Prompts**
+
+```console
+$ terraform plan -input=false -out=release.tfplan
+```
+
+**Stream the Plan as JSON**
+
+```console
+$ terraform plan -json
+```
+
+**Plan Without Refreshing**
+
+```console
+$ terraform plan -refresh=false
+```
+
+**Wait for a Held State Lock**
+
+```console
+$ terraform plan -lock-timeout=5m
+```
+
+#### Variables
 
 **Plan with a Variables File**
 
@@ -1530,31 +1704,25 @@ $ terraform plan -var-file=prod.tfvars
 $ terraform plan -var-file=prod.tfvars -out=prod.tfplan
 ```
 
+**Layer Two Variables Files**
+
+```console
+$ terraform plan -var-file=common.tfvars -var-file=prod.tfvars
+```
+
 **Set One Variable Inline**
 
 ```console
 $ terraform plan -var 'instance_count=3'
 ```
 
-**Plan the Replacement of One Resource**
+**Set a Variable From the Environment**
 
 ```console
-$ terraform plan -replace=<addr>
+$ TF_VAR_instance_count=3 terraform plan
 ```
 
-**Plan Only One Resource**
-
-Warning: Leaves the rest of the configuration unapplied; follow it with a full plan.
-
-```console
-$ terraform plan -target=<addr>
-```
-
-**Target Resources With Keyed Addresses**
-
-```console
-$ terraform plan -target='module.network.aws_subnet.this["app"]' -target=module.network.aws_route_table.main
-```
+#### Apply, Replace and Target
 
 **Apply Changes Interactively**
 
@@ -1568,20 +1736,10 @@ $ terraform apply
 $ terraform apply release.tfplan
 ```
 
-**Replace One Resource During Apply**
-
-Warning: Destroys and re-creates the resource; read the plan before you confirm.
+**Apply a Saved Plan in CI**
 
 ```console
-$ terraform apply -replace=<addr>
-```
-
-**Apply Only One Resource**
-
-Warning: Leaves the rest of the configuration unapplied; follow it with a full plan.
-
-```console
-$ terraform apply -target=<addr>
+$ terraform apply -input=false release.tfplan
 ```
 
 **Apply Without a Prompt**
@@ -1598,7 +1756,49 @@ $ terraform apply -auto-approve
 $ terraform apply -parallelism=3
 ```
 
-#### Outputs
+**Plan the Replacement of One Resource**
+
+```console
+$ terraform plan -replace=<addr>
+```
+
+**Replace One Resource During Apply**
+
+Warning: Destroys and re-creates the resource; read the plan before you confirm.
+
+```console
+$ terraform apply -replace=<addr>
+```
+
+**Remove a Taint Mark**
+
+```console
+$ terraform untaint <addr>
+```
+
+**Plan Only One Resource**
+
+Warning: Leaves the rest of the configuration unapplied; follow it with a full plan.
+
+```console
+$ terraform plan -target=<addr>
+```
+
+**Target Resources With Keyed Addresses**
+
+```console
+$ terraform plan -target='module.network.aws_subnet.this["app"]' -target=module.network.aws_route_table.main
+```
+
+**Apply Only One Resource**
+
+Warning: Leaves the rest of the configuration unapplied; follow it with a full plan.
+
+```console
+$ terraform apply -target=<addr>
+```
+
+#### Outputs and Console
 
 **Print All Output Values**
 
@@ -1638,13 +1838,25 @@ $ (umask 077 && terraform output -raw <output-name> > <keyfile>.pem)
 $ terraform console
 ```
 
+**Evaluate One Expression**
+
+```console
+$ echo 'cidrsubnet("10.20.0.0/16", 8, 4)' | terraform console
+```
+
 **Open the Console With an Environment's Variables**
 
 ```console
 $ terraform console -var-file=prod.tfvars
 ```
 
-#### State Management
+**Open the Console Against a Fresh Plan**
+
+```console
+$ terraform console -plan
+```
+
+#### Read the State
 
 **List Resources in State**
 
@@ -1656,6 +1868,12 @@ $ terraform state list
 
 ```console
 $ terraform state list module.vpc
+```
+
+**Check Whether State Knows a Name**
+
+```console
+$ terraform state list | grep <name>
 ```
 
 **Show One Resource's State**
@@ -1682,11 +1900,31 @@ $ terraform state list -id=<provider-specific-id>
 $ terraform show
 ```
 
+**Show the State as JSON**
+
+```console
+$ terraform show -json
+```
+
 **Read the Raw State**
 
 ```console
 $ terraform state pull
 ```
+
+**Print the State Serial and Lineage**
+
+```console
+$ terraform state pull | jq '{serial, lineage}'
+```
+
+**Search the State for Secrets**
+
+```console
+$ terraform state pull | grep -i -E 'password|secret|token'
+```
+
+#### Move, Forget and Adopt Resources
 
 **Back Up the State With a Timestamp**
 
@@ -1704,6 +1942,12 @@ $ terraform state mv -dry-run 'aws_subnet.this["app"]' 'aws_subnet.this["applica
 
 ```console
 $ terraform state mv <old-addr> <new-addr>
+```
+
+**Move a Resource Into a Module**
+
+```console
+$ terraform state mv aws_instance.web module.app.aws_instance.web
 ```
 
 **Rename a Keyed Resource in State**
@@ -1748,6 +1992,8 @@ $ terraform plan -generate-config-out=generated.tf
 $ terraform state replace-provider registry.terraform.io/<old-namespace>/<type> registry.terraform.io/<new-namespace>/<type>
 ```
 
+#### Recover the State
+
 **Upload a Repaired State File**
 
 Warning: Overwrites the remote state completely.
@@ -1756,10 +2002,122 @@ Warning: Overwrites the remote state completely.
 $ terraform state push errored.tfstate
 ```
 
+**List Stored Versions of the State Object**
+
+```console
+$ aws s3api list-object-versions --bucket <bucket> --prefix <key> --query 'Versions[].[VersionId,LastModified,Size]' --output table
+```
+
+**Download an Earlier State Version**
+
+```console
+$ aws s3api get-object --bucket <bucket> --key <key> --version-id <version-id> restored.tfstate
+```
+
+**Check a Restored State's Lineage**
+
+```console
+$ jq '{serial, lineage}' restored.tfstate
+```
+
+**Upload an Older State Over the Current One**
+
+Warning: It overwrites the current state, so Terraform forgets every object created after that version.
+
+```console
+$ terraform state push -force restored.tfstate
+```
+
+#### Workspaces
+
+**List Workspaces**
+
+```console
+$ terraform workspace list
+```
+
+**Show the Current Workspace**
+
+```console
+$ terraform workspace show
+```
+
+**Create a Workspace**
+
+```console
+$ terraform workspace new staging
+```
+
+**Switch Workspaces**
+
+```console
+$ terraform workspace select staging
+```
+
+**Switch, Creating the Workspace if Missing**
+
+```console
+$ terraform workspace select -or-create staging
+```
+
+**Select a Workspace From the Environment**
+
+```console
+$ TF_WORKSPACE=staging terraform plan
+```
+
+**Delete a Workspace**
+
+Warning: It deletes that workspace's state file.
+
+```console
+$ terraform workspace delete staging
+```
+
+**Delete a Workspace That Still Tracks Resources**
+
+Warning: Its resources keep running with nothing managing them, and the state that tracked them is gone.
+
+```console
+$ terraform workspace delete -force staging
+```
+
+#### Drift and State Locks
+
+**Detect Drift Without Proposing Fixes**
+
+```console
+$ terraform plan -refresh-only
+```
+
+**Detect Drift With an Exit Code**
+
+```console
+$ terraform plan -refresh-only -detailed-exitcode
+```
+
+**Run a Scheduled Drift Check**
+
+```console
+$ terraform plan -refresh-only -detailed-exitcode -lock-timeout=10m
+```
+
+**Accept Drift Into State**
+
+```console
+$ terraform apply -refresh-only
+```
+
 **Plan Without Taking the Lock**
 
 ```console
 $ terraform plan -lock=false
+```
+
+**Read a Stuck DynamoDB Lock**
+
+```console
+$ aws dynamodb get-item --table-name <lock-table> --key '{"LockID": {"S": "example-tfstate/network/terraform.tfstate"}}'
 ```
 
 **Release a Stuck State Lock**
@@ -1778,54 +2136,26 @@ Warning: Only after you confirm the lock holder has stopped and no other run sta
 $ terraform force-unlock -force <lock-id>
 ```
 
-#### Workspaces and Lifecycle
-
-**List Workspaces**
-
-```console
-$ terraform workspace list
-```
-
-**Show the Current Workspace**
-
-```console
-$ terraform workspace show
-```
-
-**Switch Workspaces**
-
-```console
-$ terraform workspace select staging
-```
-
-**Switch, Creating the Workspace if Missing**
-
-```console
-$ terraform workspace select -or-create staging
-```
-
-**Detect Drift Without Proposing Fixes**
-
-```console
-$ terraform plan -refresh-only
-```
-
-**Detect Drift With an Exit Code**
-
-```console
-$ terraform plan -refresh-only -detailed-exitcode
-```
-
-**Accept Drift Into State**
-
-```console
-$ terraform apply -refresh-only
-```
+#### Destroy
 
 **Preview a Destroy**
 
 ```console
 $ terraform plan -destroy
+```
+
+**Save a Destroy Plan**
+
+```console
+$ terraform plan -destroy -out=destroy.tfplan
+```
+
+**Apply a Saved Destroy Plan**
+
+Warning: It deletes everything the saved plan lists, with no prompt.
+
+```console
+$ terraform apply destroy.tfplan
 ```
 
 **Destroy Infrastructure**
@@ -1836,7 +2166,15 @@ Warning: Destroys every resource the configuration manages, with a confirmation 
 $ terraform destroy
 ```
 
-#### Providers and Debugging
+**Destroy One Resource and Its Dependents**
+
+Warning: It also deletes every resource that depends on the target.
+
+```console
+$ terraform destroy -target=<addr>
+```
+
+#### Providers and Offline Mirrors
 
 **Show Required Providers**
 
@@ -1862,22 +2200,86 @@ $ terraform providers mirror -platform=linux_amd64 /opt/terraform/providers
 $ terraform init -plugin-dir=/opt/terraform/providers
 ```
 
-**Print the Dependency Graph**
+**Initialize With a Custom CLI Configuration**
 
 ```console
-$ terraform graph
+$ TF_CLI_CONFIG_FILE=/opt/terraform/mirror.tfrc terraform init
 ```
 
-**Render the Dependency Graph as an Image**
+**Lock Checksums From a Local Mirror**
 
 ```console
-$ terraform graph | dot -Tsvg > graph.svg
+$ terraform providers lock -fs-mirror=/opt/terraform/providers -platform=linux_amd64
 ```
+
+**Dump Every Provider Schema**
+
+```console
+$ terraform providers schema -json
+```
+
+**List the Attributes of One Resource Type**
+
+```console
+$ terraform providers schema -json | jq '.provider_schemas["registry.terraform.io/hashicorp/aws"].resource_schemas.aws_instance.block.attributes | keys'
+```
+
+#### Environment Variables
+
+**Mark the Run as Automation**
+
+```console
+$ export TF_IN_AUTOMATION=1
+```
+
+**Turn Off Prompts for Every Command**
+
+```console
+$ export TF_INPUT=0
+```
+
+**Add Flags to One Subcommand**
+
+```console
+$ TF_CLI_ARGS_plan="-lock-timeout=5m" terraform plan
+```
+
+**Create a Provider Cache Directory**
+
+```console
+$ mkdir -p "$HOME/.terraform.d/plugin-cache"
+```
+
+**Share One Provider Cache**
+
+```console
+$ export TF_PLUGIN_CACHE_DIR="$HOME/.terraform.d/plugin-cache"
+```
+
+**Use a Separate Data Directory per Environment**
+
+```console
+$ export TF_DATA_DIR=.terraform-prod
+```
+
+**Give the Registry More Time**
+
+```console
+$ export TF_REGISTRY_CLIENT_TIMEOUT=30
+```
+
+#### Debugging and Graphs
 
 **Turn On Debug Logs for One Run**
 
 ```console
 $ TF_LOG=DEBUG terraform plan
+```
+
+**Debug a Backend That Init Cannot Reach**
+
+```console
+$ TF_LOG=DEBUG terraform init
 ```
 
 **Write a Trace Log to a File**
@@ -1890,6 +2292,152 @@ $ TF_LOG=TRACE TF_LOG_PATH=./terraform.log terraform apply release.tfplan
 
 ```console
 $ TF_LOG_PROVIDER=TRACE terraform plan
+```
+
+**Capture a Crash Report**
+
+```console
+$ terraform plan 2> crash.txt
+```
+
+**Print the Dependency Graph**
+
+```console
+$ terraform graph
+```
+
+**Render the Dependency Graph as an Image**
+
+```console
+$ terraform graph | dot -Tsvg > graph.svg
+```
+
+**Highlight a Dependency Cycle**
+
+```console
+$ terraform graph -type=plan -draw-cycles | dot -Tsvg > cycles.svg
+```
+
+**Print the Graph as Mermaid**
+
+```console
+$ terraform graph -format=mermaid
+```
+
+#### OpenTofu Core Cycle
+
+**Install OpenTofu With Homebrew**
+
+```console
+$ brew install opentofu
+```
+
+**Check the OpenTofu Version**
+
+```console
+$ tofu version
+```
+
+**Initialize With OpenTofu**
+
+```console
+$ tofu init
+```
+
+**Check Formatting With OpenTofu**
+
+```console
+$ tofu fmt -recursive -check
+```
+
+**Validate With OpenTofu**
+
+```console
+$ tofu validate
+```
+
+**Save a Plan With OpenTofu**
+
+```console
+$ tofu plan -out=release.tfplan
+```
+
+**Apply a Saved Plan With OpenTofu**
+
+```console
+$ tofu apply release.tfplan
+```
+
+**List State With OpenTofu**
+
+```console
+$ tofu state list
+```
+
+**Run Tests With OpenTofu**
+
+Warning: Run blocks that apply create real infrastructure; a failed cleanup can leave it running.
+
+```console
+$ tofu test
+```
+
+**Destroy With OpenTofu**
+
+Warning: It deletes every resource in the state; the only recovery is rebuilding and restoring data from backups.
+
+```console
+$ tofu destroy
+```
+
+#### OpenTofu Migration and Features
+
+**Confirm OpenTofu Proposes No Changes**
+
+```console
+$ tofu plan -detailed-exitcode
+```
+
+**Apply Once After Moving to OpenTofu**
+
+```console
+$ tofu apply
+```
+
+**Pass Variables to Init for Early Evaluation**
+
+```console
+$ tofu init -var-file=prod.tfvars
+```
+
+**Plan Everything Except One Resource**
+
+Warning: The excluded resource and its dependents stay unapplied, so follow it with a full plan.
+
+```console
+$ tofu plan -exclude=<addr>
+```
+
+**Exclude Addresses Listed in a File**
+
+Warning: Every listed address and its dependents stay unapplied, so follow it with a full plan.
+
+```console
+$ tofu plan -exclude-file=exclude.txt
+```
+
+**Pass Encryption Settings From the Environment**
+
+Warning: Losing the key or passphrase it names makes the encrypted state unreadable.
+
+```console
+$ export TF_ENCRYPTION="$(cat encryption.hcl)"
+```
+
+**Build an OpenTofu Provider Mirror**
+
+```console
+$ tofu providers mirror -platform=linux_amd64 /opt/tofu/providers
 ```
 
 ### Ansible

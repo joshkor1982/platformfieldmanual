@@ -19,6 +19,6 @@ const theme = (name, type, c) => ({
 });
 
 export const CODE_THEMES = [
-  theme('pfm-dark', 'dark', { background: '#10151c', ink: '#d5dce3', comment: '#8d9ba8', keyword: '#f08a80', string: '#e5ac5c', number: '#e5ac5c', name: '#a5c3de' }),
-  theme('pfm-light', 'light', { background: '#f8f6f2', ink: '#16202b', comment: '#5f6973', keyword: '#9b1c1c', string: '#85490a', number: '#85490a', name: '#2f5474' }),
+  theme('pfm-dark', 'dark', { background: '#141d2e', ink: '#d9d2c7', comment: '#9a9186', keyword: '#f08a80', string: '#e5ac5c', number: '#e5ac5c', name: '#a5c3de' }),
+  theme('pfm-light', 'light', { background: '#f8f6f2', ink: '#16202b', comment: '#6b655d', keyword: '#9b1c1c', string: '#85490a', number: '#85490a', name: '#2f5474' }),
 ];

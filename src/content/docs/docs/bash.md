@@ -10,7 +10,7 @@ Download the [Bash PDF](/field-manuals/bash.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers Bash as a scripting language for platform work: strict mode, quoting, parameter expansion, arrays, functions, tests and arithmetic, loops, exit codes, `trap`, `getopts`, here-documents, subshells, reading input, portability, ShellCheck, bats-core, and running a finished script on Kubernetes or Docker Compose. It is for an engineer who types commands at a prompt and now writes scripts that run with nobody watching. The commands a script calls (`find`, `grep`, `sed`, `awk`, `xargs`), pipes and redirection are in [the Shell and Coreutils manual](/docs/shell_coreutils/); read it first or alongside this one. To start a new script, read [Start Every Script in Strict Mode](#start-every-script-in-strict-mode) and [Quote Every Expansion](#quote-every-expansion). To fix a script that fails, go to [When It Breaks](#when-it-breaks). To run a finished script once or on a schedule, go to [Deploy a Bash Script](#deploy-a-bash-script).
+This manual covers Bash as a scripting language for platform work: strict mode, quoting, parameter expansion, arrays, functions, tests and arithmetic, loops, exit codes, `trap`, `getopts`, here-documents, subshells, reading input, portability, file descriptors, background jobs, `shopt` globbing, `printf`, ShellCheck, bats-core, and running a finished script on Kubernetes or Docker Compose. It also covers the interactive shell: history, aliases and finding out what a name runs. It is for an engineer who types commands at a prompt and now writes scripts that run with nobody watching. The commands a script calls (`find`, `grep`, `sed`, `awk`, `xargs`), pipes and redirection are in [the Shell and Coreutils manual](/docs/shell_coreutils/); read it first or alongside this one. To start a new script, read [Start Every Script in Strict Mode](#start-every-script-in-strict-mode) and [Quote Every Expansion](#quote-every-expansion). To fix a script that fails, go to [When It Breaks](#when-it-breaks). To run a finished script once or on a schedule, go to [Deploy a Bash Script](#deploy-a-bash-script).
 
 Everything was checked on 2026-12-12 against the GNU Bash Reference Manual and the projects' release notes. The manual was written against **Bash 5.3**, released 2025-07-05 and at patch level 5.3.20 when checked, with notes for the **Bash 3.2.57** that macOS ships as `/bin/bash`. Tooling covers **ShellCheck 0.12.0** (2026-12-02) and **bats-core 1.14.0** (2026-07-21), and the deploy examples pin the official `bash:5.3.20-alpine3.25` image.
 
@@ -83,6 +83,24 @@ status=141
 
 Capture the output in a variable first, then test the variable, for example `units=$(systemctl list-units)` followed by `[[ $units == *nginx* ]]`. ShellCheck 0.12.0 warns about this pattern as SC2337.
 
+Try strict mode on an existing script before you add the line to it. Options given to `bash` apply to the whole script, so you see which line would stop it:
+
+```console
+$ bash -euo pipefail script.sh
+```
+
+Give a script execute permission, so you can run it as `./script.sh` and its shebang picks the interpreter:
+
+```console
+$ chmod +x script.sh
+```
+
+List every `set -o` option and whether it is on in the current shell, to check what a sourced file or your profile turned on:
+
+```console
+$ set -o
+```
+
 ## Quote Every Expansion
 
 Strict mode stops a script that fails; quoting stops one that succeeds at the wrong thing. In ordinary command arguments, Bash splits an **unquoted** parameter or command substitution on the characters in `IFS`, the internal field separator variable (space, tab and newline by default), and then expands any `*`, `?` or `[` in the pieces against file names. Double quotes turn both steps off and still expand variables. Assignment values, such as `x=$value`, and the inside of `[[ ]]` follow different rules, covered below. [The Shell and Coreutils manual](/docs/shell_coreutils/#quoting-rules) covers the quote types; this section covers scripts.
@@ -144,6 +162,64 @@ Require a value before a destructive command. If `backup_dir` is empty, `rm -rf 
 rm -rf -- "${backup_dir:?backup_dir is not set}/old"
 ```
 
+### Try Each Expansion at the Prompt
+
+Each line below runs as written at a Bash prompt, so you can check an expansion before you put it in a script.
+
+Use a default when a variable is unset or empty, the usual way to give an optional setting a value:
+
+```console
+$ echo "${LOG_LEVEL:-info}"
+```
+
+Stop with a message when a required value is empty. In a script, this ends the script before the value is used:
+
+```console
+$ backup_dir=; echo "${backup_dir:?backup_dir is not set}"
+```
+
+Print the length of a value, to check a limit such as the 63 characters of a Kubernetes name:
+
+```console
+$ s=example.test; echo "${#s}"
+```
+
+Take part of a value by offset and length, here the version number without its leading `v`:
+
+```console
+$ v=v1.28.3; echo "${v:1:4}"
+```
+
+Replace every match in a value, here every hyphen with an underscore to build an environment variable name:
+
+```console
+$ v=a-b-c; echo "${v//-/_}"
+```
+
+Change a value to uppercase or lowercase, to compare input without caring about case (Bash 4.0 and later):
+
+```console
+$ env=Prod; echo "${env^^} ${env,,}"
+```
+
+Expand the variable whose name another variable holds, which is called indirect expansion:
+
+```console
+$ name=HOME; echo "${!name}"
+```
+
+Print a value quoted so that it can be pasted back into a shell as one word, to log a command line that contains spaces or quotes (Bash 4.4 and later):
+
+```console
+$ v="a b'c"; echo "${v@Q}"
+```
+
+Set a variable for one command only. The child process sees it, and your shell keeps its old value:
+
+```console
+$ LOG_LEVEL=debug bash -c 'echo "$LOG_LEVEL"'
+```
+
 ## Store Lists in Arrays
 
 Arrays hold lists of hosts, files and arguments without the splitting problems of space-separated strings. An **indexed array** is numbered from 0:
@@ -168,6 +244,76 @@ done
 ```
 
 `"${!port[@]}"` lists the keys in no guaranteed order. `[[ -v port[ssh] ]]` tests whether a key exists (Bash 4.3 and later).
+
+### Work With Arrays at the Prompt
+
+These one-liners show each array operation on its own, so you can check the result before you rely on it in a script.
+
+Create an array and print how many elements it holds. The quoted `"db 1"` stays one element:
+
+```console
+$ hosts=(web-1 web-2 "db 1"); echo "${#hosts[@]}"
+```
+
+Append an element and loop over the whole array, one element per pass:
+
+```console
+$ hosts+=(cache-1); for h in "${hosts[@]}"; do echo "$h"; done
+```
+
+Take a slice: two elements starting at index 1:
+
+```console
+$ echo "${hosts[@]:1:2}"
+```
+
+Print the last element with a negative index (Bash 4.3 and later):
+
+```console
+$ echo "${hosts[-1]}"
+```
+
+Read a file into an array, one line per element, without splitting lines on spaces (Bash 4.0 and later):
+
+```console
+$ mapfile -t hosts < hosts.txt
+```
+
+Read a command's output into an array, here the names of the pods in the current namespace:
+
+```console
+$ mapfile -t pods < <(kubectl get pods -o name)
+```
+
+Split a comma-separated string into an array. Setting `IFS` in front of `read` changes it for that command only:
+
+```console
+$ IFS=, read -r -a parts <<< "a,b,c"; declare -p parts
+```
+
+Join an array into one string with a comma between elements. The subshell keeps the changed `IFS` from leaking into your shell:
+
+```console
+$ (IFS=,; echo "${hosts[*]}")
+```
+
+Create an associative array and print each key with its value:
+
+```console
+$ declare -A port=([http]=80 [https]=443); for k in "${!port[@]}"; do echo "$k=${port[$k]}"; done
+```
+
+Test whether a key exists before you read it, so `set -u` does not stop the script (Bash 4.3 and later):
+
+```console
+$ [[ -v port[https] ]] && echo "https is set"
+```
+
+Expand an array that may be empty without an `unbound variable` error under `set -u` on Bash before 4.4:
+
+```console
+$ set -u; arr=(); echo "[${arr[@]+"${arr[@]}"}]"; set +u
+```
 
 ## Write Functions With Local Scope
 
@@ -199,6 +345,30 @@ path=$(config_path web)
 ```bash
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
 die() { log "error: $*"; exit 1; }
+```
+
+Define a function at the prompt and call it, to try one before you add it to a script:
+
+```console
+$ greet() { local name=${1:-world}; echo "hello $name"; }; greet ops
+```
+
+Print a function's definition as Bash sees it, to check what a sourced library or your profile defined:
+
+```console
+$ declare -f greet
+```
+
+Export a function so that child Bash processes, such as `bash -c` or `xargs` running `bash`, can call it:
+
+```console
+$ export -f greet; bash -c 'greet child'
+```
+
+Print the line, function and file that called the current function. `caller` is the start of a stack trace in an error handler:
+
+```console
+$ f() { caller 0; }; g() { f; }; g
 ```
 
 ## Test Conditions and Do Arithmetic
@@ -240,6 +410,68 @@ case $env in
   staging) replicas=2 ;;
   *) replicas=1 ;;
 esac
+```
+
+Each test below runs at the prompt and prints a word only when the test is true.
+
+Test whether a regular file exists:
+
+```console
+$ [[ -f hosts.txt ]] && echo "file exists"
+```
+
+Test whether a variable is empty or unset, with a default that keeps `set -u` quiet:
+
+```console
+$ [[ -z ${TOKEN:-} ]] && echo "TOKEN is empty"
+```
+
+Match a value against a wildcard pattern. The right side is not quoted, so `*` is a pattern, not a literal star:
+
+```console
+$ host=web-3; [[ $host == web-* ]] && echo "web tier"
+```
+
+Match a regular expression and use the captured groups from `BASH_REMATCH`, here the major and minor parts of a version:
+
+```console
+$ [[ v1.28.3 =~ ^v([0-9]+)\.([0-9]+) ]] && echo "${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+```
+
+Compare numbers in `(( ))`, where `>` means greater than, not redirection:
+
+```console
+$ free_gb=12; (( free_gb < 20 )) && echo "low disk"
+```
+
+Check that the shell runs as root before a step that needs it. `EUID` is the effective user ID, and root is 0:
+
+```console
+$ (( EUID == 0 )) || echo "run this as root"
+```
+
+Branch on a value with `case` on one line, each pattern ending in `;;`:
+
+```console
+$ env=prod; case $env in prod) echo 3 ;; staging) echo 2 ;; *) echo 1 ;; esac
+```
+
+Do integer arithmetic. `/` drops the remainder, `%` gives it, and `**` is a power:
+
+```console
+$ echo $(( 7 / 2 )) $(( 7 % 2 )) $(( 2 ** 10 ))
+```
+
+Convert a hexadecimal value to decimal with a base prefix:
+
+```console
+$ echo $(( 16#ff ))
+```
+
+Measure how long a step takes with `SECONDS`, which counts seconds since the shell started:
+
+```console
+$ start=$SECONDS; sleep 2; echo "took $(( SECONDS - start ))s"
 ```
 
 ## Loop Over Files and Lines Safely
@@ -292,6 +524,56 @@ $ count=0; printf 'a\nb\n' | while read -r l; do count=$((count + 1)); done; ech
 
 The same loop written `while ...; done < <(printf 'a\nb\n')` prints 2. [Know When You Are in a Subshell](#know-when-you-are-in-a-subshell) lists every place Bash starts one. When a command inside the loop also reads stdin, such as `ssh`, see [the Shell and Coreutils manual](/docs/shell_coreutils/#a-loop-over-hosts-stops-after-the-first-one).
 
+The same loops fit on one line at the prompt, which is how you run them once by hand.
+
+Loop over a range of numbers with brace expansion:
+
+```console
+$ for i in {1..5}; do echo "node-$i"; done
+```
+
+Loop with a C-style counter, when the limit is in a variable. Brace expansion cannot use a variable:
+
+```console
+$ n=3; for (( i = 0; i < n; i++ )); do echo "$i"; done
+```
+
+Loop over matching files, with no pass at all when nothing matches:
+
+```console
+$ shopt -s nullglob; for f in *.log; do gzip -- "$f"; done
+```
+
+Loop over files in every subfolder with `**` (Bash 4.0 and later):
+
+```console
+$ shopt -s globstar; for f in **/*.yaml; do echo "$f"; done
+```
+
+Read a file line by line, keeping spaces and backslashes:
+
+```console
+$ while IFS= read -r line; do printf '%s\n' "$line"; done < hosts.txt
+```
+
+Split each line into fields on a separator, here the name and user ID from `/etc/passwd`. `_` takes the fields you skip:
+
+```console
+$ while IFS=: read -r user _ uid _; do echo "$user $uid"; done < /etc/passwd
+```
+
+Loop over file names from `find` safely, including names with spaces or newlines:
+
+```console
+$ while IFS= read -r -d '' f; do echo "$f"; done < <(find . -type f -name '*.conf' -print0)
+```
+
+Feed a loop with process substitution, so a counter set inside it keeps its value after `done`. This prints 2, where the pipe version above prints 0:
+
+```console
+$ count=0; while read -r _; do count=$((count + 1)); done < <(printf 'a\nb\n'); echo "$count"
+```
+
 ## Handle Errors and Exit Codes
 
 Strict mode catches the failures you did not plan for. This section handles the failures you expect. [The Shell and Coreutils manual](/docs/shell_coreutils/#exit-codes) lists what common exit statuses mean. Give your scripts a small, documented set so that cron and Kubernetes can react: 0 for success, 1 for "ran and found a problem", 2 for a usage error.
@@ -324,6 +606,24 @@ trap 'echo "error: line $LINENO: $BASH_COMMAND exited $?" >&2' ERR
 
 If line 5 of the script runs `false` inside a function, the trap prints `error: line 5: false exited 1` and the script exits with status 1.
 
+Save a command's status in a variable on the very next line, before another command replaces `$?`:
+
+```console
+$ grep -q ERROR app.log; status=$?; echo "grep returned $status"
+```
+
+Try the ERR trap on one line to see what it reports. The `\$` keeps `LINENO` and `BASH_COMMAND` from expanding until the trap runs:
+
+```console
+$ bash -c 'set -Ee; trap "echo \"error: line \$LINENO: \$BASH_COMMAND\" >&2" ERR; true; false'
+```
+
+Turn an exit status above 128 into the name of the signal that ended the process, here 143:
+
+```console
+$ kill -l 143
+```
+
 ## Clean Up With `trap`
 
 A script that creates temporary files or takes a lock must undo that however it ends. A **signal** is a notice the kernel sends to a process: Ctrl-C sends `SIGINT`, and `SIGTERM` is the standard request to stop. `trap` runs a command when the shell receives a signal or exits. The `EXIT` trap runs on every exit: normal completion, `exit`, a `set -e` failure, and termination by `SIGINT` or `SIGTERM`. Nothing runs on `SIGKILL`, which ends the process at once.
@@ -339,6 +639,18 @@ trap cleanup EXIT
 ```
 
 `mktemp -d` creates a directory with an unpredictable name that only you can read; never build temporary names from `$$` in a shared `/tmp`. Set the trap right after creating the resource, and use a function or single quotes so variables expand when the trap runs.
+
+Try the cleanup pattern on one line. The directory exists while the command runs and is gone after it exits, however it exits:
+
+```console
+$ bash -c 'd=$(mktemp -d); trap "rm -rf -- \"$d\"" EXIT; touch "$d/work"; echo "working in $d"'
+```
+
+Create a temporary file from a template in `TMPDIR`, or in `/tmp` when it is unset. The `X` characters become random letters, and only you can read the file:
+
+```console
+$ mktemp "${TMPDIR:-/tmp}/report.XXXXXX"
+```
 
 A process killed by a signal exits with 128 plus the signal number: 130 for `SIGINT` (Ctrl-C), 137 for `SIGKILL`, 143 for `SIGTERM`. Kubernetes and Docker stop a container with `SIGTERM`, then `SIGKILL` after a grace period. A Bash script running as the container's first process (process ID 1, or PID 1) ignores `SIGTERM` unless it traps it, and Bash runs a trap only after the current foreground command finishes. To stop promptly, trap the signal and wait on background work, because `wait` returns as soon as a trapped signal arrives:
 
@@ -513,6 +825,12 @@ Each line goes to stderr and starts with a UTC timestamp. When both URLs answer,
 
 `getopts` handles only single letters. For long options such as `--file`, loop with `while (( $# ))`, `case "$1"` and `shift`.
 
+Watch `getopts` parse a command line at the prompt. `set --` sets the positional arguments it reads:
+
+```console
+$ set -- -v -f urls.txt; while getopts ':f:v' opt; do echo "$opt ${OPTARG:-}"; done
+```
+
 ## Feed Text With Here-Documents
 
 The `usage` function uses a **here-document**: text fed to a command's standard input (stdin), ending at a line that holds only the delimiter. With an unquoted delimiter (`<<EOF`), variables and `$(...)` expand inside; with a quoted one (`<<'EOF'`), the text passes through exactly, which is what you want when writing out a file that contains `$`. `<<-` strips leading **tab** characters, not spaces, so editors that turn tabs into spaces break it.
@@ -626,12 +944,314 @@ if (( BASH_VERSINFO[0] < 4 )); then
 fi
 ```
 
+Print the version of the Bash you are running, to check it against this table:
+
+```console
+$ echo "$BASH_VERSION"
+```
+
 Differences between GNU and BSD commands are in [the Shell and Coreutils manual](/docs/shell_coreutils/#sed--i-works-on-linux-but-fails-on-macos).
 
 Run a script under the Bash 3.2 that macOS ships, in the official image, to catch Bash 4 features before a Mac user does:
 
 ```console
 $ docker run --rm -v "$PWD:/w" bash:3.2 bash /w/script.sh
+```
+
+## Redirect Output and File Descriptors
+
+Every process starts with three open files: standard input (file descriptor 0), standard output (1) and standard error (2). Redirection points them somewhere else. [The Shell and Coreutils manual](/docs/shell_coreutils/) covers the portable `> file 2>&1` forms; these are the Bash forms you meet in scripts.
+
+Send standard output and standard error to one file with Bash's short form, which `sh` does not support:
+
+```console
+$ ./build.sh &> build.log
+```
+
+Print a message to standard error, so it reaches the person running the script and stays out of the data a caller captures:
+
+```console
+$ echo "error: bad input" >&2
+```
+
+Feed one string to a command's standard input with a here-string, here to split a version into parts without a pipe or a subshell:
+
+```console
+$ version=1.28.3; read -r major minor _ <<< "${version//./ }"; echo "$major $minor"
+```
+
+Open file descriptor 3 for appending to a log, write to it, and close it again. A script opens it once at the top and writes `>&3` wherever it logs:
+
+```console
+$ exec 3>> run.log; echo "step 1 done" >&3; exec 3>&-
+```
+
+Stop `>` from overwriting an existing file in this shell, which protects you from a typo that would empty a file. `>|` still overwrites on purpose:
+
+```console
+$ set -o noclobber
+```
+
+## Run Jobs in the Background
+
+A **job** is a command the shell started and still tracks. Background jobs let one shell run several commands at once, and `wait` collects their results. The interactive commands `fg`, `bg` and `disown` work on job numbers such as `%1`.
+
+Start a command in the background and print its process ID, which `$!` holds until the next background command:
+
+```console
+$ sleep 300 & echo "started $!"
+```
+
+List the shell's jobs with their process IDs and states:
+
+```console
+$ jobs -l
+```
+
+Bring job 1 to the foreground, so it reads from the terminal and Ctrl-C stops it:
+
+```console
+$ fg %1
+```
+
+Resume a job you stopped with Ctrl-Z, running it in the background:
+
+```console
+$ bg %1
+```
+
+Remove job 1 from the shell's job table, so closing the terminal does not send it `SIGHUP` and stop it:
+
+```console
+$ disown %1
+```
+
+Wait for one background process and get its exit status, which a bare `wait` with no arguments does not report:
+
+```console
+$ sleep 1 & pid=$!; wait "$pid"; echo "status $?"
+```
+
+Wait for whichever background job finishes first and get its status (Bash 4.3 and later):
+
+```console
+$ (sleep 1; exit 3) & (sleep 2) & wait -n; echo "first finished with $?"
+```
+
+Compress every log file in parallel, never more than four at a time. `jobs -rp` lists the running jobs, and `wait -n` frees a slot:
+
+```console
+$ for f in *.log; do gzip -- "$f" & (( $(jobs -rp | wc -l) >= 4 )) && wait -n; done; wait
+```
+
+Run a command on many hosts in parallel, up to four at once, with `xargs -P`. `ssh -n` keeps each connection from reading standard input, which parallel jobs must not share:
+
+```console
+$ xargs -P 4 -I{} ssh -n {} uptime < hosts.txt
+```
+
+## Use the Interactive Shell
+
+The same Bash that runs scripts is the prompt you type at. History, aliases and command lookup make that prompt faster and show you what a name runs.
+
+### Reuse Commands From History
+
+Show the last 20 commands with their history numbers:
+
+```console
+$ history 20
+```
+
+Show history with the date and time each command ran. Put the `HISTTIMEFORMAT` setting in your profile to keep it on:
+
+```console
+$ HISTTIMEFORMAT='%F %T ' history 10
+```
+
+Run the previous command again as root, when it failed with `Permission denied`:
+
+```console
+$ sudo !!
+```
+
+Reuse the last argument of the previous command, such as the folder you just created:
+
+```console
+$ cd !$
+```
+
+Run the previous command again with one string replaced, such as a different host name:
+
+```console
+$ fc -s web-1=web-2
+```
+
+Keep duplicate commands out of history, along with any command you start with a space, so a one-off command you do not want kept never reaches the history file:
+
+```console
+$ export HISTCONTROL=ignoreboth
+```
+
+Write this session's new commands to the history file now, instead of when the shell exits, so another terminal can see them:
+
+```console
+$ history -a
+```
+
+### Define Aliases and Load Profile Files
+
+Define an alias, a short name for a longer command, for this shell:
+
+```console
+$ alias k=kubectl
+```
+
+Remove an alias, when it hides a command you want to run directly:
+
+```console
+$ unalias k
+```
+
+Load your profile again after you edit it, so the current shell picks up new aliases and functions:
+
+```console
+$ source ~/.bashrc
+```
+
+Load a file of shared functions into the current shell or script. `source` runs the file in the current shell, so its functions and variables stay defined:
+
+```console
+$ source lib/common.sh
+```
+
+Start a shell that reads no profile or rc file, to find out whether your profile causes a problem:
+
+```console
+$ bash --norc --noprofile
+```
+
+### Find Out What a Name Runs
+
+Print only the kind of a name: `alias`, `function`, `builtin`, `keyword` or `file`:
+
+```console
+$ type -t cd
+```
+
+Run the real command and skip an alias or function with the same name:
+
+```console
+$ command ls
+```
+
+List the paths Bash remembered for commands it already ran. Bash runs the remembered path even after you install a newer copy elsewhere on `PATH`:
+
+```console
+$ hash
+```
+
+Forget every remembered path, after you install or move a program and Bash still runs the old one:
+
+```console
+$ hash -r
+```
+
+Fail early with a clear message when a script needs a tool that is not installed:
+
+```console
+$ command -v jq >/dev/null 2>&1 || echo "jq is required" >&2
+```
+
+List every command, function, alias and builtin whose name starts with a prefix, the same list Tab completion uses:
+
+```console
+$ compgen -c kube
+```
+
+Print the help for a Bash builtin, which has no manual page of its own:
+
+```console
+$ help trap
+```
+
+## Control Globbing With `shopt`
+
+`shopt` turns Bash's optional behaviors on and off, and several of them change how wildcards match. Set them near the top of a script, on their own lines, because some must be on before Bash reads the lines that use them.
+
+Turn on extended patterns such as `!(pattern)`, `+(pattern)` and `@(a|b)`. Run it on its own line: Bash reads a whole line before running it, so a pattern on the same line as `shopt -s extglob` is a syntax error:
+
+```console
+$ shopt -s extglob
+```
+
+List everything in the folder except log files, with the extended pattern `!(...)`. Check the list before you pass the same pattern to `rm`:
+
+```console
+$ ls -d !(*.log)
+```
+
+Make wildcards include file names that start with a dot, which `*` skips by default:
+
+```console
+$ shopt -s dotglob
+```
+
+Make a pattern that matches nothing an error instead of passing the literal pattern to the command:
+
+```console
+$ shopt -s failglob
+```
+
+Check whether an option is on, without printing anything, for use in a test:
+
+```console
+$ shopt -q extglob && echo "extglob is on"
+```
+
+Create several folders in one command with brace expansion, which Bash expands before any file is matched:
+
+```console
+$ mkdir -p logs/{app,db,web}
+```
+
+Copy a file to a backup next to it. `app.conf{,.bak}` expands to `app.conf app.conf.bak`:
+
+```console
+$ cp app.conf{,.bak}
+```
+
+## Format Output With `printf`
+
+`printf` prints exactly what its format says, the same on every system, while `echo` handles backslashes and options differently between shells. Use it for any output a person or a program reads.
+
+Print aligned columns. `%-10s` pads a string to 10 characters on the left, and the format repeats for each extra pair of arguments:
+
+```console
+$ printf '%-10s %5s\n' NAME PORT web 80 db 5432
+```
+
+Pad a number with zeros, for file names that sort in order:
+
+```console
+$ printf '%03d\n' 7
+```
+
+Print the current time without starting `date`. `%(...)T` takes a `strftime` format, and `-1` means now (Bash 4.2 and later):
+
+```console
+$ printf '%(%Y-%m-%dT%H:%M:%S)T\n' -1
+```
+
+Store formatted output in a variable without a subshell, here a date stamp for a file name:
+
+```console
+$ printf -v stamp '%(%Y%m%d)T' -1; echo "backup-$stamp.tar.gz"
+```
+
+Print the current Unix time from a Bash variable, with no external command (Bash 5.0 and later):
+
+```console
+$ echo "$EPOCHSECONDS"
 ```
 
 ## Trace and Inspect a Script
@@ -686,6 +1306,30 @@ Reproduce the bare environment that cron and some CI runners give a script. `env
 
 ```console
 $ env -i PATH=/usr/bin:/bin bash script.sh
+```
+
+Trace commands in the current shell, then turn tracing off again, to see how Bash expands a line before it runs:
+
+```console
+$ set -x; echo "${HOME%/*}"; set +x
+```
+
+Print each line of a script as Bash reads it, before expansion, which shows where a quoting or here-document problem starts:
+
+```console
+$ bash -v script.sh
+```
+
+Send the trace to its own file through file descriptor 4, so it does not mix with the script's error messages (Bash 4.1 and later):
+
+```console
+$ BASH_XTRACEFD=4 bash -x script.sh 4> trace.log
+```
+
+Print how deep in subshells a command runs. `0` is the main shell, and each `( )`, pipe stage or `$( )` adds one:
+
+```console
+$ echo "$BASH_SUBSHELL"; ( echo "$BASH_SUBSHELL" )
 ```
 
 ## Lint Every Script With ShellCheck
@@ -757,7 +1401,7 @@ tool $opts
 
 Put project-wide settings, such as `external-sources=true`, in a `.shellcheckrc` at the repository root, and fail the build on findings; [the Pipelines manual](/docs/pipelines/) shows how to add the job.
 
-## Test Scripts With bats-core
+## Test Scripts With `bats-core`
 
 ShellCheck finds likely bugs in how a script is written; tests show that it does the right thing. bats-core runs test files in which each test is a Bash block marked `@test`, and a test passes when every command in it succeeds.
 
@@ -1271,6 +1915,16 @@ $ flock -n /run/lock/job.lock /opt/scripts/job.sh
 | Lint, following `source` | `shellcheck -x script.sh` |
 | Warnings and errors only | `shellcheck -S warning *.sh` |
 | Run matching tests, show output | `bats -f '<regex>' test/`, `bats --print-output-on-failure test/` |
+| Both streams to one file | `cmd &> file.log` |
+| Background job, then its status | `cmd & pid=$!; wait "$pid"; echo $?` |
+| First job to finish | `wait -n` (Bash 4.3 and later) |
+| Jobs in the foreground, background | `fg %1`, `bg %1`, `disown %1` |
+| Rerun with a change | `sudo !!`, `fc -s old=new` |
+| History with times | `HISTTIMEFORMAT='%F %T ' history 10` |
+| Extended and recursive globs | `shopt -s extglob`, `shopt -s globstar` |
+| Time stamp without `date` | `printf '%(%Y-%m-%dT%H:%M:%S)T\n' -1` |
+| What a name is, forget cached paths | `type -t <name>`, `hash -r` |
+| Trace to a separate file | `BASH_XTRACEFD=4 bash -x script.sh 4> trace.log` |
 
 | Exit status | Meaning |
 | --- | --- |
@@ -1287,6 +1941,8 @@ $ flock -n /run/lock/job.lock /opt/scripts/job.sh
 - [Official `bash` container image](https://hub.docker.com/_/bash): the `5.3.20-alpine3.25` and `3.2` tags.
 - [ShellCheck v0.12.0 release](https://github.com/koalaman/shellcheck/releases/tag/v0.12.0) and [ShellCheck wiki](https://www.shellcheck.net/wiki/): release date, SC2337, every SC code, directives and `.shellcheckrc`.
 - [bats-core v1.14.0 release](https://github.com/bats-core/bats-core/releases/tag/v1.14.0) and [bats-core documentation](https://bats-core.readthedocs.io/): release date, `run` and `set -e`, `--allow-empty-suite`, `setup`, `$BATS_TEST_TMPDIR` and installation.
+- [GNU Bash Reference Manual: Job Control](https://www.gnu.org/software/bash/manual/html_node/Job-Control.html), [History Interaction](https://www.gnu.org/software/bash/manual/html_node/Using-History-Interactively.html), [The Shopt Builtin](https://www.gnu.org/software/bash/manual/html_node/The-Shopt-Builtin.html) and [Bash Builtins](https://www.gnu.org/software/bash/manual/html_node/Bash-Builtins.html): `jobs`, `fg`, `bg`, `disown`, `wait -n`, history expansion and `fc`, `extglob`, `globstar`, `dotglob`, `failglob`, `printf -v`, `%(...)T`, `mapfile`, `caller`, `compgen` and `help`.
+- [Bash Variables](https://www.gnu.org/software/bash/manual/html_node/Bash-Variables.html): `BASH_XTRACEFD`, `BASH_SUBSHELL`, `EPOCHSECONDS`, `HISTCONTROL`, `HISTTIMEFORMAT` and `SECONDS`.
 - [POSIX.1-2024 Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): what portable `sh` guarantees, including `set -o pipefail`.
 - [ShellCheck manual page](https://github.com/koalaman/shellcheck/blob/master/shellcheck.1.md): `-x`, `-S`, `--shell`, and the `gcc` and `diff` output formats.
 - [flock(1) manual page](https://man7.org/linux/man-pages/man1/flock.1.html): `flock -n` and its util-linux origin.

@@ -44,7 +44,7 @@ CATEGORIES = ROOT / "src" / "lib" / "categories.mjs"
 OUT = DOCS / "command_bible.md"
 FULL = ROOT / "src" / "editions" / "command_bible.md"
 SLUG = "command_bible"
-CHECKED = "2026-12-18"  # the day the list was last verified against the manuals
+CHECKED = "2026-12-20"  # the day the list was last verified against the manuals
 
 # Each volume holds whole shelves, in the library's order. Every shelf with
 # commands must sit in exactly one volume; main() exits 1 when one does not.
@@ -313,7 +313,7 @@ def render_volume(data, n, name, vshelves):
     out = front(f"Command Bible Volume {n} Field Manual",
                 f"Command Bible Volume {n}, {name}: its everyday commands, one line each "
                 "under a label that says what it does.",
-                f"Command Bible Volume {n}", 138 + n)
+                f"Command Bible Vol {n}", 138 + n)
     out += [
         f"Download the [Command Bible Volume {n} PDF](/field-manuals/{slug}.pdf) for offline use, "
         f"the [EPUB](/field-manuals/epub/{slug}.epub) for an e-reader, or get the whole book from "

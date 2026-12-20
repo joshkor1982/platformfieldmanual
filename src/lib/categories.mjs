@@ -6,9 +6,15 @@ export const CATEGORIES = [
   {
     key: 'start',
     title: 'Start Here',
-    blurb: 'What a platform is and how to run it as a product, whether you need Kubernetes at all, the patterns that work, how to record decisions, the systems engineering underneath, a command bible of the everyday commands, and the library as a terminal program. Read these first.',
-    slugs: ['platform_engineering', 'software_factory', 'platform_build_checklist', 'need_kubernetes', 'platform_patterns', 'adrs_design_docs', 'systems_engineering', 'command_bible', 'command_bible_volume_1', 'command_bible_volume_2', 'command_bible_volume_3', 'command_bible_volume_4', 'command_bible_volume_5', 'pfm_cli'],
+    blurb: 'What a platform is and how to run it as a product, whether you need Kubernetes at all, the patterns that work, how to record decisions, the systems engineering underneath, and the library as a terminal program. Read these first.',
+    slugs: ['platform_engineering', 'software_factory', 'platform_build_checklist', 'need_kubernetes', 'platform_patterns', 'adrs_design_docs', 'systems_engineering', 'pfm_cli'],
     featured: true,
+  },
+  {
+    key: 'commands',
+    title: 'Command Bible',
+    blurb: 'The everyday commands from every manual, one line each under a label that says what it does, in five volumes.',
+    slugs: ['command_bible', 'command_bible_volume_1', 'command_bible_volume_2', 'command_bible_volume_3', 'command_bible_volume_4', 'command_bible_volume_5'],
   },
   {
     key: 'orchestration',

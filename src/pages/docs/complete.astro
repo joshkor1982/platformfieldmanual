@@ -3,6 +3,7 @@
 // page. The manuals are not combined here, because one page holding all of them is
 // about 28 MB and crashes phone browsers. The PDF and EPUB are the single volume.
 import '../../styles/fonts.css';
+import VolIcon from '../../components/VolIcon.astro';
 import '../../styles/pro.css';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -55,7 +56,7 @@ const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
     <title>{tr('The Complete Field Manual')} | Platform Field Manual</title>
     <meta name="description" content={tr('All {n} field manuals in reading order, online, or in one volume as a PDF or EPUB.').replace('{n}', String(n))} />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#101827" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body class="pfm">
@@ -94,8 +95,8 @@ const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
                     <span class="toc-n" aria-hidden="true">{b.n}</span>
                     <a class="toc-title" href={link(b.url)}>{b.short}</a>
                     <span class="vol-actions">
-                      {b.pdf && <a href={b.pdf} download aria-label={tr('Download the {name} Field Manual PDF').replace('{name}', b.short)}>PDF</a>}
-                      {b.epub && <a href={b.epub} download aria-label={tr('Download the {name} Field Manual EPUB').replace('{name}', b.short)}>EPUB</a>}
+                      {b.pdf && <a href={b.pdf} download aria-label={tr('Download the {name} Field Manual PDF').replace('{name}', b.short)} title="PDF"><VolIcon name="pdf" /></a>}
+                      {b.epub && <a href={b.epub} download aria-label={tr('Download the {name} Field Manual EPUB').replace('{name}', b.short)} title="EPUB"><VolIcon name="epub" /></a>}
                     </span>
                   </li>
                 ))}
