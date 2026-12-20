@@ -10,11 +10,11 @@ Download the [PR Review PDF](/field-manuals/pr_review.pdf) for offline use, the 
 
 ## About This Manual
 
-This manual shows you how to review pull requests on GitHub by checking every claim yourself, from the first pass over a backlog of dozens to a close read of one change. It covers the commands and the order to run them in; the team habits around review (how fast to respond, how to word a comment, when to pair instead) live in [the Software Teams manual](/docs/software_teams/), and setting up the repository's rules lives in [the Open Source Repos manual](/docs/open_source_repos/). You need everyday Git (see [the Git manual](/docs/git/)), the GitHub CLI signed in to an account that can read the repository, and `jq` (see [the jq and yq manual](/docs/jq_yq/)). To review one pull request now, start at [Review One Pull Request in Ten Minutes](#review-one-pull-request-in-ten-minutes). To clear a pile of open pull requests, start at [Triage a Backlog](#triage-a-backlog). To post your review, or to open a pull request of your own, see [Post the Review From the Command Line](#post-the-review-from-the-command-line) and [Open and Update Your Own Pull Requests](#open-and-update-your-own-pull-requests). When a command or a merge fails, go to [When It Breaks](#when-it-breaks).
+This manual shows you how to review pull requests on GitHub by checking every claim yourself, from the first pass over a backlog of dozens to a close read of one change. It covers the commands and the order to run them in; the team habits around review (how fast to respond, how to word a comment, when to pair instead) live in [the Software Teams manual](/docs/software_teams/), and setting up the repository's rules lives in [the Open Source Repos manual](/docs/open_source_repos/). You need everyday Git (see [the Git manual](/docs/git/)), the GitHub CLI signed in to an account that can read the repository, and `jq` (see [the jq and yq manual](/docs/jq_yq/)). To review one pull request now, start at [Review One Pull Request in Ten Minutes](#review-one-pull-request-in-ten-minutes). To clear a pile of open pull requests, start at [Triage a Backlog](#triage-a-backlog). To post your review, or to open a pull request of your own, see [Post the Review From the Command Line](#post-the-review-from-the-command-line) and [Open and Update Your Own Pull Requests](#open-and-update-your-own-pull-requests). When a command or a merge fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Commands were checked against **Git 2.56**, **GitHub CLI (`gh`) 2.106.1** (released 4 December 2026), **jq 1.8.2**, **gitleaks v8.30.1**, **Trivy v0.77.0** and **crane v0.22.1**, on 2026-12-09. Placeholders sit in angle brackets: `<owner>/<repo>` is a GitHub repository, `<n>` is a pull request number, `<sha>` is a commit ID, `<file>` is a path, `<base>` is the commit the pull request branched from.
 
-## What a Review Is For
+## Pull Request Review Purpose and Key Terms
 
 A pull request (PR) is a proposal to merge one branch (the **head**) into another (the **base**, usually `main`). GitHub shows the commits, the diff, the **checks**, and the **reviews**. Checks are the continuous integration (CI) jobs, the automated builds and tests that ran on some commit for the pull request; a green check passed and a red check failed. Which commit depends on the workflow: an ordinary `pull_request` workflow tests a merge of the head into the base as the base stood when the run started, while a `push` workflow or a step that checks out the head explicitly tests the branch alone. Each review is an approval, a request for changes, or a comment, tied to the commit the reviewer saw. The repository's rules decide which checks are **required** and whose approval counts; a `CODEOWNERS` file names the people who must approve changes to particular paths.
 
@@ -369,7 +369,7 @@ $ gh api --paginate repos/<owner>/<repo>/pulls/<n>/commits \
 
 This endpoint lists at most 250 commits. Compare the number of lines with the pull request's commit count, `git rev-list --count origin/main..refs/pr/<n>`; for a longer pull request, check the remaining commits through the repository's commits API and say which range you covered.
 
-`valid` is the only good answer. `unsigned`, `unknown_key` and `bad_email` each name what the author must fix; [When It Breaks](#a-signed-commit-shows-bad_email-or-unknown_key) covers the last two.
+`valid` is the only good answer. `unsigned`, `unknown_key` and `bad_email` each name what the author must fix; [Failure Modes and Fixes](#a-signed-commit-shows-bad_email-or-unknown_key) covers the last two.
 
 ### List the Claims
 
@@ -1708,7 +1708,7 @@ echo "== 10. Is it abandoned?"
 jq -r '"  draft \(.isDraft), last activity \(.updatedAt[0:10])"' <<<"$pr_json"
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 These are the failures reviewers hit most often, named by what you see. Each entry gives the likely causes in order, the command that tells them apart, and the fix.
 

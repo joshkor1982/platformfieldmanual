@@ -10,13 +10,13 @@ Download the [Ory PDF](/field-manuals/ory.pdf) for offline use, the [EPUB](/fiel
 
 ## About This Manual
 
-This manual shows you how to operate the self-hosted, open source Ory services for identity, token issuance, permissions and request enforcement. It covers deployment, diagnosis, migrations and recovery, and leaves out the hosted Ory Network and building a custom login UI. You need the OAuth 2.0 and OpenID Connect (OIDC) terms that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines, and working knowledge of HTTP, TLS, reverse proxies ([the nginx Field Manual](/docs/nginx/)) and database backups ([the Backup and Recovery Field Manual](/docs/backup_recovery/)).
+This manual shows you how to operate the self-hosted, open source Ory services for identity, token issuance, permissions and request enforcement. It covers deployment, diagnosis, migrations and recovery, and leaves out the hosted Ory Network and building a custom login UI. You need the OAuth 2.0 and OpenID Connect (OIDC) terms that the [Keycloak Field Manual](/docs/keycloak/#oauth-20-and-oidc-core-concepts) defines, and working knowledge of HTTP, TLS, reverse proxies ([the nginx Field Manual](/docs/nginx/)) and database backups ([the Backup and Recovery Field Manual](/docs/backup_recovery/)).
 
-To stand up a lab, go to [Deploy the Ory Stack](#deploy-the-ory-stack). To fix a failing login, token or permission check, go to [When It Breaks](#when-it-breaks). Before an upgrade, read [Run Database Migrations](#run-database-migrations).
+To stand up a lab, go to [Deploy the Ory Stack](#deploy-the-ory-stack). To fix a failing login, token or permission check, go to [Failure Modes and Fixes](#failure-modes-and-fixes). Before an upgrade, read [Run Database Migrations](#run-database-migrations).
 
 Every command, port and API path was checked on 2026-12-12 against the official Ory documentation and the source of the **v26.2.0** release of Kratos, Hydra, Keto and Oathkeeper (all four released 2026-03-20, still the current release on the check date). [Deploy the Ory Stack](#deploy-the-ory-stack) also pins the official Helm charts at `k8s.ory.sh/helm/charts`, chart version **0.65.0** with `appVersion` v26.2.0, matching the release this manual is written against. Examples use `https://identity.example.org` for Kratos and `https://login.example.org` as the Hydra issuer, with administrative ports on loopback. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders, and keep secret-bearing files and API responses private.
 
-## What It Is
+## Purpose and Scope
 
 Ory is a family of open source identity services written in Go. A single product such as [Keycloak](/docs/keycloak/) does login, OAuth, permissions and administration in one server. Ory splits those jobs into separate services that you deploy and combine as needed. Each one is a single binary with its own configuration and two listeners: a public API for browsers and applications, and an administrative API that must never face the internet. Kratos, Hydra and Keto store their state in a database with a component-specific schema. Oathkeeper has no database: it loads its configuration and access rules from files.
 
@@ -503,7 +503,7 @@ Register exact redirect URIs and reject unexpected return targets. Do not use br
 
 ## Check Access Tokens Hydra Issues
 
-Once a client has a token, every API it calls must check that token. The [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) explains access, ID and refresh tokens and how to validate them, and those rules apply here too. What differs is the Hydra default: access tokens are opaque random strings, not JWTs (JSON Web Tokens, signed tokens that an API can check by itself). The setting `strategies.access_token` defaults to `opaque`.
+Once a client has a token, every API it calls must check that token. The [Keycloak Field Manual](/docs/keycloak/#oauth-20-and-oidc-core-concepts) explains access, ID and refresh tokens and how to validate them, and those rules apply here too. What differs is the Hydra default: access tokens are opaque random strings, not JWTs (JSON Web Tokens, signed tokens that an API can check by itself). The setting `strategies.access_token` defaults to `opaque`.
 
 - **Opaque tokens:** an API checks each token by calling introspection on the Hydra admin API. Revocation takes effect immediately, but every API call depends on Hydra being up.
 - **JWT tokens:** set `strategies.access_token` to `jwt`, and APIs validate tokens locally against the JWKS (JSON Web Key Set, the public signing keys Hydra publishes). APIs keep working when Hydra is down, but a revoked token stays valid until it expires.
@@ -677,7 +677,7 @@ Some sites lose their network link to the central identity services. When that h
 
 For each site, record which components stay local: identity, database, authorization, key distribution, DNS, time and message delivery. Test a cold start as well as a running system with warm caches. Choose token and session lifetimes from your risk and recovery needs. If you stretch every credential to outlast a long outage, you also stretch the life of a stolen one. Rehearse by cutting one dependency at a time. Record what was accepted, refused and cached, and how the system recovered when the link returned.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Capture one failing flow with a disposable identity before you change anything. Avoid collecting unbounded logs that contain real sessions and personal data.
 

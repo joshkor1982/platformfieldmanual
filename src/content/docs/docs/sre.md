@@ -28,7 +28,7 @@ This quick guide covers the vocabulary and arithmetic of site reliability engine
 
 SRE is a practice, not one tool. Definitions and guidelines were checked against the Google SRE book and workbook on 2026-12-13. The deploy section was run with **Sloth v0.16.0** and **promtool** from **Prometheus v3.17.0**, the current releases that day. Every number in a worked example was computed with Python 3.
 
-## What Site Reliability Engineering Is
+## SRE Definition and Core Principle
 
 Site reliability engineering is running production systems with software engineering methods. Its central idea: 100 percent reliability is the wrong target. Users cannot tell the difference above some level, and each extra step costs more and slows change. So you pick a target below 100 percent and spend the gap on change.
 
@@ -44,7 +44,7 @@ For example, a checkout service targets 99.9 percent successful requests. Last m
 
 Three terms form a chain: you measure an SLI, set an SLO on it, and may promise an SLA based on it.
 
-| Term | What It Is | Who Sets It | What Happens on a Miss |
+| Term | Purpose and Scope | Who Sets It | What Happens on a Miss |
 | --- | --- | --- | --- |
 | SLI | A measurement of what users feel, usually good events / valid events | The team, with product owners | Nothing; it is a measurement |
 | SLO | A target for an SLI over a time window | The team that runs the service | The team changes its priorities ([error budget policy](#write-an-error-budget-policy)) |
@@ -437,7 +437,7 @@ The SRE workbook's example policy attributes "roughly 70%" of outages to changes
 
 The SRE book describes three engagement models: a PRR before SRE takes over a service, early engagement during design, and shared frameworks that make services production-ready by default; platform teams usually work through the third, the [golden path](/docs/golden_path/). Keep a reliability roadmap fed by postmortem action items and the toil log. Report SLO compliance and budget spent to leadership, not raw uptime: "met its SLO in 11 of 12 weeks, spent 40 percent of its budget, mostly on one release" leads to a decision.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry gives the cause, a check that tells causes apart, and the fix. For a live outage, use [the Platform Triage manual](/docs/platform_triage/).
 

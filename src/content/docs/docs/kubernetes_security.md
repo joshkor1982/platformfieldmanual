@@ -14,7 +14,7 @@ This manual covers the two questions a Kubernetes cluster answers on every reque
 
 It was written against **Kubernetes v1.37**; the newest patch on 2026-12-09 is v1.37.4, released 2026-12-08, and the supported release lines on that date are v1.35, v1.36 and v1.37. The kube-bench section uses kube-bench v0.17.0, released 2026-11-30. Every command, field and configuration key was checked against the official Kubernetes documentation, the Kubernetes source for v1.37.4 and the kube-bench repository on 2026-12-09, and version-dependent behavior is flagged inline.
 
-## What It Is
+## Purpose and Scope
 
 Every action in a Kubernetes cluster is a request to the API server, the control plane component that stores and serves every object. `kubectl get pods` is a request. A controller that creates a pod for a Deployment sends a request. Kubernetes security is a set of layers around those requests and around the pods they create, and each layer answers one question.
 
@@ -32,7 +32,7 @@ The API server checks every request: who is asking, whether that identity may do
 
 Most jobs in this manual follow the same three steps: find out which layer refused or allowed the request, grant the smallest permission that fixes it, and prove the result with a read-only check.
 
-### How a Request Passes Through the API Server
+### API Server Request Pipeline
 
 Every API request passes three gates in order: authentication, authorization, admission. When a request fails, first find out which gate rejected it. Each gate has its own error, its own configuration and its own fix.
 
@@ -1252,7 +1252,7 @@ $ sudo kube-bench run --targets node --exit-code 3
 
 Each check prints `[PASS]`, `[FAIL]`, `[WARN]` or `[INFO]` with its number and title. `WARN` means the check is manual or the tool could not inspect the setting, not that it passed. The remediation section repeats every failed and warned check with the exact flag or file change. Fix the `FAIL` lines on the API server, controller manager, scheduler, etcd and kubelet, and treat `WARN` lines as a review list. Most checks in the `policies` target are manual; the RBAC, service account, Pod Security and NetworkPolicy sections of this manual are the remediation for them.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from the error or behavior you see, lists the likely causes, gives the command that tells them apart, and gives the fix.
 

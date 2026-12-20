@@ -1,11 +1,12 @@
 ---
 import { pageLanguage } from '../lib/i18n.mjs';
 const { t } = pageLanguage(Astro.url);
+const { small = false } = Astro.props;
 // The pfm demo, in the colors of the page. scripts/build_cli_video.py records
 // it. It loads when it is about to be seen, plays without sound, and has a pause
 // button. Readers who ask for reduced motion see the still until they press play.
 ---
-<figure class="cli-video">
+<figure class:list={['cli-video', { small }]}>
   <video muted loop playsinline preload="none" width="1440" height="1026" poster="/videos/pfm-light.png"
     aria-label={t('pfm in a terminal: a Kubernetes rollout is stuck. The problems list leads to the fix, a command shows that the image tag does not exist, a search finds the rollback, and the app recovers.')}></video>
   <button type="button" class="btn btn-small" data-play={t('Play')} data-pause={t('Pause')} style="visibility: hidden">{t('Pause')}</button>
@@ -13,6 +14,7 @@ const { t } = pageLanguage(Astro.url);
 
 <style>
   .cli-video { max-width: 900px; margin: 0 auto; text-align: center; }
+  .cli-video.small { max-width: 620px; }
   .cli-video video {
     display: block; width: 100%; height: auto; aspect-ratio: 1440 / 1026; box-sizing: border-box;
     border: 1px solid var(--line-color); border-radius: 14px; background: var(--bg-page);

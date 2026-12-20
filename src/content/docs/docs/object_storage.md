@@ -10,11 +10,11 @@ Download the [Object Storage PDF](/field-manuals/object_storage.pdf) for offline
 
 ## About This Manual
 
-This manual covers the S3 object storage model and the command-line tools that operate it: `aws s3` and `aws s3api` from the AWS CLI, and the MinIO client `mc`. It then covers access policies, versioning, lifecycle rules, presigned URLs, replication and the self-hosted S3-compatible servers. Bulk transfer tools (`rclone`, `s5cmd`) and end-to-end checksum verification belong to [the Moving Data manual](/docs/moving_data/), and backup strategy to [the Backup and Recovery manual](/docs/backup_recovery/). You need a shell, the AWS CLI v2, and credentials for a bucket on AWS or on a self-hosted store; [the AWS manual](/docs/aws/) covers CLI setup and IAM. Where to go first: to run commands against a bucket, read [Work With Buckets and Objects](#work-with-buckets-and-objects); to get a lab server, read [Deploy RustFS](#deploy-rustfs); to recover a deleted object, read [Recover a Deleted Object](#recover-a-deleted-object); for an error message, go to [When It Breaks](#when-it-breaks).
+This manual covers the S3 object storage model and the command-line tools that operate it: `aws s3` and `aws s3api` from the AWS CLI, and the MinIO client `mc`. It then covers access policies, versioning, lifecycle rules, presigned URLs, replication and the self-hosted S3-compatible servers. Bulk transfer tools (`rclone`, `s5cmd`) and end-to-end checksum verification belong to [the Moving Data manual](/docs/moving_data/), and backup strategy to [the Backup and Recovery manual](/docs/backup_recovery/). You need a shell, the AWS CLI v2, and credentials for a bucket on AWS or on a self-hosted store; [the AWS manual](/docs/aws/) covers CLI setup and IAM. Where to go first: to run commands against a bucket, read [Work With Buckets and Objects](#work-with-buckets-and-objects); to get a lab server, read [Deploy RustFS](#deploy-rustfs); to recover a deleted object, read [Recover a Deleted Object](#recover-a-deleted-object); for an error message, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-It was written against the **AWS CLI v2** (2.43 line) and the Amazon S3 User Guide, together with the project pages of each self-hosted server named in [Choosing a Self-Hosted S3 Server](#choosing-a-self-hosted-s3-server) and the [Deploy RustFS](#deploy-rustfs) examples, which pin **RustFS 1.0.7** and its Helm chart, version **1.0.7**, checked on 2026-12-12. The examples use AWS S3 semantics. Most object commands also work against an S3-compatible store once you set `--endpoint-url`, its credentials, its region and, where it needs one, path-style addressing. Advanced features (replication, bucket policies, object lock, conditional writes, lifecycle storage classes) vary by server, so check the server's feature list before you apply those examples, and server administration commands are specific to each server. [When It Breaks](#when-it-breaks) covers the common differences. Examples use the endpoint `https://s3.example.test` and a bucket named `example-bucket`; replace both with your real values.
+It was written against the **AWS CLI v2** (2.43 line) and the Amazon S3 User Guide, together with the project pages of each self-hosted server named in [Choosing a Self-Hosted S3 Server](#choosing-a-self-hosted-s3-server) and the [Deploy RustFS](#deploy-rustfs) examples, which pin **RustFS 1.0.7** and its Helm chart, version **1.0.7**, checked on 2026-12-12. The examples use AWS S3 semantics. Most object commands also work against an S3-compatible store once you set `--endpoint-url`, its credentials, its region and, where it needs one, path-style addressing. Advanced features (replication, bucket policies, object lock, conditional writes, lifecycle storage classes) vary by server, so check the server's feature list before you apply those examples, and server administration commands are specific to each server. [Failure Modes and Fixes](#failure-modes-and-fixes) covers the common differences. Examples use the endpoint `https://s3.example.test` and a bucket named `example-bucket`; replace both with your real values.
 
-## What It Is
+## Purpose and Scope
 
 Object storage keeps data as whole objects in a flat namespace and serves them over HTTP. You do not mount it or edit a file in place. You `PUT` an object, `GET` it back, `LIST` what exists, and `DELETE` it. This model gives up file-system features such as in-place edits, renames and locks. In return you get very large scale, low-cost capacity and access from any host that can make an HTTPS request.
 
@@ -28,7 +28,7 @@ Amazon S3 (Simple Storage Service) defined the API. "S3-compatible" now describe
   <figcaption>Every client speaks the same HTTPS API to one endpoint, whether that is AWS S3 or a self-hosted server. The bucket behind it holds whole objects under flat keys, so backups/site1/ is a shared prefix, not a folder.</figcaption>
 </figure>
 
-## How S3 Stores Data
+## S3 Storage Model and Consistency
 
 Four ideas explain almost every S3 behavior, including the ones that surprise new users.
 
@@ -602,7 +602,7 @@ For many objects, very large objects, or transfers between S3 and another kind o
 
 Before you change what a bucket keeps, decide who can use it. S3 separates authentication (proving who sent a request) from authorization (deciding what that sender may do).
 
-Every request is authenticated with **Signature Version 4 (SigV4)**. The client builds a standard form of the request, derives a signing key from its secret key for one date, region and service, and sends an HMAC (hash-based message authentication code) signature. The server repeats the calculation and compares. Your client does this for you, but the steps explain the signature failures in [When It Breaks](#when-it-breaks).
+Every request is authenticated with **Signature Version 4 (SigV4)**. The client builds a standard form of the request, derives a signing key from its secret key for one date, region and service, and sends an HMAC (hash-based message authentication code) signature. The server repeats the calculation and compares. Your client does this for you, but the steps explain the signature failures in [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Authorization comes from policy statements. IAM (Identity and Access Management) policies attach to users and roles; bucket policies attach to the bucket. Each statement names actions and resources. A resource is written as an **ARN** (Amazon Resource Name), such as `arn:aws:s3:::example-bucket`. This minimal policy grants list, read and write on one prefix:
 
@@ -758,7 +758,7 @@ Self-hosted stores implement their own bucket or site replication with the same 
 
 **Replication is not backup.** It copies new writes, including bad ones, such as a bulk overwrite by a faulty script. Whether deletions follow depends on the configuration: on AWS, a rule in the current configuration format (one with a `Filter` element) replicates delete markers only when you turn on delete-marker replication, an older rule without `Filter` replicates them, and deleting a specific object version is never replicated. In versioned buckets an overwrite adds a new version, so older versions survive on both sides until lifecycle rules expire them. Use replication for availability and for keeping a copy in another location, and design retention, access controls and restore tests separately. Keep an independent backup for anything you cannot afford to lose; see [the Backup and Recovery manual](/docs/backup_recovery/).
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### 403 Forbidden or AccessDenied
 

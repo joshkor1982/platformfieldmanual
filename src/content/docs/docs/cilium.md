@@ -10,11 +10,11 @@ Download the [Cilium PDF](/field-manuals/cilium.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual covers Cilium as the network layer of a Kubernetes cluster: installing it in a lab, proving a known-good request, restricting it with network policy, watching the verdicts with Hubble, advertising Service addresses with BGP, upgrading, and finding the point where packets stop. It leaves out migrating a running cluster from another network plugin, multi-cluster design, and Cilium's service mesh features beyond a summary; the [Istio Field Manual](/docs/istio/) owns service mesh. Read the [Networking Field Manual](/docs/networking/) and the [Kubernetes Field Manual](/docs/kubernetes/) first. You need a disposable Linux Kubernetes cluster, cluster administrator access, and a way into the nodes that does not depend on the pod network. If traffic is failing now, start at [When It Breaks](#when-it-breaks). To install Cilium for the first time, start at [Set Up a Lab Cluster](#set-up-a-lab-cluster). To write your first policy, start at [Deny, Allow, and Prove the Difference](#deny-allow-and-prove-the-difference).
+This manual covers Cilium as the network layer of a Kubernetes cluster: installing it in a lab, proving a known-good request, restricting it with network policy, watching the verdicts with Hubble, advertising Service addresses with BGP, upgrading, and finding the point where packets stop. It leaves out migrating a running cluster from another network plugin, multi-cluster design, and Cilium's service mesh features beyond a summary; the [Istio Field Manual](/docs/istio/) owns service mesh. Read the [Networking Field Manual](/docs/networking/) and the [Kubernetes Field Manual](/docs/kubernetes/) first. You need a disposable Linux Kubernetes cluster, cluster administrator access, and a way into the nodes that does not depend on the pod network. If traffic is failing now, start at [Failure Modes and Fixes](#failure-modes-and-fixes). To install Cilium for the first time, start at [Set Up a Lab Cluster](#set-up-a-lab-cluster). To write your first policy, start at [Deny, Allow, and Prove the Difference](#deny-allow-and-prove-the-difference).
 
 It was written against **Cilium 1.20.5** (released 2026-11-17), **cilium CLI 0.20.3** (released 2026-11-12) and **Hubble CLI 1.20.5** (released 2026-12-07). The 1.20, 1.19 and 1.18 branches all received patch releases on 2026-11-17. Examples use Kubernetes NetworkPolicy `networking.k8s.io/v1` and Cilium resources `cilium.io/v2`. Every command, Helm value and policy field was checked against the official Cilium documentation and release pages on 2026-12-12. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-## What It Is
+## Purpose and Scope
 
 Every Kubernetes cluster needs a CNI (Container Network Interface) plugin: the component that gives each pod an address, connects it to other pods, and enforces NetworkPolicy. Cilium is a CNI plugin that does this work with eBPF (extended Berkeley Packet Filter): small programs loaded into the Linux kernel that inspect and forward packets inside the kernel. Because Cilium already sees every packet, it can also do three related jobs:
 
@@ -798,7 +798,7 @@ When something fails outside an upgrade, find which layer failed before you act:
 - When a route fails, check the underlay (the physical network between nodes) rather than reinstalling Cilium.
 - Replace a broken node rather than deleting eBPF maps (the kernel tables Cilium keeps state in) by hand.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below starts from what you see. If you do not know where traffic stops, run [Watch Verdicts With Hubble](#watch-verdicts-with-hubble) first; the verdict and drop reason usually point to one of these entries.
 

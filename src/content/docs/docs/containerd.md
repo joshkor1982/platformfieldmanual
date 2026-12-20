@@ -18,7 +18,7 @@ Use this manual to inspect and configure containerd on a Linux node, including n
 
 It was written against **containerd 2.4.3** (released 2026-12-03), with the long-term-support line **2.3** (2.3.8, released the same day) in mind. Both lines generate the `version = 4` configuration format. Where containerd 1.7 differs in a way you still meet in the field, the difference is noted inline. The clients covered are **crictl 1.37.0** (from cri-tools, released 2026-09-01) and **nerdctl 2.4.3** (released 2026-12-04). Commands were checked against the containerd documentation, the containerd, cri-tools and nerdctl repositories, and kubernetes.io on 2026-12-12. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets.
 
-## What It Is
+## Purpose and Scope
 
 containerd is a daemon (a background service) that runs containers on a Linux host. It pulls images from registries, stores them, unpacks them into filesystems, and starts and supervises containers. Docker Engine and Kubernetes both hand this work to containerd instead of doing it themselves. On most Linux hosts that run containers, containerd is the process that does the work, even when you never type its name.
 
@@ -94,7 +94,7 @@ $ sudo ctr plugins ls | grep cri
 
 The required `cri` rows must be present and show `ok`. Missing rows can mean the plugin is in `disabled_plugins`; a `skip` or `error` row needs the matching message in `sudo journalctl -u containerd`. Check both before you decide why the plugin is not running; [crictl or kubeadm Reports an Unknown Runtime Service](#crictl-or-kubeadm-reports-an-unknown-runtime-service) has the fix. A Kubernetes node also needs the systemd cgroup driver, which [The Cgroup Driver](#the-cgroup-driver) sets.
 
-## Which Client to Use: ctr, crictl or nerdctl
+## Client Selection: `ctr`, `crictl` or `nerdctl`
 
 With the daemon running, you need a client to talk to it. Three command-line clients exist, and they are not interchangeable:
 
@@ -531,7 +531,7 @@ $ containerd-rootless-setuptool.sh install
 
 It creates a containerd user service and a socket under `$XDG_RUNTIME_DIR`. `nerdctl` finds that socket automatically when you run it without `sudo`.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below starts from what you see, lists the likely causes, gives the command that tells them apart, and gives the fix.
 

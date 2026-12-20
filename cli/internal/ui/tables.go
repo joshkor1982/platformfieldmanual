@@ -156,7 +156,7 @@ func commandRow(c *library.Command) row {
 	}
 }
 
-// problemsTable lists what goes wrong, from every manual's "When It Breaks".
+// problemsTable lists what goes wrong, from every manual's "Failure Modes and Fixes".
 func problemsTable(lib *library.Library) *table {
 	t := &table{
 		name:    "Problems",

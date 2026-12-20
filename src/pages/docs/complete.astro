@@ -3,7 +3,6 @@
 // page. The manuals are not combined here, because one page holding all of them is
 // about 28 MB and crashes phone browsers. The PDF and EPUB are the single volume.
 import '../../styles/fonts.css';
-import VolIcon from '../../components/VolIcon.astro';
 import '../../styles/pro.css';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -95,8 +94,8 @@ const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
                     <span class="toc-n" aria-hidden="true">{b.n}</span>
                     <a class="toc-title" href={link(b.url)}>{b.short}</a>
                     <span class="vol-actions">
-                      {b.pdf && <a href={b.pdf} download aria-label={tr('Download the {name} Field Manual PDF').replace('{name}', b.short)} title="PDF"><VolIcon name="pdf" /></a>}
-                      {b.epub && <a href={b.epub} download aria-label={tr('Download the {name} Field Manual EPUB').replace('{name}', b.short)} title="EPUB"><VolIcon name="epub" /></a>}
+                      {b.pdf && <a href={b.pdf} download aria-label={tr('Download the {name} Field Manual PDF').replace('{name}', b.short)} title="PDF">PDF</a>}
+                      {b.epub && <a href={b.epub} download aria-label={tr('Download the {name} Field Manual EPUB').replace('{name}', b.short)} title="EPUB">EPUB</a>}
                     </span>
                   </li>
                 ))}

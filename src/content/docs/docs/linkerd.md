@@ -10,11 +10,11 @@ Download the [Linkerd PDF](/field-manuals/linkerd.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual installs Linkerd, adds workloads to the mesh, configures traffic policy and diagnoses failures. It also covers certificate rotation and upgrades; multicluster deployments and custom extensions are outside its scope. You need administrator access to a Kubernetes cluster and familiarity with Pods, Deployments and ServiceAccounts ([the Kubernetes Field Manual](/docs/kubernetes/)) and with certificate chains ([the mTLS and X.509 Field Manual](/docs/mtls_x509/)). When something fails, go to [When It Breaks](#when-it-breaks).
+This manual installs Linkerd, adds workloads to the mesh, configures traffic policy and diagnoses failures. It also covers certificate rotation and upgrades; multicluster deployments and custom extensions are outside its scope. You need administrator access to a Kubernetes cluster and familiarity with Pods, Deployments and ServiceAccounts ([the Kubernetes Field Manual](/docs/kubernetes/)) and with certificate chains ([the mTLS and X.509 Field Manual](/docs/mtls_x509/)). When something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against the Linkerd open source project's **edge-26.12.3** release (published 2026-12-11), the matching `linkerd` CLI, and the official **linkerd-crds** and **linkerd-control-plane** Helm charts at **chart version 2026.12.3**. Since February 2024 (Linkerd 2.15), the open source project publishes only "edge" releases and no "stable" releases; [Choosing Linkerd](#choosing-linkerd) explains what that means for a production install. Every command, flag and CRD field was checked against the official Linkerd documentation on 2026-12-12. Linkerd is a Cloud Native Computing Foundation (CNCF) **graduated** project, the highest of the foundation's three maturity levels (sandbox, incubating, graduated). It graduated on 2021-07-28. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders such as `<namespace>`.
 
-## What It Is
+## Purpose and Scope
 
 A service mesh moves networking jobs that every service needs (encryption, identity, retries, timeouts and per-request metrics) out of application code and into a proxy that runs beside each workload. [The Istio Field Manual](/docs/istio/) covers that idea in depth. Linkerd is the other CNCF graduated mesh. It solves the same problem with fewer features and less configuration.
 
@@ -245,7 +245,7 @@ $ linkerd viz tap deploy/<deployment> -n <namespace>
 
 A request between two meshed pods shows `tls=true`. A request from an unmeshed client, such as a kubelet health check, shows `tls=no_tls_from_remote`. Linkerd does not block plaintext by default. It encrypts only the connections where both ends are meshed, and accepts plaintext from unmeshed clients until an authorization rule forbids it.
 
-Each workload's identity comes from its Kubernetes ServiceAccount, not its pod name or address. For example, every pod that runs as ServiceAccount `web` in namespace `shop` presents the identity `web.shop.serviceaccount.identity.linkerd.cluster.local`. If you change a pod's ServiceAccount, you change what it can authenticate as. This works like a [Cilium identity](/docs/cilium/#what-it-is), which changes when a pod's labels change.
+Each workload's identity comes from its Kubernetes ServiceAccount, not its pod name or address. For example, every pod that runs as ServiceAccount `web` in namespace `shop` presents the identity `web.shop.serviceaccount.identity.linkerd.cluster.local`. If you change a pod's ServiceAccount, you change what it can authenticate as. This works like a [Cilium identity](/docs/cilium/#purpose-and-scope), which changes when a pod's labels change.
 
 `linkerd-identity` issues each proxy a workload certificate that expires after 24 hours, and the proxy renews it automatically with no restart. You never touch these certificates by hand. The trust anchor and issuer certificate are the credentials you do manage; [Rotate Certificates](#rotate-certificates) covers them.
 
@@ -523,7 +523,7 @@ Test a disconnection on purpose before you rely on it:
 
 If you install from a private registry on a disconnected site, mirror the images the rendered manifests reference before you install or upgrade.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start most diagnoses with `linkerd check`, then `linkerd check --proxy`. Each failed check prints a hint and a link to the matching entry in the Linkerd documentation.
 

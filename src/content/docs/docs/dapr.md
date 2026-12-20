@@ -12,9 +12,9 @@ Download the [Dapr PDF](/field-manuals/dapr.pdf) for offline use, the [EPUB](/fi
 
 This manual covers Dapr (Distributed Application Runtime), a sidecar that gives your application one API for calling other services, storing state, publishing events, reaching external systems and reading secrets. It deploys the sidecars on Kubernetes with Helm or with Docker Compose, configures those building blocks with `Component`, `Subscription` and `Resiliency` resources, operates the control plane, and diagnoses the failures you meet most. You need a disposable Kubernetes cluster with cluster administrator access, or Docker with Compose v2.
 
-It was checked against the official Dapr documentation on 2026-12-12, for **Dapr runtime (`daprd`) 1.19.3** (released 2026-12-02), the **Dapr CLI 1.19.1**, and the Helm chart `dapr/dapr` **1.19.3**. Dapr is a Cloud Native Computing Foundation (CNCF) project. It reached the CNCF's highest maturity level, Graduated, in 2024. The actor, workflow, jobs, configuration, distributed lock, conversation and cryptography building blocks, multi-cluster setups and managed Dapr services are out of scope; the official docs in [Sources](#sources) cover them. Read [the Kubernetes manual](/docs/kubernetes/) first if you have not run a Deployment and a Service before, and [the Event-Driven Architecture manual](/docs/event_driven/) if you have not worked with message delivery guarantees, such as at-least-once delivery. To install Dapr, go to [Deploy Dapr](#deploy-dapr). To fix a running setup, go to [When It Breaks](#when-it-breaks). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders such as `<namespace>`.
+It was checked against the official Dapr documentation on 2026-12-12, for **Dapr runtime (`daprd`) 1.19.3** (released 2026-12-02), the **Dapr CLI 1.19.1**, and the Helm chart `dapr/dapr` **1.19.3**. Dapr is a Cloud Native Computing Foundation (CNCF) project. It reached the CNCF's highest maturity level, Graduated, in 2024. The actor, workflow, jobs, configuration, distributed lock, conversation and cryptography building blocks, multi-cluster setups and managed Dapr services are out of scope; the official docs in [Sources](#sources) cover them. Read [the Kubernetes manual](/docs/kubernetes/) first if you have not run a Deployment and a Service before, and [the Event-Driven Architecture manual](/docs/event_driven/) if you have not worked with message delivery guarantees, such as at-least-once delivery. To install Dapr, go to [Deploy Dapr](#deploy-dapr). To fix a running setup, go to [Failure Modes and Fixes](#failure-modes-and-fixes). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders such as `<namespace>`.
 
-## What It Is
+## Purpose and Scope
 
 Most applications talk to infrastructure through vendor code. An order service that stores data in one database and sends events through one message broker imports that database's client library and that broker's client library. If the team later moves to a different database or broker, the application code changes everywhere those libraries appear.
 
@@ -276,7 +276,7 @@ A lab cluster or a single Compose host is a starting point, not a production des
 
 ## Call Another Service (Service Invocation)
 
-With a sidecar running, the first building block to use is service invocation: one application calls another by app ID, through both sidecars, and neither knows the other's address. This is the order and inventory example from [What It Is](#what-it-is).
+With a sidecar running, the first building block to use is service invocation: one application calls another by app ID, through both sidecars, and neither knows the other's address. This is the order and inventory example from [Purpose and Scope](#purpose-and-scope).
 
 Your code calls its own sidecar, never the other application, at this URL:
 
@@ -565,7 +565,7 @@ Then restart every Dapr-enabled Deployment, with the `kubectl rollout restart` c
 
 Test this on a lab cluster before you rely on it: block the control plane, repeat a call you already proved works, and then apply a new component and confirm that it loads only after the control plane returns.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from what you see, lists the likely causes in order, gives the command that tells them apart, and gives the fix.
 

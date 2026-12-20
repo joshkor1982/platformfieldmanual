@@ -10,11 +10,11 @@ Download the [Pepr PDF](/field-manuals/pepr.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers Pepr, the open source TypeScript framework maintained by Defense Unicorns for writing Kubernetes admission webhooks and operators. It covers scaffolding a module, choosing its failure policy and timeout, building and deploying it, writing mutate, validate, watch, and reconcile actions, testing against a lab cluster, and operating, upgrading, removing, and debugging modules in production. It explains how the runtime works without walking through its source code, and it leaves out WebAssembly helpers and publishing capabilities as npm libraries. Read [the Kubernetes manual](/docs/kubernetes/) and [the Kubernetes Security manual](/docs/kubernetes_security/) first; the second explains the admission chain that Pepr runs in. You need Node.js, npm, Docker, k3d (a tool that runs a small k3s Kubernetes cluster inside Docker), and `kubectl`. You do not need to be a TypeScript expert. To ship your first policy, read [What It Is](#what-it-is), then [Deploy Pepr](#deploy-pepr) and [Write Actions](#write-actions). If writes are failing or a policy stopped enforcing, go straight to [When It Breaks](#when-it-breaks).
+This manual covers Pepr, the open source TypeScript framework maintained by Defense Unicorns for writing Kubernetes admission webhooks and operators. It covers scaffolding a module, choosing its failure policy and timeout, building and deploying it, writing mutate, validate, watch, and reconcile actions, testing against a lab cluster, and operating, upgrading, removing, and debugging modules in production. It explains how the runtime works without walking through its source code, and it leaves out WebAssembly helpers and publishing capabilities as npm libraries. Read [the Kubernetes manual](/docs/kubernetes/) and [the Kubernetes Security manual](/docs/kubernetes_security/) first; the second explains the admission chain that Pepr runs in. You need Node.js, npm, Docker, k3d (a tool that runs a small k3s Kubernetes cluster inside Docker), and `kubectl`. You do not need to be a TypeScript expert. To ship your first policy, read [Purpose and Scope](#purpose-and-scope), then [Deploy Pepr](#deploy-pepr) and [Write Actions](#write-actions). If writes are failing or a policy stopped enforcing, go straight to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every command, flag, and default was checked on 2026-12-12 against the official documentation at [docs.pepr.dev](https://docs.pepr.dev/), the v2.0.9 repository tag, the npm registry, and a module scaffolded, built, and rendered with Pepr 2.0.9. The manual was written against **Pepr 2.0.9** (released 2026-12-03), which ships the controller image `ghcr.io/defenseunicorns/pepr/controller:v2.0.9` and declares **Node.js 22.19.0 or newer** in its npm package metadata. Pepr is licensed Apache-2.0. It is not a CNCF project: it does not appear on the CNCF landscape. The Store write interval was updated 2026-12-14 against the Pepr 2.0.9 source. The command additions for building, deploying, and operating modules were checked 2026-12-18 against the v2.0.9 tag, and the UDS commands against UDS CLI 0.43.0 and UDS Core 1.19.0. The `$` is the shell prompt; do not type it.
 
-## What It Is
+## Purpose and Scope
 
 Kubernetes lets you inspect every create, update, and delete before the API server stores it. You register an **admission webhook**: an HTTPS service that the API server calls on each matching write. The webhook can return a patch that changes the object (**mutation**) or an allow or deny verdict (**validation**). Platforms use webhooks to add sidecars (extra helper containers) to pods, to add a label to every workload, and to refuse a configuration that would break the platform.
 
@@ -743,7 +743,7 @@ Read one module's stored keys and values. Anyone who can read this object reads 
 $ kubectl get peprstore pepr-owner-policy-store -n pepr-system -o yaml
 ```
 
-## How the Runtime Works
+## Pepr Admission Controller Internals
 
 You can operate Pepr without reading its source, but a few mechanisms explain most of its behavior in production.
 
@@ -1257,7 +1257,7 @@ For a module installed with Helm that is the only one in the cluster, uninstall 
 $ helm uninstall owner-policy
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start every investigation with the admission pods and the webhook configuration, because most admission problems come from one of the two. The webhook configurations are named `pepr-<uuid>`, and the webhook inside them is named `pepr-<uuid>.pepr.dev`.
 
@@ -1481,7 +1481,7 @@ Before you choose any of them, check whether the API server can enforce the rule
 ## Sources
 
 - [Pepr documentation](https://docs.pepr.dev/): prerequisites, actions, and user guide.
-- [Pepr v2.0.9 release](https://github.com/defenseunicorns/pepr/releases/tag/v2.0.9) and [repository](https://github.com/defenseunicorns/pepr): version, release date, controller image, generated object names and labels, the module size check, and the behavior described in How the Runtime Works.
+- [Pepr v2.0.9 release](https://github.com/defenseunicorns/pepr/releases/tag/v2.0.9) and [repository](https://github.com/defenseunicorns/pepr): version, release date, controller image, generated object names and labels, the module size check, and the behavior described in Pepr Admission Controller Internals.
 - [Pepr on npm](https://www.npmjs.com/package/pepr): the published 2.0.9 package, its Apache-2.0 license, and its Node.js `engines` requirement.
 - [Pepr CLI reference](https://docs.pepr.dev/user-guide/pepr-cli/): `init`, `build`, `deploy`, `dev`, `monitor`, `uuid`, `crd`, `kfc`, and `update` flags, and what `pepr dev` leaves behind.
 - [Customization](https://docs.pepr.dev/user-guide/customization/): `package.json` keys, Helm values, watch and reconcile environment variables, and `webhookTimeout` range.

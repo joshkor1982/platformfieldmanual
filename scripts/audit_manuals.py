@@ -19,8 +19,9 @@ for f in sorted(D.glob("*.md")):
     h2 = [h for l, h in heads if l == "##"]
     r["h2"] = h2
     need = {"about": any("About This Manual" in h for h in h2),
-            "what": any(h.startswith("What ") for h in h2),
-            "breaks": any("When It Breaks" in h for h in h2),
+            # the opening concept section: "Purpose and Scope", or a named one right after "About This Manual"
+            "what": any("Purpose and Scope" in h for h in h2) or (len(h2) > 1 and h2[0] == "About This Manual"),
+            "breaks": any("Failure Modes and Fixes" in h for h in h2),
             "ref": any(re.search("Cheat Sheet|Quick Reference", h) for h in h2),
             "sources": any(h == "Sources" for h in h2)}
     r["missing"] = [k for k, v in need.items() if not v]

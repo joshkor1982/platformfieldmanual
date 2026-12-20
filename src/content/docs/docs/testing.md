@@ -10,11 +10,11 @@ Download the [Testing PDF](/field-manuals/testing.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers testing for platform engineers who write Go, Python, shell or infrastructure code: unit, integration and end-to-end tests, test doubles, property-based and mutation testing, coverage, infrastructure and container image tests, static analysis, ordering checks in CI, and flaky tests. It leaves out load testing, security testing and front-end browser testing. You should be comfortable with [Git](/docs/git/) and know what a [CI pipeline](/docs/pipelines/) is. To plan a new suite, start at [What Makes a Good Test](#what-makes-a-good-test). If a test fails and then passes on a rerun, go to [Flaky Test Triage](#flaky-test-triage). To prove a change that has no suite in front of it, such as a new service release, a configuration edit or a migration, go to [Prove a Change by Hand Before You Trust It](#prove-a-change-by-hand-before-you-trust-it).
+This manual covers testing for platform engineers who write Go, Python, shell or infrastructure code: unit, integration and end-to-end tests, test doubles, property-based and mutation testing, coverage, infrastructure and container image tests, static analysis, ordering checks in CI, and flaky tests. It leaves out load testing, security testing and front-end browser testing. You should be comfortable with [Git](/docs/git/) and know what a [CI pipeline](/docs/pipelines/) is. To plan a new suite, start at [Properties of a Good Test](#properties-of-a-good-test). If a test fails and then passes on a rerun, go to [Flaky Test Triage](#flaky-test-triage). To prove a change that has no suite in front of it, such as a new service release, a configuration edit or a migration, go to [Prove a Change by Hand Before You Trust It](#prove-a-change-by-hand-before-you-trust-it).
 
 Versions and commands were checked on 2026-12-09 against each project's official documentation and release pages, for Go 1.27, pytest 9.2, Hypothesis 6.170, rapid 1.3.0, mutmut 3.10, Gremlins 0.8, bats-core 1.14.0, ShellCheck 0.12, hadolint 2.16, yamllint 1.38, Terraform 1.17, OpenTofu 1.13, Molecule 26.12 and container-structure-test 1.22. Go ships a major release every six months, in February and August; Go 1.27.0 shipped on 2026-08-19.
 
-## What Testing Is
+## Test Definitions and Terminology
 
 A test is a small program that runs your code with a known input and checks the result against what you expect. The check is called an assertion. A test runner (`go test`, `pytest`, `bats`) finds your tests, runs them, and reports which passed and which failed. Your test suite is the full collection of tests for a project. Continuous integration (CI) runs that suite on every change before the change can merge.
 
@@ -24,15 +24,15 @@ Tests let you change software and learn within minutes whether you broke somethi
 
 ### A Green Build Proves Only What Could Have Failed
 
-A passing build is evidence only if its checks could have failed. A test you have never seen fail may assert nothing, test the wrong file, or not run at all; [What Makes a Good Test](#what-makes-a-good-test) shows how to check. The same holds outside code: a disaster recovery plan you have never run is a document, not a working recovery.
+A passing build is evidence only if its checks could have failed. A test you have never seen fail may assert nothing, test the wrong file, or not run at all; [Properties of a Good Test](#properties-of-a-good-test) shows how to check. The same holds outside code: a disaster recovery plan you have never run is a document, not a working recovery.
 
 Proof costs different amounts at different levels. A unit test costs milliseconds and proves a narrow claim. A chaos experiment (a planned test that breaks part of a running system on purpose) costs an afternoon and proves a broad one. The rest of this manual shows you how to spend that effort where your real risks are.
 
-## How Many Tests to Write at Each Level
+## Test Count Distribution by Level
 
 The test pyramid is the most common picture of how many tests to write at each level: many fast tests at the bottom, few slow ones at the top. Before the picture, look at what a defect costs depending on when you find it, because that cost is the reason for the shape.
 
-### What a Defect Costs, by Where You Catch It
+### Defect Cost by Detection Stage
 
 | Stage Found | What It Costs |
 | --- | --- |
@@ -62,7 +62,7 @@ Google's testing practice separates two properties of a test. **Scope** is how m
 
 Speed and determinism come from size, not scope. A test of a whole HTTP service that runs in one process against an in-memory fake is broad in scope and small in size. A "unit test" that opens a socket to a shared database is narrow in scope and large in size, and it will be flaky (it will pass and fail on the same code).
 
-### What Makes a Good Test
+### Properties of a Good Test
 
 A good test, at any level, has five properties.
 
@@ -1234,7 +1234,7 @@ $ grep -c 'ERROR' <app>.log
 
 ### Make the Check Fail on Purpose
 
-Your check passes, and you need to know it would have failed if the change were wrong. The rule from [What Makes a Good Test](#what-makes-a-good-test) applies to every check you run by hand: break the thing on purpose, confirm the check fails with the error you expect, then restore it.
+Your check passes, and you need to know it would have failed if the change were wrong. The rule from [Properties of a Good Test](#properties-of-a-good-test) applies to every check you run by hand: break the thing on purpose, confirm the check fails with the error you expect, then restore it.
 
 Read the exit status of a command right after it runs. Zero means success and anything else is a failure. The `archive.sh` script from the [bats example](#shell-scripts-with-shellcheck-and-bats) must exit 2 when you give it no host name:
 
@@ -1342,7 +1342,7 @@ Remove the work directory. This deletes everything in it, including the data cop
 $ rm -rf -- "$work"
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below starts from what you see, gives the likely causes, the command that tells them apart, and the fix.
 
@@ -1395,7 +1395,7 @@ List the tests pytest collects, without running them:
 $ pytest --collect-only -q
 ```
 
-Rename the file or function, or fix the filter. Then confirm the test can fail, as [What Makes a Good Test](#what-makes-a-good-test) describes.
+Rename the file or function, or fix the filter. Then confirm the test can fail, as [Properties of a Good Test](#properties-of-a-good-test) describes.
 
 ### A Go Test Hangs, Then Panics With a Timeout
 
@@ -1497,7 +1497,7 @@ If it is your own leftover, stop it by that PID, and add the cleanup from [Start
 
 Symptom: you shipped a fix, your check passed, and users still see the bug.
 
-The check reached something other than the new version. The likely causes: the process never restarted and still runs the old binary, the container still runs the old image, `go test` printed `(cached)` and reran nothing, or the name you tested resolves to an old server. Rerun Go tests with `-count=1` as shown in [Test on Every Target and Run It Twice](#test-on-every-target-and-run-it-twice). For a running service, compare the start time and image of what is running with what you deployed, using the checks in [Find What Is Really Running and Listening](/docs/platform_triage/#find-what-is-really-running-and-listening) in the Platform Triage manual. Then test the exact address with `curl --resolve`, as in [Ask the Service With curl Instead of Assuming](#ask-the-service-with-curl-instead-of-assuming).
+The check reached something other than the new version. The likely causes: the process never restarted and still runs the old binary, the container still runs the old image, `go test` printed `(cached)` and reran nothing, or the name you tested resolves to an old server. Rerun Go tests with `-count=1` as shown in [Test on Every Target and Run It Twice](#test-on-every-target-and-run-it-twice). For a running service, compare the start time and image of what is running with what you deployed, using the checks in [Identify the Process Listening on Each Port](/docs/platform_triage/#identify-the-process-listening-on-each-port) in the Platform Triage manual. Then test the exact address with `curl --resolve`, as in [Ask the Service With curl Instead of Assuming](#ask-the-service-with-curl-instead-of-assuming).
 
 ## Quick Reference
 

@@ -1,14 +1,12 @@
 ---
-// The front door: the book, the ways in, and pfm in action.
+// The front door: the mark, and the ways in.
 import '../styles/fonts.css';
 import '../styles/pro.css';
 import SiteNav from '../components/SiteNav.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import ThemeBoot from '../components/ThemeBoot.astro';
-import HeroDrift from '../components/HeroDrift.astro';
-import GlassBook from '../components/GlassBook.astro';
+import HeroLogo from '../components/HeroLogo.astro';
 import { pageLanguage } from '../lib/i18n.mjs';
-import CliVideo from '../components/CliVideo.astro';
 
 const title = 'Platform Field Manual';
 const description = 'The field manual library for platform engineers: one manual per tool, organized by CNCF category, readable online or as PDFs.';
@@ -36,23 +34,16 @@ const { lang, t: tr, link } = pageLanguage(Astro.url);
     <SiteNav />
 
     <main id="main">
-      <section class="hero">
-        <HeroDrift />
-        <GlassBook />
+      <section class="hero hero-home">
+        <HeroLogo />
         <h1>{tr('Built first for platform engineers at the edge.')}</h1>
         <div class="cta">
+          <a class="btn" href={link('/category/start/')}>{tr('Start Here')}</a>
           <a class="btn" href={link('/library/')}>{tr('Open the Library')}</a>
-          <a class="btn" href={link('/docs/complete/')}>{tr('Read the Complete Edition')}</a>
           <a class="btn" href={link('/cli/')}>{tr('Download the CLI')}</a>
           <a class="btn" href="https://github.com/joshkor1982/platformfieldmanual" rel="noopener"><svg class="btn-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.5 6 .9-4.35 4.25 1 6L12 17l-5.35 2.85 1-6L3.3 9.6l6-.9z"/></svg>{tr('Star on GitHub')}</a>
         </div>
       </section>
-
-      <div class="page">
-        <section class="band" aria-label={tr('The library in your terminal')}>
-          <CliVideo />
-        </section>
-      </div>
     </main>
 
     <SiteFooter />

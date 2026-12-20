@@ -10,17 +10,17 @@ Download the [oauth2-proxy PDF](/field-manuals/oauth2_proxy.pdf) for offline use
 
 ## About This Manual
 
-This manual adds OpenID Connect (OIDC) login to a web application that has no login of its own, using oauth2-proxy. It covers deployment, session settings, access rules, identity-header trust and login failures. It leaves out the providers that do not speak OIDC and the alpha YAML configuration format. You need a working OIDC identity provider, a gateway such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) that terminates TLS (the encryption behind HTTPS), and the OAuth 2.0 and OIDC terms (issuer, client, scopes, tokens) that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines.
+This manual adds OpenID Connect (OIDC) login to a web application that has no login of its own, using oauth2-proxy. It covers deployment, session settings, access rules, identity-header trust and login failures. It leaves out the providers that do not speak OIDC and the alpha YAML configuration format. You need a working OIDC identity provider, a gateway such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) that terminates TLS (the encryption behind HTTPS), and the OAuth 2.0 and OIDC terms (issuer, client, scopes, tokens) that the [Keycloak Field Manual](/docs/keycloak/#oauth-20-and-oidc-core-concepts) defines.
 
-Every flag, default, endpoint and log message was checked on 2026-12-12 against the official documentation and the source of **oauth2-proxy v7.15.6** (released 2026-11-05). [Deploy oauth2-proxy](#deploy-oauth2-proxy) pins the project's official Helm chart, **`oauth2-proxy/oauth2-proxy` 10.7.4**, whose `appVersion` matches v7.15.6 exactly. Examples protect `https://app.example.org` with a Keycloak realm whose issuer is `https://auth.example.org/realms/demo`; substitute your own issuer. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders. If a login fails or loops, go to [When It Breaks](#when-it-breaks).
+Every flag, default, endpoint and log message was checked on 2026-12-12 against the official documentation and the source of **oauth2-proxy v7.15.6** (released 2026-11-05). [Deploy oauth2-proxy](#deploy-oauth2-proxy) pins the project's official Helm chart, **`oauth2-proxy/oauth2-proxy` 10.7.4**, whose `appVersion` matches v7.15.6 exactly. Examples protect `https://app.example.org` with a Keycloak realm whose issuer is `https://auth.example.org/realms/demo`; substitute your own issuer. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders. If a login fails or loops, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-## What It Is
+## Purpose and Scope
 
 oauth2-proxy is a small reverse proxy that handles login for an application. A reverse proxy is a server that receives requests on behalf of another server and passes them on. oauth2-proxy answers every request first. It sends anyone without a valid session to the identity provider (IdP), the service that checks passwords and issues tokens. It lets everyone else through, with their identity attached as HTTP headers. The application never sees a password or a token unless you choose to pass one to it.
 
 For example, an internal metrics dashboard has no login. You put oauth2-proxy in front of it and register oauth2-proxy as a client at Keycloak. A visitor who opens the dashboard goes to Keycloak, signs in, and comes back with a session cookie. oauth2-proxy then checks that the visitor is in the `operators` group and passes the request to the dashboard with `X-Forwarded-Email: alice@example.org` attached.
 
-In OAuth terms, oauth2-proxy is a confidential client of your IdP: a client that runs on a server and can keep a client secret. It uses the authorization code flow, in which the browser carries a short-lived code back to the proxy and the proxy exchanges that code for tokens. It validates the ID token it receives (the IdP's signed statement of who signed in) and turns it into its own session. The [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) explains these terms and flows; this manual uses them the same way.
+In OAuth terms, oauth2-proxy is a confidential client of your IdP: a client that runs on a server and can keep a client secret. It uses the authorization code flow, in which the browser carries a short-lived code back to the proxy and the proxy exchanges that code for tokens. It validates the ID token it receives (the IdP's signed statement of who signed in) and turns it into its own session. The [Keycloak Field Manual](/docs/keycloak/#oauth-20-and-oidc-core-concepts) explains these terms and flows; this manual uses them the same way.
 
 ### The Parts and What Each Does
 
@@ -648,7 +648,7 @@ https://app.example.org/oauth2/sign_out?rd=https://auth.example.org/realms/demo/
 
 URL-encode the whole `rd` value in the link you publish. Register `https://app.example.org/` as a valid post-logout redirect URI on the client at the IdP.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start every investigation with the proxy's log; the line for the failed request almost always names the cause. Read recent authentication outcomes from the `app-proxy` container that `docker run` started. With Compose, use `docker compose logs oauth2-proxy` in place of `docker logs app-proxy`:
 

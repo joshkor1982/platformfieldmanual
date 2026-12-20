@@ -16,11 +16,11 @@ It was written against **etcd v3.7.4**, released 2026-11-18, with notes on the v
 
 The manual does not cover the etcd client API for application developers, or securing the Kubernetes API in front of etcd: [the Kubernetes Security manual](/docs/kubernetes_security/) covers encryption at rest and control plane hardening, and [the Kubernetes manual](/docs/kubernetes/) covers `kubectl`. Where to start:
 
-- If etcd is failing now, start at [When It Breaks](#when-it-breaks).
+- If etcd is failing now, start at [Failure Modes and Fixes](#failure-modes-and-fixes).
 - To take a backup, go to [Take a Snapshot](#take-a-snapshot).
 - Before you restore anything, read [Disaster Recovery Order](#disaster-recovery-order).
 
-## What It Is
+## Purpose and Scope
 
 etcd is a distributed, strongly consistent key-value store. By default its key-value reads are linearizable: a read observes every write that completed before the read began, no matter which member answers it, as long as the cluster can serve the request. Clients can ask for serializable reads instead, which are faster but can return stale data from the member that answers. Watch streams have their own, separate guarantees. A cluster has several members, usually three or five, and they replicate every write with the Raft consensus protocol. The members elect one leader. The leader appends each write to its write-ahead log (WAL), a file on disk that records every change before etcd applies it. The write counts as committed only after a majority of members have stored it on disk. The cluster keeps working as long as more than half its members are up. The figure shows one write in a three-member cluster with one member down.
 
@@ -803,7 +803,7 @@ Then replace the binary or image on one member, wait for `endpoint status --clus
 
 etcd does not start on a data directory written by a newer minor version, so you cannot roll back by putting the old binary back. Roll back by restoring the snapshot you took first, or follow the [etcd downgrade guide](https://etcd.io/docs/v3.7/downgrades/).
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### Commands Fail With "context deadline exceeded"
 

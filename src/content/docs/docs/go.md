@@ -14,7 +14,7 @@ This manual shows you how to build and operate Go services with explicit error h
 
 Every version and command here was checked against the official Go release notes and documentation on 2026-12-12. The manual is written against **Go 1.27**, released on 2026-08-19; the current patch is **go1.27.5**, released on 2026-12-08. Each major release is supported until two newer major releases exist, so the 1.26 and 1.27 lines are both supported today. The lab runs on any Go 1.25 or later toolchain, and Step 8 shows the `go` command upgrading itself to 1.27.5.
 
-## What It Is
+## Purpose and Scope
 
 Go is a compiled, statically typed programming language with a garbage collector (a part of the runtime that frees memory your program no longer uses) and concurrency built into the language. The compiler turns your code into one executable file that contains your code, the Go runtime, and the garbage collector. Many Go services build as a single static executable for a chosen operating system and CPU, which you copy to a server and run without installing a language runtime beside it. Kubernetes, etcd, Prometheus, and many other projects of the CNCF (Cloud Native Computing Foundation, the foundation that hosts Kubernetes and related open source projects) are written in Go and ship as single binaries.
 
@@ -100,7 +100,7 @@ You commit two files that describe the module:
 - `go.mod` holds the module path, the `go` directive (the minimum Go language version the module needs), an optional `toolchain` directive (the toolchain version you prefer), and the dependency requirements. The `tool` directive (Go 1.24 and later) records developer tools such as `govulncheck`, so every developer runs the same version.
 - `go.sum` holds a cryptographic hash of every module version in the build. Commit it. On first download, the `go` command checks each module against the public checksum database at `sum.golang.org`, so a changed or tampered module fails the build.
 
-### How Go Chooses Dependency Versions
+### Minimal Version Selection for Dependencies
 
 Go uses a rule called Minimal Version Selection (MVS) to choose dependency versions, and it differs from npm or Cargo. For each module, Go takes the highest of the minimum versions that any module in the build asks for. It never takes a newer release on its own. For example, if your code requires `example.com/dep v1.2.0` and another dependency requires `v1.4.0`, the build uses `v1.4.0`, even if `v1.9.0` exists. Builds are reproducible without a separate lock file. MVS selects versions from the module graph rather than automatically taking every new release, but commands such as `go get` and `go mod tidy`, and changes to module and workspace inputs, can change that graph. Review and commit the resulting `go.mod` and `go.sum` changes.
 
@@ -122,7 +122,7 @@ Move a dependency to a specific version:
 $ go get example.com/dep@v1.4.0
 ```
 
-### How the `go` Command Chooses a Toolchain
+### Toolchain Selection With `GOTOOLCHAIN`
 
 The `go` directive in `go.mod` is a requirement, not a comment. When a module needs a newer Go than the one you run, the `GOTOOLCHAIN` setting decides what happens:
 
@@ -271,7 +271,7 @@ func fetchAll(ctx context.Context, client *http.Client, urls []string) ([][]byte
 
 `SetLimit` allows at most eight requests in flight, so a long list of URLs cannot start an unbounded number of goroutines. It bounds active functions only. The client's timeout or the context's deadline stops a request that never answers, because `http.DefaultClient` has none. A non-success status is not an error to `client.Do`, so the function checks it. `io.LimitReader` caps each body at 1 MiB, but the results still add up to as much as 1 MiB for every URL; for a long list, stream each body to a consumer instead of keeping them all. Since Go 1.22, each loop iteration gets its own `i` and `u`, so the closure can use them safely without the old `u := u` copy. `defer resp.Body.Close()` right after the error check closes the body on every path. Without it, file handles and connections in the `CLOSE_WAIT` state (closed by the server but never closed by your program) pile up until the process fails.
 
-## How the Runtime Schedules Work and Manages Memory
+## Go Runtime Scheduling and Memory Management
 
 The Go runtime decides how goroutines share CPUs and when memory is freed. Two settings, `GOMAXPROCS` and `GOMEMLIMIT`, matter most when Go runs in a container with CPU and memory limits.
 
@@ -492,7 +492,7 @@ $ GOOS=windows CGO_ENABLED=0 go list -deps -f '{{.ImportPath}}' ./cmd/<name>
 
 ### Inspect and Update Dependencies
 
-Minimal Version Selection, described in [How Go Chooses Dependency Versions](#how-go-chooses-dependency-versions), never upgrades a dependency on its own. These commands show you what you have, why you have it, and what is newer.
+Minimal Version Selection, described in [Minimal Version Selection for Dependencies](#minimal-version-selection-for-dependencies), never upgrades a dependency on its own. These commands show you what you have, why you have it, and what is newer.
 
 List every module in the build, with the version selected:
 
@@ -1369,7 +1369,7 @@ The patterns in this manual fit the kinds of programs platform teams write. [The
 - Kubernetes controllers (programs that watch cluster objects and change the cluster to match what the objects ask for): controller-runtime, client-go, and the kubelet all use the same context-first, error-wrapping style, so the upstream code becomes easier to read as you adopt it.
 - Reconcile loops: a loop that compares desired and actual state on a timer is `for { select { case <-ctx.Done(): return; case <-ticker.C: converge(ctx) } }`. It is the same idea as a configuration management agent run, inside one process.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below starts from what you see. Several checks read the debug listener from the lab (`127.0.0.1:6060` by default); in your own service, use the address where you serve `net/http/pprof`.
 

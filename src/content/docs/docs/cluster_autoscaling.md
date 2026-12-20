@@ -10,11 +10,11 @@ Download the [Cluster Autoscaling PDF](/field-manuals/cluster_autoscaling.pdf) f
 
 ## About This Manual
 
-This manual covers node autoscaling: adding Kubernetes nodes when pods cannot be placed and removing them when they are not needed, with the Cluster Autoscaler, Karpenter, the managed options on AWS, Google Cloud and Azure, and Cluster API on owned hardware. It also covers scaling to zero and GPU nodes. It assumes you can operate a Kubernetes cluster, as [the Kubernetes manual](/docs/kubernetes/) teaches, and know the [AWS](/docs/aws/), [Google Cloud](/docs/gcp/) or [Azure](/docs/azure/) basics for your cloud. A local simulation shows the scaling decisions before the cloud and Cluster API examples. Pod autoscaling belongs to [the Kubernetes manual](/docs/kubernetes/#scaling) and [the KEDA manual](/docs/keda/), building clusters on owned hardware to [the Bare Metal and Hypervisors manual](/docs/bare_metal_hypervisors/), and node count arithmetic to [the Capacity Math manual](/docs/capacity_math/#how-many-nodes).
+This manual covers node autoscaling: adding Kubernetes nodes when pods cannot be placed and removing them when they are not needed, with the Cluster Autoscaler, Karpenter, the managed options on AWS, Google Cloud and Azure, and Cluster API on owned hardware. It also covers scaling to zero and GPU nodes. It assumes you can operate a Kubernetes cluster, as [the Kubernetes manual](/docs/kubernetes/) teaches, and know the [AWS](/docs/aws/), [Google Cloud](/docs/gcp/) or [Azure](/docs/azure/) basics for your cloud. A local simulation shows the scaling decisions before the cloud and Cluster API examples. Pod autoscaling belongs to [the Kubernetes manual](/docs/kubernetes/#scaling) and [the KEDA manual](/docs/keda/), building clusters on owned hardware to [the Bare Metal and Hypervisors manual](/docs/bare_metal_hypervisors/), and node count arithmetic to [the Capacity Math manual](/docs/capacity_math/#node-count-estimation-from-resource-demand).
 
 It was written against **Kubernetes v1.37.4** (released 2026-12-09), **Cluster Autoscaler 1.37.0** (released 2026-11-06) with its official Helm chart **9.61.0** (released 2026-11-30), **Karpenter 1.15.4** for AWS with its official chart at the same version (released 2026-12-07), and **Vertical Pod Autoscaler 1.8.1**. The local simulation uses **kind v0.33.0** and **KWOK v0.8.0**. Every version, flag and default was checked against official documentation on 2026-12-12. Cluster Autoscaler and Karpenter are subprojects of Kubernetes SIG Autoscaling (special interest group), so they fall under Kubernetes, a Cloud Native Computing Foundation (CNCF) **graduated** project; neither has its own CNCF maturity level. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-## What It Is
+## Purpose and Scope
 
 A Kubernetes cluster has a fixed amount of CPU and memory: the sum of its nodes. When a workload asks for more pods than the nodes can hold, the extra pods wait in the `Pending` state. When load drops, nodes sit half empty and you pay for capacity nobody uses. A node autoscaler watches for both cases. It asks the infrastructure (a cloud API, a hypervisor, or Cluster API) for a new node when pods cannot be placed, and it removes a node when the pods on it fit somewhere else.
 
@@ -32,7 +32,7 @@ The HPA adds or removes pod replicas to keep a metric, such as CPU use, near a t
 
 Pod autoscalers never create capacity. They only ask for pods. A node autoscaler is what turns "these pods do not fit" into "here is a new machine".
 
-### How a Burst Moves Through the Layers
+### Scaling Burst Walkthrough
 
 Here is a concrete example. A web shop runs a Deployment of 4 pods, each requesting 1 CPU, on 2 nodes with 4 CPUs each. In this example, system reservations and DaemonSets leave 3 CPUs per node for the shop, so the 2 nodes hold 6 of its pods. A sale starts:
 
@@ -343,7 +343,7 @@ Template nodes explain many unexpected decisions. If a group is at zero nodes, t
 
 If a requested node does not register within 15 minutes (`--max-node-provision-time`), the autoscaler gives up on it, removes it, and backs off that group for a while before trying it again.
 
-### When a Node Is Removed
+### Scale-Down Criteria and Node Removal Sequence
 
 A node becomes a scale-down candidate when all of these are true:
 
@@ -787,7 +787,7 @@ Karpenter's main series are `karpenter_nodeclaims_created_total`, `karpenter_nod
 
 Alert when a pod has been unschedulable for longer than your normal node start time, when scale-ups fail, and when a NodePool or node group is close to its limit.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from what you see. First find which autoscaler owns the pending pod's nodes; then read its events, which name the reason in plain text.
 

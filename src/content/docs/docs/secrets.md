@@ -19,7 +19,7 @@ This manual covers storing and delivering credentials on a Kubernetes platform: 
 
 It was written against **External Secrets Operator v2.15.0** (released 2026-11-10, Helm chart 2.15.0), **Sealed Secrets v0.41.2** (2026-10-26, Helm chart 2.22.0), **SOPS v3.13.3** (2026-07-23), **age v1.4.0** (2026-12-01), **OpenBao v2.7.3** (2026-11-19, Helm chart 0.30.8), **Vault 2.2.2** (2026-11-12, Helm chart 0.35.0), **Secrets Store CSI Driver v1.6.2** (2026-11-05, Helm chart 1.6.2) and **Reloader v1.4.25** (2026-11-20, Helm chart 2.2.21). Every command, flag and configuration key was checked against each project's official documentation and repository on 2026-12-12. Every value shown as `<password>`, `<token>` or `<api-key>` is a placeholder. The `$` is the shell prompt; do not type it.
 
-## What It Is
+## Purpose and Scope
 
 A secret is any value whose disclosure lets someone act as you: a database password, an API token, a private key, a connection string with the password inside it. Every running service needs some. Each one has to get from the person or system that creates it to the process that uses it, without being copied anywhere an attacker can read.
 
@@ -105,7 +105,7 @@ Debug logging that prints configuration, access logs with tokens in query string
 
 Helm stores every value you ever passed in a release Secret named `sh.helm.release.v1.<release>.v<n>`. Anyone who can read that Secret can run `helm get values <release> --all` and see every password you set. To keep a credential out of the release record, pass the chart a reference to a Secret managed outside the chart. SOPS keeps a values file encrypted in Git, but a value decrypted for Helm still lands in the release record and needs the same access protection.
 
-## How Kubernetes Secrets Work
+## Kubernetes Secret Storage Mechanics
 
 Most delivery paths end in a Kubernetes Secret, so you need to know what it does and does not protect. A Secret is a namespaced object whose `data` field holds base64-encoded bytes. Base64 is an encoding, not encryption: anyone who can read the object can read the value.
 
@@ -1327,7 +1327,7 @@ Whichever pattern you chose, rotation is a procedure, not a command. The order i
 
 Revoking first turns a rotation into an outage. Step 3 is where most rotations go wrong, so start with how a new value reaches a running process.
 
-### Why Running Pods Keep the Old Value
+### Secret Propagation Delay to Running Pods
 
 A new value in a Secret does not reach a running process by itself:
 
@@ -1663,7 +1663,7 @@ An air-gapped network has no connection to the internet. Nothing in this manual 
 
 Clocks still matter. age and SOPS do not check time, but TLS does, and a network with no time source ends up with clocks that make valid certificates look expired or not yet valid.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### A Secret Was Committed to Git
 

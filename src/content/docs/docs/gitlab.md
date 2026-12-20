@@ -10,11 +10,11 @@ Download the [GitLab PDF](/field-manuals/gitlab.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual covers daily GitLab work from a terminal: installing a self-managed instance, connecting runners, the `.gitlab-ci.yml` pipeline file, the `glab` command-line tool, the REST API, the container registry, and backing up and upgrading the instance. It is for an engineer who writes pipelines or runs GitLab. It assumes you know Git ([the Git manual](/docs/git/)) and the general ideas of CI/CD, which [the CI/CD Pipelines manual](/docs/pipelines/) teaches across systems; this manual covers how GitLab implements them. Code review practice is in [the Reviewing Pull Requests manual](/docs/pr_review/). To write your first pipeline, start at [Anatomy of `.gitlab-ci.yml`](#anatomy-of-gitlab-ciyml). When a pipeline does not start or a job does not run, go straight to [When It Breaks](#when-it-breaks). Before an upgrade, read [Upgrade Along the Supported Path](#upgrade-along-the-supported-path).
+This manual covers daily GitLab work from a terminal: installing a self-managed instance, connecting runners, the `.gitlab-ci.yml` pipeline file, the `glab` command-line tool, the REST API, the container registry, and backing up and upgrading the instance. It is for an engineer who writes pipelines or runs GitLab. It assumes you know Git ([the Git manual](/docs/git/)) and the general ideas of CI/CD, which [the CI/CD Pipelines manual](/docs/pipelines/) teaches across systems; this manual covers how GitLab implements them. Code review practice is in [the Reviewing Pull Requests manual](/docs/pr_review/). To write your first pipeline, start at [Anatomy of `.gitlab-ci.yml`](#anatomy-of-gitlab-ciyml). When a pipeline does not start or a job does not run, go straight to [Failure Modes and Fixes](#failure-modes-and-fixes). Before an upgrade, read [Upgrade Along the Supported Path](#upgrade-along-the-supported-path).
 
 The manual was checked against the official GitLab documentation on 2026-12-12 and written against **GitLab 19.6**, released 2026-11-19 (patch releases through 19.6.3), **GitLab Runner 19.6**, and **`glab` 1.138.0**. [Deploy GitLab](#deploy-gitlab) also pins the official Helm chart, `gitlab/gitlab` **10.6.4**, which installs GitLab 19.6.3. Self-managed commands assume the Linux package installation, formerly called Omnibus. Examples use `https://gitlab.example.com`, project ID `42`, and `<token>` for a personal access token.
 
-## What It Is
+## Purpose and Scope
 
 GitLab is one application for the whole delivery path of a project: Git repository hosting, merge requests (GitLab's name for pull requests), issues, CI/CD pipelines, a container and package registry, and deployment environments. You use it as the hosted service GitLab.com, or run it yourself as GitLab Self-Managed.
 
@@ -867,7 +867,7 @@ Check that batched background migrations have finished before each next step (on
 $ sudo gitlab-rake gitlab:background_migrations:list
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry is named by what you see. It gives the likely causes, most likely first, the command that tells them apart, and the fix.
 

@@ -10,11 +10,11 @@ Download the [Podman PDF](/field-manuals/podman.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual covers daemonless containers with Podman: rootless operation, images, pods, SELinux-labeled volumes, networking, secrets, Quadlet units under systemd, Kubernetes YAML, the Podman machine VM, and the places where Podman behaves differently from Docker. It assumes you know what a container, an image and a registry are; the [Docker Field Manual](/docs/docker/) explains them, and most of its `docker` commands work unchanged as `podman`. The [Linux and systemd Field Manual](/docs/linux_systemd/) covers the systemd basics that Quadlet builds on. Podman Desktop and the remote API are not covered in depth. Commands assume a Linux host. On macOS and Windows, `podman` commands run on your computer and act inside a Linux VM, and the systemd sections run inside that VM; [Podman Machine on macOS and Windows](#podman-machine-on-macos-and-windows) explains both. For the common jobs, go first to [Run Containers at Boot With Quadlet](#run-containers-at-boot-with-quadlet) to run a service on a host, [Rootless Essentials](#rootless-essentials) when a rootless container fails on IDs or ports, [Podman Machine on macOS and Windows](#podman-machine-on-macos-and-windows) on a laptop, and [When It Breaks](#when-it-breaks) for an error message.
+This manual covers daemonless containers with Podman: rootless operation, images, pods, SELinux-labeled volumes, networking, secrets, Quadlet units under systemd, Kubernetes YAML, the Podman machine VM, and the places where Podman behaves differently from Docker. It assumes you know what a container, an image and a registry are; the [Docker Field Manual](/docs/docker/) explains them, and most of its `docker` commands work unchanged as `podman`. The [Linux and systemd Field Manual](/docs/linux_systemd/) covers the systemd basics that Quadlet builds on. Podman Desktop and the remote API are not covered in depth. Commands assume a Linux host. On macOS and Windows, `podman` commands run on your computer and act inside a Linux VM, and the systemd sections run inside that VM; [Podman Machine on macOS and Windows](#podman-machine-on-macos-and-windows) explains both. For the common jobs, go first to [Run Containers at Boot With Quadlet](#run-containers-at-boot-with-quadlet) to run a service on a host, [Rootless Essentials](#rootless-essentials) when a rootless container fails on IDs or ports, [Podman Machine on macOS and Windows](#podman-machine-on-macos-and-windows) on a laptop, and [Failure Modes and Fixes](#failure-modes-and-fixes) for an error message.
 
 It was written against **Podman 6.2.1** (released 2026-11-24). Podman 6.0 (released 2026-06-24) removed support for cgroups v1, iptables, CNI and slirp4netns; each removal is noted where it matters. The 5.8 line (5.8.11, released the same day as 6.2.1) still receives fixes for Intel Macs and Windows 10, which Podman 6 no longer supports; where 5.x behaves differently, a one-line note says so. Commands were checked against docs.podman.io and the Podman release notes on 2026-12-12. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets.
 
-## What It Is
+## Purpose and Scope
 
 Podman is a container engine. It runs the same OCI (Open Container Initiative, the open standard for image and runtime formats) images and containers as Docker, with the same command line, but without a central daemon. The `docker` command sends every request to a long-running daemon, `dockerd`. Each `podman` command does its work itself and exits. A small monitor process called **conmon** stays behind for each running container to watch it and collect its exit code. There is no root-owned socket that every container depends on, so a non-root user's containers belong to that user and nobody else.
 
@@ -831,7 +831,7 @@ volumes:
   web-content:
 ```
 
-The image name is fully qualified, as [What It Is](#what-it-is) recommends for anything you do not type interactively. Start the stack:
+The image name is fully qualified, as [Purpose and Scope](#purpose-and-scope) recommends for anything you do not type interactively. Start the stack:
 
 ```console
 $ podman compose up -d
@@ -1168,7 +1168,7 @@ List networks. The default `podman` network always remains, so expect that one n
 $ podman network ls --format '{{.Name}}'
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named for what you see. Find your error message, run the check, and apply the fix for the cause it shows.
 
@@ -1220,7 +1220,7 @@ $ podman system migrate
 
 Symptom: `short-name "nginx" did not resolve to an alias and no unqualified-search registries are defined in "/etc/containers/registries.conf"`, or a prompt that asks which registry to use and blocks a script.
 
-Cause: the image name has no registry, and Podman does not assume Docker Hub (see [What It Is](#what-it-is)).
+Cause: the image name has no registry, and Podman does not assume Docker Hub (see [Purpose and Scope](#purpose-and-scope)).
 
 Fix: use the fully qualified name, for example `docker.io/library/nginx:1.27`. To make a short name work on this host, add the registry to `unqualified-search-registries` in `/etc/containers/registries.conf`.
 

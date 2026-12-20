@@ -41,12 +41,8 @@ const { lang, core, t: tr, link } = pageLanguage(Astro.url);
     <main id="main">
       <div class="page">
         <section class="band" aria-labelledby="cliHeading">
-          <div class="band-head">
-            <h1 id="cliHeading">{tr('The Library in Your Terminal')}</h1>
-            <span class="rule" aria-hidden="true"></span>
-            <a class="btn btn-small" href="#download">{tr('Download')}</a>
-          </div>
-          <CliVideo />
+          <h1 id="cliHeading" class="unseen">{tr('The Library in Your Terminal')}</h1>
+          <CliVideo small />
         </section>
 
         <section class="band" id="download" aria-labelledby="downloadHeading">

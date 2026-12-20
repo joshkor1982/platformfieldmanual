@@ -10,11 +10,11 @@ Download the [Velero PDF](/field-manuals/velero.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual covers Velero: backing up Kubernetes workloads to an S3-compatible object store, restoring them into the same or a different cluster, migrating workloads between clusters, and proving the whole loop with a drill. It also covers volume data, hooks, monitoring, disconnected installs and upgrades. It is for engineers who operate clusters and own their recovery. You need [the Kubernetes manual](/docs/kubernetes/) and a reachable bucket ([the Object Storage manual](/docs/object_storage/)). Backup principles such as the 3-2-1 rule, recovery objectives and drill cadence belong to [the Backup and Recovery manual](/docs/backup_recovery/). Snapshots of etcd, the control plane's datastore, belong to [the etcd manual](/docs/etcd/). If you are installing for the first time, start at [Deploy Velero](#deploy-velero). If something is lost right now, go to [Restore](#restore) or [Recover Into a New Cluster](#recover-into-a-new-cluster). If a backup or restore is failing, go to [When It Breaks](#when-it-breaks).
+This manual covers Velero: backing up Kubernetes workloads to an S3-compatible object store, restoring them into the same or a different cluster, migrating workloads between clusters, and proving the whole loop with a drill. It also covers volume data, hooks, monitoring, disconnected installs and upgrades. It is for engineers who operate clusters and own their recovery. You need [the Kubernetes manual](/docs/kubernetes/) and a reachable bucket ([the Object Storage manual](/docs/object_storage/)). Backup principles such as the 3-2-1 rule, recovery objectives and drill cadence belong to [the Backup and Recovery manual](/docs/backup_recovery/). Snapshots of etcd, the control plane's datastore, belong to [the etcd manual](/docs/etcd/). If you are installing for the first time, start at [Deploy Velero](#deploy-velero). If something is lost right now, go to [Restore](#restore) or [Recover Into a New Cluster](#recover-into-a-new-cluster). If a backup or restore is failing, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **Velero v1.19.0**, released 2026-11-23, with `velero-plugin-for-aws` v1.15.0. Clusters staying on the v1.18 line should run v1.18.5 (2026-11-30) with plugin v1.14.x. Velero v1.19 was tested on Kubernetes 1.36 and 1.37. Commands, flags and defaults were checked against the v1.19 documentation and the source at tag `v1.19.0`, most recently on 2026-12-12. Version-dependent behavior is flagged inline.
 
-## What It Is
+## Purpose and Scope
 
 Velero is an open-source tool that copies the objects in a Kubernetes cluster, and the data in its persistent volumes, to object storage outside the cluster. It runs as a server Deployment in the `velero` namespace. You drive it with the `velero` command-line client. You point the server at a bucket, back up some namespaces and their volumes, and restore that backup into any cluster that can reach the same bucket.
 
@@ -35,7 +35,7 @@ These terms appear throughout the manual:
 
 CSI snapshot support is part of Velero itself since v1.14, so there is no separate CSI plugin to install. Kopia is the only uploader. Restic, the older backup engine, was removed completely in v1.19, including restores from backups that used it (see [Old File System Backups Disappear After Upgrading to 1.19](#old-file-system-backups-disappear-after-upgrading-to-119)).
 
-### What a Backup Contains
+### Backup Contents and Exclusions
 
 Velero copies two things by two different paths: Kubernetes API objects, and the data inside persistent volumes. Most surprises come from confusing the two.
 
@@ -1414,7 +1414,7 @@ $ velero version
 
 In a disconnected cluster, carry the new CLI, server image and matching plugin image across together, push them to the private registry, and use the registry paths in the two `kubectl set image` commands.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below starts from what you see. Find the matching symptom, run the command that tells the causes apart, then apply the fix.
 

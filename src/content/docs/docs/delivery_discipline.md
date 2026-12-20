@@ -14,7 +14,7 @@ This manual is about the discipline of continuous delivery, not the tools that r
 
 Read it when a team claims to "do CD" and you want to know whether that is true, when you are setting up delivery for a new platform, or when a delivery rule you inherited does not fit a regulated or disconnected system and you need to know which part of it is load-bearing.
 
-## What It Is
+## Purpose and Scope
 
 Two terms get blurred, so separate them first. **Continuous integration** is about getting work together safely and often. **Continuous delivery** is about getting that work to production safely and in one standard way. A team can do the first and not the second. Neither is a tool you install; both are a set of habits a pipeline enforces.
 
@@ -52,7 +52,7 @@ The baseline is written for a connected, fast-moving team. On regulated and disc
 
 **Rollback on demand is a data contract, not a checkbox.** You can roll back code in seconds only if the old version can still read what the new one wrote. A green "rollback on demand" next to an irreversible migration is a lie you will discover at the worst time. Expand the schema in one release and contract it in a later one, so a rollback never lands on data the running code cannot read.
 
-## What Limits the Baseline
+## Limits of the Delivery Baseline
 
 The baseline keeps many bad changes from reaching production, but no pipeline detects every failure. Some appear only under real load, with real data, or through interactions between services. Pair prevention with canaries, alerts tied to user symptoms, and a rollback you can trigger in one step.
 
@@ -282,7 +282,7 @@ Search a binary for text that must not ship in it, such as home directory paths,
 $ strings <binary> | grep -ciE '/home/|/Users/|<internal-name>'
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 These symptoms show that part of the baseline has slipped.
 

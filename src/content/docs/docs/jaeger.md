@@ -12,9 +12,9 @@ Download the [Jaeger PDF](/field-manuals/jaeger.pdf) for offline use, the [EPUB]
 
 This manual covers Jaeger as a tracing backend: the version 2 design built on the OpenTelemetry Collector, a lab instance, deployment with Helm or Docker Compose, storage backends, sampling, reading traces in the UI, and the operations work of upgrades, retention, security and disconnected sites. It does not cover instrumenting applications or the general Collector configuration model; [the OpenTelemetry Field Manual](/docs/opentelemetry/) owns both. [The Observability Field Manual](/docs/observability/) owns what to measure, and [the Grafana Field Manual](/docs/grafana/) owns dashboards. This manual assumes your services already send spans over OTLP (OpenTelemetry Protocol, the wire format OpenTelemetry SDKs and Collectors use to send telemetry).
 
-The commands, ports, defaults and chart values were checked against the official Jaeger documentation, the `jaegertracing/jaeger` and `jaegertracing/helm-charts` repositories and Artifact Hub on 2026-12-09, for **Jaeger 2.23.0** (released 2026-11-05) and Helm chart **`jaegertracing/jaeger` 4.21.0**, which installs Jaeger 2.23.0 by default. Where to go first: to see Jaeger work in five minutes, read [Run a Minimal Lab Instance](#run-a-minimal-lab-instance); to install it in a cluster, read [Deploy Jaeger](#deploy-jaeger) and [Configure Storage](#configure-storage); if traces are missing, go to [When It Breaks](#when-it-breaks). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders with your own values.
+The commands, ports, defaults and chart values were checked against the official Jaeger documentation, the `jaegertracing/jaeger` and `jaegertracing/helm-charts` repositories and Artifact Hub on 2026-12-09, for **Jaeger 2.23.0** (released 2026-11-05) and Helm chart **`jaegertracing/jaeger` 4.21.0**, which installs Jaeger 2.23.0 by default. Where to go first: to see Jaeger work in five minutes, read [Run a Minimal Lab Instance](#run-a-minimal-lab-instance); to install it in a cluster, read [Deploy Jaeger](#deploy-jaeger) and [Configure Storage](#configure-storage); if traces are missing, go to [Failure Modes and Fixes](#failure-modes-and-fixes). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders with your own values.
 
-## What It Is
+## Purpose and Scope
 
 A **trace** is the record of one request as it crosses every service that handled it. A **span** is one unit of work inside that trace: one HTTP call, one database query, or one function that matters. Each span carries a start time, a duration, the service and operation name, and a set of key and value tags. Spans link to each other by ID, so a trace is a tree of spans with one root. Every span in a trace carries the same **trace ID**, a 32-character hexadecimal value such as `4bf92f3577b34da6a3ce929d0e0e4736`.
 
@@ -24,7 +24,7 @@ Jaeger stores and retrieves those spans. It receives spans, writes them to a sto
 
 Jaeger is a Graduated project of the Cloud Native Computing Foundation (CNCF, the foundation that hosts Kubernetes and Prometheus). It reached Graduated status on October 31, 2019, according to the CNCF project page.
 
-### What Changed Since Jaeger 1
+### Jaeger 2 Architecture and the Move From Jaeger 1
 
 If you learned Jaeger before 2024, read this section before you change a current installation. Jaeger version 1 shipped as several separate programs. A `jaeger-agent` sidecar on each host forwarded spans from the application to a central `jaeger-collector`. A separate `jaeger-query` service served the UI and API. An optional `jaeger-ingester` read spans from Kafka. Each program had its own flags and its own Jaeger-specific protocol.
 
@@ -64,7 +64,7 @@ Start the all-in-one container, publishing the UI port and the receiver ports. N
 $ docker run --rm --name jaeger -p 127.0.0.1:16686:16686 -p 127.0.0.1:4317:4317 -p 127.0.0.1:4318:4318 -p 127.0.0.1:5778:5778 -p 127.0.0.1:9411:9411 cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
 ```
 
-The ports are the UI and query API (16686), OTLP over gRPC (4317), OTLP over HTTP (4318), the remote sampling API (5778) and a Zipkin-compatible receiver (9411). The container also listens on 8888 for its own metrics and 13133 for its health check. This command does not publish those two; add `-p 127.0.0.1:8888:8888 -p 127.0.0.1:13133:13133` if you want to reach them from the host, as some checks in [When It Breaks](#when-it-breaks) do.
+The ports are the UI and query API (16686), OTLP over gRPC (4317), OTLP over HTTP (4318), the remote sampling API (5778) and a Zipkin-compatible receiver (9411). The container also listens on 8888 for its own metrics and 13133 for its health check. This command does not publish those two; add `-p 127.0.0.1:8888:8888 -p 127.0.0.1:13133:13133` if you want to reach them from the host, as some checks in [Failure Modes and Fixes](#failure-modes-and-fixes) do.
 
 With port 13133 published, this command asks the health check for its status:
 
@@ -350,7 +350,7 @@ Some sites lose their network link to a central Jaeger backend for hours or days
 
 Decide in advance whether the site's traces must reach a central Jaeger at all, or whether local troubleshooting at the site is the real requirement. Jaeger cannot merge two separately stored sets of traces. If you need central visibility, run an OpenTelemetry Collector at the site to buffer spans and forward them when the link returns. The export from the site Collector to the central Jaeger is an ordinary OTLP export, so [the OpenTelemetry Field Manual](/docs/opentelemetry/) guidance on exporter outages and queue sizing applies directly.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below starts from what you see, lists the likely causes from most to least common, gives a command that tells the causes apart, and gives the fix. For general Kubernetes triage, see [the Platform Triage Field Manual](/docs/platform_triage/).
 

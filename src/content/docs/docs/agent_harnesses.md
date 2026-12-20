@@ -10,11 +10,11 @@ Download the [Harnesses, Graphs, and Loops PDF](/field-manuals/agent_harnesses.p
 
 ## About This Manual
 
-This manual covers the code that runs an agent: the loop that calls a model and its tools until a stop condition fires, the harness around that loop, graph orchestration, the common multi-step patterns and what they cost, durable execution for long runs, evaluation and tracing, and deploying an agent as a container service with a kill switch. How a model works, prompting, prompt injection and choosing a model belong to [the LLMs and Agents manual](/docs/llms_agents/); read it first. The Model Context Protocol (MCP) and tool security belong to [the MCP Agents manual](/docs/mcp_agents/). This manual is for platform engineers who must decide which of these tools fits a job and then operate it. You need to read Python and run containers with [Docker](/docs/docker/); the Kubernetes parts assume [the Kubernetes manual](/docs/kubernetes/) and [the Helm manual](/docs/helm/). If an agent is spending too much or will not stop, use [Stop Every Run Now](#stop-every-run-now) and then [When It Breaks](#when-it-breaks). To ship an agent, start at [Deploy an Agent Service](#deploy-an-agent-service). To pick a tool, read [Choosing a Loop, a Harness, a Graph, or a Durable Workflow](#choosing-a-loop-a-harness-a-graph-or-a-durable-workflow).
+This manual covers the code that runs an agent: the loop that calls a model and its tools until a stop condition fires, the harness around that loop, graph orchestration, the common multi-step patterns and what they cost, durable execution for long runs, evaluation and tracing, and deploying an agent as a container service with a kill switch. How a model works, prompting, prompt injection and choosing a model belong to [the LLMs and Agents manual](/docs/llms_agents/); read it first. The Model Context Protocol (MCP) and tool security belong to [the MCP Agents manual](/docs/mcp_agents/). This manual is for platform engineers who must decide which of these tools fits a job and then operate it. You need to read Python and run containers with [Docker](/docs/docker/); the Kubernetes parts assume [the Kubernetes manual](/docs/kubernetes/) and [the Helm manual](/docs/helm/). If an agent is spending too much or will not stop, use [Stop Every Run Now](#stop-every-run-now) and then [Failure Modes and Fixes](#failure-modes-and-fixes). To ship an agent, start at [Deploy an Agent Service](#deploy-an-agent-service). To pick a tool, read [Choosing a Loop, a Harness, a Graph, or a Durable Workflow](#choosing-a-loop-a-harness-a-graph-or-a-durable-workflow).
 
 Every version, default and command here was checked against the projects' official documentation, repositories and release pages on 2026-12-12. The examples pin LangGraph 1.3.3 with `langgraph-checkpoint-sqlite` 3.2.0, the Temporal Python SDK 1.38.0, Temporal Server 1.32.3 through the official [`temporalio/temporal` chart](https://artifacthub.io/packages/helm/temporalio/temporal) version 1.9.0, the Temporal CLI 1.10.2 image for a development server, the `python:3.14.11-slim` base image, and the OpenTelemetry Python SDK 1.46.1. The harness software development kits (SDKs) named for orientation are the OpenAI Agents SDK 0.27.0, the Claude Agent SDK 0.2.193 for Python, Google's Agent Development Kit (ADK) 2.16.1 for Python and Microsoft Agent Framework 1.27.0 for Python. These projects release often, so check the release page before you pin. The `$` is the shell prompt; do not type it.
 
-## What It Is
+## Purpose and Scope
 
 A model call, one request to a large language model (LLM), is stateless: text goes in, text comes out, and nothing happens in the world. To act, the model emits a structured request naming a tool and its arguments, and your code decides whether to run it. A **tool** is a function your code offers to the model, such as `get_pod_logs`. The **transcript** is the list of every message so far in a run: instructions, the task, the model's replies and tool results. Four terms describe the code that sits around those calls. Vendors use them loosely, so this manual fixes their meaning:
 
@@ -204,7 +204,7 @@ The loop checks the token and time budgets before it accepts a final answer, so 
 
 Choose every limit from evidence. Run your evaluation set (a fixed list of tasks with known good results, built in [Regression Tests for Prompts and Tools](#regression-tests-for-prompts-and-tools)), and set each cap a margin above the most expensive successful run. A cap that fires on good runs is a bug. A cap ten times higher than every good run protects nothing.
 
-### Why a Loop Does Not Stop
+### Runaway Loop Causes and Controls
 
 A **runaway loop** keeps calling the model and tools long after it should stop, and spends tokens the whole time. Loops run away for mechanical reasons, and each reason has a matching control:
 
@@ -214,7 +214,7 @@ A **runaway loop** keeps calling the model and tools long after it should stop, 
 - **Retries multiply.** A retry of a model call that timed out after doing the work is billed twice. Keep retries in one capped layer, as [Cap Retries and Make Tools Safe to Repeat](#cap-retries-and-make-tools-safe-to-repeat) shows.
 - **Usage goes unreported.** If a server omits token usage and the loop counts zero, the token budget never fires. `call_model` falls back to an estimate for that reason.
 
-## What a Harness Adds
+## Harness Responsibilities Beyond the Loop
 
 The loop above is about a hundred lines and runs. A harness is everything else a team needs before it trusts that loop with real tools. The table lists the responsibilities; your loop already has crude versions of the first two.
 
@@ -389,11 +389,11 @@ GraphRecursionError Recursion limit of 20 reached without hitting a stop conditi
 
 Set the limit from your evaluation data, and add a token count to the state (as `tokens` above) so a routing function can send an expensive run to `END`.
 
-### What Is Open Source and What LangChain Sells
+### LangGraph Open Source and Commercial Licensing
 
 LangChain, the company behind LangGraph, sells hosting for LangGraph applications. The product was named LangGraph Platform, was later renamed LangSmith Deployment, and the current documentation calls the server "LangSmith Agent Server". Self-hosting it requires a LangSmith license key (the `LANGGRAPH_CLOUD_LICENSE_KEY` variable), PostgreSQL, Redis, and egress to LangChain's license endpoint unless you run its air-gapped mode. The LangGraph library and its checkpointers are MIT-licensed open source; Agent Server is a commercial product. Everything in this manual runs on the open source library alone.
 
-### When to Use a Graph and When to Use a Loop
+### Graph and Loop Selection Criteria
 
 OpenTelemetry's agent conventions draw the same line this section does: they label a run `invoke_agent` "when an LLM drives the control flow through tool calls" and `invoke_workflow` "when the application defines the control flow". Choose by who should own the control flow: the model or your code.
 
@@ -1188,7 +1188,7 @@ With the service deployed and measured, five practices keep it running:
 - **Back up state that resumes runs.** The Temporal database and any PostgreSQL checkpointer hold runs in progress.
 - **Plan for disconnection.** Point `MODEL_URL` at a local Ollama or vLLM server from [the LLMs and Agents manual](/docs/llms_agents/) and mirror images and packages locally; LangGraph, Temporal and the minimal loop then need no outside service.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Agent failures look like ordinary service failures from the outside. Each entry starts from what you see, gives the likely causes with the most likely first, the check that tells them apart, and the fix. If spend is climbing while you diagnose, stop every run first with [Stop Every Run Now](#stop-every-run-now).
 

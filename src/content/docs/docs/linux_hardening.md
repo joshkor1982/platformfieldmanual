@@ -12,7 +12,7 @@ Download the [Linux Hardening PDF](/field-manuals/linux_hardening.pdf) for offli
 
 This manual shows you how to lock down one Linux host that runs containers, from accounts and SSH through the firewall, audit, encryption and log forwarding, and ends with a checklist you can run on every new host. It assumes you can manage services and read the journal, as taught in the [Linux and systemd Field Manual](/docs/linux_systemd/), and use SSH, as taught in the [SSH Field Manual](/docs/ssh/). Cluster-wide security, golden images, STIG scans and runtime threat detection have their own manuals, linked where this one meets them.
 
-To harden a new host, read [Decide What You Defend](#decide-what-you-defend) and work down, or run the [Hardening Checklist](#hardening-checklist) if you know the steps; if a change locked you out or broke a service, go to [When It Breaks](#when-it-breaks). Commands, keys and defaults were checked on 2026-12-09 against the upstream manual pages, the kernel documentation, the Ubuntu and Red Hat documentation and the CIS benchmark listings. The manual covers **Ubuntu** 24.04 LTS and 26.04 LTS (26.04 ships OpenSSH 10.2, systemd 259, Linux 7.0, sudo-rs as the default `sudo` and chrony as the default time daemon) and **RHEL** 9.9 and 10.3 (both released 2026-11-11 with OpenSSH 9.9p1). Commands that need root use `sudo`; where the families differ, the Ubuntu command comes first.
+To harden a new host, read [Decide What You Defend](#decide-what-you-defend) and work down, or run the [Hardening Checklist](#hardening-checklist) if you know the steps; if a change locked you out or broke a service, go to [Failure Modes and Fixes](#failure-modes-and-fixes). Commands, keys and defaults were checked on 2026-12-09 against the upstream manual pages, the kernel documentation, the Ubuntu and Red Hat documentation and the CIS benchmark listings. The manual covers **Ubuntu** 24.04 LTS and 26.04 LTS (26.04 ships OpenSSH 10.2, systemd 259, Linux 7.0, sudo-rs as the default `sudo` and chrony as the default time daemon) and **RHEL** 9.9 and 10.3 (both released 2026-11-11 with OpenSSH 9.9p1). Commands that need root use `sudo`; where the families differ, the Ubuntu command comes first.
 
 Print the release you are on before you start:
 
@@ -20,7 +20,7 @@ Print the release you are on before you start:
 $ cat /etc/os-release
 ```
 
-## What It Is
+## Purpose and Scope
 
 Hardening a host means three things: removing ways in, shrinking what an intruder can do after getting in, and keeping evidence of what happened. Defaults differ by distribution and image. RHEL turns on firewalld and SELinux; Ubuntu turns on AppArmor but leaves ufw inactive; either may allow password logins, expose every port a package opens and keep logs only on the machine an attacker would want to clean up. Start by taking an inventory of what your image already does: its accounts, listening services, firewall, mandatory access control and logging. List the listening sockets and the processes behind them:
 
@@ -1068,7 +1068,7 @@ $ sudo usg audit cis_level1_server
 
 The HTML and XML reports land under `/var/lib/usg/`. Without Pro, the upstream ComplianceAsCode data stream `ssg-ubuntu2404-ds.xml` carries the `cis_level1_server` and `cis_level2_server` profiles (still marked draft upstream), and `oscap` evaluates it as above.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named by what you see. It gives the likely causes in order, the command that tells them apart, and the fix.
 
@@ -1372,7 +1372,7 @@ Run this top to bottom on a new host, before it joins a cluster and before it ho
 | Re-enroll the TPM after a planned firmware change | `sudo systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7 /dev/<device>` |
 | Run a CIS-style scan | `sudo lynis audit system` |
 
-### Where Each Setting Lives
+### Control File Locations by Distribution
 
 | Control | Ubuntu | RHEL |
 | --- | --- | --- |

@@ -10,11 +10,11 @@ Download the [SPIRE PDF](/field-manuals/spire.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual covers giving workloads a cryptographic identity with SPIFFE and SPIRE: standing up a server and agents on Linux hosts and on Kubernetes, attesting nodes, registering workloads, fetching and rotating identities, federating trust domains, feeding identities to Envoy and Istio, and running SPIRE in production. It assumes you can read an X.509 certificate (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)); the [mTLS and X.509 Field Manual](/docs/mtls_x509/) owns CA hierarchy design and mutual TLS enforcement, and this manual links to it rather than repeating it. For Kubernetes installs you need [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/). If something is broken, go to [When It Breaks](#when-it-breaks). To stand up SPIRE, start at [Deploy SPIRE](#deploy-spire). To give a new workload an identity, read [Workload Registration](#workload-registration) and then [Fetching an SVID From a Workload](#fetching-an-svid-from-a-workload).
+This manual covers giving workloads a cryptographic identity with SPIFFE and SPIRE: standing up a server and agents on Linux hosts and on Kubernetes, attesting nodes, registering workloads, fetching and rotating identities, federating trust domains, feeding identities to Envoy and Istio, and running SPIRE in production. It assumes you can read an X.509 certificate (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)); the [mTLS and X.509 Field Manual](/docs/mtls_x509/) owns CA hierarchy design and mutual TLS enforcement, and this manual links to it rather than repeating it. For Kubernetes installs you need [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/). If something is broken, go to [Failure Modes and Fixes](#failure-modes-and-fixes). To stand up SPIRE, start at [Deploy SPIRE](#deploy-spire). To give a new workload an identity, read [Workload Registration](#workload-registration) and then [Fetching an SVID From a Workload](#fetching-an-svid-from-a-workload).
 
 It was written against **SPIRE 1.16.0** (released 2026-11-05), the `spire` Helm chart **0.31.1** from `spiffe/helm-charts-hardened` (released 2026-11-27, which deploys SPIRE 1.16.0), and **spire-controller-manager 0.8.1** (released 2026-10-31). Every command, flag and configuration key was checked against the SPIRE 1.16.0 repository documentation, the chart's values and spiffe.io on 2026-12-12. The official `ghcr.io/spiffe/spire-server` and `ghcr.io/spiffe/spire-agent` container images were checked at the same tag, `1.16.0`, on the same date. Example trust domains are `example.org` and `partner.example`. The `$` is the shell prompt; do not type it.
 
-## What It Is
+## Purpose and Scope
 
 SPIFFE answers one question: which piece of software is on the other end of this connection? Passwords, API keys and long-lived client certificates answer it badly. They must be placed on the machine before the software starts, so something has to hold them, copy them and rotate them, and whoever can read the file can be the service. A leaked key stays valid until a person notices.
 
@@ -57,7 +57,7 @@ A **trust bundle** is the set of CA certificates and JWT signing keys a workload
 
 The **Workload API** is a local gRPC service, on a Unix domain socket, from which a workload fetches its SVID and bundle. The caller presents nothing: no token, no password. The agent on the other side of the socket asks the kernel who is calling. For example, the kernel reports that the caller is process 4121, running as user ID 1000, and the agent then looks up that process's details.
 
-## How SPIRE Fits Together
+## SPIRE Server and Agent Architecture
 
 SPIRE is two binaries. `spire-server` runs once per trust domain; for availability, run several replicas against one shared database. It owns the CA keys, the datastore of registration entries and the record of attested agents. `spire-agent` runs on every node. It attests the node to the server, caches the SVIDs for the workloads registered on that node, and serves the Workload API socket. The figure shows which side opens each connection.
 
@@ -1312,7 +1312,7 @@ Reset it when done:
 $ spire-agent logger reset
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named for what you see. Work through the causes in order; the first is the most likely. Commands use the plain `spire-server` and `spire-agent` form from [Running the CLI on Each Layout](#running-the-cli-on-each-layout).
 

@@ -10,11 +10,11 @@ Download the [Carvel PDF](/field-manuals/carvel.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual covers the six main Carvel tools: `ytt`, `kbld`, `kapp`, `kapp-controller` (with its `kctrl` command line), `imgpkg` and `vendir`. You use them to write configuration, pin it, deploy it and carry it into a network with no internet. The manual does not cover `secretgen-controller` beyond a short mention, or the experimental `kwt` and Terraform provider. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/). If something is failing now, go to [When It Breaks](#when-it-breaks).
+This manual covers the six main Carvel tools: `ytt`, `kbld`, `kapp`, `kapp-controller` (with its `kctrl` command line), `imgpkg` and `vendir`. You use them to write configuration, pin it, deploy it and carry it into a network with no internet. The manual does not cover `secretgen-controller` beyond a short mention, or the experimental `kwt` and Terraform provider. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/). If something is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked against carvel.dev and the `carvel-dev` repositories on 2026-12-17, and written against **ytt 0.56.0**, **kbld 0.50.0**, **kapp 0.66.3**, **kapp-controller and kctrl 0.61.2**, **imgpkg 0.49.2** and **vendir 0.47.0**, the newest release of each on that date. The workflows were run on macOS on Apple silicon, against a throwaway `kind` cluster on Kubernetes 1.34.11 and a local registry that served TLS from a private certificate authority. Replace `registry.example.test` with your own registry.
 
-## What It Is
+## Purpose and Scope
 
 Carvel is a set of small tools for shipping applications to Kubernetes. Each tool does one job and hands plain files to the next, so you can adopt one and leave the rest. `ytt` can feed `kubectl`, and `kapp` can deploy YAML that another program rendered.
 
@@ -266,7 +266,7 @@ A **library** is a directory under `_ytt_lib/` that renders on its own, with its
 --- #@ template.replace(web.with_data_values({"name": "green"}).eval())
 ```
 
-### What `ytt` Can Reach
+### `ytt` Access Scope and Limits
 
 Template code sees only the files you pass with `-f`, and it has no network or general filesystem access. `ytt` sets no CPU or memory limit of its own, so put a timeout around templates you did not write. `-f` and `--data-values-file` also accept HTTP URLs; prefer vendored local files in pipelines.
 
@@ -993,7 +993,7 @@ The tools keep little state of their own, so operating them is mostly a matter o
 
 **Disconnected work.** `ytt` and `kapp` need no internet. `kbld` needs the registry unless every image resolves from a lock. `vendir` needs its sources, so sync before you disconnect and carry the vendored files.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start with the message. Each tool prints the failing step, and the in-cluster resources keep the detail in `.status.usefulErrorMessage`.
 

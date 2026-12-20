@@ -1,6 +1,6 @@
 ---
 title: "The Complete Field Manual"
-description: "All 144 field manuals in one volume, grouped by category."
+description: "All 145 field manuals in one volume, grouped by category."
 sidebar:
   label: "The Complete Field Manual"
   order: 1
@@ -9,7 +9,7 @@ tableOfContents:
   maxHeadingLevel: 2
 ---
 
-All 144 field manuals in one volume, grouped the same way the library is organized. Each manual is its own section under its category; search the book to jump straight to a command.
+All 145 field manuals in one volume, grouped the same way the library is organized. Each manual is its own section under its category; search the book to jump straight to a command.
 
 ## Contents
 
@@ -36,6 +36,7 @@ All 144 field manuals in one volume, grouped the same way the library is organiz
 **Orchestration and Management**
 
 - [Kubernetes Field Manual](#kubernetes-field-manual)
+- [Kubernetes Resource Types Field Manual](#kubernetes-resource-types-field-manual)
 - [Kubernetes RBAC and Pod Security Field Manual](#kubernetes-rbac-and-pod-security-field-manual)
 - [Kubernetes Multi-Tenancy Field Manual](#kubernetes-multi-tenancy-field-manual)
 - [Helm Field Manual](#helm-field-manual)
@@ -219,9 +220,9 @@ All 144 field manuals in one volume, grouped the same way the library is organiz
 
 This manual covers platform engineering as a discipline: what an internal platform is, how to run it as a product (support, documentation, new policy gates, coaching), how to scope the platform team, how to layer it so you can upgrade and repair it, how declarative convergence and day-2 operations keep it healthy, how to decide whether to build, buy or adopt a capability, and how to measure the result. It does not teach a single tool. The tool manuals do that, starting with [the Kubernetes manual](/docs/kubernetes/). [The CNCF Landscape manual](/docs/cncf_landscape/) maps the open source projects of the CNCF (Cloud Native Computing Foundation) that you choose between. [The Software Teams manual](/docs/software_teams/) owns team structure, agile practice and the DORA delivery metrics that this manual uses (DORA, DevOps Research and Assessment, is a research program that studies how software teams deliver).
 
-It is for engineers who build or run a shared platform for other teams, or who are about to. There is no version to pin, so the manual uses mostly checklists and decision tables: run them against your own platform and read the result the way you read command output. The research figures and foundation documents cited here (the CNCF Platforms White Paper v1.0, the CNCF Platform Engineering Maturity Model v1.0 and the 2025 DORA report) were checked against their published sources on 2026-12-09. Where to start: to plan a platform, read [What a Platform Is](#what-a-platform-is) and [Platform as a Product](#platform-as-a-product). To roll out a new security or compliance check, go to [Add a New Gate Without Breaking Teams](#add-a-new-gate-without-breaking-teams). To choose between a tool, a vendor and your own code, go to [Build, Buy, or Adopt](#build-buy-or-adopt). When the platform is in trouble, go to [When It Breaks](#when-it-breaks). Before a launch, run the checklist in [Quick Reference](#quick-reference).
+It is for engineers who build or run a shared platform for other teams, or who are about to. There is no version to pin, so the manual uses mostly checklists and decision tables: run them against your own platform and read the result the way you read command output. The research figures and foundation documents cited here (the CNCF Platforms White Paper v1.0, the CNCF Platform Engineering Maturity Model v1.0 and the 2025 DORA report) were checked against their published sources on 2026-12-09. Where to start: to plan a platform, read [Platform Definition and Core Attributes](#platform-definition-and-core-attributes) and [Platform as a Product](#platform-as-a-product). To roll out a new security or compliance check, go to [Add a New Gate Without Breaking Teams](#add-a-new-gate-without-breaking-teams). To choose between a tool, a vendor and your own code, go to [Build, Buy, or Adopt](#build-buy-or-adopt). When the platform is in trouble, go to [Failure Modes and Fixes](#failure-modes-and-fixes). Before a launch, run the checklist in [Quick Reference](#quick-reference).
 
-#### What a Platform Is
+#### Platform Definition and Core Attributes
 
 A platform is a set of capabilities, offered through stable interfaces, that lets other engineers build and run software without understanding the substrate (the machines, networks and services underneath). The CNCF Platforms White Paper defines it in one line: "an integrated collection of capabilities defined and presented according to the needs of the platform's users." Three ideas in that definition matter most.
 
@@ -239,7 +240,7 @@ The white paper lists seven attributes of a good platform: it is run as a produc
   <figcaption>The application team only ever calls the golden path, the platform's supported, ready-made route; the pipeline, registry and cluster behind it can change without changing anything the team wrote. The same path that gives the team speed leaves the evidence the auditor needs, and the exit to the team's own tooling stays open.</figcaption>
 </figure>
 
-##### What a Platform Is Not
+##### Patterns Mistaken for a Platform
 
 Some setups look like a platform but do not work like one. Use this table to recognize them in your own organization.
 
@@ -258,7 +259,7 @@ The thinnest viable platform, a term from the book *Team Topologies*, is the sma
 
 Every platform sits on another platform. The cloud or bare metal is a platform for your infrastructure layer, the infrastructure is a platform for the cluster, the cluster is a platform for the golden paths, and the golden paths are a platform for the applications. A golden path is the supported, ready-made route for a common job, such as creating a new service; [Golden Paths, Not Mandates](#golden-paths-not-mandates) covers it. "The platform" is relative: it is whatever layer you own and offer to the layer above. [Layer the Platform](#layer-the-platform) covers layering in depth.
 
-#### Where the Job Came From
+#### Platform Engineering Role Lineage
 
 Platform engineering is the newest name for an old job. Each generation of the job kept what came before and added one idea. The history tells you what a platform team is for, and helps you tell a real platform from an operations department with a new name.
 
@@ -421,7 +422,7 @@ A platform team must know exactly what it owns, because outages often start in p
 
 State what the platform guarantees (the node is patched, the certificate renews, the pipeline signs the artifact) and what the user still owns (the application's correctness, its data schema, its dependency choices). If the boundary is not written down, each side assumes the other side handles the work in between.
 
-##### What the Platform Must Never Own
+##### Boundaries of Platform Ownership
 
 An application's business logic, its data model and its user-facing SLO target belong to the team that owns the service. The platform provides the means to define and measure an SLO (a service level objective, the target for a measured indicator such as "99.9 percent of requests succeed"); it does not set the target. A platform that takes over application decisions becomes a bottleneck that every product change waits on.
 
@@ -834,7 +835,7 @@ Apply the test. Differentiation: the orchestrator does not make the team differe
 The decision: do not adopt the orchestrator on edge nodes; use the host service manager with declared units, container images pinned by digest (the content hash of one exact image), and upgrades that install the new version beside the old one and then switch to it. Revisit when a node needs to run more than about fifteen workloads, when workloads must move between nodes, or when the team grows past six. That last line makes the decision honest: not "the orchestrator is bad," but "it solves problems we do not have yet, at a cost we would pay every day."
 :::
 
-#### How to Measure a Platform
+#### Platform Effectiveness Metrics
 
 With the platform built and sourced, the last question is whether it is working. Measure what happens to the platform's users first, then the team's own health. Every measure below misleads when you read it alone; pair it with the measure that catches the error.
 
@@ -890,7 +891,7 @@ The CNCF Platform Engineering Maturity Model (v1.0, from the Platforms working g
 
 If you can measure only one thing, measure the time it takes an engineer who has never touched the platform to take a new service from an empty repository to a verified production deploy, following only the documentation, with nobody helping. That single journey tests scaffolding, pipeline, identity, secrets, observability, documentation and your error messages at once. Run it quarterly with someone new, and write down every place they stopped. That list is your roadmap.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 A platform often fails as a practice before it fails as software. Each entry names the symptom the way you would notice it, then gives the cause, the check that confirms it, and the fix.
 
@@ -1134,7 +1135,7 @@ A software factory is the standardized, automated system that turns a code chang
 
 Read it when you design delivery for an organization, check an existing toolchain for gaps, or explain to a leader how the parts connect.
 
-#### What a Software Factory Is
+#### Software Factory Definition: Build and Run Planes
 
 Two ideas get confused, so separate them. A **golden path** takes one change from commit to signed artifact, deployment and verification; the [Golden Path to Production Field Manual](/docs/golden_path/) follows that sequence. A **software factory** supplies the shared tools, policies and operating practices that make the path repeatable across teams: the stations, the technology at each, and the rules that run across all of them.
 
@@ -1169,7 +1170,7 @@ Every factory needs these functions. The technology column gives common, open ch
 
 The build plane's job is to turn source into one artifact you can trust, and to attach the evidence that proves it. In order: a change lands on the trunk through a pull request; CI builds it once and runs the tests; a scanner checks it for known vulnerabilities and a tool writes a software bill of materials, the list of everything inside; the artifact is signed and the scan and build facts are attached as attestations; and the signed artifact lands in the registry, named by its content digest, not a mutable tag.
 
-The output is not just a container. It is a container plus a signature plus a bill of materials plus a provenance statement, all addressable by one digest. That bundle is what the run plane is allowed to deploy, and nothing that lacks it gets through.
+The output is a container with a signature, a bill of materials and a provenance statement, all addressable by one digest. That bundle is what the run plane is allowed to deploy, and nothing that lacks it gets through.
 
 #### The Run Plane Delivers and Watches It
 
@@ -1209,7 +1210,7 @@ You do not stand up eleven tools in a quarter, and you should not try. Build the
 
 Each step is usable on its own, and each makes the next one worth more. A factory that stops after step 2 still delivers; it just delivers without proof.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### The Factory Signs Artifacts Nobody Verifies
 
@@ -1267,12 +1268,12 @@ It is for an engineer, a consultant or a lead who has been asked to scope and bu
 If this is your first platform, use the manual in this order:
 
 1. Read [Terms](#terms), then [The Map](#the-map).
-2. Take [Questions to Ask](#questions-to-ask) to the first meetings, get [Decisions to Make First](#decisions-to-make-first) made, then write the proposal from [What the Proposal Contains](#what-the-proposal-contains).
+2. Take [Questions to Ask](#questions-to-ask) to the first meetings, get [Decisions to Make First](#decisions-to-make-first) made, then write the proposal from [Platform Proposal Contents](#platform-proposal-contents).
 3. Do not build until every line of [Ready to Build](#ready-to-build) is true.
 4. Make the first lap of the map: build the rows marked **First**, for one service, with the tools in [A Starter Set](#a-starter-set). Follow each row's manual to install the part, and pass each stop's test before you move on.
 5. Make the second lap: add every row marked **Before production**. Only then let real users depend on it.
 
-#### What You Need, on One Page
+#### Platform Component Groups Overview
 
 A platform has twelve groups of parts. The first group is everything you settle before you build, and the rest are things you run. The table lists the groups by subject. [The Map](#the-map) gives the order to build them in.
 
@@ -1293,7 +1294,7 @@ A platform has twelve groups of parts. The first group is everything you settle 
 
 A thirteenth group, [Running the Platform Itself](#running-the-platform-itself), lists what the platform team needs to keep the parts working.
 
-##### How to Read the Tables
+##### Checklist Table Column Guide
 
 Each table has the same five columns. **You need** names the part. **Why** gives the reason in one line. **Common choices** names tools in common use. **Manual** links the field manual that covers it; a dash means this library has no manual for it yet. **When** says how soon you need it:
 
@@ -1303,7 +1304,7 @@ Each table has the same five columns. **You need** names the part. **Why** gives
 | Before production | A demo works without it. Real users must not depend on a platform that lacks it |
 | Later | Add it when the problem it solves shows up, and not before |
 
-You do not need every part to start. [What to Leave Out at First](#what-to-leave-out-at-first) lists the parts teams most often add too early.
+You do not need every part to start. [Components to Defer Until Needed](#components-to-defer-until-needed) lists the parts teams most often add too early.
 
 #### Terms
 
@@ -1391,7 +1392,7 @@ This section takes you from an idea to the first commit in five steps. None of i
 | --- | --- | --- |
 | 1. Ask | Work through [Questions to Ask](#questions-to-ask) with the people who know, and ask how long each slow item takes | Answers in writing, waiting times, and a list of what nobody could answer |
 | 2. Settle | Confirm [A Reason, an Owner and Money](#a-reason-an-owner-and-money) and get [Decisions to Make First](#decisions-to-make-first) made | A decision log |
-| 3. Propose | Write the proposal from [What the Proposal Contains](#what-the-proposal-contains) | An approved scope, cost and schedule |
+| 3. Propose | Write the proposal from [Platform Proposal Contents](#platform-proposal-contents) | An approved scope, cost and schedule |
 | 4. Prepare | Place the orders for the slow items, and gather what is [Needed Wherever It Runs](#needed-wherever-it-runs) | Hardware on order or accounts open, names and addresses assigned |
 | 5. Check | Go down [Ready to Build](#ready-to-build) | Every line true |
 
@@ -1411,7 +1412,7 @@ Ask these before you design anything. The right column says what each answer cha
 | What has been tried before, and why did it stop? | The risks you write down first |
 | What is the deadline, and what is driving it? | Which stops are in the first phase |
 
-###### What Exists Today
+###### Current-State Discovery Questions
 
 | Ask | The answer changes |
 | --- | --- |
@@ -1465,7 +1466,7 @@ Ask these before you design anything. The right column says what each answer cha
 
 | You need | Why | What it looks like | Manual |
 | --- | --- | --- | --- |
-| A problem stated in numbers | "We want a platform" is not a reason, and you cannot show progress against it | How long a new service takes to reach production today, and the hours lost to hand-built environments | [platform_engineering](/docs/platform_engineering/#how-to-measure-a-platform) |
+| A problem stated in numbers | "We want a platform" is not a reason, and you cannot show progress against it | How long a new service takes to reach production today, and the hours lost to hand-built environments | [platform_engineering](/docs/platform_engineering/#platform-effectiveness-metrics) |
 | A sponsor | Someone with authority over the budget must defend the work while it is slow | A named leader who agreed to the scope and the cost | - |
 | A first user team and one real service | Real requirements come from a real service, not from guesses | One willing product team and the service it will move | [platform_engineering](/docs/platform_engineering/#start-with-the-thinnest-viable-platform) |
 | A named owner and a platform team | Shared services with no owner stop being maintained | At least two engineers and a lead. A team that size covers office hours only; cover at night needs a larger rotation | [software_teams](/docs/software_teams/) |
@@ -1545,7 +1546,7 @@ On a public cloud, the wait is for agreements, accounts and limits. The machines
 | An estimate of data transfer cost | Traffic that leaves a cloud is billed by volume | A monthly estimate of data leaving each region | - |
 | An exit note for each rented service | A managed service is easy to start and hard to leave | One paragraph for each service on what leaving would take | [platform_engineering](/docs/platform_engineering/#exit-cost-and-the-maintenance-tail) |
 
-##### What the Proposal Contains
+##### Platform Proposal Contents
 
 The proposal turns the answers into a document a sponsor can approve and you can build from. Each row is a section.
 
@@ -1610,7 +1611,7 @@ On premises means machines you own, in a room you control. Off premises means ma
 
 Choose on premises when the data must stay on a site, when the site can lose its internet link, or when the load is steady and you already have the room and the staff. Choose off premises when speed matters most, when the load swings, or when the team is too small to run hardware. If you run both, both lists in [Before You Start](#before-you-start) apply, and you add two parts: the link between the sites and one identity that works on each. A small site at the edge is the on-premises list at a smaller size; [the Edge Hardware manual](/docs/edge_hardware/) and [the Unreliable Networks manual](/docs/unreliable_networks/) cover what changes there.
 
-##### What You Build and What You Can Rent
+##### Build Versus Rent by Component Group
 
 | Group | On premises you build | Off premises you can rent |
 | --- | --- | --- |
@@ -1656,7 +1657,7 @@ How far apart the environments sit is a separate choice:
 
 Give production its own cluster, and its own account or network where you can. Development and test can share one.
 
-##### What Moves, and How
+##### Promotion Paths for Applications and Platforms
 
 Promotion is moving one tested thing from one environment to the next without rebuilding it. A platform has two promotion paths.
 
@@ -1912,7 +1913,7 @@ Once the parts are live, the platform team needs its own working practices. None
 | Runbooks | The person on call is not always the person who built it | One page for each known failure | [platform_engineering](/docs/platform_engineering/#runbooks-that-work-under-pressure) | Before production |
 | A triage method | Under pressure, people need an order in which to look | A fixed first five minutes | [platform_triage](/docs/platform_triage/) | Before production |
 | Capacity tracking | Running out of disk, addresses or quota is predictable | Headroom targets and a monthly review | [capacity_math](/docs/capacity_math/) | Before production |
-| A measure of whether it works | You need a number to show the sponsor that the platform helps | Time to a first deploy, adoption, delivery metrics | [platform_engineering](/docs/platform_engineering/#how-to-measure-a-platform) | Before production |
+| A measure of whether it works | You need a number to show the sponsor that the platform helps | Time to a first deploy, adoption, delivery metrics | [platform_engineering](/docs/platform_engineering/#platform-effectiveness-metrics) | Before production |
 | A change log and a deprecation rule | Users depend on what you promised, and need warning when it changes | A published change log and a notice period | [platform_engineering](/docs/platform_engineering/) | Before production |
 
 #### A Starter Set
@@ -1945,7 +1946,7 @@ Use this table for any part where the organization has no tool and no rule that 
 
 On the second lap, add these first, in this order: backups with Velero to object storage and a timed restore, Trivy scanning in the pipeline, image signing with Cosign, then admission policy with Kyverno.
 
-#### What to Leave Out at First
+#### Components to Defer Until Needed
 
 Every part is something to upgrade, secure and be paged about. Leave these out until you have the problem in the right column.
 
@@ -1961,7 +1962,7 @@ Every part is something to upgrade, secure and be paged about. Leave these out u
 | Messaging | A real service needs to send work that the receiver handles later |
 | A platform API or CLI | The same pull request is being written by hand many times a week |
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry is a symptom of a missing part. Find the symptom, then add the part.
 
@@ -2142,15 +2143,15 @@ Off premises, also:
 
 #### About This Manual
 
-This manual covers what a Kubernetes cluster costs to own, five alternatives, when Kubernetes is the right answer, how to keep a later move cheap, and how to record the decision. It does not teach Kubernetes; [the Kubernetes manual](/docs/kubernetes/) does that, and [the Platform Engineering manual](/docs/platform_engineering/) covers platform strategy. There is nothing to deploy here. To set up what you choose, use the deploy sections of [the Docker](/docs/docker/#deploy-docker), [Podman](/docs/podman/#deploy-podman), [Kubernetes](/docs/kubernetes/#deploy-a-workload) and [Bare Metal and Hypervisors](/docs/bare_metal_hypervisors/#deploy-cluster-api) manuals. If you must answer today, use the checklist above, then read [What Kubernetes Really Costs](#what-kubernetes-really-costs). If an earlier choice is causing pain now, start at [When It Breaks](#when-it-breaks).
+This manual covers what a Kubernetes cluster costs to own, five alternatives, when Kubernetes is the right answer, how to keep a later move cheap, and how to record the decision. It does not teach Kubernetes; [the Kubernetes manual](/docs/kubernetes/) does that, and [the Platform Engineering manual](/docs/platform_engineering/) covers platform strategy. There is nothing to deploy here. To set up what you choose, use the deploy sections of [the Docker](/docs/docker/#deploy-docker), [Podman](/docs/podman/#deploy-podman), [Kubernetes](/docs/kubernetes/#deploy-a-workload) and [Bare Metal and Hypervisors](/docs/bare_metal_hypervisors/#deploy-cluster-api) manuals. If you must answer today, use the checklist above, then read [Total Cost of Running Kubernetes](#total-cost-of-running-kubernetes). If an earlier choice is causing pain now, start at [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **Kubernetes 1.37** (newest patch 1.37.4, released 2026-12-08), **K3s v1.37.3+k3s1**, **Nomad 2.1.1** (released 2026-10-29), **Podman 6.2.1** and **Kompose 1.39.0** (released 2026-11-24). Release dates, support windows, licenses and defaults were checked against the official project pages on 2026-12-13. Support dates move with every release, so check the release pages before you act on one.
 
-#### Why This Exists
+#### Common Kubernetes Adoption Failures
 
 Most manuals in this library assume Kubernetes. They do not ask whether a system should run on it at all. Two failures are common. A small team adopts Kubernetes for a handful of services and spends more time on the cluster than on the product. Another team keeps everything on one hand-built server, and one disk failure stops the business. Neither is a failure of the tool. Both are decisions made without counting the cost, or without a point at which to decide again.
 
-#### What Kubernetes Really Costs
+#### Total Cost of Running Kubernetes
 
 Kubernetes runs containers across a group of machines called a cluster. The control plane stores the desired state and acts on it: the API server, the scheduler that places work on machines, the controllers that repair drift, and etcd, the database that holds all cluster state. The nodes are the machines that run your containers. Kubernetes is free open source software. Its cost is the work to keep a cluster current, secure and recoverable, and that work is about the same for three services as for three hundred.
 
@@ -2263,7 +2264,7 @@ K3s is still Kubernetes, with the same release cadence and upgrade arithmetic. W
 | K3s per site | 1 to a few per site | Yes, while the server and spare capacity remain; local volumes can pin a workload. Control plane HA with embedded etcd needs at least 3 servers | Yes, one cluster per site | Kubernetes cadence |
 | Full Kubernetes | Many | Yes | The majority side keeps changing state; isolated sites need their own clusters to stay autonomous | Cluster and every add-on |
 
-#### When Kubernetes Is the Right Answer
+#### Kubernetes Adoption Criteria
 
 This manual is not an argument against Kubernetes. For many systems it is the best choice, and its costs are worth paying. Kubernetes is the right answer when several of these are true:
 
@@ -2411,7 +2412,7 @@ Test the smallest option that meets each site's capacity, availability
 and staffing needs, then record the new decision.
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry gives the likely cause, how to tell causes apart, and the fix.
 
@@ -2508,11 +2509,11 @@ This manual is a quick-reference catalog. Each card names one platform pattern (
 
 It is for engineers who design, review or repair a shared platform. If you are reviewing a design, go to [Use This Catalog in a Design Review](#use-this-catalog-in-a-design-review). The cards cite the CNCF Platforms White Paper v1.0 and the CNCF Platform Engineering Maturity Model v1.0 (CNCF is the Cloud Native Computing Foundation), OpenGitOps v1.0.0, and SLSA v1.2 (Supply-chain Levels for Software Artifacts). Every source was checked against its published page on 2026-12-13.
 
-#### Why This Exists
+#### Background and Motivation
 
 Most platform failures are not new. The same mistakes appear in many organizations, and each one starts with a good intention: a team wants control, speed, safety or a modern tool. The principles that prevent them are spread across many manuals in this library. This catalog puts them in one place, in one shape, so you can match what you see today to a known name and a known fix in a few minutes.
 
-#### What Patterns and Anti-Patterns Are
+#### Pattern and Anti-Pattern Definitions
 
 A pattern is a proven answer to a problem that keeps coming back. An anti-pattern is an answer that looks reasonable and makes the problem worse. For example, "promote the same image digest from test to production" is a pattern; "rebuild the image for each environment" is the anti-pattern it replaces.
 
@@ -2651,7 +2652,7 @@ These patterns decide what the platform is for and whom it serves. Get them wron
 
 **When not to use it.** A throwaway prototype with a written end date.
 
-**Learn more.** [Exit Cost and the Maintenance Tail](/docs/platform_engineering/#exit-cost-and-the-maintenance-tail) and [How to Pair Day to Day](/docs/software_teams/#how-to-pair-day-to-day).
+**Learn more.** [Exit Cost and the Maintenance Tail](/docs/platform_engineering/#exit-cost-and-the-maintenance-tail) and [Daily Pair Programming Practices](/docs/software_teams/#daily-pair-programming-practices).
 
 ##### Ask Senior Engineers to Break the Design
 
@@ -3339,7 +3340,7 @@ These anti-patterns add tools faster than the team can run them.
 
 **The pattern to use instead.** [Boring Technology](#boring-technology).
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Applying a catalog can fail too. Each entry gives the cause, the check and the fix.
 
@@ -3465,11 +3466,11 @@ Consequences: Reports agree. User interfaces convert to local time for display.
 
 #### About This Manual
 
-This manual shows you how to record technical decisions in architecture decision records (ADRs) and design docs, compare options, reach a decision as a team, and keep the records true. It ends with a template, a check script and a GitHub Actions job. It leaves out reviewing a pull request against ADRs ([the PR Review manual](/docs/pr_review/#check-the-decision-records)), turning a decision into an enforced check ([the Executable Standards manual](/docs/executable_standards/)), the build, buy or adopt choice ([the Platform Engineering manual](/docs/platform_engineering/#build-buy-or-adopt)), and team practice in general ([the Software Teams manual](/docs/software_teams/)). You need everyday Git ([the Git manual](/docs/git/)). For a template, go to [Write an ADR](#write-an-adr); for the CI check, [Deploy ADRs in a Repository](#deploy-adrs-in-a-repository); if the same argument keeps coming back, [When It Breaks](#when-it-breaks).
+This manual shows you how to record technical decisions in architecture decision records (ADRs) and design docs, compare options, reach a decision as a team, and keep the records true. It ends with a template, a check script and a GitHub Actions job. It leaves out reviewing a pull request against ADRs ([the PR Review manual](/docs/pr_review/#check-the-decision-records)), turning a decision into an enforced check ([the Executable Standards manual](/docs/executable_standards/)), the build, buy or adopt choice ([the Platform Engineering manual](/docs/platform_engineering/#build-buy-or-adopt)), and team practice in general ([the Software Teams manual](/docs/software_teams/)). You need everyday Git ([the Git manual](/docs/git/)). For a template, go to [Write an ADR](#write-an-adr); for the CI check, [Deploy ADRs in a Repository](#deploy-adrs-in-a-repository); if the same argument keeps coming back, [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against Michael Nygard's original ADR format (2011), **MADR 4.0.0** (released 2024-09-17), **adr-tools 3.0.0** (released 2018-07-25), **actionlint 1.7.12** and the GitHub Action **actions/checkout v7.0.1**. The check script needs only Python 3. Formats, licenses, tool status and the guidance cited here were checked against official sources on 2026-12-13.
 
-#### What an ADR Is and Why Teams Need One
+#### ADR Definition and Value
 
 An architecture decision record is a short text file that records one technical decision: the situation, the choice, and what follows from it. It lives in the repository next to the code it explains. A system's ADRs together form its decision log.
 
@@ -3627,7 +3628,7 @@ Nygard named four statuses; MADR and the AWS guidance add rejected. The figure s
   <figcaption>After Accepted, each change touches only the status line, never the decision text. To find the decision in force, follow Superseded to the ADR it names.</figcaption>
 </figure>
 
-##### Why You Supersede Instead of Editing
+##### ADR Supersession Rule
 
 Once an ADR is accepted, do not change its context, decision or consequences. Write a new ADR that supersedes it, and change only the old one's status line. In Nygard's words: "It's still relevant to know that it was the decision, but is no longer the decision." AWS calls accepted ADRs immutable; Microsoft calls the log append-only.
 
@@ -3667,7 +3668,7 @@ Keep `docs/adr/README.md` as an index of every ADR, its title and its status. Ge
 
 Some work is too large for one ADR: a new service, a migration, a change that touches many teams. A design doc is a written proposal for that work. Reviewers read it to find problems while changes are still cheap.
 
-##### What Goes in a Design Doc
+##### Design Doc Structure and Length
 
 Malte Ubl's description of Google's design doc practice lists context and scope, goals and non-goals, the design, alternatives considered, and cross-cutting concerns such as security, privacy and observability. Add open questions and the list of decisions the design produced:
 
@@ -3676,7 +3677,7 @@ Malte Ubl's description of Google's design doc practice lists context and scope,
 
 Length follows the work. The same source puts larger projects at about 10 to 20 pages, suggests a one-to-three-page mini design doc for smaller changes, and says to skip the doc when the solution is not in doubt.
 
-##### How a Design Doc Relates to Its ADRs
+##### Design Doc and ADR Relationship
 
 A design doc explores; an ADR decides. When a question in the doc is settled, record it as an ADR and list it in the doc's Decisions section. After the work ships, the design doc drifts out of date, while the ADRs stay current, because each change of mind gets a new ADR. Read the ADRs for what holds now, and the design doc for how the team got there.
 
@@ -4097,7 +4098,7 @@ Create an ADR that supersedes ADR 2. The new file gets a "Supercedes" link and A
 $ adr new -s 2 Use SQLite for the registry
 ```
 
-Two behaviors to know: its built-in template marks every new ADR `Accepted` (the house template writes `Proposed`), and `-s` removes only an `Accepted` status from the old ADR ([When It Breaks](#an-old-adr-still-says-proposed-after-adr-new--s)).
+Two behaviors to know: its built-in template marks every new ADR `Accepted` (the house template writes `Proposed`), and `-s` removes only an `Accepted` status from the old ADR ([Failure Modes and Fixes](#an-old-adr-still-says-proposed-after-adr-new--s)).
 
 The MADR project ships templates, not a command-line tool. Copy them from the MADR repository; it is dual-licensed `MIT OR CC0-1.0`, so they fit any repository, and it ships a markdownlint configuration for linting Markdown style in CI.
 
@@ -4105,7 +4106,7 @@ The MADR project ships templates, not a command-line tool. Copy them from the MA
 
 A template does not make decisions; people do, and the process must be light enough that they use it.
 
-##### Who Writes, Who Reviews, Who Decides
+##### ADR Author, Reviewer and Decider Roles
 
 - **The author** is the person closest to the problem. They write the ADR as `Proposed` and own it until it is decided. AWS calls this person the ADR owner.
 - **Reviewers** are the people the decision affects, plus one person per constraint it touches, such as security. Review happens in the ADR's pull request.
@@ -4151,7 +4152,7 @@ Once a year, read the index top to bottom. For each accepted ADR, search for its
 - **Documents so long nobody reads them.** An ADR is one or two pages. Microsoft's guidance agrees: the decision must stand alone, with longer material linked.
 - **Design docs used as a gate on every change.** Teams stop proposing changes or hide them in other work. Require a design doc only for work that is hard to reverse or crosses teams, and timebox its review.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry gives the likely cause, how to tell causes apart, and the fix.
 
@@ -4268,7 +4269,7 @@ This manual teaches the systems engineering practices that pay off on a platform
 
 Systems engineering is a practice, not one tool. Terms and processes follow the **INCOSE Systems Engineering Handbook, 5th edition** (2023) from the International Council on Systems Engineering, **ISO/IEC/IEEE 15288:2023**, the **NASA Systems Engineering Handbook** (NASA/SP-2016-6105 Rev2), the Systems Engineering Body of Knowledge (**SEBoK v2.15**), the US Department of Defense **Systems Engineering Guidebook** (2022) and **IEC 60812:2018** for FMEA, all checked on 2026-12-13. The scripts use only the Python standard library and were run with **Python 3.14.7**; every number in a worked example comes from running them.
 
-#### What Systems Engineering Is
+#### Systems Engineering Purpose and Scope
 
 Systems engineering is the discipline of making a whole system work, across its whole life, when many parts and many people build it. A component engineer asks "does my service work?" A systems engineer asks "do all the services, teams, networks and procedures together do the job, and will they still do it in three years?"
 
@@ -4294,7 +4295,7 @@ Read it across: system requirements are checked by system verification, and inte
 
 The V does not mean one long pass with testing at the end. Iterative and agile teams run a small V for every change. A user story with acceptance criteria is a requirement with its verification attached, and the pipeline that builds, tests and deploys the change climbs the right side of the V in minutes. The large V remains for what changes slowly: interfaces between teams, quality attributes such as availability, and decisions that are expensive to reverse.
 
-##### Why Platforms Need It
+##### Systems Engineering for Platform Teams
 
 A platform is the kind of system this discipline was made for. Many teams build on it, so it has many interfaces. It lives for years, so the reasons for its design must survive the people who made them. It carries other teams' availability and security, so a failure in one part spreads. A team building one service can skip most of this manual. A platform team serving twenty teams across several sites cannot.
 
@@ -4553,7 +4554,7 @@ Verification and validation are the right side of the V. They ask different ques
 
 **Verification** proves the system meets each stated requirement. The NASA and Department of Defense handbooks name four methods:
 
-| Method | What It Is | Platform Example |
+| Method | Purpose and Scope | Platform Example |
 | --- | --- | --- |
 | Test | Run the system under set conditions and measure the result | A test stops a node and checks that writes continue (REQ-002) |
 | Analysis | Prove it by calculation, model or simulation | Disk sizing for 7 days of messages (REQ-006); see [Capacity Math](/docs/capacity_math/) |
@@ -4654,7 +4655,7 @@ A **risk** is something that has not happened yet and would hurt the project or 
 
 Scores are L x I: 4 x 4 = 16, 3 x 5 = 15, 3 x 4 = 12, 2 x 3 = 6. Keep ten risks or fewer, review them every planning cycle, and close the ones that no longer apply. A register that only grows is not in use.
 
-#### Where It Pays Off and Where It Becomes Paperwork
+#### Practice Value Versus Overuse Risk
 
 Every practice here costs time. Use this table to decide what to adopt, and to notice when a practice has turned into documents nobody uses.
 
@@ -5116,7 +5117,7 @@ $ python3 scripts/check_trace.py systems/requirements.csv systems/test_inventory
 
 pytest ends the inventory with a summary line; the check ignores every line without `::`. [Executable Standards](/docs/executable_standards/#run-the-same-checks-as-a-required-ci-gate) shows how to make the check a required gate. Rerun the trade study and FMEA scripts when their inputs change, and commit the output with the ADR or design doc that uses it. As the platform grows, add a column for the component each requirement is assigned to.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry names the symptom, the likely causes, how to tell them apart, and the fix.
 
@@ -5244,11 +5245,11 @@ $ python3 scripts/fmea.py systems/fmea_backup.csv
 
 #### About This Manual
 
-This manual covers `pfm`, the Platform Field Manual as a terminal program: installing it, finding things, reading, copying and running commands, and using it from scripts and coding agents. It does not teach the tools the commands belong to; each has its own manual. You need a terminal and a little shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)). To download it, go to [the PFM CLI page](/cli/). If something is wrong, go to [When It Breaks](#when-it-breaks).
+This manual covers `pfm`, the Platform Field Manual as a terminal program: installing it, finding things, reading, copying and running commands, and using it from scripts and coding agents. It does not teach the tools the commands belong to; each has its own manual. You need a terminal and a little shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)). To download it, go to [the PFM CLI page](/cli/). If something is wrong, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 This guide covers `pfm` 1.12.0. The language picker and shell pane require that version or later. Run `pfm --version` to check your copy.
 
-#### What It Is
+#### Purpose and Scope
 
 `pfm` is one file that holds the whole library: every manual, every command, and the search. You copy it to a machine and run it. It has no installer, no database and nothing else to download, and it never uses the network itself, so it works the same on a plane, in a closed network or on a server you reached over SSH.
 
@@ -5263,7 +5264,7 @@ A few words come up throughout:
 - A **shelf** is a group of manuals, such as Networking. The shelves are the categories on this site.
 - An **everyday command** is one from [the Command Bible](/docs/command_bible/): short, common and labeled with what it does. `pfm` also holds every other command in the manuals.
 - A **blank** is a name in angle brackets, such as `<namespace>`, that you replace with your own.
-- A **problem** is one entry from a manual's "When It Breaks" section: what you see, why, and the fix.
+- A **problem** is one entry from a manual's "Failure Modes and Fixes" section: what you see, why, and the fix.
 - A **tool** is a program worth installing, from this site's [Cool Resources](/resources/). `pfm` holds those that a terminal can use.
 - A **caution** says what a command can destroy or break.
 
@@ -5532,7 +5533,7 @@ The language and color choices are saved in the same file.
 | Linux | `~/.config/pfm/config.json`, or under `$XDG_CONFIG_HOME` |
 | Windows | `%AppData%\pfm\config.json` |
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### `pfm` Is Not Found
 
@@ -5639,9 +5640,9 @@ Automatic mode asks the terminal for its background, and a few terminals do not 
 
 This manual is the library with the prose taken out: 4,719 everyday commands from 133 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest. On the site the book is split into 5 volumes, so that each page stays small enough for a phone. The PDF and the EPUB above hold all of them.
 
-Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.14.0, verified against those manuals on 2026-12-20. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
+Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.15.0, verified against those manuals on 2026-12-20. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
 
-#### What Each Entry Gives You
+#### Entry Contents
 
 The book runs shelf, then tool, then topic. Shelves follow the library's order. Inside each tool the commands sit under topics, such as Contexts and Namespaces or Troubleshooting, and the topics run in the order you use the tool: install or connect, inspect, change, clean up, then troubleshoot. Each entry is a label that says what the command does, then the command underneath. For example:
 
@@ -5707,7 +5708,7 @@ Every tool in the book, by volume and shelf. Each name opens that tool's command
 - Engineering Practice: [PR Review](/docs/command_bible_volume_5/#pr-review), [Executable Standards](/docs/command_bible_volume_5/#executable-standards), [Testing](/docs/command_bible_volume_5/#testing), [Software Teams](/docs/command_bible_volume_5/#software-teams), [Open Source Repos](/docs/command_bible_volume_5/#open-source-repos), [CNCF Landscape](/docs/command_bible_volume_5/#cncf-landscape)
 - AI and Agents: [LLMs and Agents](/docs/command_bible_volume_5/#llms-and-agents), [Generative AI on Kubernetes](/docs/command_bible_volume_5/#generative-ai-on-kubernetes), [MCP Agents](/docs/command_bible_volume_5/#mcp-agents), [Harnesses, Graphs, and Loops](/docs/command_bible_volume_5/#harnesses-graphs-and-loops)
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 When something fails, start with these commands, chosen by symptom. Each one also appears in its tool's volume, and its manual explains how to read the result.
 
@@ -5902,7 +5903,7 @@ Each tool's manual lists the sources for its own commands. These are the officia
 
 This is volume 1 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 1,293 everyday commands from 36 manuals on these shelves: Start Here; Orchestration and Management; Runtime; Networking. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.14.0, verified against its manuals on 2026-12-20.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.15.0, verified against its manuals on 2026-12-20.
 
 #### Start Here
 
@@ -14332,7 +14333,7 @@ $ time grpcurl -plaintext -d '<json>' <host>:50051 <service>/<method>
 
 This is volume 2 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 998 everyday commands from 24 manuals on these shelves: Hardware; Provisioning; Identity and Access. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.14.0, verified against its manuals on 2026-12-20.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.15.0, verified against its manuals on 2026-12-20.
 
 #### Hardware
 
@@ -20836,7 +20837,7 @@ $ age -d -i <identity.key> <file.age>
 
 This is volume 3 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 1,007 everyday commands from 30 manuals on these shelves: Policy and Scanning; App Definition and Delivery; Cloud Providers. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.14.0, verified against its manuals on 2026-12-20.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.15.0, verified against its manuals on 2026-12-20.
 
 #### Policy and Scanning
 
@@ -27432,7 +27433,7 @@ $ az network vnet peering delete --resource-group rg-hub --vnet-name vnet-hub --
 
 This is volume 4 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 350 everyday commands from 22 manuals on these shelves: Data and Storage; Streaming and Messaging; Observability and Analysis. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.14.0, verified against its manuals on 2026-12-20.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.15.0, verified against its manuals on 2026-12-20.
 
 #### Data and Storage
 
@@ -29818,7 +29819,7 @@ $ kubectl logs -n <namespace> <pod-name> --previous
 
 This is volume 5 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 1,071 everyday commands from 21 manuals on these shelves: Languages and Scripting; Linux and the Shell; Engineering Practice; AI and Agents. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.14.0, verified against its manuals on 2026-12-20.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.15.0, verified against its manuals on 2026-12-20.
 
 #### Languages and Scripting
 
@@ -36716,7 +36717,7 @@ Use `kubectl` to inspect, deploy and troubleshoot workloads on an existing Kuber
 
 It was written against **Kubernetes v1.37**; the newest patch on 2026-12-09 is v1.37.4, released 2026-12-08. The supported release lines on that date are v1.35, v1.36 and v1.37, and v1.38 is planned for 2026-12-16. `kubectl` works against a control plane within one minor version in either direction, so a v1.37 client talks to v1.36, v1.37 and v1.38 clusters. Commands were checked against the official `kubectl` reference and release notes, most recently on 2026-12-12, and version-dependent behavior is flagged inline.
 
-#### What It Is
+#### Purpose and Scope
 
 Kubernetes runs containers across a group of machines and keeps them running. You tell it what you want, for example "three copies of this web image, reachable on port 80", and it works continuously to make the cluster match. If a container crashes or a machine dies, Kubernetes notices the difference between what you asked for and what exists and starts a replacement. This loop of comparing desired state with actual state and closing the gap is called reconciliation, and it is the idea behind everything else in this manual.
 
@@ -36735,7 +36736,7 @@ The figure shows who connects to whom: every arrow ends at the API server, excep
 
 You never start a container directly. You create **objects**, records in the API that describe what you want, and controllers act on them. Every object has a kind and metadata: a name, usually a **namespace** (a named group of objects, used to separate teams or apps), and optional **labels** (key-value tags used to select groups of objects). Many objects, including the workload kinds, also have a `spec` that you write and a `status` that Kubernetes writes. Other kinds use different fields; for example, a ConfigMap stores its configuration under `data` or `binaryData`. Run `kubectl explain` on the kind you are editing to see its fields.
 
-| Object | What It Is |
+| Object | Purpose and Scope |
 | --- | --- |
 | Pod | One or more containers that share a network address and run on one node. The smallest thing Kubernetes runs. |
 | Deployment | Keeps a set number of identical pods running and replaces them gradually when you change the image. It does this through a ReplicaSet, one per version of the pod template. |
@@ -38009,7 +38010,7 @@ $ kubectl wait --for=condition=Established crd/<crd-name> --timeout=60s
 
 #### Debug a Pod
 
-When a pod misbehaves, you read its logs, run commands inside it, reach it over a forwarded port, or attach a debug container with the tools the image lacks. Work in that order, because each step costs more than the one before. If you do not yet know which pod is the problem, start at [When It Breaks](#when-it-breaks).
+When a pod misbehaves, you read its logs, run commands inside it, reach it over a forwarded port, or attach a debug container with the tools the image lacks. Work in that order, because each step costs more than the one before. If you do not yet know which pod is the problem, start at [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Print a container's log:
 
@@ -38686,7 +38687,7 @@ Check which mode kube-proxy runs in:
 $ kubectl -n kube-system get configmap kube-proxy -o jsonpath='{.data.config\.conf}' | grep 'mode:'
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 This section lists the failures you meet most, named by what you see. When something is broken and you know nothing yet, run these three commands in order, then go to the entry that matches the status you see. For a method that covers the whole platform (hosts, DNS, TLS, storage), see [the Platform Triage manual](/docs/platform_triage/).
 
@@ -39275,6 +39276,1412 @@ These are the commands and values you come back for. The body sections above exp
 - [https://kubernetes.io/docs/tasks/extend-kubectl/kubectl-plugins/](https://kubernetes.io/docs/tasks/extend-kubectl/kubectl-plugins/) (plugin discovery and `kubectl plugin list`)
 
 
+### Kubernetes Resource Types Field Manual
+
+#### About This Manual
+
+This manual is a catalog of the resource types (also called kinds) that ship with Kubernetes itself, with no add-on installed. For each one it gives what it is for, when you reach for it instead of its nearest neighbor, and a minimal manifest you can start from. It does not repeat every field a kind accepts; `kubectl explain` does that from the cluster's own schema, and each entry here shows the command. It leaves out building a cluster, packaging objects as charts ([the Helm manual](/docs/helm/)), and the broader design of role-based access control and Pod Security beyond the objects themselves ([the Kubernetes Security manual](/docs/kubernetes_security/)). It is for an engineer who already runs `kubectl` against a cluster and needs to decide which object to write next; if you have not run `kubectl` yet, start with [the Kubernetes Field Manual](/docs/kubernetes/), which installs it and covers contexts, rollouts and pod debugging.
+
+It was written against **Kubernetes v1.37**; the newest patch on 2026-12-09 is v1.37.4, released 2026-12-08. The supported release lines on that date are v1.35, v1.36 and v1.37, and v1.38 is planned for 2026-12-16. Fields and API versions were checked against the official Kubernetes API reference and the Gateway API documentation, most recently on 2026-12-20, and version-dependent behavior is flagged inline.
+
+#### Purpose and Scope
+
+Every object you create in Kubernetes is an instance of a resource type: a schema the API server knows, such as Pod or Deployment. The resource type decides what fields an object can hold and what, if anything, acts on it. This manual covers the resource types built into Kubernetes; it does not cover resource types that specific add-ons define, except to show how you would find one.
+
+Four fields appear on almost every object. `apiVersion` names the API group and version that defines the kind: a core kind such as Pod uses only a version (`v1`), and a kind added by a named API group uses `<group>/<version>`, for example `apps/v1`. `kind` is the resource type itself; it picks which schema the API server validates the object against. `metadata` holds the object's name, its namespace (defined below), labels (key-value tags used to select groups of objects) and other identifying data; every kind has metadata. `spec` is the state you write, the shape you want; after you create the object, Kubernetes adds a `status` field alongside it with what it actually observed, for example which node a Pod landed on. You never write `status` yourself; you read it with `kubectl get -o yaml` or `kubectl describe`.
+
+A small example shows all four together:
+
+```yaml
+apiVersion: v1              # <1>
+kind: Pod                   # <2>
+metadata:                   # <3>
+  name: demo
+  namespace: demo
+  labels:
+    app: demo
+spec:                       # <4>
+  containers:
+  - name: demo
+    image: nginx:1.29
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "128Mi"
+```
+
+- `<1>` `apiVersion` is `v1` here because Pod is a core kind. Deployment, covered below, needs `apps/v1` instead.
+- `<2>` `kind` tells the API server this is a Pod, so it checks the object against the Pod schema, not some other kind's.
+- `<3>` `metadata.name` must be unique within its namespace. Two objects of different kinds, or the same kind in different namespaces, can share a name.
+- `<4>` `spec` describes the one container this Pod runs. After you apply this file, Kubernetes writes a `status` next to `spec` with the pod's phase, its node and its container state; that `status` is not part of the file you wrote.
+
+Not every kind has `spec` and `status`. A ConfigMap, covered later, holds its content under `data` instead, because it is a flat record that nothing reconciles toward a goal, not a workload with a desired and an actual state.
+
+A resource type is either namespaced or cluster-scoped. A namespaced type's objects live inside a namespace, a named partition of the cluster usually used to separate teams or apps; two objects of the same namespaced kind can share a name if they are in different namespaces. A cluster-scoped type's objects have no namespace, and their names are unique across the whole cluster. Namespace itself, Node, PersistentVolume, StorageClass, ClusterRole and ClusterRoleBinding are cluster-scoped; most workload and configuration kinds are namespaced. Each entry below states which its kind is.
+
+The cluster you actually run against always knows more than this manual does: a different Kubernetes version, different add-ons, different custom resource definitions (CRDs, schemas that add new kinds to the API). [Find Resource Types and Objects](/docs/kubernetes/#find-resource-types-and-objects) in the Kubernetes Field Manual covers this in depth: `kubectl api-resources` lists every type the live cluster serves, built in or added by a CRD, and `kubectl explain <kind>.<field>` prints that type's full field tree from the cluster's own schema. Both commands work with no internet access and both reflect the cluster's real version, which can differ from v1.37. Use this manual to decide which type to write and to see its most important fields and common mistakes; use `kubectl explain` for every field, its type and its default.
+
+Each entry below names the kind as it appears in YAML, for example Deployment, not `deployment` or `deployments`. It gives one or two sentences on what the type is for and its nearest alternative, a line with the type's short name (the abbreviation `kubectl get` accepts, when the type has one), whether it is namespaced, and its `apiVersion`; then a minimal manifest, the fields most worth getting right and the mistake people make with them, and the `kubectl explain` command for its full schema.
+
+#### Resource Selection Table
+
+Start here when you know what you need to do but not which object does it.
+
+| Need | Resource Type |
+| --- | --- |
+| Run a stateless service with several interchangeable replicas | Deployment |
+| Run a single pod by hand, usually for debugging | Pod |
+| See what a Deployment created mid-rollout | ReplicaSet |
+| Run a stateful app that needs a stable identity and its own storage per replica | StatefulSet |
+| Run one pod per node, or per matching node | DaemonSet |
+| Run a task to completion once | Job |
+| Run a task on a recurring schedule | CronJob |
+| Expose pods inside the cluster behind one stable address | Service |
+| Route HTTP traffic in from outside the cluster by host and path | Ingress |
+| Route traffic in from outside with a vendor-neutral, role-split API | Gateway and HTTPRoute |
+| Control which pods may talk to which, at the network layer | NetworkPolicy |
+| See the pod addresses currently backing a Service | EndpointSlice |
+| Store non-secret configuration and hand it to pods as files or environment variables | ConfigMap |
+| Store credentials, tokens or certificates and hand them to pods | Secret |
+| Store a database's data, or any data a pod must keep across restarts | PersistentVolumeClaim and PersistentVolume |
+| Say how to provision storage on demand | StorageClass |
+| Take a point-in-time copy of a volume | VolumeSnapshot |
+| Give a pod an identity to authenticate to the API server | ServiceAccount |
+| Grant a set of permissions inside one namespace | Role and RoleBinding |
+| Grant a set of permissions across the cluster, or reuse one set of rules across namespaces | ClusterRole and ClusterRoleBinding |
+| Partition a cluster into named areas for teams or apps | Namespace |
+| Cap the total compute or object count a namespace may use | ResourceQuota |
+| Fill in default requests and limits so manifests that omit them still pass a quota | LimitRange |
+| Adjust replica count automatically to load | HorizontalPodAutoscaler |
+| Guarantee a minimum number of pods stay up during a voluntary disruption | PodDisruptionBudget |
+| Decide which pods the scheduler evicts first under resource pressure | PriorityClass |
+| Add a new kind the API server does not ship with | CustomResourceDefinition |
+
+#### Workload Resources
+
+These resource types decide what containers run, how many copies, and how Kubernetes replaces them.
+
+##### Pod
+
+A Pod is one or more containers that share a network address and storage volumes, scheduled together onto one node. It is the smallest unit Kubernetes runs. Write a Pod directly only for a one-off debugging container or a short manual test; for anything that should keep running, use a Deployment, DaemonSet or Job, which create and replace Pods for you.
+
+No short name. Namespaced. `apiVersion: v1`.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: demo
+  namespace: demo
+  labels:
+    app: demo
+spec:
+  containers:
+  - name: demo
+    image: nginx:1.29
+    ports:
+    - containerPort: 80
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "128Mi"
+```
+
+- `metadata.name` must be unique in the namespace; a manifest you check in should name it explicitly rather than let `kubectl run` generate one.
+- `spec.restartPolicy` defaults to `Always`, which is right for a long-running Pod but wrong for a one-off task; a Job (below) sets it to `Never` or `OnFailure` for you.
+- Nothing watches a bare Pod. If its node fails, it is not rescheduled anywhere. Use a controller unless the Pod is genuinely disposable.
+
+Print the full field tree under `spec`, which is where almost everything you tune lives:
+
+```console
+$ kubectl explain pod.spec
+```
+
+##### Deployment
+
+A Deployment keeps a set number of identical pods running and replaces them gradually when you change the pod template, through a ReplicaSet it creates and manages. Choose it over a bare Pod whenever you need more than one copy or want Kubernetes to replace a failed one automatically, and over a StatefulSet when the pods are interchangeable and need no stable identity or per-pod storage.
+
+Short name `deploy`. Namespaced. `apiVersion: apps/v1`.
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: demo
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - name: web
+        image: nginx:1.29
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 80
+```
+
+- `spec.selector.matchLabels` must match `spec.template.metadata.labels` exactly and cannot change after creation; a mismatch is rejected at apply time, not silently ignored.
+- `spec.strategy` defaults to `RollingUpdate`; set `maxUnavailable` and `maxSurge` under it when the default pace is wrong for the workload.
+- Changing `spec.template` creates a new ReplicaSet and scales the old one to zero rather than deleting it, which is what makes `kubectl rollout undo` possible.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain deployment.spec
+```
+
+##### ReplicaSet
+
+A ReplicaSet keeps an exact number of pods matching a label selector running. A Deployment creates and owns one ReplicaSet per version of its pod template; you rarely write one directly, because a Deployment already gives you a ReplicaSet plus rollout history and rollback.
+
+Short name `rs`. Namespaced. `apiVersion: apps/v1`.
+
+```yaml
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: web-7c9f6b
+  namespace: demo
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - name: web
+        image: nginx:1.29
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+```
+
+- A Deployment creates and deletes ReplicaSets for you; write one by hand only to understand how a rollout works, not to run a workload you intend to keep.
+- Two ReplicaSets with overlapping selectors fight over the same pods, each trying to reconcile the count to its own `replicas`; keep selectors unique per ReplicaSet.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain replicaset.spec
+```
+
+##### StatefulSet
+
+A StatefulSet is like a Deployment, but each pod keeps a stable name, a stable network identity and its own storage across restarts. Choose it over a Deployment when replicas are not interchangeable, for example a database where each replica has its own data and the others need to find it by a predictable name.
+
+Short name `sts`. Namespaced. `apiVersion: apps/v1`.
+
+```yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+  namespace: demo
+spec:
+  serviceName: db
+  replicas: 3
+  selector:
+    matchLabels:
+      app: db
+  template:
+    metadata:
+      labels:
+        app: db
+    spec:
+      containers:
+      - name: db
+        image: nginx:1.29
+        resources:
+          requests:
+            cpu: "250m"
+            memory: "256Mi"
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/data
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 10Gi
+```
+
+- `spec.serviceName` names a headless Service (see Service, below) that gives each pod a stable DNS name, `db-0.db.demo.svc.cluster.local` and so on; without it, the pods have no stable address to find each other by.
+- `volumeClaimTemplates` creates one PersistentVolumeClaim per replica, named `data-db-0`, `data-db-1` and so on. Deleting the StatefulSet does not delete these claims, which protects the data but means you remove them yourself when you are really done.
+- Pods are created and terminated in order, 0 then 1 then 2, and by default the next one waits for the previous to be ready; set `podManagementPolicy: Parallel` when the app does not need that ordering.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain statefulset.spec
+```
+
+##### DaemonSet
+
+A DaemonSet runs exactly one pod on every node, or every node matching a selector, and keeps it there as nodes join or leave. Choose it over a Deployment for node-level agents, such as a log shipper or a monitoring collector, where you want one copy per machine rather than a fixed count.
+
+Short name `ds`. Namespaced. `apiVersion: apps/v1`.
+
+```yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-agent
+  namespace: demo
+spec:
+  selector:
+    matchLabels:
+      app: node-agent
+  template:
+    metadata:
+      labels:
+        app: node-agent
+    spec:
+      containers:
+      - name: node-agent
+        image: nginx:1.29
+        resources:
+          requests:
+            cpu: "50m"
+            memory: "64Mi"
+```
+
+- There is no `replicas` field. The controller runs one pod per matching node and adds or removes pods as nodes join, leave, or stop matching.
+- Add tolerations under `spec.template.spec.tolerations` to run on control plane or otherwise tainted nodes; without a matching toleration, the DaemonSet skips those nodes like any other workload would.
+- `spec.updateStrategy` defaults to `RollingUpdate`, replacing pods one node at a time; set `maxUnavailable` under it to control how many nodes lose the pod at once during a rollout.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain daemonset.spec
+```
+
+##### Job
+
+A Job runs one or more pods to completion and tracks how many finished successfully. Choose it over a Deployment for work that should run once and stop, such as a database migration or a batch calculation, rather than something that should stay running.
+
+No short name. Namespaced. `apiVersion: batch/v1`.
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: demo
+spec:
+  completions: 1
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: migrate
+        image: busybox:1.37
+        command: ["sh", "-c", "echo migrating && sleep 5"]
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "64Mi"
+```
+
+- `spec.template.spec.restartPolicy` must be `Never` or `OnFailure`. `Always`, the Pod default, is rejected for a Job because a Job's pod is supposed to finish, not run forever.
+- `spec.backoffLimit` caps retries after a failure before the Job is marked `Failed`; leaving it unset defaults to 6, which is often more retries than a broken migration needs.
+- `ttlSecondsAfterFinished` deletes the Job and its pods automatically once it finishes; without it, finished Jobs and their pods accumulate until you clean them up by hand.
+- `spec.completions` and `spec.parallelism` together decide whether the Job runs one pod, a fixed count, or a work queue; both default to 1.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain job.spec
+```
+
+##### CronJob
+
+A CronJob creates a Job on a recurring schedule, the way `cron` runs a command on a machine. Choose it over a plain Job when the task repeats; the CronJob itself does no work, it only creates Jobs on time.
+
+Short name `cj`. Namespaced. `apiVersion: batch/v1`.
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nightly-report
+  namespace: demo
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+          - name: report
+            image: busybox:1.37
+            command: ["sh", "-c", "echo report"]
+            resources:
+              requests:
+                cpu: "100m"
+                memory: "64Mi"
+```
+
+- `spec.schedule` uses standard cron syntax, read in the kube-controller-manager's local time zone unless you set `spec.timeZone`; a schedule with no time zone set surprises readers across a daylight saving change.
+- `concurrencyPolicy` defaults to `Allow`, which lets a slow run overlap the next one; set `Forbid` or `Replace` when an overlapping run would corrupt data.
+- A run the controller missed, because it was down past the scheduled time, is not made up once `spec.startingDeadlineSeconds` has passed; a long outage silently drops runs instead of queuing them.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain cronjob.spec
+```
+
+#### Service and Network Resources
+
+These resource types decide how traffic reaches pods, from inside the cluster and from outside it.
+
+##### Service
+
+A Service gives a changing set of pods one stable virtual IP address and DNS name, chosen by a label selector. Pods come and go as a Deployment rolls out; the Service in front of them does not change, so nothing else in the cluster needs to track individual pod addresses.
+
+Short name `svc`. Namespaced. `apiVersion: v1`.
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: demo
+spec:
+  type: ClusterIP
+  selector:
+    app: web
+  ports:
+  - port: 80
+    targetPort: 80
+```
+
+- `spec.selector` must match the labels on the pods it should send traffic to, the same labels a Deployment's `spec.template.metadata.labels` stamps on its pods. A mismatched or misspelled selector is the most common reason a Service has no endpoints.
+- `spec.type` defaults to `ClusterIP`, an address reachable only inside the cluster. `NodePort` additionally opens the same port on every node's own address, by default in the 30000 to 32767 range. `LoadBalancer` asks the cloud provider, or a controller such as MetalLB, for an externally reachable address, and includes a NodePort and a ClusterIP underneath.
+- Setting `spec.clusterIP: None` makes the Service headless: it gets no virtual IP, and DNS returns the pod IPs directly instead. This is what a StatefulSet's `spec.serviceName` needs.
+- `port` is what clients connect to; `targetPort` is the container port it forwards to. They can differ, which matters when a container listens on a nonstandard port.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain service.spec
+```
+
+##### Ingress
+
+An Ingress routes HTTP and HTTPS traffic from outside the cluster to Services inside it, by host name and URL path. Choose it for simple HTTP routing with a single, widely supported API; choose Gateway and HTTPRoute, below, when you need to split responsibility between an infrastructure team and an app team, or route protocols Ingress does not model.
+
+Short name `ing`. Namespaced. `apiVersion: networking.k8s.io/v1`.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  namespace: demo
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: app.example.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: web
+            port:
+              number: 80
+```
+
+- `spec.ingressClassName` names which Ingress controller handles this object. An Ingress whose class no controller watches is created but does nothing, with no error to tell you.
+- `pathType` decides how `path` is matched: `Prefix` matches on a path segment boundary, `Exact` matches the full path, and `ImplementationSpecific` leaves the matching rule to the controller.
+- The Ingress API has no built-in concept of non-HTTP protocols, traffic splitting between backends, or separate infrastructure and application ownership. Gateway API, below, covers those.
+- TLS termination goes under `spec.tls`, naming a Secret of type `kubernetes.io/tls`; this manual does not repeat certificate issuance, see [the TLS Certificates manual](/docs/tls_certificates/).
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain ingress.spec
+```
+
+##### Gateway and HTTPRoute
+
+Gateway and HTTPRoute are part of the Gateway API, a newer way to route traffic into a cluster that splits the Ingress object in two. A Gateway describes a listener, such as a port and its TLS settings, and is usually owned by a platform team; an HTTPRoute describes which paths and host names go to which Service, and is usually owned by an app team, with its own RBAC (role-based access control) separate from the Gateway's. Choose this pair over Ingress when you need that split, need non-HTTP protocols, or need a vendor-neutral API that several implementations share. Gateway API versions independently of Kubernetes itself; GatewayClass, Gateway and HTTPRoute reached the stable `v1` API in Gateway API v1.0, released 2023-10-31.
+
+Gateway's short name is `gtw`; HTTPRoute has no short name. Both are namespaced. `apiVersion: gateway.networking.k8s.io/v1`.
+
+Gateway API is not part of core Kubernetes. A cluster needs the Gateway API CRDs installed and a controller that implements a GatewayClass before either object does anything, the same way Ingress needs an Ingress controller.
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: web-gateway
+  namespace: demo
+spec:
+  gatewayClassName: example-gateway-class
+  listeners:
+  - name: http
+    protocol: HTTP
+    port: 80
+```
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web
+  namespace: demo
+spec:
+  parentRefs:
+  - name: web-gateway
+  hostnames:
+  - "app.example.com"
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /
+    backendRefs:
+    - name: web
+      port: 80
+```
+
+- `spec.gatewayClassName` on the Gateway names the controller that should implement it, the Gateway API equivalent of an Ingress's `ingressClassName`. A Gateway naming a class with no controller watching it never gets programmed.
+- `spec.parentRefs` on the HTTPRoute names the Gateway it attaches to. A route with no matching, permitted Gateway is accepted by the API server but is never wired up anywhere.
+- Because the Gateway and the HTTPRoute are separate objects, each can carry its own RBAC: a platform team can own every Gateway in the cluster while app teams each own only their own HTTPRoutes.
+- Older examples using `v1beta1` or `v1alpha2` still work against most current controllers, but new work should use `v1`.
+
+Print Gateway's full field tree under `spec`:
+
+```console
+$ kubectl explain gateway.spec
+```
+
+Print HTTPRoute's full field tree under `spec`:
+
+```console
+$ kubectl explain httproute.spec
+```
+
+##### NetworkPolicy
+
+A NetworkPolicy controls which pods may send or receive traffic from which other pods, by label selector, at the network layer. It is the closest thing Kubernetes has to a firewall rule between pods.
+
+Short name `netpol`. Namespaced. `apiVersion: networking.k8s.io/v1`.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-allow-api
+  namespace: demo
+spec:
+  podSelector:
+    matchLabels:
+      app: web
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: api
+    ports:
+    - port: 80
+```
+
+- The NetworkPolicy API does nothing by itself; it is enforced only when the cluster's network plugin implements it. [The Cilium manual](/docs/cilium/) covers one that does.
+- An empty `podSelector: {}` selects every pod in the namespace. Combined with `policyTypes: [Ingress]` and no `ingress` rules, it denies all inbound traffic to every pod in the namespace, the usual starting point for a default-deny policy.
+- Once any NetworkPolicy selects a pod for a direction, only traffic matching some rule in some policy for that direction reaches it; everything else for that direction is denied. A pod that no policy selects stays fully open.
+- NetworkPolicy has no explicit deny rule and no priority between policies; every policy only adds allowed traffic, never removes it.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain networkpolicy.spec
+```
+
+##### EndpointSlice
+
+An EndpointSlice lists the pod addresses currently backing a Service, with each address's `ready`, `serving` and `terminating` conditions. A controller creates and updates them for you from the Service's selector; you read them to debug, you do not normally write them by hand.
+
+No short name. Namespaced. `apiVersion: discovery.k8s.io/v1`.
+
+```yaml
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: web-8f2kd
+  namespace: demo
+  labels:
+    kubernetes.io/service-name: web
+addressType: IPv4
+ports:
+- name: http
+  port: 80
+  protocol: TCP
+endpoints:
+- addresses:
+  - "203.0.113.10"
+  conditions:
+    ready: true
+```
+
+- The `kubernetes.io/service-name` label links a slice back to its Service; a Service with many backend pods can own several slices.
+- Each endpoint's `conditions.ready`, `serving` and `terminating` fields distinguish a pod that failed its readiness probe from one that is draining mid-rollout. [Check Services and Network Paths](/docs/kubernetes/#check-services-and-network-paths) in the Kubernetes Field Manual covers reading them during an outage.
+- There is no `spec` or `status`; the fields that matter sit at the top level of the object.
+
+Print the object's full field tree:
+
+```console
+$ kubectl explain endpointslice --recursive
+```
+
+#### Configuration Resources
+
+These resource types hand configuration and credentials to pods without baking them into a container image.
+
+##### ConfigMap
+
+A ConfigMap stores configuration as key-value pairs or small files and hands it to pods as environment variables or mounted files. Choose it for anything that is not sensitive; for credentials, tokens or certificates, use a Secret instead.
+
+Short name `cm`. Namespaced. `apiVersion: v1`.
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+  namespace: demo
+data:
+  LOG_LEVEL: "info"
+  app.conf: |
+    listen 80;
+    server_name app.example.com;
+```
+
+- `data` holds UTF-8 text; `binaryData` holds base64-encoded bytes, for values that are not valid text.
+- A ConfigMap mounted as a volume updates automatically, usually within about a minute of a change; one consumed as an environment variable does not update until the pod restarts. [Manage ConfigMaps and Secrets](/docs/kubernetes/#manage-configmaps-and-secrets) in the Kubernetes Field Manual covers both paths.
+- There is no `spec` or `status`; a ConfigMap is a flat record, not something a controller reconciles.
+- Set `immutable: true` on a ConfigMap you never update in place, so the API server rejects accidental edits and the kubelet stops watching it for changes, which also reduces load on the API server at scale.
+
+Print the ConfigMap's full field tree:
+
+```console
+$ kubectl explain configmap
+```
+
+##### Secret
+
+A Secret stores credentials, tokens or certificates and hands them to pods the same way a ConfigMap does, as environment variables or mounted files. Choose it over a ConfigMap for anything you would not want in plain sight in a manifest or a `kubectl get -o yaml` by someone with read access to the namespace.
+
+No short name. Namespaced. `apiVersion: v1`.
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: web-credentials
+  namespace: demo
+type: Opaque
+stringData:
+  password: "change-me"
+```
+
+- `stringData` accepts plain text, and the API server base64-encodes it into `data` for you. `data` itself holds base64, not encryption; a Secret is only as protected as who can read it and whether the cluster encrypts etcd at rest.
+- `type` picks a schema for some uses: `kubernetes.io/tls` expects `tls.crt` and `tls.key`, `kubernetes.io/dockerconfigjson` expects a `.dockerconfigjson` key. `Opaque` has no required keys.
+- A pull secret referenced on a pod, or on its ServiceAccount's `imagePullSecrets`, only affects pods created after you add it; pods already running keep using whatever they started with. [The Secrets manual](/docs/secrets/) covers rotation and external secret stores.
+
+Print the Secret's full field tree:
+
+```console
+$ kubectl explain secret
+```
+
+#### Storage Resources
+
+These resource types connect pods to durable storage outside the pod's own lifetime.
+
+##### PersistentVolumeClaim
+
+A PersistentVolumeClaim is a request for storage: how much, what access pattern, and optionally which StorageClass should provide it. A pod mounts the claim, not the underlying volume directly, which is what lets the same pod spec work whether the storage is local disk, a cloud block volume or a network filesystem.
+
+Short name `pvc`. Namespaced. `apiVersion: v1`.
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data
+  namespace: demo
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: standard
+  resources:
+    requests:
+      storage: 10Gi
+```
+
+- `accessModes` describes how many nodes can mount the volume at once, not a permission level. `ReadWriteOnce` allows one node; `ReadWriteMany` allows several; not every StorageClass supports every mode.
+- `storageClassName` picks the StorageClass that provisions the volume; omit it to use the cluster's default StorageClass, if one is marked default.
+- `accessModes` and `storageClassName` cannot change once the claim is bound. To grow a volume, raise `resources.requests.storage` on the existing claim instead, which works only when the StorageClass sets `allowVolumeExpansion: true`.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain persistentvolumeclaim.spec
+```
+
+##### PersistentVolume
+
+A PersistentVolume represents a piece of storage that already exists, available for a claim to bind to. You rarely write one by hand; a StorageClass's provisioner creates one automatically when a PersistentVolumeClaim asks for one. Write a PersistentVolume directly only for storage that already exists outside Kubernetes and needs to be made available to it.
+
+Short name `pv`. Cluster-scoped. `apiVersion: v1`.
+
+```yaml
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: data-static-001
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: standard
+  nfs:
+    server: nfs.example.com
+    path: /exports/data-static-001
+```
+
+- `persistentVolumeReclaimPolicy` decides what happens when the claim bound to it is deleted. `Delete` removes the underlying storage; `Retain` keeps it and marks the volume `Released` for an administrator to recover by hand.
+- A PersistentVolume with no `claimRef` is `Available` to any matching claim; once bound, one cluster-scoped PersistentVolume serves exactly one namespaced PersistentVolumeClaim at a time.
+- This is cluster-scoped, unlike the PersistentVolumeClaim that binds to it, which is namespaced. That split is what lets one administrator-managed pool of volumes serve claims from many namespaces.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain persistentvolume.spec
+```
+
+##### StorageClass
+
+A StorageClass tells the cluster how to provision a volume on demand: which driver to call, what reclaim policy to use, and when to bind. Choose it when you want new PersistentVolumes created automatically instead of pre-creating them yourself.
+
+Short name `sc`. Cluster-scoped. `apiVersion: storage.k8s.io/v1`.
+
+```yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: standard
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+volumeBindingMode: WaitForFirstConsumer
+```
+
+- `provisioner` names the driver that creates volumes for this class, usually a CSI (Container Storage Interface) driver's name. `kubernetes.io/no-provisioner` means volumes must already exist, as with local storage.
+- `volumeBindingMode: WaitForFirstConsumer` delays choosing a node and a volume until a pod using the claim is scheduled, which matters for storage tied to a specific zone or node. `Immediate`, the default when the field is omitted, binds as soon as the claim is created.
+- `allowVolumeExpansion: true` is what lets a bound PersistentVolumeClaim grow later; without it, resizing the claim is rejected outright.
+- Exactly one StorageClass in the cluster should carry the `storageclass.kubernetes.io/is-default-class: "true"` annotation. More than one causes claims that name no class to bind unpredictably.
+
+Print the StorageClass's full field tree:
+
+```console
+$ kubectl explain storageclass
+```
+
+##### VolumeSnapshot
+
+A VolumeSnapshot is a point-in-time copy of a PersistentVolumeClaim's data, created through the cluster's storage driver rather than by copying files yourself.
+
+Short name `vs`. Namespaced. `apiVersion: snapshot.storage.k8s.io/v1`.
+
+VolumeSnapshot is not part of core Kubernetes. It needs the external-snapshotter CRDs and a running snapshot controller installed on the cluster, plus a CSI driver that supports snapshots.
+
+```yaml
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshot
+metadata:
+  name: data-snapshot-001
+  namespace: demo
+spec:
+  volumeSnapshotClassName: csi-snapclass
+  source:
+    persistentVolumeClaimName: data
+```
+
+- `spec.source` names either an existing PersistentVolumeClaim, as above, or a pre-existing VolumeSnapshotContent, the cluster-scoped object a VolumeSnapshot binds to, matching the PersistentVolume and PersistentVolumeClaim pattern. Set only one.
+- Restoring from a snapshot means creating a new PersistentVolumeClaim whose `dataSource` points at the VolumeSnapshot; there is no in-place restore of the original claim.
+- Whether a given CSI driver supports snapshots at all, and how quickly one completes, depends entirely on that driver; check its documentation rather than assuming.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain volumesnapshot.spec
+```
+
+#### Identity and Access Resources
+
+These resource types decide who, and what, can do what inside the cluster.
+
+##### ServiceAccount
+
+A ServiceAccount is an identity a pod authenticates to the API server as. Every pod has one, whether or not you name it; if `spec.serviceAccountName` names none, the pod uses its namespace's `default` ServiceAccount, which usually has no permissions until something binds a Role to it.
+
+Short name `sa`. Namespaced. `apiVersion: v1`.
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: web
+  namespace: demo
+```
+
+- Kubernetes mounts a short-lived, audience-bound token for the ServiceAccount into the pod automatically. Set `automountServiceAccountToken: false` on the ServiceAccount or the pod when a workload never calls the API server, to shrink what a compromised pod could use.
+- `imagePullSecrets` on a ServiceAccount apply to every pod that uses it, but only to pods created after you add the secret; existing pods keep whatever they started with.
+- A ServiceAccount by itself grants no permissions. It needs a RoleBinding or ClusterRoleBinding naming it as a subject before it can do anything through the API.
+
+Print the ServiceAccount's full field tree:
+
+```console
+$ kubectl explain serviceaccount
+```
+
+##### Role and RoleBinding
+
+A Role lists a set of permissions, API groups, resources and verbs, scoped to one namespace. A RoleBinding grants those permissions to a subject, a user, a group or a ServiceAccount. Neither does anything alone; a Role with no binding grants nothing, and a RoleBinding needs a Role, or a ClusterRole, to point at.
+
+Neither has a short name. Both are namespaced. `apiVersion: rbac.authorization.k8s.io/v1`.
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-reader
+  namespace: demo
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch"]
+```
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: web-pod-reader
+  namespace: demo
+subjects:
+- kind: ServiceAccount
+  name: web
+  namespace: demo
+roleRef:
+  kind: Role
+  name: pod-reader
+  apiGroup: rbac.authorization.k8s.io
+```
+
+- `apiGroups: [""]` means the core API group (pods, services, ConfigMaps and so on); named groups such as `apps` or `batch` go by their group name.
+- A RoleBinding's `roleRef` cannot change after creation. To grant a different set of rules, create a new RoleBinding rather than try to edit `roleRef` on this one.
+- A RoleBinding can bind a ClusterRole instead of a Role; that grants the ClusterRole's rules only inside this RoleBinding's own namespace, which is the usual way to reuse one set of rules across many namespaces without copying a Role into each.
+- Permissions are additive only; RBAC has no deny rule, so removing access means removing or narrowing a binding, not adding a more restrictive one.
+
+Print Role's full field tree:
+
+```console
+$ kubectl explain role
+```
+
+Print RoleBinding's full field tree:
+
+```console
+$ kubectl explain rolebinding
+```
+
+##### ClusterRole and ClusterRoleBinding
+
+A ClusterRole is the cluster-scoped version of a Role: the same `rules` shape, but able to name cluster-scoped resources such as nodes, namespaces or PersistentVolumes, which a namespaced Role can never grant permission on. A ClusterRoleBinding grants a ClusterRole's rules across every namespace in the cluster, rather than scoping them to one, the way a RoleBinding does.
+
+Neither has a short name. Both are cluster-scoped. `apiVersion: rbac.authorization.k8s.io/v1`.
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: node-reader
+rules:
+- apiGroups: [""]
+  resources: ["nodes"]
+  verbs: ["get", "list", "watch"]
+```
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ops-node-reader
+subjects:
+- kind: Group
+  name: ops-team
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: node-reader
+  apiGroup: rbac.authorization.k8s.io
+```
+
+- Use a ClusterRole for any rule on a cluster-scoped resource; a Role's rules apply only within its own namespace and cannot reach nodes, namespaces, PersistentVolumes or StorageClasses at all.
+- A ClusterRoleBinding grants rules across every namespace in the cluster at once. This is the single place one object can hand out cluster-wide access, so review its `subjects` carefully before applying it.
+- Kubernetes ships several default ClusterRoles meant to be bound rather than copied, such as `view`, `edit` and `admin`. Run `kubectl get clusterroles` before writing a new one that duplicates them.
+
+Print ClusterRole's full field tree:
+
+```console
+$ kubectl explain clusterrole
+```
+
+Print ClusterRoleBinding's full field tree:
+
+```console
+$ kubectl explain clusterrolebinding
+```
+
+#### Policy and Scaling Resources
+
+These resource types constrain or adjust workloads rather than running containers themselves.
+
+##### Namespace
+
+A Namespace is a named partition of the cluster, usually one per team or app, that groups namespaced objects and scopes names, RBAC and quotas.
+
+Short name `ns`. Cluster-scoped. `apiVersion: v1`.
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demo
+  labels:
+    environment: staging
+```
+
+- Deleting a Namespace deletes every namespaced object inside it. There is no separate confirmation step, so treat `kubectl delete namespace` as destructive.
+- Labels on a Namespace are how a NetworkPolicy's `namespaceSelector` and Pod Security Admission (the `pod-security.kubernetes.io/enforce` label) select namespaces; name them deliberately rather than as an afterthought.
+- A Namespace stuck `Terminating` usually means a namespaced object inside it carries a finalizer whose controller is not running; see [Namespace Stuck Terminating](/docs/kubernetes/#namespace-stuck-terminating) in the Kubernetes Field Manual.
+
+Print the Namespace's full field tree:
+
+```console
+$ kubectl explain namespace
+```
+
+##### ResourceQuota
+
+A ResourceQuota caps the total compute or object count a namespace may use, across every object of a given kind in it.
+
+Short name `quota`. Namespaced. `apiVersion: v1`.
+
+```yaml
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: demo-quota
+  namespace: demo
+spec:
+  hard:
+    requests.cpu: "4"
+    requests.memory: 8Gi
+    limits.cpu: "8"
+    limits.memory: 16Gi
+    pods: "20"
+```
+
+- Once a namespace has any ResourceQuota covering a compute resource (`requests.cpu`, `requests.memory` or their `limits` equivalents), every container created in that namespace must set a request for that resource, or the API server rejects it. This is the single most common cause of pods forbidden by a quota.
+- `spec.hard` can also cap plain object counts, for example `count/services.loadbalancers` or `persistentvolumeclaims`, not only compute.
+- `kubectl describe resourcequota` shows `used` alongside `hard`, the fastest way to see how much headroom a namespace has left before you add more workloads.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain resourcequota.spec
+```
+
+##### LimitRange
+
+A LimitRange fills in default resource requests and limits for containers that set none, and bounds the minimum and maximum any container in the namespace may request.
+
+Short name `limits`. Namespaced. `apiVersion: v1`.
+
+```yaml
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: demo-limits
+  namespace: demo
+spec:
+  limits:
+  - type: Container
+    default:
+      cpu: "500m"
+      memory: "512Mi"
+    defaultRequest:
+      cpu: "100m"
+      memory: "128Mi"
+    max:
+      cpu: "2"
+      memory: "2Gi"
+```
+
+- `defaultRequest` and `default` fill in a container's requests and limits when its manifest sets none, which is what lets a ResourceQuota on compute succeed even for manifests that never mention `resources`.
+- `max` and `min` bound what a container may request or limit directly. A container asking for more than `max` is rejected outright, not clamped down to it.
+- A LimitRange applies only to objects created after it exists; it never retroactively changes pods already running.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain limitrange.spec
+```
+
+##### HorizontalPodAutoscaler
+
+A HorizontalPodAutoscaler adjusts a workload's replica count automatically based on observed metrics, most commonly CPU or memory utilization.
+
+Short name `hpa`. Namespaced. `apiVersion: autoscaling/v2`.
+
+```yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: web
+  namespace: demo
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: web
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 80
+```
+
+- `scaleTargetRef` points at the Deployment, StatefulSet or ReplicaSet to scale. The HorizontalPodAutoscaler only edits that object's `replicas` field; it never runs pods itself.
+- Resource metrics (`cpu`, `memory`) need the metrics-server add-on installed, and require every container in the target to set a resource request for that metric, or the HorizontalPodAutoscaler cannot compute a percentage and shows `<unknown>` in `kubectl get hpa`.
+- Autoscaling reacts to load with a delay built around its sync interval; it is not a substitute for sane `minReplicas` and `maxReplicas`, and it does nothing for a workload with no scalable metric configured.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain horizontalpodautoscaler.spec
+```
+
+##### PodDisruptionBudget
+
+A PodDisruptionBudget limits how many pods matching a selector may be voluntarily disrupted at once, for example by `kubectl drain` or the cluster autoscaler.
+
+Short name `pdb`. Namespaced. `apiVersion: policy/v1`.
+
+```yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web
+  namespace: demo
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: web
+```
+
+- A PodDisruptionBudget only limits voluntary disruption, an eviction started by an actor such as `kubectl drain`. It does nothing against a node crashing or a pod being OOMKilled (killed by the kernel's out-of-memory killer).
+- Set exactly one of `minAvailable` or `maxUnavailable`, as an absolute number or a percentage. Setting both is rejected.
+- A PodDisruptionBudget the current replica count cannot satisfy, for example `minAvailable: 3` on a Deployment running `replicas: 2`, blocks every voluntary eviction of its pods until you fix the mismatch.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain poddisruptionbudget.spec
+```
+
+##### PriorityClass
+
+A PriorityClass gives pods a relative priority value the scheduler uses when deciding which pods to preempt, meaning evict to make room, under resource pressure.
+
+No short name. Cluster-scoped. `apiVersion: scheduling.k8s.io/v1`.
+
+```yaml
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: high-priority
+value: 1000000
+globalDefault: false
+description: "Use for workloads that should preempt lower-priority pods under pressure."
+```
+
+- `value` is an arbitrary integer; higher means more important, and the scheduler compares it directly between pods when deciding what to preempt.
+- Only one PriorityClass in the cluster should set `globalDefault: true`; it applies to every pod that names no `priorityClassName`, and having more than one is rejected.
+- A pod references a PriorityClass by name in `spec.priorityClassName`. Kubernetes reserves names starting with `system-` for its own control plane use.
+
+Print the PriorityClass's full field tree:
+
+```console
+$ kubectl explain priorityclass
+```
+
+#### Extension Resources
+
+This group covers how Kubernetes itself gains new resource types beyond the ones built in.
+
+##### CustomResourceDefinition
+
+A CustomResourceDefinition (CRD) adds a new kind to the API server, with its own schema, the same way the built-in kinds in this manual are defined, except that an add-on or you define it instead of Kubernetes itself.
+
+Short name `crd`. Cluster-scoped. `apiVersion: apiextensions.k8s.io/v1`.
+
+```yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: widgets.example.com
+spec:
+  group: example.com
+  names:
+    kind: Widget
+    plural: widgets
+    singular: widget
+    shortNames:
+    - wd
+  scope: Namespaced
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            properties:
+              size:
+                type: string
+```
+
+- A CustomResourceDefinition only adds the schema. Nothing acts on objects you create from it until a controller, often called an operator, watches that kind and reconciles it, the same gap a Deployment's controller fills in for Pods.
+- Exactly one entry under `versions` may set `storage: true`; that is the version etcd actually persists, and the API server converts the others to and from it when they differ.
+- `scope` decides whether the new kind is namespaced or cluster-scoped, the same choice every built-in type in this manual makes.
+
+Once a CustomResourceDefinition is established, its kind appears in `kubectl api-resources` output alongside every built-in type, with its own short name, API group and namespaced column. Nothing in that listing marks it as custom rather than built in, so check `kubectl get crd` when you need to know which types an add-on introduced.
+
+Print the full field tree under `spec`:
+
+```console
+$ kubectl explain customresourcedefinition.spec
+```
+
+#### Object Relationships
+
+The resource types above are not independent; most either own another object, select it by label, or reference it by name. Knowing the connection tells you which object to read when one looks wrong.
+
+A Deployment owns one or more ReplicaSets, one per version of its pod template, and each ReplicaSet owns the Pods matching its selector; delete a Pod under a ReplicaSet and the ReplicaSet creates a replacement within seconds, the mechanism behind every rollout. A Service does not own anything; it selects Pods by label and routes to whichever ones are ready, recording the result in EndpointSlices. An Ingress, or an HTTPRoute, does not touch Pods directly either; it names a Service, and the Service's own selector is what actually reaches the Pods. A PersistentVolumeClaim does not create storage; it is matched, through a StorageClass's provisioner, to a PersistentVolume that satisfies its size and access mode. A RoleBinding does not define permissions itself; it joins a Role, or a ClusterRole, to a subject such as a ServiceAccount. A HorizontalPodAutoscaler does not run anything; it edits the `replicas` field of the Deployment or StatefulSet it targets.
+
+| Relationship | How They Connect |
+| --- | --- |
+| Deployment to ReplicaSet | Owns; creates a new one per pod template change |
+| ReplicaSet to Pod | Owns; selects by `spec.selector.matchLabels` |
+| StatefulSet to Pod | Owns; creates and terminates in ordinal order |
+| CronJob to Job | Creates one Job per scheduled run |
+| Job to Pod | Owns; creates up to `completions` pods |
+| Service to Pod | Selects by label, no ownership |
+| Service to EndpointSlice | A controller writes one or more slices per Service |
+| Ingress to Service | References by name in `backend.service.name` |
+| HTTPRoute to Gateway | References by name in `parentRefs` |
+| HTTPRoute to Service | References by name in `backendRefs` |
+| StatefulSet to Service | References a headless Service by `spec.serviceName` |
+| PersistentVolumeClaim to StorageClass | References by name in `spec.storageClassName` |
+| PersistentVolumeClaim to PersistentVolume | Bound by the StorageClass's provisioner, or matched directly |
+| VolumeSnapshot to PersistentVolumeClaim | References by name in `spec.source` |
+| RoleBinding to Role or ClusterRole | References by name in `roleRef` |
+| RoleBinding to ServiceAccount, User or Group | References as a subject in `subjects` |
+| HorizontalPodAutoscaler to Deployment | References by name in `spec.scaleTargetRef` |
+| PodDisruptionBudget to Pod | Selects by label, no ownership |
+| NetworkPolicy to Pod | Selects by label in `spec.podSelector`, no ownership |
+
+#### Failure Modes and Fixes
+
+This section covers failures caused by a resource type's own fields, as distinct from pod-level failures such as `CrashLoopBackOff`, which [Failure Modes and Fixes](/docs/kubernetes/#failure-modes-and-fixes) in the Kubernetes Field Manual already covers.
+
+##### Service Has No Endpoints
+
+Symptom: clients connecting to a Service get connection refused or a timeout, and `kubectl get endpointslices` for it returns no addresses at all.
+
+The likely causes, in order: the Service's `spec.selector` does not match any pod's actual labels, often a typo or a label that changed in a later rollout; the matching pods exist but are not passing their readiness probe, so the endpoint controller leaves them out; or `targetPort` does not match the port the container actually listens on.
+
+Read the Service's selector:
+
+```console
+$ kubectl get service <service> -n <namespace> -o jsonpath='{.spec.selector}'
+```
+
+List pods carrying a label the selector should match, and check their ready column:
+
+```console
+$ kubectl get pods -n <namespace> -l <key>=<value>
+```
+
+Fix a mismatched selector or label directly. If the pods are not yet ready, fix whatever the readiness probe is failing on. If the port is wrong, correct `targetPort` to the container's real listening port.
+
+##### PersistentVolumeClaim Stays Pending
+
+Symptom: `kubectl get pvc` shows `STATUS Pending` indefinitely, and any pod mounting the claim stays `Pending` too.
+
+The likely causes, in order: `storageClassName` names a StorageClass that does not exist, or names none while no StorageClass is marked default; the StorageClass's `volumeBindingMode` is `WaitForFirstConsumer` and no pod using the claim has been scheduled yet, which is expected rather than a failure; or the provisioner cannot satisfy the request, for capacity, zone or quota reasons visible only in an event on the claim.
+
+List the StorageClasses the cluster actually has, and which one is default:
+
+```console
+$ kubectl get storageclass
+```
+
+Read the claim's events for the provisioner's own reason:
+
+```console
+$ kubectl describe pvc <claim> -n <namespace>
+```
+
+Name a StorageClass that exists, or mark one default if none is. If the binding mode is `WaitForFirstConsumer`, create or check for a pod that uses the claim. If the provisioner reports a capacity or quota reason, raise the quota or free capacity before retrying.
+
+##### Pods Are Forbidden by a ResourceQuota
+
+Symptom: creating a pod, or rolling out a Deployment, fails with a message such as `forbidden: exceeded quota` or `failed quota: must specify limits.cpu,limits.memory`.
+
+The likely causes, in order: the namespace has a ResourceQuota on a compute resource and the container sets no matching `resources.requests`; the quota's `hard` limit is already used up by other objects in the namespace; or no LimitRange exists to fill in a default request automatically.
+
+Read the quota's `used` and `hard` columns together:
+
+```console
+$ kubectl describe resourcequota -n <namespace>
+```
+
+Check whether a LimitRange would have filled in a default request:
+
+```console
+$ kubectl get limitrange -n <namespace> -o yaml
+```
+
+Add explicit `resources.requests`, and `resources.limits` if the quota covers limits too, to every container. If manifests routinely omit `resources`, add a LimitRange with sane defaults instead of fixing each one by hand. If the quota itself is too small for legitimate growth, raise `spec.hard`.
+
+##### HorizontalPodAutoscaler Shows Unknown Targets
+
+Symptom: `kubectl get hpa` shows `TARGETS` as `<unknown>/80%` instead of a percentage, and replicas never change no matter the load.
+
+The likely causes, in order: the metrics-server add-on is not installed or not reachable, so no resource metrics exist at all; one or more containers in the target set no `resources.requests` for the metric being read, commonly memory when only CPU was set; or `scaleTargetRef` names the wrong kind or the wrong name.
+
+Check whether the metrics API is being served at all:
+
+```console
+$ kubectl top pods -n <namespace>
+```
+
+Confirm every container in the target sets a request for the metric the HorizontalPodAutoscaler reads:
+
+```console
+$ kubectl get deployment <name> -n <namespace> -o jsonpath='{.spec.template.spec.containers[*].resources}'
+```
+
+Install metrics-server if `kubectl top` itself fails. Add the missing `resources.requests` to every container that lacks one. Correct `scaleTargetRef` if it points at the wrong object.
+
+##### RoleBinding Grants No Access
+
+Symptom: `kubectl auth can-i <verb> <resource>` for the ServiceAccount or user returns `no`, even though a RoleBinding appears to grant exactly that.
+
+The likely causes, in order: the RoleBinding's `roleRef` names a Role that does not exist, or that exists in a different namespace than expected, since a Role is only visible inside its own namespace; the `subjects` entry has the wrong namespace for a ServiceAccount, which matches nothing rather than raising an error; or the permission is for a cluster-scoped resource, which a Role can never grant regardless of its rules.
+
+Check as the actual subject, not as yourself:
+
+```console
+$ kubectl auth can-i <verb> <resource> --as=system:serviceaccount:<namespace>:<name> -n <namespace>
+```
+
+Read the binding's `roleRef` and `subjects` together:
+
+```console
+$ kubectl get rolebinding <name> -n <namespace> -o yaml
+```
+
+Correct `roleRef` or the subject's namespace. If the resource is cluster-scoped, move the rule into a ClusterRole; a Role will never grant it no matter how it is written.
+
+##### DaemonSet Pod Missing From a Node
+
+Symptom: `kubectl get pods -o wide -n <namespace>` shows fewer DaemonSet pods than nodes, with no scheduling failure event for the missing pod on that node, because the pod was never created there at all.
+
+The likely causes, in order: the node carries a taint the DaemonSet's pod template has no matching toleration for; `spec.template.spec.nodeSelector` or an affinity rule on the DaemonSet excludes the node; or the node itself is `NotReady` or still joining the cluster.
+
+List the node's taints:
+
+```console
+$ kubectl describe node <node>
+```
+
+Compare them against the DaemonSet's tolerations:
+
+```console
+$ kubectl get daemonset <name> -n <namespace> -o jsonpath='{.spec.template.spec.tolerations}'
+```
+
+Add a matching toleration to the DaemonSet's pod template, remove the taint if it should not apply here, or wait for the node to finish joining if it is not yet `Ready`.
+
+##### PodDisruptionBudget Blocks a Drain
+
+Symptom: `kubectl drain <node>` hangs or fails with an error such as `Cannot evict pod as it would violate the pod's disruption budget`.
+
+The likely causes, in order: `minAvailable` or `maxUnavailable` cannot be satisfied at the workload's current replica count, for example `minAvailable: 3` with only 2 replicas running; another pod matching the same selector is already down for an unrelated reason, using up the budget's only allowed disruption; or the selector matches pods from more than one workload by mistake, making the budget stricter than intended.
+
+Read the budget's current allowed disruptions:
+
+```console
+$ kubectl get pdb -n <namespace>
+```
+
+Confirm how many pods the budget actually selects:
+
+```console
+$ kubectl get pods -n <namespace> -l <key>=<value>
+```
+
+Scale the workload up to satisfy the budget, fix whatever already took a pod down, or narrow the selector if it is matching more than intended. Do not delete the PodDisruptionBudget to force the drain through unless you accept the downtime it exists to prevent.
+
+##### Job Never Reaches Complete
+
+Symptom: `kubectl get job <name> -n <namespace>` shows `COMPLETIONS` never reaching the target, and the Job eventually reports a `Failed` condition once `spec.backoffLimit` is exhausted.
+
+The likely causes, in order: the pod's command exits nonzero every attempt, a straightforward application failure visible in its logs; `restartPolicy` was left at `Always`, the Pod default, which Kubernetes rejects at creation for a Job, so check this first if the Job never created a pod at all; or `activeDeadlineSeconds` is set lower than the task actually needs, killing it before it can finish.
+
+Read the log of the most recent attempt:
+
+```console
+$ kubectl logs -n <namespace> -l job-name=<name> --tail=50
+```
+
+Check the Job's conditions and attempt count:
+
+```console
+$ kubectl describe job <name> -n <namespace>
+```
+
+Fix whatever the application logs point to. Set `restartPolicy` to `Never` or `OnFailure` if the Job was rejected outright. Raise `activeDeadlineSeconds` if the task legitimately needs more time than it was given.
+
+#### Quick Reference
+
+These are the types this manual covers, their short name, their `apiVersion`, and whether they are namespaced.
+
+| Resource Type | Short Name | apiVersion | Namespaced | Purpose |
+| --- | --- | --- | --- | --- |
+| Pod | none | `v1` | Yes | One or more containers sharing a network address |
+| Deployment | `deploy` | `apps/v1` | Yes | A set number of interchangeable pods, with rollouts |
+| ReplicaSet | `rs` | `apps/v1` | Yes | Keeps an exact pod count matching a selector |
+| StatefulSet | `sts` | `apps/v1` | Yes | Pods with stable identity and per-pod storage |
+| DaemonSet | `ds` | `apps/v1` | Yes | One pod per matching node |
+| Job | none | `batch/v1` | Yes | Runs pods to completion once |
+| CronJob | `cj` | `batch/v1` | Yes | Creates Jobs on a schedule |
+| Service | `svc` | `v1` | Yes | A stable address in front of a changing set of pods |
+| Ingress | `ing` | `networking.k8s.io/v1` | Yes | HTTP routing in from outside, by host and path |
+| Gateway | `gtw` | `gateway.networking.k8s.io/v1` | Yes | A listener owned by a platform team, under Gateway API |
+| HTTPRoute | none | `gateway.networking.k8s.io/v1` | Yes | HTTP routes attached to a Gateway, under Gateway API |
+| NetworkPolicy | `netpol` | `networking.k8s.io/v1` | Yes | Allowed traffic between pods, by label |
+| EndpointSlice | none | `discovery.k8s.io/v1` | Yes | Pod addresses currently backing a Service |
+| ConfigMap | `cm` | `v1` | Yes | Non-secret configuration for pods |
+| Secret | none | `v1` | Yes | Credentials and certificates for pods |
+| PersistentVolumeClaim | `pvc` | `v1` | Yes | A request for storage |
+| PersistentVolume | `pv` | `v1` | No | A piece of storage available to be claimed |
+| StorageClass | `sc` | `storage.k8s.io/v1` | No | How to provision storage on demand |
+| VolumeSnapshot | `vs` | `snapshot.storage.k8s.io/v1` | Yes | A point-in-time copy of a claim's data |
+| ServiceAccount | `sa` | `v1` | Yes | An identity a pod authenticates to the API server as |
+| Role | none | `rbac.authorization.k8s.io/v1` | Yes | Permissions scoped to one namespace |
+| RoleBinding | none | `rbac.authorization.k8s.io/v1` | Yes | Grants a Role or ClusterRole to a subject in one namespace |
+| ClusterRole | none | `rbac.authorization.k8s.io/v1` | No | Permissions that can name cluster-scoped resources |
+| ClusterRoleBinding | none | `rbac.authorization.k8s.io/v1` | No | Grants a ClusterRole to a subject across the cluster |
+| Namespace | `ns` | `v1` | No | A named partition of the cluster |
+| ResourceQuota | `quota` | `v1` | Yes | Caps total compute or object count in a namespace |
+| LimitRange | `limits` | `v1` | Yes | Default and bounding requests and limits per container |
+| HorizontalPodAutoscaler | `hpa` | `autoscaling/v2` | Yes | Adjusts replica count to observed load |
+| PodDisruptionBudget | `pdb` | `policy/v1` | Yes | Limits concurrent voluntary pod disruption |
+| PriorityClass | none | `scheduling.k8s.io/v1` | No | Relative priority used for scheduler preemption |
+| CustomResourceDefinition | `crd` | `apiextensions.k8s.io/v1` | No | Adds a new kind to the API server |
+
+#### Sources
+
+- [https://kubernetes.io/docs/reference/kubernetes-api/](https://kubernetes.io/docs/reference/kubernetes-api/) (field reference for every built-in resource type and its stable `apiVersion`)
+- [https://kubernetes.io/docs/concepts/overview/working-with-objects/kubernetes-objects/](https://kubernetes.io/docs/concepts/overview/working-with-objects/kubernetes-objects/) (apiVersion, kind, metadata, spec, status and the reconciliation model)
+- [https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/](https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/) (namespaced versus cluster-scoped resource types)
+- [https://kubernetes.io/docs/concepts/workloads/controllers/deployment/](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/) (Deployment, ReplicaSet ownership, rolling update strategy)
+- [https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/) (StatefulSet identity, ordered pod management, volumeClaimTemplates)
+- [https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/](https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/) (DaemonSet scheduling, tolerations, update strategy)
+- [https://kubernetes.io/docs/concepts/workloads/controllers/job/](https://kubernetes.io/docs/concepts/workloads/controllers/job/) (Job completions, backoffLimit default, ttlSecondsAfterFinished)
+- [https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/) (CronJob schedule syntax, time zones, concurrencyPolicy, startingDeadlineSeconds)
+- [https://kubernetes.io/docs/concepts/services-networking/service/](https://kubernetes.io/docs/concepts/services-networking/service/) (Service types, NodePort range, headless Services)
+- [https://kubernetes.io/docs/concepts/services-networking/ingress/](https://kubernetes.io/docs/concepts/services-networking/ingress/) (Ingress rules, pathType, ingressClassName)
+- [https://gateway-api.sigs.k8s.io/](https://gateway-api.sigs.k8s.io/) (Gateway API overview, GatewayClass, Gateway, HTTPRoute roles)
+- [https://kubernetes.io/blog/2023/10/31/gateway-api-ga/](https://kubernetes.io/blog/2023/10/31/gateway-api-ga/) (Gateway API v1.0 GA release, 2023-10-31, GatewayClass/Gateway/HTTPRoute at v1)
+- [https://kubernetes.io/docs/concepts/services-networking/network-policies/](https://kubernetes.io/docs/concepts/services-networking/network-policies/) (NetworkPolicy default-deny behavior and enforcement by the network plugin)
+- [https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/) (EndpointSlice structure and endpoint conditions)
+- [https://kubernetes.io/docs/concepts/configuration/configmap/](https://kubernetes.io/docs/concepts/configuration/configmap/) (ConfigMap data and binaryData, mounted-volume update behavior, immutable)
+- [https://kubernetes.io/docs/concepts/configuration/secret/](https://kubernetes.io/docs/concepts/configuration/secret/) (Secret types, stringData encoding, imagePullSecrets behavior)
+- [https://kubernetes.io/docs/concepts/storage/persistent-volumes/](https://kubernetes.io/docs/concepts/storage/persistent-volumes/) (PersistentVolume and PersistentVolumeClaim binding, access modes, reclaim policy, volume expansion)
+- [https://kubernetes.io/docs/concepts/storage/storage-classes/](https://kubernetes.io/docs/concepts/storage/storage-classes/) (StorageClass provisioner, volumeBindingMode, default-class annotation)
+- [https://kubernetes.io/docs/concepts/storage/volume-snapshots/](https://kubernetes.io/docs/concepts/storage/volume-snapshots/) (VolumeSnapshot, VolumeSnapshotContent, and the external-snapshotter components it needs)
+- [https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/) (ServiceAccount tokens, automountServiceAccountToken, imagePullSecrets)
+- [https://kubernetes.io/docs/reference/access-authn-authz/rbac/](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) (Role, RoleBinding, ClusterRole, ClusterRoleBinding, default ClusterRoles)
+- [https://kubernetes.io/docs/concepts/policy/resource-quotas/](https://kubernetes.io/docs/concepts/policy/resource-quotas/) (ResourceQuota, the requirement to set requests once a quota exists)
+- [https://kubernetes.io/docs/concepts/policy/limit-range/](https://kubernetes.io/docs/concepts/policy/limit-range/) (LimitRange default, defaultRequest, max and min, and when it applies)
+- [https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/) (HorizontalPodAutoscaler, metrics-server dependency, the unknown-targets condition)
+- [https://kubernetes.io/docs/tasks/run-application/configure-pdb/](https://kubernetes.io/docs/tasks/run-application/configure-pdb/) (PodDisruptionBudget, voluntary versus involuntary disruption, minAvailable and maxUnavailable)
+- [https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/) (PriorityClass value, globalDefault, reserved system- names, preemption)
+- [https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/](https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/) (CustomResourceDefinition structure, served and storage versions, how CRDs appear in api-resources)
+
+
 ### Kubernetes RBAC and Pod Security Field Manual
 
 #### About This Manual
@@ -39283,7 +40690,7 @@ This manual covers the two questions a Kubernetes cluster answers on every reque
 
 It was written against **Kubernetes v1.37**; the newest patch on 2026-12-09 is v1.37.4, released 2026-12-08, and the supported release lines on that date are v1.35, v1.36 and v1.37. The kube-bench section uses kube-bench v0.17.0, released 2026-11-30. Every command, field and configuration key was checked against the official Kubernetes documentation, the Kubernetes source for v1.37.4 and the kube-bench repository on 2026-12-09, and version-dependent behavior is flagged inline.
 
-#### What It Is
+#### Purpose and Scope
 
 Every action in a Kubernetes cluster is a request to the API server, the control plane component that stores and serves every object. `kubectl get pods` is a request. A controller that creates a pod for a Deployment sends a request. Kubernetes security is a set of layers around those requests and around the pods they create, and each layer answers one question.
 
@@ -39301,7 +40708,7 @@ The API server checks every request: who is asking, whether that identity may do
 
 Most jobs in this manual follow the same three steps: find out which layer refused or allowed the request, grant the smallest permission that fixes it, and prove the result with a read-only check.
 
-##### How a Request Passes Through the API Server
+##### API Server Request Pipeline
 
 Every API request passes three gates in order: authentication, authorization, admission. When a request fails, first find out which gate rejected it. Each gate has its own error, its own configuration and its own fix.
 
@@ -40521,7 +41928,7 @@ $ sudo kube-bench run --targets node --exit-code 3
 
 Each check prints `[PASS]`, `[FAIL]`, `[WARN]` or `[INFO]` with its number and title. `WARN` means the check is manual or the tool could not inspect the setting, not that it passed. The remediation section repeats every failed and warned check with the exact flag or file change. Fix the `FAIL` lines on the API server, controller manager, scheduler, etcd and kubelet, and treat `WARN` lines as a review list. Most checks in the `policies` target are manual; the RBAC, service account, Pod Security and NetworkPolicy sections of this manual are the remediation for them.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from the error or behavior you see, lists the likely causes, gives the command that tells them apart, and gives the fix.
 
@@ -40849,11 +42256,11 @@ These are the commands and settings from the body that you come back to most. In
 
 #### About This Manual
 
-This manual covers sharing one Kubernetes cluster safely between teams or customers: the isolation each Kubernetes building block gives, a tenant baseline you apply and then try to break, the tools that go further (Capsule, vCluster, Kamaji), onboarding through GitOps, cost by tenant, and how to choose a model. It is for platform engineers who run a shared cluster. It does not re-teach the objects it builds on: [the Kubernetes Security manual](/docs/kubernetes_security/) owns RBAC, Pod Security, NetworkPolicy and quota syntax, [the Kyverno manual](/docs/kyverno/) owns policy writing, and [the Cilium manual](/docs/cilium/) owns policy enforcement in the CNI (Container Network Interface) plugin. It leaves out multi-cluster networking, service mesh tenancy and cloud account separation. Read [the Kubernetes manual](/docs/kubernetes/) first if `kubectl` is new to you. Where to go first: to plan, read [What Multi-Tenancy Is](#what-multi-tenancy-is) and [Choosing a Tenancy Model](#choosing-a-tenancy-model); to set up tenants today, start at [Set Up a Lab Cluster](#set-up-a-lab-cluster); when one tenant is hurting another, go to [When It Breaks](#when-it-breaks).
+This manual covers sharing one Kubernetes cluster safely between teams or customers: the isolation each Kubernetes building block gives, a tenant baseline you apply and then try to break, the tools that go further (Capsule, vCluster, Kamaji), onboarding through GitOps, cost by tenant, and how to choose a model. It is for platform engineers who run a shared cluster. It does not re-teach the objects it builds on: [the Kubernetes Security manual](/docs/kubernetes_security/) owns RBAC, Pod Security, NetworkPolicy and quota syntax, [the Kyverno manual](/docs/kyverno/) owns policy writing, and [the Cilium manual](/docs/cilium/) owns policy enforcement in the CNI (Container Network Interface) plugin. It leaves out multi-cluster networking, service mesh tenancy and cloud account separation. Read [the Kubernetes manual](/docs/kubernetes/) first if `kubectl` is new to you. Where to go first: to plan, read [Multi-Tenancy Definition and Shared Risk](#multi-tenancy-definition-and-shared-risk) and [Choosing a Tenancy Model](#choosing-a-tenancy-model); to set up tenants today, start at [Set Up a Lab Cluster](#set-up-a-lab-cluster); when one tenant is hurting another, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **Kubernetes v1.37**, with the lab run on **kind v0.33.0** (released 2026-08-26) and its default node image `kindest/node:v1.37.0`. The tools are **Capsule v0.15.2** (released 2026-10-26, Helm chart 0.15.2), a CNCF (Cloud Native Computing Foundation) Sandbox project since 2022-12-13; **vCluster v0.38.0** (released 2026-11-17, Helm chart 0.38.0), an Apache 2.0 project of the company vCluster Labs that is not a CNCF project; **Kyverno v1.20.0** with Helm chart 3.10.0; and **Kamaji**, whose open source project publishes only edge releases, the newest being `26.12.2-edge` (2026-12-07). Kamaji is not a CNCF project. The Hierarchical Namespace Controller is archived; its last release is v1.1.0 from June 2023. Every command, field, chart value and status above was checked against official documentation, release pages and cncf.io, and the deploy and test steps were run in a kind cluster, on 2026-12-12. The `$` is the shell prompt; do not type it.
 
-#### What Multi-Tenancy Is
+#### Multi-Tenancy Definition and Shared Risk
 
 A **tenant** is a group that uses part of a cluster and is responsible for what it runs there: a product team, a department, or one customer of a service you sell. **Multi-tenancy** means several tenants share one cluster. You share to save money and effort: one control plane to upgrade, one set of nodes to fill, one place to enforce policy. The cost is risk. Every tenant now depends on the others behaving.
 
@@ -40880,7 +42287,7 @@ The Kubernetes documentation describes a spectrum between two ends:
 
 The Kubernetes documentation splits isolation into two layers. **Control plane isolation** stops tenants from reading or changing each other's API objects. **Data plane isolation** stops them from affecting each other's running containers, network traffic, storage and nodes. A soft design isolates the control plane well and the data plane partly. A hard design isolates both.
 
-##### What a Namespace Isolates and What It Does Not
+##### Namespace Isolation Boundaries and Gaps
 
 A namespace is a name scope for API objects. RBAC can grant a user rights in one namespace, and quotas and policies attach to one namespace. That makes the namespace the basic unit of tenancy. But many objects are **cluster-scoped**: they belong to no namespace, so every tenant shares them. List them:
 
@@ -41758,7 +43165,7 @@ The shared cap appears as a `GlobalResourceQuota`, named `<tenant>-<quota-name>`
 $ kubectl get globalresourcequotas
 ```
 
-##### What Capsule Changes and What It Does Not
+##### Capsule Isolation Scope and Limits
 
 Capsule changes who may create namespaces and adds rules across a tenant's namespaces. It does not give a tenant its own CRDs or API server: tenants still share every cluster-scoped object. Three more points:
 
@@ -42076,7 +43483,7 @@ Remove the tenant's group from your identity provider and its directory from the
 
 Tenancy itself needs no outside network: RBAC, quotas, NetworkPolicy and admission all run inside the cluster. The tools need their images. Mirror the Capsule controller image, the vCluster image you chose (`vcluster-oss` or `vcluster-pro`), the Kubernetes image that runs inside each virtual cluster (`ghcr.io/loft-sh/kubernetes`), and the CoreDNS image it starts. Each vCluster release publishes an `images.txt` list and a `download-images.sh` script for this. Set `controlPlane.advanced.defaultImageRegistry` in `vcluster.yaml` to your registry. A licensed vCluster needs to reach the vCluster Platform for its license check, so confirm how your tier works offline before you rely on it. [The Zarf manual](/docs/zarf/) covers packaging images for disconnected sites.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from what you or a tenant sees. Before you change anything, find which tenant is affected and which boundary failed: see, change or starve.
 
@@ -42300,11 +43707,11 @@ Models combine. A common design runs Capsule for internal teams and gives one te
 
 #### About This Manual
 
-This manual covers the `helm` command line: installing charts, upgrading and rolling back releases, rendering and checking charts before they reach a cluster, and moving charts across an airgap. It does not teach chart authoring beyond what you need to debug a chart and validate its values. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/). If a release is failing now, go to [When It Breaks](#when-it-breaks).
+This manual covers the `helm` command line: installing charts, upgrading and rolling back releases, rendering and checking charts before they reach a cluster, and moving charts across an airgap. It does not teach chart authoring beyond what you need to debug a chart and validate its values. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/). If a release is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked against the official Helm documentation, most recently on 2026-12-12, and written against **Helm 4.3**. The newest patch on that date was 4.3.3, a security release published 2026-12-06, so install that patch or later. Helm 4.0.0 shipped on 2025-11-12. Helm 3 is in maintenance: its final feature release, 3.22.0, shipped in September 2026, and security fixes end on 2027-02-10. Where a Helm 3 flag was renamed, the manual says so inline.
 
-#### What Helm Is
+#### Helm Purpose and Scope
 
 Helm is the package manager for Kubernetes. A Kubernetes application is usually a dozen YAML objects (a Deployment, a Service, a ConfigMap, a Secret, RBAC rules). Helm bundles those objects as templates, fills them in from a set of settings, applies the result to the cluster, and records what it applied so you can upgrade or undo it later.
 
@@ -42466,7 +43873,7 @@ $ helm status podinfo -n pfm-demo
 
 This install has two replicas, small resource limits and no persistence, which suits a lab. Before you run any chart in production, read its full default values for TLS, persistence and resource limits with `helm show values`. Keep real credentials out of values files committed to Git; [the Secrets manual](/docs/secrets/) covers where they belong instead. [Uninstall a Release](#uninstall-a-release) covers removing the release cleanly when you are done with it.
 
-#### What Changed from Helm 3 to Helm 4
+#### Breaking Changes From Helm 3 to Helm 4
 
 You will meet Helm 3 commands in older runbooks and CI jobs, so learn the renamed flags before the rest of the manual. Helm 4 still accepts `--atomic` and `--force`, but prints a deprecation warning. Helm 4 manages releases that Helm 3 created, with no migration step.
 
@@ -43022,7 +44429,7 @@ Rendering catches a template that breaks. It does not catch a value that renders
 
 A values schema is a file named `values.schema.json` in the chart's root directory, beside `values.yaml`. It uses JSON Schema, a standard format for describing what a JSON document may contain: which keys are required, what type each value has, which values are allowed. Helm converts the values to JSON and checks them against the schema. If they do not match, Helm stops and prints every mismatch.
 
-##### When Helm Checks the Schema
+##### Schema Validation Timing by Command
 
 Helm checks the final values, after it merges the chart defaults, every `-f` file and every `--set` flag. So a bad `--set` fails the same way as a bad values file.
 
@@ -43575,7 +44982,7 @@ Decode one revision and print its status and description. The field is base64-en
 $ kubectl get secret sh.helm.release.v1.<release>.v<revision> -n <namespace> -o jsonpath='{.data.release}' | base64 -d | base64 -d | gzip -d | jq '.info'
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named by the error or symptom you see. Find yours, run the command that tells the causes apart, then apply the fix.
 
@@ -43917,11 +45324,11 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 
 #### About This Manual
 
-This manual covers running an Istio service mesh from a shell, in sidecar or ambient mode; it leaves out multicluster topologies, virtual machine workloads and Envoy filter authoring. You need a Kubernetes cluster you administer, the `istioctl` client and the [Kubernetes Field Manual](/docs/kubernetes/). To install, start at [Deploy Istio](#deploy-istio); when requests fail, go to [When It Breaks](#when-it-breaks); before an upgrade, read [Upgrade With a Canary Revision](#upgrade-with-a-canary-revision).
+This manual covers running an Istio service mesh from a shell, in sidecar or ambient mode; it leaves out multicluster topologies, virtual machine workloads and Envoy filter authoring. You need a Kubernetes cluster you administer, the `istioctl` client and the [Kubernetes Field Manual](/docs/kubernetes/). To install, start at [Deploy Istio](#deploy-istio); when requests fail, go to [Failure Modes and Fixes](#failure-modes-and-fixes); before an upgrade, read [Upgrade With a Canary Revision](#upgrade-with-a-canary-revision).
 
 It was written against **Istio 1.32** (1.32.1, released 2026-12-02), with `istioctl` 1.32. On that date Istio supports the 1.30, 1.31 and 1.32 lines; 1.32 is supported on Kubernetes 1.33 through 1.37, and 1.30 is expected to reach end of life on 2026-12-16. Commands, fields and labels match the official Istio documentation as checked on 2026-12-12. Commands that apply to one mode only are marked; the rest work in both. Placeholders: `<pod>` is a pod name, `<ns>` a namespace, and `<revision>` a control plane revision label such as `1-32-1`.
 
-#### What It Is
+#### Purpose and Scope
 
 A service mesh moves the networking concerns every service shares (encryption, identity, retries, timeouts, routing and access control) out of application code and into proxies the platform runs. Istio is a service mesh for Kubernetes. Without it, a team that wants encrypted, authenticated calls between twenty services changes twenty code bases. With it, enrolled workloads get mutual TLS (mTLS: both ends of the connection prove their identity with a certificate) without application changes, and a policy decides which caller may reach which service. Enrolling a namespace starts encryption between enrolled workloads, but it does not reject plaintext; a `STRICT` authentication policy does that, as [Require and Prove Mutual TLS](#require-and-prove-mutual-tls) shows.
 
@@ -44767,7 +46174,7 @@ $ helm delete istiod -n istio-system
 
 #### Read What a Proxy Holds
 
-When a request fails, the first question is what configuration the proxy really holds, which can differ from what you applied. These commands read it. `proxy-config` reads Envoy proxies (sidecars, gateways and waypoints); `ztunnel-config` reads ztunnel. [When It Breaks](#when-it-breaks) uses them by symptom.
+When a request fails, the first question is what configuration the proxy really holds, which can differ from what you applied. These commands read it. `proxy-config` reads Envoy proxies (sidecars, gateways and waypoints); `ztunnel-config` reads ztunnel. [Failure Modes and Fixes](#failure-modes-and-fixes) uses them by symptom.
 
 Show every Envoy proxy, its sync status with istiod, and its version:
 
@@ -44843,7 +46250,7 @@ Collect a support archive (cluster state, proxy configuration, istiod logs) when
 $ istioctl bug-report
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from what you see, gives the likely causes, the command that tells them apart, and the fix.
 
@@ -45132,11 +46539,11 @@ It was written against **etcd v3.7.4**, released 2026-11-18, with notes on the v
 
 The manual does not cover the etcd client API for application developers, or securing the Kubernetes API in front of etcd: [the Kubernetes Security manual](/docs/kubernetes_security/) covers encryption at rest and control plane hardening, and [the Kubernetes manual](/docs/kubernetes/) covers `kubectl`. Where to start:
 
-- If etcd is failing now, start at [When It Breaks](#when-it-breaks).
+- If etcd is failing now, start at [Failure Modes and Fixes](#failure-modes-and-fixes).
 - To take a backup, go to [Take a Snapshot](#take-a-snapshot).
 - Before you restore anything, read [Disaster Recovery Order](#disaster-recovery-order).
 
-#### What It Is
+#### Purpose and Scope
 
 etcd is a distributed, strongly consistent key-value store. By default its key-value reads are linearizable: a read observes every write that completed before the read began, no matter which member answers it, as long as the cluster can serve the request. Clients can ask for serializable reads instead, which are faster but can return stale data from the member that answers. Watch streams have their own, separate guarantees. A cluster has several members, usually three or five, and they replicate every write with the Raft consensus protocol. The members elect one leader. The leader appends each write to its write-ahead log (WAL), a file on disk that records every change before etcd applies it. The write counts as committed only after a majority of members have stored it on disk. The cluster keeps working as long as more than half its members are up. The figure shows one write in a three-member cluster with one member down.
 
@@ -45919,7 +47326,7 @@ Then replace the binary or image on one member, wait for `endpoint status --clus
 
 etcd does not start on a data directory written by a newer minor version, so you cannot roll back by putting the old binary back. Roll back by restoring the snapshot you took first, or follow the [etcd downgrade guide](https://etcd.io/docs/v3.7/downgrades/).
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### Commands Fail With "context deadline exceeded"
 
@@ -46098,11 +47505,11 @@ etcd logs this when a peer's clock differs from the local clock by more than one
 
 #### About This Manual
 
-This manual installs Linkerd, adds workloads to the mesh, configures traffic policy and diagnoses failures. It also covers certificate rotation and upgrades; multicluster deployments and custom extensions are outside its scope. You need administrator access to a Kubernetes cluster and familiarity with Pods, Deployments and ServiceAccounts ([the Kubernetes Field Manual](/docs/kubernetes/)) and with certificate chains ([the mTLS and X.509 Field Manual](/docs/mtls_x509/)). When something fails, go to [When It Breaks](#when-it-breaks).
+This manual installs Linkerd, adds workloads to the mesh, configures traffic policy and diagnoses failures. It also covers certificate rotation and upgrades; multicluster deployments and custom extensions are outside its scope. You need administrator access to a Kubernetes cluster and familiarity with Pods, Deployments and ServiceAccounts ([the Kubernetes Field Manual](/docs/kubernetes/)) and with certificate chains ([the mTLS and X.509 Field Manual](/docs/mtls_x509/)). When something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against the Linkerd open source project's **edge-26.12.3** release (published 2026-12-11), the matching `linkerd` CLI, and the official **linkerd-crds** and **linkerd-control-plane** Helm charts at **chart version 2026.12.3**. Since February 2024 (Linkerd 2.15), the open source project publishes only "edge" releases and no "stable" releases; [Choosing Linkerd](#choosing-linkerd) explains what that means for a production install. Every command, flag and CRD field was checked against the official Linkerd documentation on 2026-12-12. Linkerd is a Cloud Native Computing Foundation (CNCF) **graduated** project, the highest of the foundation's three maturity levels (sandbox, incubating, graduated). It graduated on 2021-07-28. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders such as `<namespace>`.
 
-#### What It Is
+#### Purpose and Scope
 
 A service mesh moves networking jobs that every service needs (encryption, identity, retries, timeouts and per-request metrics) out of application code and into a proxy that runs beside each workload. [The Istio Field Manual](/docs/istio/) covers that idea in depth. Linkerd is the other CNCF graduated mesh. It solves the same problem with fewer features and less configuration.
 
@@ -46333,7 +47740,7 @@ $ linkerd viz tap deploy/<deployment> -n <namespace>
 
 A request between two meshed pods shows `tls=true`. A request from an unmeshed client, such as a kubelet health check, shows `tls=no_tls_from_remote`. Linkerd does not block plaintext by default. It encrypts only the connections where both ends are meshed, and accepts plaintext from unmeshed clients until an authorization rule forbids it.
 
-Each workload's identity comes from its Kubernetes ServiceAccount, not its pod name or address. For example, every pod that runs as ServiceAccount `web` in namespace `shop` presents the identity `web.shop.serviceaccount.identity.linkerd.cluster.local`. If you change a pod's ServiceAccount, you change what it can authenticate as. This works like a [Cilium identity](/docs/cilium/#what-it-is), which changes when a pod's labels change.
+Each workload's identity comes from its Kubernetes ServiceAccount, not its pod name or address. For example, every pod that runs as ServiceAccount `web` in namespace `shop` presents the identity `web.shop.serviceaccount.identity.linkerd.cluster.local`. If you change a pod's ServiceAccount, you change what it can authenticate as. This works like a [Cilium identity](/docs/cilium/#purpose-and-scope), which changes when a pod's labels change.
 
 `linkerd-identity` issues each proxy a workload certificate that expires after 24 hours, and the proxy renews it automatically with no restart. You never touch these certificates by hand. The trust anchor and issuer certificate are the credentials you do manage; [Rotate Certificates](#rotate-certificates) covers them.
 
@@ -46611,7 +48018,7 @@ Test a disconnection on purpose before you rely on it:
 
 If you install from a private registry on a disconnected site, mirror the images the rendered manifests reference before you install or upgrade.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start most diagnoses with `linkerd check`, then `linkerd check --proxy`. Each failed check prints a hint and a link to the matching entry in the Linkerd documentation.
 
@@ -46802,7 +48209,7 @@ Use this manual to install KEDA (Kubernetes Event-Driven Autoscaling), scale Dep
 
 It was written against **KEDA 2.21.1** (released 2026-11-15) and its official Helm chart at the same version, checked against the official KEDA documentation on 2026-12-12. KEDA is a Cloud Native Computing Foundation (CNCF) **graduated** project. Graduated is the highest of the foundation's three maturity levels (sandbox, incubating, graduated). KEDA reached it on 2023-08-22, and the CNCF project page confirmed that status on 2026-12-12.
 
-#### What It Is
+#### Purpose and Scope
 
 The Kubernetes HorizontalPodAutoscaler (HPA) changes the replica count of a Deployment or StatefulSet to keep a metric near a target. By default it reads only CPU and memory. To read any other number, Kubernetes needs a metrics adapter: a service that answers the Kubernetes external metrics API, so the HPA can ask it for a value such as "messages waiting in this queue". KEDA is that adapter. It reads from dozens of event sources (message queues, streaming logs, databases, cloud provider metrics and Prometheus series), so you do not write an adapter yourself.
 
@@ -47362,7 +48769,7 @@ If you installed with manifests, delete the same bundle you applied. This remove
 $ kubectl delete -f https://github.com/kedacore/keda/releases/download/v2.21.1/keda-2.21.1.yaml
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 The entries below are named for what you see. Each one gives the likely causes, the command that tells them apart, and the fix.
 
@@ -47586,11 +48993,11 @@ Symptom: `kubectl apply -f keda-<version>.yaml` without `--server-side` fails wi
 
 #### About This Manual
 
-This manual covers node autoscaling: adding Kubernetes nodes when pods cannot be placed and removing them when they are not needed, with the Cluster Autoscaler, Karpenter, the managed options on AWS, Google Cloud and Azure, and Cluster API on owned hardware. It also covers scaling to zero and GPU nodes. It assumes you can operate a Kubernetes cluster, as [the Kubernetes manual](/docs/kubernetes/) teaches, and know the [AWS](/docs/aws/), [Google Cloud](/docs/gcp/) or [Azure](/docs/azure/) basics for your cloud. A local simulation shows the scaling decisions before the cloud and Cluster API examples. Pod autoscaling belongs to [the Kubernetes manual](/docs/kubernetes/#scaling) and [the KEDA manual](/docs/keda/), building clusters on owned hardware to [the Bare Metal and Hypervisors manual](/docs/bare_metal_hypervisors/), and node count arithmetic to [the Capacity Math manual](/docs/capacity_math/#how-many-nodes).
+This manual covers node autoscaling: adding Kubernetes nodes when pods cannot be placed and removing them when they are not needed, with the Cluster Autoscaler, Karpenter, the managed options on AWS, Google Cloud and Azure, and Cluster API on owned hardware. It also covers scaling to zero and GPU nodes. It assumes you can operate a Kubernetes cluster, as [the Kubernetes manual](/docs/kubernetes/) teaches, and know the [AWS](/docs/aws/), [Google Cloud](/docs/gcp/) or [Azure](/docs/azure/) basics for your cloud. A local simulation shows the scaling decisions before the cloud and Cluster API examples. Pod autoscaling belongs to [the Kubernetes manual](/docs/kubernetes/#scaling) and [the KEDA manual](/docs/keda/), building clusters on owned hardware to [the Bare Metal and Hypervisors manual](/docs/bare_metal_hypervisors/), and node count arithmetic to [the Capacity Math manual](/docs/capacity_math/#node-count-estimation-from-resource-demand).
 
 It was written against **Kubernetes v1.37.4** (released 2026-12-09), **Cluster Autoscaler 1.37.0** (released 2026-11-06) with its official Helm chart **9.61.0** (released 2026-11-30), **Karpenter 1.15.4** for AWS with its official chart at the same version (released 2026-12-07), and **Vertical Pod Autoscaler 1.8.1**. The local simulation uses **kind v0.33.0** and **KWOK v0.8.0**. Every version, flag and default was checked against official documentation on 2026-12-12. Cluster Autoscaler and Karpenter are subprojects of Kubernetes SIG Autoscaling (special interest group), so they fall under Kubernetes, a Cloud Native Computing Foundation (CNCF) **graduated** project; neither has its own CNCF maturity level. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-#### What It Is
+#### Purpose and Scope
 
 A Kubernetes cluster has a fixed amount of CPU and memory: the sum of its nodes. When a workload asks for more pods than the nodes can hold, the extra pods wait in the `Pending` state. When load drops, nodes sit half empty and you pay for capacity nobody uses. A node autoscaler watches for both cases. It asks the infrastructure (a cloud API, a hypervisor, or Cluster API) for a new node when pods cannot be placed, and it removes a node when the pods on it fit somewhere else.
 
@@ -47608,7 +49015,7 @@ The HPA adds or removes pod replicas to keep a metric, such as CPU use, near a t
 
 Pod autoscalers never create capacity. They only ask for pods. A node autoscaler is what turns "these pods do not fit" into "here is a new machine".
 
-##### How a Burst Moves Through the Layers
+##### Scaling Burst Walkthrough
 
 Here is a concrete example. A web shop runs a Deployment of 4 pods, each requesting 1 CPU, on 2 nodes with 4 CPUs each. In this example, system reservations and DaemonSets leave 3 CPUs per node for the shop, so the 2 nodes hold 6 of its pods. A sale starts:
 
@@ -47919,7 +49326,7 @@ Template nodes explain many unexpected decisions. If a group is at zero nodes, t
 
 If a requested node does not register within 15 minutes (`--max-node-provision-time`), the autoscaler gives up on it, removes it, and backs off that group for a while before trying it again.
 
-##### When a Node Is Removed
+##### Scale-Down Criteria and Node Removal Sequence
 
 A node becomes a scale-down candidate when all of these are true:
 
@@ -48363,7 +49770,7 @@ Karpenter's main series are `karpenter_nodeclaims_created_total`, `karpenter_nod
 
 Alert when a pod has been unschedulable for longer than your normal node start time, when scale-ups fail, and when a NodePool or node group is close to its limit.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from what you see. First find which autoscaler owns the pending pod's nodes; then read its events, which name the reason in plain text.
 
@@ -48568,11 +49975,11 @@ Do not run two autoscalers over the same nodes. When you migrate from the Cluste
 
 #### About This Manual
 
-This manual installs KubeVirt and its Containerized Data Importer (CDI), imports a disk, runs and accesses a virtual machine (VM), and covers live migration and upgrades. You need Kubernetes administration experience ([the Kubernetes Field Manual](/docs/kubernetes/)) and administrator access to a test cluster. It leaves out the internals of QEMU and libvirt, which KubeVirt drives for you, and the network design for reaching a VM from outside the cluster, which [the Networking Field Manual](/docs/networking/) covers. To install, start at [Deploy KubeVirt](#deploy-kubevirt); when a VM will not start, go to [When It Breaks](#when-it-breaks).
+This manual installs KubeVirt and its Containerized Data Importer (CDI), imports a disk, runs and accesses a virtual machine (VM), and covers live migration and upgrades. You need Kubernetes administration experience ([the Kubernetes Field Manual](/docs/kubernetes/)) and administrator access to a test cluster. It leaves out the internals of QEMU and libvirt, which KubeVirt drives for you, and the network design for reaching a VM from outside the cluster, which [the Networking Field Manual](/docs/networking/) covers. To install, start at [Deploy KubeVirt](#deploy-kubevirt); when a VM will not start, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 This manual was checked on 2026-12-12 against the official KubeVirt and CDI documentation, the release pages and cncf.io. It is written against **KubeVirt v1.10.0** (released 2026-11-18) and **CDI v1.67.0** (released 2026-12-03). KubeVirt is a Cloud Native Computing Foundation (CNCF) project at the **Graduated** maturity level, which it reached on 2026-11-04. Each KubeVirt release supports the three most recent Kubernetes minor versions that exist when it is cut. Kubernetes v1.37 was released 2026-08-26, so v1.10.0 supports Kubernetes v1.35 to v1.37; v1.37 is the version [the Kubernetes Field Manual](/docs/kubernetes/) is written against. In the commands, `$` is the shell prompt; do not type it. Replace every placeholder in angle brackets, such as `<namespace>`.
 
-#### What It Is
+#### Purpose and Scope
 
 KubeVirt adds virtual machines to the Kubernetes API. Kubernetes schedules, starts and watches a VM the same way it schedules, starts and watches a pod. You use the same cluster, the same `kubectl`, and the same role-based access control (RBAC) rules for both.
 
@@ -49065,7 +50472,7 @@ $ kubectl patch kubevirt kubevirt -n kubevirt --type merge -p '{"spec":{"workloa
 
 Upgrade CDI the same way, with `CDI_VERSION` and the `cdi-operator.yaml` manifest. CDI has its own release schedule. Read both projects' release notes for any minimum version of the other project before you upgrade either one.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Most VM failures show up in one of three places: the `STATUS` column of `kubectl get vm`, the phase of the DataVolume, or the events on the VMI and its virt-launcher pod. Start with `kubectl get vm` and `kubectl describe vmi <name>`.
 
@@ -49287,7 +50694,7 @@ Build, run and diagnose containers with Docker Engine and Compose. This manual i
 
 It was written against **Docker Engine 29.10.2** (released 2026-12-10) and **Docker Compose 5.8.1** (released 2026-11-27), the `docker compose` plugin. Engine 29.0 changed several defaults, and those changes are flagged inline. Commands were checked against docs.docker.com and the Engine release notes on 2026-12-12. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets, and example registries use `registry.example.test`.
 
-#### What It Is
+#### Purpose and Scope
 
 A **container** is an ordinary Linux process that the kernel isolates: it gets its own view of the filesystem, process list, network and hostname (through kernel **namespaces**), and limits on CPU and memory (through **cgroups**, the kernel's control groups). It is not a virtual machine. It shares the host's kernel, starts in milliseconds and costs little more than the process itself.
 
@@ -51046,7 +52453,7 @@ $ docker info
 
 Rootless mode has limits. Ports below 1024 need the `net.ipv4.ip_unprivileged_port_start` sysctl lowered, as described in the [Podman Field Manual](/docs/podman/#ports-below-1024), and container traffic passes through a user-mode network stack instead of a kernel bridge. Since Engine 29.5 the default rootless network driver is `gvisor-tap-vsock`; slirp4netns is no longer installed by Docker's packages.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named for the error or symptom you see. Each gives the likely causes, the command that tells them apart, and the fix.
 
@@ -51449,11 +52856,11 @@ $ docker compose -f /path/to/compose.yaml up -d
 
 #### About This Manual
 
-This manual covers daemonless containers with Podman: rootless operation, images, pods, SELinux-labeled volumes, networking, secrets, Quadlet units under systemd, Kubernetes YAML, the Podman machine VM, and the places where Podman behaves differently from Docker. It assumes you know what a container, an image and a registry are; the [Docker Field Manual](/docs/docker/) explains them, and most of its `docker` commands work unchanged as `podman`. The [Linux and systemd Field Manual](/docs/linux_systemd/) covers the systemd basics that Quadlet builds on. Podman Desktop and the remote API are not covered in depth. Commands assume a Linux host. On macOS and Windows, `podman` commands run on your computer and act inside a Linux VM, and the systemd sections run inside that VM; [Podman Machine on macOS and Windows](#podman-machine-on-macos-and-windows) explains both. For the common jobs, go first to [Run Containers at Boot With Quadlet](#run-containers-at-boot-with-quadlet) to run a service on a host, [Rootless Essentials](#rootless-essentials) when a rootless container fails on IDs or ports, [Podman Machine on macOS and Windows](#podman-machine-on-macos-and-windows) on a laptop, and [When It Breaks](#when-it-breaks) for an error message.
+This manual covers daemonless containers with Podman: rootless operation, images, pods, SELinux-labeled volumes, networking, secrets, Quadlet units under systemd, Kubernetes YAML, the Podman machine VM, and the places where Podman behaves differently from Docker. It assumes you know what a container, an image and a registry are; the [Docker Field Manual](/docs/docker/) explains them, and most of its `docker` commands work unchanged as `podman`. The [Linux and systemd Field Manual](/docs/linux_systemd/) covers the systemd basics that Quadlet builds on. Podman Desktop and the remote API are not covered in depth. Commands assume a Linux host. On macOS and Windows, `podman` commands run on your computer and act inside a Linux VM, and the systemd sections run inside that VM; [Podman Machine on macOS and Windows](#podman-machine-on-macos-and-windows) explains both. For the common jobs, go first to [Run Containers at Boot With Quadlet](#run-containers-at-boot-with-quadlet) to run a service on a host, [Rootless Essentials](#rootless-essentials) when a rootless container fails on IDs or ports, [Podman Machine on macOS and Windows](#podman-machine-on-macos-and-windows) on a laptop, and [Failure Modes and Fixes](#failure-modes-and-fixes) for an error message.
 
 It was written against **Podman 6.2.1** (released 2026-11-24). Podman 6.0 (released 2026-06-24) removed support for cgroups v1, iptables, CNI and slirp4netns; each removal is noted where it matters. The 5.8 line (5.8.11, released the same day as 6.2.1) still receives fixes for Intel Macs and Windows 10, which Podman 6 no longer supports; where 5.x behaves differently, a one-line note says so. Commands were checked against docs.podman.io and the Podman release notes on 2026-12-12. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets.
 
-#### What It Is
+#### Purpose and Scope
 
 Podman is a container engine. It runs the same OCI (Open Container Initiative, the open standard for image and runtime formats) images and containers as Docker, with the same command line, but without a central daemon. The `docker` command sends every request to a long-running daemon, `dockerd`. Each `podman` command does its work itself and exits. A small monitor process called **conmon** stays behind for each running container to watch it and collect its exit code. There is no root-owned socket that every container depends on, so a non-root user's containers belong to that user and nobody else.
 
@@ -52270,7 +53677,7 @@ volumes:
   web-content:
 ```
 
-The image name is fully qualified, as [What It Is](#what-it-is) recommends for anything you do not type interactively. Start the stack:
+The image name is fully qualified, as [Purpose and Scope](#purpose-and-scope) recommends for anything you do not type interactively. Start the stack:
 
 ```console
 $ podman compose up -d
@@ -52607,7 +54014,7 @@ List networks. The default `podman` network always remains, so expect that one n
 $ podman network ls --format '{{.Name}}'
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named for what you see. Find your error message, run the check, and apply the fix for the cause it shows.
 
@@ -52659,7 +54066,7 @@ $ podman system migrate
 
 Symptom: `short-name "nginx" did not resolve to an alias and no unqualified-search registries are defined in "/etc/containers/registries.conf"`, or a prompt that asks which registry to use and blocks a script.
 
-Cause: the image name has no registry, and Podman does not assume Docker Hub (see [What It Is](#what-it-is)).
+Cause: the image name has no registry, and Podman does not assume Docker Hub (see [Purpose and Scope](#purpose-and-scope)).
 
 Fix: use the fully qualified name, for example `docker.io/library/nginx:1.27`. To make a short name work on this host, add the registry to `unqualified-search-registries` in `/etc/containers/registries.conf`.
 
@@ -52923,9 +54330,9 @@ $ podman system reset
 
 This manual covers Longhorn with its default V1 data engine: preparing nodes, installing with Helm, provisioning, growing and sharing volumes, taking snapshots, sending backups to an external backup target, scheduling them, restoring into a new volume, draining nodes, and testing node failure, upgrades and air-gapped installs. It leaves out V2 data engine tuning and the internals of ReadWriteMany volumes. It is for engineers who run stateful workloads on clusters they operate. You need working knowledge of [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/) and Linux hosts ([the Linux and systemd manual](/docs/linux_systemd/)). Backup principles (the 3-2-1 rule, recovery objectives, restore drills) belong to [the Backup and Recovery manual](/docs/backup_recovery/), and backing up Kubernetes objects belongs to [the Velero manual](/docs/velero/).
 
-For a new install, start at [Prepare the Nodes](#prepare-the-nodes). For a volume that is broken right now, go to [When It Breaks](#when-it-breaks). Commands, settings and defaults were checked, most recently on 2026-12-12, against the documentation and Helm chart for **Longhorn v1.13.0**, the current release, published 2026-09-29. It requires Kubernetes v1.34 or later. Patch releases for older lines shipped since then: v1.12.2 on 2026-11-09 and v1.10.5 on 2026-11-27.
+For a new install, start at [Prepare the Nodes](#prepare-the-nodes). For a volume that is broken right now, go to [Failure Modes and Fixes](#failure-modes-and-fixes). Commands, settings and defaults were checked, most recently on 2026-12-12, against the documentation and Helm chart for **Longhorn v1.13.0**, the current release, published 2026-09-29. It requires Kubernetes v1.34 or later. Patch releases for older lines shipped since then: v1.12.2 on 2026-11-09 and v1.10.5 on 2026-11-27.
 
-#### What It Is
+#### Purpose and Scope
 
 Longhorn is distributed block storage for Kubernetes, built from the local disks of your own nodes. It is a Cloud Native Computing Foundation (CNCF) project. Kubernetes asks for storage with a PersistentVolumeClaim (PVC), a StorageClass picks the provisioner, and the Container Storage Interface (CSI) driver `driver.longhorn.io` turns that request into a Longhorn volume. CSI is the standard plug-in interface that lets Kubernetes use a storage system without code for that system in Kubernetes itself.
 
@@ -53776,7 +55183,7 @@ $ helm upgrade longhorn longhorn/longhorn --namespace longhorn-system --version 
 
 The manager upgrade does not upgrade running volume engines. Upgrade them afterwards, per volume through the UI, or automatically by setting `concurrent-automatic-engine-upgrade-per-node-limit` above its default of `0`, which disables automatic engine upgrades. Wait for every volume to return to `healthy` between steps. Keep the Longhorn upgrade separate from Kubernetes, operating system and disk changes, so that you can tell which change caused a problem.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start with evidence, not deletion. Collect PVC events, Longhorn volume conditions and replica state before you change anything; a destructive action can remove the last good copy.
 
@@ -53966,11 +55373,11 @@ Longhorn suits clusters that have local disks on three or more nodes and need re
 
 #### About This Manual
 
-This manual covers Velero: backing up Kubernetes workloads to an S3-compatible object store, restoring them into the same or a different cluster, migrating workloads between clusters, and proving the whole loop with a drill. It also covers volume data, hooks, monitoring, disconnected installs and upgrades. It is for engineers who operate clusters and own their recovery. You need [the Kubernetes manual](/docs/kubernetes/) and a reachable bucket ([the Object Storage manual](/docs/object_storage/)). Backup principles such as the 3-2-1 rule, recovery objectives and drill cadence belong to [the Backup and Recovery manual](/docs/backup_recovery/). Snapshots of etcd, the control plane's datastore, belong to [the etcd manual](/docs/etcd/). If you are installing for the first time, start at [Deploy Velero](#deploy-velero). If something is lost right now, go to [Restore](#restore) or [Recover Into a New Cluster](#recover-into-a-new-cluster). If a backup or restore is failing, go to [When It Breaks](#when-it-breaks).
+This manual covers Velero: backing up Kubernetes workloads to an S3-compatible object store, restoring them into the same or a different cluster, migrating workloads between clusters, and proving the whole loop with a drill. It also covers volume data, hooks, monitoring, disconnected installs and upgrades. It is for engineers who operate clusters and own their recovery. You need [the Kubernetes manual](/docs/kubernetes/) and a reachable bucket ([the Object Storage manual](/docs/object_storage/)). Backup principles such as the 3-2-1 rule, recovery objectives and drill cadence belong to [the Backup and Recovery manual](/docs/backup_recovery/). Snapshots of etcd, the control plane's datastore, belong to [the etcd manual](/docs/etcd/). If you are installing for the first time, start at [Deploy Velero](#deploy-velero). If something is lost right now, go to [Restore](#restore) or [Recover Into a New Cluster](#recover-into-a-new-cluster). If a backup or restore is failing, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **Velero v1.19.0**, released 2026-11-23, with `velero-plugin-for-aws` v1.15.0. Clusters staying on the v1.18 line should run v1.18.5 (2026-11-30) with plugin v1.14.x. Velero v1.19 was tested on Kubernetes 1.36 and 1.37. Commands, flags and defaults were checked against the v1.19 documentation and the source at tag `v1.19.0`, most recently on 2026-12-12. Version-dependent behavior is flagged inline.
 
-#### What It Is
+#### Purpose and Scope
 
 Velero is an open-source tool that copies the objects in a Kubernetes cluster, and the data in its persistent volumes, to object storage outside the cluster. It runs as a server Deployment in the `velero` namespace. You drive it with the `velero` command-line client. You point the server at a bucket, back up some namespaces and their volumes, and restore that backup into any cluster that can reach the same bucket.
 
@@ -53991,7 +55398,7 @@ These terms appear throughout the manual:
 
 CSI snapshot support is part of Velero itself since v1.14, so there is no separate CSI plugin to install. Kopia is the only uploader. Restic, the older backup engine, was removed completely in v1.19, including restores from backups that used it (see [Old File System Backups Disappear After Upgrading to 1.19](#old-file-system-backups-disappear-after-upgrading-to-119)).
 
-##### What a Backup Contains
+##### Backup Contents and Exclusions
 
 Velero copies two things by two different paths: Kubernetes API objects, and the data inside persistent volumes. Most surprises come from confusing the two.
 
@@ -55370,7 +56777,7 @@ $ velero version
 
 In a disconnected cluster, carry the new CLI, server image and matching plugin image across together, push them to the private registry, and use the registry paths in the two `kubectl set image` commands.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below starts from what you see. Find the matching symptom, run the command that tells the causes apart, then apply the fix.
 
@@ -55778,7 +57185,7 @@ Use this manual to inspect and configure containerd on a Linux node, including n
 
 It was written against **containerd 2.4.3** (released 2026-12-03), with the long-term-support line **2.3** (2.3.8, released the same day) in mind. Both lines generate the `version = 4` configuration format. Where containerd 1.7 differs in a way you still meet in the field, the difference is noted inline. The clients covered are **crictl 1.37.0** (from cri-tools, released 2026-09-01) and **nerdctl 2.4.3** (released 2026-12-04). Commands were checked against the containerd documentation, the containerd, cri-tools and nerdctl repositories, and kubernetes.io on 2026-12-12. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets.
 
-#### What It Is
+#### Purpose and Scope
 
 containerd is a daemon (a background service) that runs containers on a Linux host. It pulls images from registries, stores them, unpacks them into filesystems, and starts and supervises containers. Docker Engine and Kubernetes both hand this work to containerd instead of doing it themselves. On most Linux hosts that run containers, containerd is the process that does the work, even when you never type its name.
 
@@ -55854,7 +57261,7 @@ $ sudo ctr plugins ls | grep cri
 
 The required `cri` rows must be present and show `ok`. Missing rows can mean the plugin is in `disabled_plugins`; a `skip` or `error` row needs the matching message in `sudo journalctl -u containerd`. Check both before you decide why the plugin is not running; [crictl or kubeadm Reports an Unknown Runtime Service](#crictl-or-kubeadm-reports-an-unknown-runtime-service) has the fix. A Kubernetes node also needs the systemd cgroup driver, which [The Cgroup Driver](#the-cgroup-driver) sets.
 
-#### Which Client to Use: ctr, crictl or nerdctl
+#### Client Selection: `ctr`, `crictl` or `nerdctl`
 
 With the daemon running, you need a client to talk to it. Three command-line clients exist, and they are not interchangeable:
 
@@ -56291,7 +57698,7 @@ $ containerd-rootless-setuptool.sh install
 
 It creates a containerd user service and a socket under `$XDG_RUNTIME_DIR`. `nerdctl` finds that socket automatically when you run it without `sudo`.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below starts from what you see, lists the likely causes, gives the command that tells them apart, and gives the fix.
 
@@ -56516,10 +57923,10 @@ This manual installs and operates CRI-O on a Linux node in a kubeadm cluster. It
 It was written against **CRI-O 1.37.5** (released 2026-12-01) and **cri-tools 1.37.0** (the package that provides `crictl`, released 2026-09-01), both aligned with **Kubernetes v1.37**, the version [the Kubernetes Field Manual](/docs/kubernetes/) uses. Commands, configuration keys and defaults were checked against the official CRI-O documentation, the `crio.conf` reference and kubernetes.io on 2026-12-12. CRI-O is a Cloud Native Computing Foundation (CNCF) project at the **Graduated** maturity level, which it reached on 2023-07-19.
 
 - To set up a new node, start at [Deploy CRI-O](#deploy-cri-o).
-- For a pod or node that is failing now, go to [When It Breaks](#when-it-breaks); [the Kubernetes Field Manual](/docs/kubernetes/) covers the cluster side of each failure.
+- For a pod or node that is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes); [the Kubernetes Field Manual](/docs/kubernetes/) covers the cluster side of each failure.
 - For the commands you use every day, see [Quick Reference](#quick-reference).
 
-#### What It Is
+#### Purpose and Scope
 
 Kubernetes does not run containers itself. The **kubelet**, the agent on every node, gives that work to a **container runtime** through the **CRI** (Container Runtime Interface). The CRI is a gRPC API (a remote procedure call protocol, covered in [the gRPC Field Manual](/docs/grpc/)) that Kubernetes defines, so any runtime that implements it can plug in. CRI-O is a container runtime built to implement that interface and nothing more. It has no general-purpose client API, no command to run a standalone container the way `docker run` does, and no features that Kubernetes does not ask for through the CRI.
 
@@ -56758,7 +58165,7 @@ $ sudo systemctl reload crio
 
 #### Inspect Containers and Pods With crictl
 
-When `kubectl` shows a pod as broken, the next question is what the node itself reports. `crictl` reads the same CRI state the kubelet sees, directly from CRI-O, without the API server in the path. [The containerd Field Manual](/docs/containerd/#which-client-to-use-ctr-crictl-or-nerdctl) explains how `crictl` compares with the other node-level clients.
+When `kubectl` shows a pod as broken, the next question is what the node itself reports. `crictl` reads the same CRI state the kubelet sees, directly from CRI-O, without the API server in the path. [The containerd Field Manual](/docs/containerd/#client-selection-ctr-crictl-or-nerdctl) explains how `crictl` compares with the other node-level clients.
 
 List pod sandboxes on the node:
 
@@ -56982,9 +58389,9 @@ Choose containerd by default; most managed Kubernetes services provision it, and
 
 When workloads and their data can move, replacing a disposable node pool makes a runtime change straightforward. Before you rebuild, inventory local volumes and `hostPath` mounts and preserve the data they hold, because draining a node does not move that data. Check RuntimeClasses, registry policy and security settings on a replacement node, and validate representative workloads before you retire the old pool.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
-Each entry below starts with what you see. Most node-level problems show up first in `kubectl`, so read the matching entry in [the Kubernetes Field Manual](/docs/kubernetes/#when-it-breaks) for the cluster side.
+Each entry below starts with what you see. Most node-level problems show up first in `kubectl`, so read the matching entry in [the Kubernetes Field Manual](/docs/kubernetes/#failure-modes-and-fixes) for the cluster side.
 
 ##### `kubeadm init` Cannot Find a Container Runtime
 
@@ -57152,11 +58559,11 @@ These are the commands and settings from this manual that you come back to most.
 
 #### About This Manual
 
-Use this manual to run Ceph storage on Kubernetes with the Rook operator: install it, give workloads block, shared-filesystem and S3-compatible storage, keep it healthy, upgrade it and recover it. Ceph internals beyond daily operation and Ceph clusters without Kubernetes are out of scope. Before you install, you need a Kubernetes cluster at v1.32 to v1.37 (the versions Rook v1.21 supports) with at least three nodes, each with a raw, unformatted disk that Rook may use, and working knowledge from [the Kubernetes manual](/docs/kubernetes/) and [the Helm manual](/docs/helm/). For a new install, start at [Check Nodes and Disks First](#check-nodes-and-disks-first); if something is failing, go to [When It Breaks](#when-it-breaks).
+Use this manual to run Ceph storage on Kubernetes with the Rook operator: install it, give workloads block, shared-filesystem and S3-compatible storage, keep it healthy, upgrade it and recover it. Ceph internals beyond daily operation and Ceph clusters without Kubernetes are out of scope. Before you install, you need a Kubernetes cluster at v1.32 to v1.37 (the versions Rook v1.21 supports) with at least three nodes, each with a raw, unformatted disk that Rook may use, and working knowledge from [the Kubernetes manual](/docs/kubernetes/) and [the Helm manual](/docs/helm/). For a new install, start at [Check Nodes and Disks First](#check-nodes-and-disks-first); if something is failing, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **Rook v1.21.4**, released 2026-12-09. That release runs **Ceph v20.2.4** (the Tentacle release line) by default. Ceph's release index also lists the Tentacle patch v20.2.5 and a newer line, Umbrella v21.2.0. A cluster runs the Ceph version that its CephCluster image tag names, so check that tag instead of assuming the default. Rook is a **graduated** project of the Cloud Native Computing Foundation (CNCF) since 2020-10-07, as listed on the CNCF project page. Every command, Helm value and custom resource field was checked against the official Rook documentation on 2026-12-12.
 
-#### What It Is
+#### Purpose and Scope
 
 Ceph is a distributed storage system. It joins the disks on many machines into one pool and serves that pool in three ways: as a block device, as a shared filesystem, and as an S3-compatible object store. It keeps several copies of every piece of data on separate machines, so the loss of one disk or one machine does not lose data. Running Ceph by hand means you operate several kinds of long-running daemon, replace failed disks, and upgrade each daemon type in the right order.
 
@@ -57469,7 +58876,7 @@ $ kubectl -n rook-ceph get cephblockpool,cephfilesystem,cephobjectstore
 Two delete commands look like cleanup but put a running cluster at risk. `kubectl delete -f crds.yaml` deletes the CRDs. Kubernetes then tries to delete every CephCluster, pool, filesystem and object store, and those resources stay stuck in a deleting state while the data still exists. Recovery follows [Ceph Resources Are Stuck Deleting](#ceph-resources-are-stuck-deleting), not a plain reinstall. `kubectl delete -f common.yaml` deletes the `rook-ceph` namespace and everything in it; Rook's disaster recovery guide has a separate procedure for a deleted namespace.
 :::
 
-Before you rely on either path in production, size the mon count and pool replication from your real failure domains, protect the dashboard and object store credentials as [the Secrets manual](/docs/secrets/) describes, and practice the recovery steps in [When It Breaks](#when-it-breaks).
+Before you rely on either path in production, size the mon count and pool replication from your real failure domains, protect the dashboard and object store credentials as [the Secrets manual](/docs/secrets/) describes, and practice the recovery steps in [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 #### Run Ceph Commands From the Toolbox
 
@@ -57543,7 +58950,7 @@ $ kubectl -n rook-ceph delete deploy/rook-ceph-tools
 
 ##### Use the kubectl Plugin Instead
 
-Rook also ships a kubectl plugin, `kubectl rook-ceph`. It runs `ceph` commands without the toolbox, and the recovery procedures in [When It Breaks](#when-it-breaks) use it. Install it with [krew](https://krew.sigs.k8s.io/), the kubectl plugin manager:
+Rook also ships a kubectl plugin, `kubectl rook-ceph`. It runs `ceph` commands without the toolbox, and the recovery procedures in [Failure Modes and Fixes](#failure-modes-and-fixes) use it. Install it with [krew](https://krew.sigs.k8s.io/), the kubectl plugin manager:
 
 ```console
 $ kubectl krew install rook-ceph
@@ -57830,7 +59237,7 @@ On the manifest path, once the cleanup jobs finish, remove the CSI operator reso
 
 If you did not set the cleanup policy before deleting the cluster, delete everything under `/var/lib/rook` (the default `dataDirHostPath`) on every node and wipe each disk as [Check Nodes and Disks First](#check-nodes-and-disks-first) shows. A new cluster that finds old data in that directory fails, as [Mons Crash After You Reinstall the Cluster](#mons-crash-after-you-reinstall-the-cluster) describes.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts with the symptom you see. Run the `ceph` commands from the toolbox or through the kubectl plugin.
 
@@ -58062,9 +59469,9 @@ Choose Rook when a platform needs block storage, a shared filesystem and S3 obje
 
 This is the first manual of the networking shelf. It starts from zero: what an address, a subnet, a route, a port and a name are, the Linux commands that show and change each one, and how to find the broken layer when a connection fails. It covers IPv4 and IPv6 addressing, interfaces, routing, client-side DNS, reachability tests, sockets, packet capture, firewalls and NAT on one Linux host. You need a Linux shell and `sudo`; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers the shell. Other manuals go deeper: [CoreDNS](/docs/coredns/) for running a DNS server, [WireGuard](/docs/wireguard/) and [NetBird](/docs/netbird/) for VPNs and mesh networks, [nginx](/docs/nginx/), [HAProxy](/docs/haproxy/) and [Traefik](/docs/traefik/) for proxies, [Cilium](/docs/cilium/) for Kubernetes networking, [Network Switches](/docs/network_switches/) for VLANs and switch ports, [SSH](/docs/ssh/) for remote access, and [Linux Hardening](/docs/linux_hardening/) for designing a host firewall.
 
-If a connection fails right now, start at [When It Breaks](#when-it-breaks), or run the tests in [Test a Connection Layer by Layer](#test-a-connection-layer-by-layer). For subnet math, go to [Subnetting Without a Calculator](#subnetting-without-a-calculator). The commands were checked against the man7.org manual pages, the nftables wiki, the tcpdump manual and the cited RFCs on 2026-12-09. The upstream releases on that date were **iproute2 7.3.0** (2026-10-21), **nftables 1.1.7** (2026-09-01) and **tcpdump 4.99.7** (2026-09-21). Distributions ship older builds, and every command here works on the versions in current Debian, Ubuntu and RHEL releases. Where macOS or the BSDs differ, the manual says so. Examples use private address ranges and `example.org` names.
+If a connection fails right now, start at [Failure Modes and Fixes](#failure-modes-and-fixes), or run the tests in [Test a Connection Layer by Layer](#test-a-connection-layer-by-layer). For subnet math, go to [Subnetting Without a Calculator](#subnetting-without-a-calculator). The commands were checked against the man7.org manual pages, the nftables wiki, the tcpdump manual and the cited RFCs on 2026-12-09. The upstream releases on that date were **iproute2 7.3.0** (2026-10-21), **nftables 1.1.7** (2026-09-01) and **tcpdump 4.99.7** (2026-09-21). Distributions ship older builds, and every command here works on the versions in current Debian, Ubuntu and RHEL releases. Where macOS or the BSDs differ, the manual says so. Examples use private address ranges and `example.org` names.
 
-#### What a Network Does
+#### Path of a Request Through the Network Stack
 
 A network moves a packet from one program to another. Each step of that trip has a name, a Linux command that shows it, and a way to fail. This section introduces the steps in the order a packet meets them. The rest of the manual takes them one at a time.
 
@@ -59577,7 +60984,7 @@ $ curl -s https://<address-echo-service>/
 
 A host behind carrier-grade NAT cannot accept inbound connections from the internet. Use an outbound connection instead, such as a VPN or mesh that the host starts itself; see [the WireGuard manual](/docs/wireguard/).
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from the symptom you see, then gives the likely causes, the command that tells them apart and the fix. For incidents that span many services, see [the Platform Triage manual](/docs/platform_triage/).
 
@@ -59779,7 +61186,7 @@ Check the handshake age for each peer:
 $ sudo wg show wg0 latest-handshakes
 ```
 
-No handshake, or one older than about three minutes while you send traffic, points at keys, the endpoint or blocked UDP. A recent handshake with no traffic points at `AllowedIPs` or a missing route. [The WireGuard manual's When It Breaks section](/docs/wireguard/#when-it-breaks) tells these apart.
+No handshake, or one older than about three minutes while you send traffic, points at keys, the endpoint or blocked UDP. A recent handshake with no traffic points at `AllowedIPs` or a missing route. [The WireGuard manual's Failure Modes and Fixes section](/docs/wireguard/#failure-modes-and-fixes) tells these apart.
 
 ##### New Connections Fail Under Load
 
@@ -59915,15 +61322,15 @@ Subnet sizes to remember:
 
 #### About This Manual
 
-This quick guide explains what happens when a program looks up a name: the servers involved, the records they return, the caches between them, DNS inside Kubernetes, private and secure DNS, and the failures you meet most. Running a DNS server belongs to [the CoreDNS manual](/docs/coredns/), and the host resolver commands to [Name Resolution in the Networking manual](/docs/networking/#name-resolution) and [the Linux and systemd manual](/docs/linux_systemd/#check-addresses-ports-and-dns). You need a shell with `dig`, and Docker for the lab. If a name fails right now, go to [When It Breaks](#when-it-breaks). To learn the path, read [What Happens When a Program Looks Up a Name](#what-happens-when-a-program-looks-up-a-name), then run [the lab](#deploy-a-dns-lab).
+This quick guide explains what happens when a program looks up a name: the servers involved, the records they return, the caches between them, DNS inside Kubernetes, private and secure DNS, and the failures you meet most. Running a DNS server belongs to [the CoreDNS manual](/docs/coredns/), and the host resolver commands to [Name Resolution in the Networking manual](/docs/networking/#name-resolution) and [the Linux and systemd manual](/docs/linux_systemd/#check-addresses-ports-and-dns). You need a shell with `dig`, and Docker for the lab. If a name fails right now, go to [Failure Modes and Fixes](#failure-modes-and-fixes). To learn the path, read [DNS Lookup Path From Application to Server](#dns-lookup-path-from-application-to-server), then run [the lab](#deploy-a-dns-lab).
 
 The protocol facts were checked against RFC 1034, 1035, 2308, 4033, 7858, 8484 and 8659, the IANA root servers page, and the Kubernetes v1.37 and CoreDNS documentation on 2026-12-13. The lab and the trace were run that day with **CoreDNS 1.15.0** (released 2026-10-21) and **dig 9.20.30** on Alpine 3.25.0.
 
-#### Why This Exists
+#### Background and Motivation
 
 Almost every connection starts with a name lookup, so a DNS fault looks like many other faults: a timeout, "host not found", a slow first request, or traffic that goes to an old server. DNS is a short chain of questions and caches. When you know each link, two or three commands tell you which one failed.
 
-#### What Happens When a Program Looks Up a Name
+#### DNS Lookup Path From Application to Server
 
 DNS (the Domain Name System) turns a name such as `www.example.org` into data a program needs, most often an IP address. No single server knows every name. Each part of the name belongs to a different set of servers, and a lookup asks them in turn, from the right end of the name to the left.
 
@@ -59971,7 +61378,7 @@ www.example.org.	300	IN	A	<address>
 
 Read it in four blocks: your resolver listed the 13 root servers, `a` to `m`; a root server referred `dig` to the `.org` servers; a `.org` server referred it to the `example.org` servers; one of those answered. The second column is the TTL. If no root list appears, your configured resolver did not return one, as some VPN (virtual private network) and container resolvers do not; name one that does with `dig +trace @<resolver> <name>`. The `@<resolver>` applies only to that first root lookup, because `dig` sends every later query to the authoritative servers directly. If the root list appears but the trace then stalls, look at the server it was asking next and check that this host may send DNS traffic directly to the internet.
 
-#### Who Answers: Recursive and Authoritative Servers
+#### Recursive and Authoritative Server Roles
 
 The lookup used two kinds of server, and much confusion comes from mixing them up. A **recursive resolver** answers any question for its clients by asking other servers and caching what it learns. An **authoritative server** answers only for the zones it holds, from its own data. In `dig` output, the `aa` (authoritative answer) flag means the server answered from its own data, and `ra` (recursion available) means it offers recursion.
 
@@ -60030,7 +61437,7 @@ Each record has a name, a TTL, a type and data. These are the types you meet in 
 | `PTR` | A name | Reverse lookups. `192.0.2.10` is looked up as `10.2.0.192.in-addr.arpa`, a zone the owner of the address block controls |
 | `CAA` | Certificate authority names | Which certificate authorities may issue certificates for the domain |
 
-A **CAA** (Certification Authority Authorization) record such as `example.org. IN CAA 0 issue "letsencrypt.org"` lets only that authority issue. Public certificate authorities must check CAA first, so a forgotten CAA record often explains a failed automated certificate request. The ACME (Automatic Certificate Management Environment) DNS-01 challenge, which proves control of a name with a TXT record at `_acme-challenge.<name>`, also depends on DNS. See [Using the DNS-01 Challenge](/docs/cert_manager/#using-the-dns-01-challenge), [How Caddy Proves It Controls a Name](/docs/caddy/#how-caddy-proves-it-controls-a-name), and [the TLS Certificates manual](/docs/tls_certificates/) for the certificates themselves.
+A **CAA** (Certification Authority Authorization) record such as `example.org. IN CAA 0 issue "letsencrypt.org"` lets only that authority issue. Public certificate authorities must check CAA first, so a forgotten CAA record often explains a failed automated certificate request. The ACME (Automatic Certificate Management Environment) DNS-01 challenge, which proves control of a name with a TXT record at `_acme-challenge.<name>`, also depends on DNS. See [Using the DNS-01 Challenge](/docs/cert_manager/#using-the-dns-01-challenge), [ACME Domain Validation Challenges](/docs/caddy/#acme-domain-validation-challenges), and [the TLS Certificates manual](/docs/tls_certificates/) for the certificates themselves.
 
 ##### The CNAME Rules
 
@@ -60152,7 +61559,7 @@ $ nslookup www.example.org <resolver>
 
 Pods use the same chain, with the cluster DNS server, usually CoreDNS, as their recursive resolver. Two settings make pods different: a list of search domains, and `ndots`, which decides when the list is used.
 
-##### What a Pod's `resolv.conf` Says
+##### Pod `resolv.conf` Fields and Defaults
 
 The kubelet, the agent on each node, writes `/etc/resolv.conf` into each pod. With the default DNS policy, `ClusterFirst`, a pod in the `prod` namespace gets something like:
 
@@ -60166,7 +61573,7 @@ options ndots:5
 
 A Service `web` in namespace `prod` has the full name `web.prod.svc.cluster.local`, and CoreDNS answers it from the Kubernetes API. A pod in `prod` can ask for `web`, because the first search domain completes it. A pod in another namespace asks for `web.prod`. [Kubernetes Service Discovery](/docs/coredns/#kubernetes-service-discovery) lists every cluster record, and the [Kubernetes manual](/docs/kubernetes/#names-do-not-resolve-inside-pods) has the in-cluster checks.
 
-##### Why `ndots:5` Multiplies Lookups
+##### Effect of `ndots:5` on Lookup Volume
 
 `www.example.org` has two dots, fewer than five, so a pod in `prod` tries every search domain first. One lookup becomes four queries, and twice that when the pod asks for both A and AAAA records:
 
@@ -60459,7 +61866,7 @@ $ docker image rm dnsguide-dig:local
 
 The lab teaches; it is not a production design. A production DNS service needs at least two servers per zone, monitoring and a change process, as [the CoreDNS manual](/docs/coredns/) describes.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Find which link fails before you change anything: the application, the stub resolver, the recursive resolver or the authoritative servers. The `dig` status is the first clue. `NXDOMAIN` means a server says the name does not exist, `SERVFAIL` means the resolver could not get an answer, and a timeout means no server replied. [Split Name Resolution Into Two Tests](/docs/platform_triage/#split-name-resolution-into-two-tests) places these checks in a wider incident.
 
@@ -60517,7 +61924,7 @@ Query the resolver for the AAAA record. A fast A query and a slow AAAA query mea
 $ dig AAAA @<resolver> www.example.org
 ```
 
-Remove or repair the unreachable resolver, and reduce search list queries as in [Why `ndots:5` Multiplies Lookups](#why-ndots5-multiplies-lookups). To separate the record type from the transport, repeat the same query with `dig -4` and `dig -6` against a resolver reachable over both, and check DNS filtering and resolver logs. For AAAA timeouts, fix the firewall or device that drops them; as a stopgap on glibc hosts, `options single-request-reopen` in `resolv.conf` sends the A and AAAA queries one after the other.
+Remove or repair the unreachable resolver, and reduce search list queries as in [Effect of `ndots:5` on Lookup Volume](#effect-of-ndots5-on-lookup-volume). To separate the record type from the transport, repeat the same query with `dig -4` and `dig -6` against a resolver reachable over both, and check DNS filtering and resolver logs. For AAAA timeouts, fix the firewall or device that drops them; as a stopgap on glibc hosts, `options single-request-reopen` in `resolv.conf` sends the A and AAAA queries one after the other.
 
 ##### SERVFAIL for a Name That Should Work
 
@@ -60650,11 +62057,11 @@ This manual catalogs the failures that appear when sites share data over bad lin
 
 It is for engineers who run systems at poorly connected sites and assumes [the Networking manual](/docs/networking/) basics. The lab was run on 2026-12-14 with **NATS Server 2.15.3**, **nats-py 2.17.0**, **Python 3.14.11**, **iproute2 6.15.0** (the `tc` tool) and **iptables 1.8.11** on Docker 27.4. Every default and limit here was checked against its primary source on 2026-12-14.
 
-#### Why This Exists
+#### Network Failures Testing Misses
 
 Most software is tested where the network is fast and always on, then goes to a ship at sea, a mine, a clinic or a wind farm and fails in ways testing never showed. The fixes are known but scattered. This catalog puts them in one shape, so you can match a symptom to a fix in minutes.
 
-#### What Makes a Network Unreliable
+#### Types of Network Unreliability
 
 An unreliable network is any link where you cannot count on the far side being reachable, fast and wide when you need it. You may meet the acronym DDIL (denied, disrupted, intermittent and limited) for these conditions. This manual says intermittent, limited and disconnected networks, or unreliable links.
 
@@ -61026,7 +62433,7 @@ Every card above has a test; this card covers why teams skip them.
 
 This lab joins two Docker networks through a Linux router, impairs the link with `tc netem`, and reproduces four gotchas and their fixes in about 10 minutes. It touches nothing outside its own containers. Treat it as a test bench, not a production design.
 
-##### What the Lab Builds
+##### Lab Network Topology and Setup
 
 The **site** network, `10.77.1.0/24`, holds `unrel-site`, which runs the test clients. The **hub** network, `10.77.2.0/24`, holds a NATS broker, `unrel-broker`, and a request-reply service, `unrel-svc`. The only path between them is `unrel-router`, which translates addresses between `eth0` (site side) and `eth1` (hub side) and impairs both directions.
 
@@ -61466,7 +62873,7 @@ Ask these questions of any system before it ships to a site with an unreliable l
 11. Can a site be installed and rebuilt with no internet?
 12. Will anyone notice a silent source or a dropping queue?
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry gives a command that separates the likely causes and points to the card with the fix.
 
@@ -61561,7 +62968,7 @@ The commands and defaults you come back for.
 
 #### About This Manual
 
-This manual covers OpenSSH: the client tools (`ssh`, `ssh-keygen`, `ssh-agent`, `ssh-add`, `scp`, `sftp`) and the server (`sshd` and its configuration file, `sshd_config`). It goes from a first connection, through keys, client configuration, jump hosts and tunnels, to the server settings and certificates that control access for many machines. [The Moving Data manual](/docs/moving_data/) owns file transfer, [the Linux Hardening manual](/docs/linux_hardening/) owns host hardening beyond the SSH essentials, and [the Networking manual](/docs/networking/) covers the addresses, ports and firewalls underneath. You need a shell on a Linux or macOS machine and, for the server sections, `sudo` on a Linux host. To set up key login, start at [Create and Install Your Keys](#create-and-install-your-keys). To reach hosts behind a bastion, go to [Reach Internal Hosts Through a Jump Host](#reach-internal-hosts-through-a-jump-host). When a connection fails, go to [When It Breaks](#when-it-breaks).
+This manual covers OpenSSH: the client tools (`ssh`, `ssh-keygen`, `ssh-agent`, `ssh-add`, `scp`, `sftp`) and the server (`sshd` and its configuration file, `sshd_config`). It goes from a first connection, through keys, client configuration, jump hosts and tunnels, to the server settings and certificates that control access for many machines. [The Moving Data manual](/docs/moving_data/) owns file transfer, [the Linux Hardening manual](/docs/linux_hardening/) owns host hardening beyond the SSH essentials, and [the Networking manual](/docs/networking/) covers the addresses, ports and firewalls underneath. You need a shell on a Linux or macOS machine and, for the server sections, `sudo` on a Linux host. To set up key login, start at [Create and Install Your Keys](#create-and-install-your-keys). To reach hosts behind a bastion, go to [Reach Internal Hosts Through a Jump Host](#reach-internal-hosts-through-a-jump-host). When a connection fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every command and option was checked against the OpenSSH manual pages and release notes on 2026-12-09. The manual was written against **OpenSSH 10.6p2**, released 2026-11-05 and current on the check date. Distributions ship older versions (Ubuntu 26.04 LTS ships 10.2; RHEL 10 ships 9.9), and most of this manual works unchanged back to OpenSSH 8.x. Where a feature needs a newer release, the text names the version. Placeholders sit in angle brackets: `<host>` is a hostname or an alias from `~/.ssh/config`, `<user>` is a remote username.
 
@@ -61571,7 +62978,7 @@ Check your installed version before you rely on a newer option:
 $ ssh -V
 ```
 
-#### What SSH Is
+#### SSH Protocol Overview and Key Roles
 
 SSH (Secure Shell) gives you an encrypted, authenticated connection to another machine. Over that one connection you run a shell, run single commands, copy files and forward network ports. OpenSSH is the implementation that almost every Linux distribution, macOS and the BSDs ship. Its server, `sshd`, listens on TCP port 22 by default.
 
@@ -62543,7 +63950,7 @@ If the `RevokedKeys` file is missing or unreadable, `sshd` refuses public key lo
 
 #### Debug a Failing Connection
 
-When a connection fails, the client's verbose output names the step that failed. Each `-v` adds a level of detail, up to three. The [When It Breaks](#when-it-breaks) entries below use these commands.
+When a connection fails, the client's verbose output names the step that failed. Each `-v` adds a level of detail, up to three. The [Failure Modes and Fixes](#failure-modes-and-fixes) entries below use these commands.
 
 Show the algorithm negotiation and each authentication attempt:
 
@@ -62591,9 +63998,9 @@ $ sudo /usr/sbin/sshd -d -p 2222
 
 Then connect to it from another terminal with `ssh -p 2222 <host>`. Allow the port through the firewall if needed.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
-Each entry starts from what you see, then gives the causes, the command that tells them apart, and the fix. For the network layers under SSH, see [the Networking manual's When It Breaks section](/docs/networking/#when-it-breaks).
+Each entry starts from what you see, then gives the causes, the command that tells them apart, and the fix. For the network layers under SSH, see [the Networking manual's Failure Modes and Fixes section](/docs/networking/#failure-modes-and-fixes).
 
 ##### Permission Denied (`publickey`)
 
@@ -62898,7 +64305,7 @@ automate WireGuard for larger fleets. It does not cover the Windows, macOS or mo
 and it leaves general routing, DNS and packet capture to
 [the Networking manual](/docs/networking/), which you should read first if routes and NAT
 (network address translation) are new to you. To build your first tunnel, go to
-[Start Here](#start-here). If a tunnel already fails, go to [When It Breaks](#when-it-breaks).
+[Start Here](#start-here). If a tunnel already fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **wireguard-tools v1.0.20260223** (released 23 February 2026), which
 provides the `wg` and `wg-quick` commands, and the in-kernel WireGuard module that Linux has
@@ -62907,7 +64314,7 @@ shipped since kernel 5.6. Commands and defaults were checked against the `wg(8)`
 [Deploy WireGuard](#deploy-wireguard) pins the `linuxserver/wireguard:1.0.20260223-r0-ls133`
 image, which bundles the same wireguard-tools release, for its Compose option.
 
-#### What It Is
+#### Purpose and Scope
 
 WireGuard is a VPN (virtual private network) protocol. It carries IP packets between two
 machines inside encrypted UDP datagrams. On Linux it runs in the kernel and appears as an
@@ -63660,7 +65067,7 @@ $ sudo systemctl stop fw-revert.timer
 
 If you lose access, wait five minutes, and the node restores the known-good rules itself.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Only `wg-quick` prints error messages, and only when the interface fails to start. After the
 interface is up, WireGuard reports nothing, so you find most failures by comparing what each
@@ -64034,13 +65441,13 @@ It was written against **NetBird v0.85.0**, released on 7 December 2026, with th
 `netbirdio/dashboard:v2.35.0` image and the community `netbird` Helm chart 0.1.1, and checked
 against the official documentation on 2026-12-12. Where to start: to add a machine, go to
 [Install the Linux Client](#install-the-linux-client); to fix a failure, go to
-[When It Breaks](#when-it-breaks); to run your own control plane, go to
+[Failure Modes and Fixes](#failure-modes-and-fixes); to run your own control plane, go to
 [Deploy NetBird](#deploy-netbird); before you upgrade, read
 [Upgrade Without Losing the Recovery Path](#upgrade-without-losing-the-recovery-path).
 Names under `example.com` and the documentation address ranges describe a lab, not a
 reachable service.
 
-#### What It Is
+#### Purpose and Scope
 
 NetBird is an open-source mesh VPN (virtual private network). It puts a client on each
 machine, connects every pair of machines that policy allows with a direct encrypted
@@ -65066,7 +66473,7 @@ pre-upgrade backup with the older image.
 Do not upgrade every routing peer at once. Prove that another routing peer carries the
 traffic, move the traffic off the first one, upgrade it, and test before you continue.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Use one symptom to pick the next observation, and keep the failing state long enough to tell
 a cause from a temporary recovery. Start every case with `netbird status --detail` on both
@@ -65347,17 +66754,17 @@ Every command and Corefile example was checked against the official plugin docum
 
 If you arrived with a problem, go straight to its section:
 
-- A name does not resolve right now: [When It Breaks](#when-it-breaks).
+- A name does not resolve right now: [Failure Modes and Fixes](#failure-modes-and-fixes).
 - Pods cannot resolve names: [Pods Cannot Resolve Service Names](#pods-cannot-resolve-service-names).
 - A change you made does not show up: [Make a Change Take Effect](#make-a-change-take-effect).
 
-#### What It Is
+#### Purpose and Scope
 
 Every name lookup needs a DNS server that answers it. For example, when an application connects to `app.example.test`, something must turn that name into an address such as `192.0.2.10`. CoreDNS is a DNS server written in Go that can answer from files, forward questions to other DNS servers (called upstream resolvers), cache answers, and serve service names out of the Kubernetes API. It is the default cluster DNS server in Kubernetes, so pods with the usual `ClusterFirst` DNS policy send their lookups to it. It is also a small, single-binary choice for split-horizon DNS (different answers for different clients) on a host or a closed network.
 
 CoreDNS does almost nothing on its own: every feature (answering from a file, forwarding, caching, logging, serving Kubernetes records) is a plugin. You choose plugins in a configuration file called the Corefile, and CoreDNS chains them together for each query.
 
-| Part | What It Is |
+| Part | Purpose and Scope |
 | --- | --- |
 | Binary | `/coredns` in the official image. One static binary; the image is distroless, with no shell and no `kill`. |
 | Corefile | The configuration file. Default path is `./Corefile`; set another with `-conf`. |
@@ -65366,7 +66773,7 @@ CoreDNS does almost nothing on its own: every feature (answering from a file, fo
 | Plugin | One feature in the chain: `hosts`, `forward`, `cache`, `kubernetes`, `log`, and so on. |
 | Plugin chain | The ordered list of plugins a query passes through. The order is fixed when the binary is compiled, not by the order you write in the Corefile. |
 
-##### How a Query Flows
+##### Plugin Chain Query Processing
 
 1. A packet arrives on a port. CoreDNS picks the server block for that port whose zone is the longest match for the query name.
 2. The query enters that block's plugin chain at the top.
@@ -65520,7 +66927,7 @@ Ask the lab server for the hosts record from the client image. Replace `192.0.2.
 $ docker run --rm dnslab-dig:local dig +short @192.0.2.53 app.example.test
 ```
 
-It prints `192.0.2.10`, the address from the hosts file. If you see no address, read the container log with `docker logs dnslab` and go to [When It Breaks](#when-it-breaks).
+It prints `192.0.2.10`, the address from the hosts file. If you see no address, read the container log with `docker logs dnslab` and go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 #### Deploy CoreDNS
 
@@ -66119,7 +67526,7 @@ Read the live Corefile:
 $ kubectl -n kube-system get configmap coredns -o yaml
 ```
 
-##### What Resolves to What
+##### Kubernetes Service and Pod DNS Name Patterns
 
 | Name Pattern | Resolves To |
 | --- | --- |
@@ -66504,7 +67911,7 @@ A resolver fails quietly: clients retry, applications time out, and nothing poin
 | Container or pod restart count rising | Bind failures at start: port taken or address missing. |
 | `/health` not `200` | Process hung or stopped. |
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 When a name does not resolve, work from the process outward: is CoreDNS running, did it start cleanly, does it answer at all, and what does it answer for the failing name. Each of these four checks rules out one layer.
 
@@ -66784,9 +68191,9 @@ Commands that change a resolver:
 
 This manual covers open source nginx on Linux as a web server and reverse proxy: how a request finds its configuration, serving files, proxying to applications, TLS toward clients and backends, streaming, caching, rate limits, trusted client addresses, logs, safe reloads, running it in containers and the failures you meet most. It leaves out certificate basics (see [the TLS and Certificates manual](/docs/tls_certificates/)), client certificate design (see [the mTLS and X.509 manual](/docs/mtls_x509/)), login in front of an application (see [the oauth2-proxy manual](/docs/oauth2_proxy/)) and the commercial NGINX Plus product. You need a Linux host where you can use `sudo`, `curl` and `openssl`, and a basic grasp of [networking](/docs/networking/) and [systemd](/docs/linux_systemd/).
 
-Directives, defaults and commands were checked against the nginx.org documentation and change logs on 2026-12-12. The manual is written against the **nginx 1.30 stable** series (1.30.9, released 2026-12-09), with notes where the **1.31 mainline** series (1.31.11, released the same day) or older builds behave differently. If nginx is new to you, read [What It Is](#what-it-is) and build the [local lab](#run-a-local-lab) first. If a site is failing now, go to [When It Breaks](#when-it-breaks). To run nginx in a container or on Kubernetes, go to [Deploy nginx](#deploy-nginx). The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
+Directives, defaults and commands were checked against the nginx.org documentation and change logs on 2026-12-12. The manual is written against the **nginx 1.30 stable** series (1.30.9, released 2026-12-09), with notes where the **1.31 mainline** series (1.31.11, released the same day) or older builds behave differently. If nginx is new to you, read [Purpose and Scope](#purpose-and-scope) and build the [local lab](#run-a-local-lab) first. If a site is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes). To run nginx in a container or on Kubernetes, go to [Deploy nginx](#deploy-nginx). The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
 
-#### What It Is
+#### Purpose and Scope
 
 nginx (pronounced "engine x") is a web server that is most often used as a **reverse proxy**: a server that accepts client connections and forwards each request to one of your applications, called **upstreams** or backends. Clients only ever talk to nginx. That position lets it terminate TLS (Transport Layer Security, the encryption behind HTTPS), pick a backend, add or remove headers, cache responses, limit request rates and serve static files without the application seeing any of it.
 
@@ -67457,7 +68864,7 @@ On a site without internet access, everything nginx needs at startup must alread
 
 Remove dependencies on public DNS. nginx resolves ordinary upstream host names when it loads the configuration, and a name that does not resolve stops it from starting. A `resolver` directive alone does not change this. Dynamic upstream DNS needs a shared-memory `zone` in the `upstream` block, the `resolve` parameter on its `server` lines, and a reachable `resolver`; a `proxy_pass` with variables resolves names through a different path. Test the exact mode your disconnected deployment uses. Certificates need a local renewal path, such as an internal CA, and expiry monitoring that alerts inside the site. Test a cold start (a full stop and start, not a reload) while disconnected. An instance that is already running can hide a startup dependency.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start with the error log and with which `server` and `location` handled the request. An HTTP status tells you the symptom, not always which component produced it: a proxy or load balancer in front of nginx can return the same codes.
 
@@ -67615,9 +69022,9 @@ In [Kubernetes](/docs/kubernetes/), the community `ingress-nginx` controller was
 
 This manual covers open source HAProxy on Linux as a load balancer and reverse proxy: the configuration model, backend pools and health checks, routing, TLS termination and passthrough, client addresses, timeouts, rate limits, the runtime API, draining servers, observability, reloads and the failures you meet most. It leaves out certificate basics (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), client certificate design (see the [mTLS and X.509 Field Manual](/docs/mtls_x509/)), the HAProxy Kubernetes Ingress Controller and the commercial HAProxy Enterprise product. You need a Linux host where you can use `sudo`, `curl` and `socat`, two test backends, and a basic grasp of [networking](/docs/networking/) and [systemd](/docs/linux_systemd/).
 
-The facts here were checked on 2026-12-12 against the HAProxy 3.4 configuration manual and management guide, for the **HAProxy 3.4 LTS** branch (3.4.9, released 2026-11-26). Everything shown also works on 3.2 LTS, except where a note says otherwise. The deploy examples pin the 3.4.9 image and version 1.32.0 of the official Helm chart. Where to start: if something is failing now, go to [When It Breaks](#when-it-breaks); to take a server out for maintenance, go to [Drain a Server Before Maintenance](#drain-a-server-before-maintenance); to build a load balancer from nothing, read from [What It Is](#what-it-is) through [Add a Backend Pool](#add-a-backend-pool). The `$` is the shell prompt; do not type it. Example names use `example.internal`, and example addresses come from the documentation range `192.0.2.0/24`.
+The facts here were checked on 2026-12-12 against the HAProxy 3.4 configuration manual and management guide, for the **HAProxy 3.4 LTS** branch (3.4.9, released 2026-11-26). Everything shown also works on 3.2 LTS, except where a note says otherwise. The deploy examples pin the 3.4.9 image and version 1.32.0 of the official Helm chart. Where to start: if something is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes); to take a server out for maintenance, go to [Drain a Server Before Maintenance](#drain-a-server-before-maintenance); to build a load balancer from nothing, read from [Purpose and Scope](#purpose-and-scope) through [Add a Backend Pool](#add-a-backend-pool). The `$` is the shell prompt; do not type it. Example names use `example.internal`, and example addresses come from the documentation range `192.0.2.0/24`.
 
-#### What It Is
+#### Purpose and Scope
 
 HAProxy is a load balancer: a process that accepts client connections and spreads them across a pool of backend servers. It removes servers that fail health checks and adds them back when they recover. It is also a **reverse proxy**, a server that accepts requests on behalf of other servers, so clients only ever talk to HAProxy. HAProxy is built for this one job. It gives detailed control over queues, timeouts, health checks and connection state, and it can change server state while it runs, without a reload.
 
@@ -68404,7 +69811,7 @@ Two environments change how you operate HAProxy. In [Kubernetes](/docs/kubernete
 
 On a site without internet access, carry the exact package or image, its dependencies, certificates, trust bundles, the configuration and the rollback set, with checksums. The [Docker Field Manual](/docs/docker/#save-and-load-for-disconnected-hosts) shows how to move images as files. Record every DNS name that HAProxy resolves at startup. A server name that does not resolve stops HAProxy from starting, unless the server uses `init-addr` options that allow it, as [HAProxy Will Not Start: Could Not Resolve Address](#haproxy-will-not-start-could-not-resolve-address) shows. Test a cold start while disconnected, and keep certificate expiry and backend-failure alerts inside the site.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Find the phase and component that failed before you change any policy. For a failed request, the log line's timers and termination state tell you the phase, as [Observe the Service](#observe-the-service) explains. Each entry below gives what you see, the likely causes in order, the command that tells them apart and the fix.
 
@@ -68612,13 +70019,13 @@ The commands and settings below are explained in the sections above.
 
 This manual covers Traefik Proxy, the open source edition, as an HTTP reverse proxy, from first route to production operation; TCP and UDP routing, plugins and the commercial products are out of scope. You need a Linux host with `curl`, a test HTTP backend, and for the provider sections a working [Docker](/docs/docker/) or [Kubernetes](/docs/kubernetes/) setup.
 
-- New to Traefik: read [What It Is](#what-it-is) and run the [file-provider lab](#start-with-a-file-provider-lab).
+- New to Traefik: read [Purpose and Scope](#purpose-and-scope) and run the [file-provider lab](#start-with-a-file-provider-lab).
 - Installing it: go to [Deploy Traefik](#deploy-traefik).
-- A request fails: go to [When It Breaks](#when-it-breaks).
+- A request fails: go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Options, defaults and migration notes were checked on 2026-12-12 against the v3.8 documentation, the Helm chart source and the GitHub releases. The manual is written against **Traefik Proxy v3.8** (3.8.1, released 2026-12-07). [Deploy Traefik](#deploy-traefik) pins the same `traefik:v3.8.1` image in its manifest and Compose examples, and uses the official `traefik/traefik` chart at version 43.2.0, which installs v3.8.1 by default, for the Helm option. The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
 
-#### What It Is
+#### Purpose and Scope
 
 Traefik is a reverse proxy: it accepts requests from clients and forwards each one to the backend server that should answer it. Traefik builds its routes from the systems your services already run on. Instead of editing a proxy file each time a service appears, you attach labels to a container or create a Kubernetes resource, and Traefik reads them through a **provider**, a connector that watches one source of routing information (a directory of files, the Docker API, the Kubernetes API). When the source changes, Traefik updates its routes without a restart.
 
@@ -69385,7 +70792,7 @@ An upgrade changes the binary, and often the configuration and CRDs it expects. 
 
 Keep the previous binary or image, install configuration, routing configuration, ACME storage file and CRD versions together as one rollback set. Upgrade one instance first and run normal requests plus refused ones. File-provider changes apply live; install-configuration changes need a restart, so plan the restart and the spare capacity to cover it.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Decide which object failed from what you observe, then fix that object. The access log record names the router and service, or shows that none matched. If the API is turned on, its `/api/http/routers` endpoint lists every loaded router with its status and any error. With `api.insecure: true`, the API listens on port 8080:
 
@@ -69559,11 +70966,11 @@ If your team already runs one of them well, keep it unless you need a feature it
 
 #### About This Manual
 
-This manual shows you how to run Caddy as a reverse proxy with automatic HTTPS. You start with a local-CA lab on Docker Compose or Kubernetes, then configure public certificates, backend routing, monitoring and recovery. It leaves out certificate fundamentals (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), certificates inside Kubernetes (see the [cert-manager Field Manual](/docs/cert_manager/)), login in front of an application (see the [oauth2-proxy Field Manual](/docs/oauth2_proxy/)), PHP, layer 4 proxying, and Caddy as an ACME server. Read the [Networking Field Manual](/docs/networking/) and the [Docker Field Manual](/docs/docker/) first, and the [Kubernetes Field Manual](/docs/kubernetes/) for the Kubernetes path. To run Caddy now, go to [Deploy Caddy](#deploy-caddy). If a certificate or a request fails, go to [When It Breaks](#when-it-breaks). If you are new to Caddy, read [What It Is](#what-it-is) first.
+This manual shows you how to run Caddy as a reverse proxy with automatic HTTPS. You start with a local-CA lab on Docker Compose or Kubernetes, then configure public certificates, backend routing, monitoring and recovery. It leaves out certificate fundamentals (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), certificates inside Kubernetes (see the [cert-manager Field Manual](/docs/cert_manager/)), login in front of an application (see the [oauth2-proxy Field Manual](/docs/oauth2_proxy/)), PHP, layer 4 proxying, and Caddy as an ACME server. Read the [Networking Field Manual](/docs/networking/) and the [Docker Field Manual](/docs/docker/) first, and the [Kubernetes Field Manual](/docs/kubernetes/) for the Kubernetes path. To run Caddy now, go to [Deploy Caddy](#deploy-caddy). If a certificate or a request fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes). If you are new to Caddy, read [Purpose and Scope](#purpose-and-scope) first.
 
 It was written against **Caddy 2.11.9** (released 2026-11-05), the image `caddy:2.11.9`, and the builder image `caddy:2.11.9-builder` with **xcaddy v0.4.7**. The lab backend is `traefik/whoami:v1.12.0`, and the manifests were validated against Kubernetes 1.37 schemas with kubeconform v0.8.0. Caddy is not a CNCF-hosted project: it appears in the CNCF landscape with no maturity level. Every directive, option, default and command was checked against the Caddy documentation, the Caddy source at v2.11.9 and the project repositories on 2026-12-12, and the Compose lab was run on that date. The `$` is the shell prompt; do not type it. Examples use `example.com`, `example.internal` and the documentation range `192.0.2.0/24`.
 
-#### What It Is
+#### Purpose and Scope
 
 Caddy is a web server and reverse proxy written in Go under the Apache 2.0 license. A reverse proxy accepts requests from clients and forwards each one to the backend server that should answer it. Caddy's distinguishing feature is **automatic HTTPS**: when a site in the configuration has a host name, Caddy gets a TLS certificate for it, renews it before it expires, and redirects plain HTTP to HTTPS, with no extra tool.
 
@@ -70082,7 +71489,7 @@ When the API is your only source, `caddy run --resume` restarts Caddy from the a
 
 Automatic HTTPS is the reason most teams choose Caddy, and it is where most first-day failures happen. Caddy decides per name. A public DNS name, such as `app.example.com`, gets a certificate from a public ACME CA. Local and internal names (`localhost`, names ending in `.localhost`, `.local`, `.internal` or `.home.arpa`) and IP addresses get one from the local CA by default. Some public CAs, including Let's Encrypt, now issue certificates for public IP addresses, but that needs an issuance configuration this manual does not cover. For a public name, three things must be true before Caddy starts: the name's A or AAAA record points at the server, at least one configured challenge can succeed (port 80 reachable for HTTP-01, port 443 for TLS-ALPN-01, or DNS-01 with no inbound connection), and the data directory is writable and persistent. A default web deployment exposes both ports anyway: 80 for redirects and HTTP-01, 443 for HTTPS and TLS-ALPN-01.
 
-##### How Caddy Proves It Controls a Name
+##### ACME Domain Validation Challenges
 
 Before a CA issues a certificate, it checks that you control the name. That check is a **challenge**:
 
@@ -70436,7 +71843,7 @@ app.example.internal {
 
 Carry in `caddy:2.11.9`, any custom build and the backend images, pinned by digest. A custom build downloads Go modules, so build it on the connected side and move the image; see the Docker manual's [Save and Load for Disconnected Hosts](/docs/docker/#save-and-load-for-disconnected-hosts) and the [Zarf Field Manual](/docs/zarf/). Test a cold start (stop everything, then start) while disconnected, because a running instance hides startup dependencies.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start with Caddy's own log: certificate, reload and proxy errors all appear there, with a `logger` name that says which part failed. In the Compose lab, show the errors:
 
@@ -70625,11 +72032,11 @@ If your team already runs one of them well, keep it unless you need a feature it
 
 #### About This Manual
 
-This manual covers Cilium as the network layer of a Kubernetes cluster: installing it in a lab, proving a known-good request, restricting it with network policy, watching the verdicts with Hubble, advertising Service addresses with BGP, upgrading, and finding the point where packets stop. It leaves out migrating a running cluster from another network plugin, multi-cluster design, and Cilium's service mesh features beyond a summary; the [Istio Field Manual](/docs/istio/) owns service mesh. Read the [Networking Field Manual](/docs/networking/) and the [Kubernetes Field Manual](/docs/kubernetes/) first. You need a disposable Linux Kubernetes cluster, cluster administrator access, and a way into the nodes that does not depend on the pod network. If traffic is failing now, start at [When It Breaks](#when-it-breaks). To install Cilium for the first time, start at [Set Up a Lab Cluster](#set-up-a-lab-cluster). To write your first policy, start at [Deny, Allow, and Prove the Difference](#deny-allow-and-prove-the-difference).
+This manual covers Cilium as the network layer of a Kubernetes cluster: installing it in a lab, proving a known-good request, restricting it with network policy, watching the verdicts with Hubble, advertising Service addresses with BGP, upgrading, and finding the point where packets stop. It leaves out migrating a running cluster from another network plugin, multi-cluster design, and Cilium's service mesh features beyond a summary; the [Istio Field Manual](/docs/istio/) owns service mesh. Read the [Networking Field Manual](/docs/networking/) and the [Kubernetes Field Manual](/docs/kubernetes/) first. You need a disposable Linux Kubernetes cluster, cluster administrator access, and a way into the nodes that does not depend on the pod network. If traffic is failing now, start at [Failure Modes and Fixes](#failure-modes-and-fixes). To install Cilium for the first time, start at [Set Up a Lab Cluster](#set-up-a-lab-cluster). To write your first policy, start at [Deny, Allow, and Prove the Difference](#deny-allow-and-prove-the-difference).
 
 It was written against **Cilium 1.20.5** (released 2026-11-17), **cilium CLI 0.20.3** (released 2026-11-12) and **Hubble CLI 1.20.5** (released 2026-12-07). The 1.20, 1.19 and 1.18 branches all received patch releases on 2026-11-17. Examples use Kubernetes NetworkPolicy `networking.k8s.io/v1` and Cilium resources `cilium.io/v2`. Every command, Helm value and policy field was checked against the official Cilium documentation and release pages on 2026-12-12. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-#### What It Is
+#### Purpose and Scope
 
 Every Kubernetes cluster needs a CNI (Container Network Interface) plugin: the component that gives each pod an address, connects it to other pods, and enforces NetworkPolicy. Cilium is a CNI plugin that does this work with eBPF (extended Berkeley Packet Filter): small programs loaded into the Linux kernel that inspect and forward packets inside the kernel. Because Cilium already sees every packet, it can also do three related jobs:
 
@@ -71413,7 +72820,7 @@ When something fails outside an upgrade, find which layer failed before you act:
 - When a route fails, check the underlay (the physical network between nodes) rather than reinstalling Cilium.
 - Replace a broken node rather than deleting eBPF maps (the kernel tables Cilium keeps state in) by hand.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below starts from what you see. If you do not know where traffic stops, run [Watch Verdicts With Hubble](#watch-verdicts-with-hubble) first; the verdict and drop reason usually point to one of these entries.
 
@@ -71599,11 +73006,11 @@ Cilium suits teams that can operate Linux networking and keep node kernels curre
 
 #### About This Manual
 
-This manual shows how to give a Kubernetes pod more than one network interface with Multus, and how to give a pod its own hardware slice of a network card with SR-IOV, then how to secure, upgrade and troubleshoot both. It leaves out the primary cluster network, which [the Cilium manual](/docs/cilium/) covers; switch configuration, which [the Network Switches manual](/docs/network_switches/) covers; and firmware settings, which [the Servers and Out-of-Band Management manual](/docs/servers_oob/) covers. Read [the Networking manual](/docs/networking/) and [the Kubernetes manual](/docs/kubernetes/) first. Start with [Decide Whether a Pod Needs a Second Interface](#decide-whether-a-pod-needs-a-second-interface), install with [Deploy Multus and SR-IOV](#deploy-multus-and-sr-iov), or go to [When It Breaks](#when-it-breaks) if a pod is stuck or an interface is missing.
+This manual shows how to give a Kubernetes pod more than one network interface with Multus, and how to give a pod its own hardware slice of a network card with SR-IOV, then how to secure, upgrade and troubleshoot both. It leaves out the primary cluster network, which [the Cilium manual](/docs/cilium/) covers; switch configuration, which [the Network Switches manual](/docs/network_switches/) covers; and firmware settings, which [the Servers and Out-of-Band Management manual](/docs/servers_oob/) covers. Read [the Networking manual](/docs/networking/) and [the Kubernetes manual](/docs/kubernetes/) first. Start with [Decide Whether a Pod Needs a Second Interface](#decide-whether-a-pod-needs-a-second-interface), install with [Deploy Multus and SR-IOV](#deploy-multus-and-sr-iov), or go to [Failure Modes and Fixes](#failure-modes-and-fixes) if a pod is stuck or an interface is missing.
 
 It was written against **Multus CNI 4.3.2** (released 2026-11-05), the **CNI reference plugins 1.10.0** (2026-11-09), **Whereabouts 0.9.4** (2026-06-03) and the **SR-IOV Network Operator 1.7.0** (2026-11-26), which installs the SR-IOV device plugin 3.11.0 and SR-IOV CNI 2.10.0. The RKE2 parts use **RKE2 v1.37.3+rke2r1** (2026-12-02), which ships the `rke2-multus` chart 4.3.208; the K3s example uses `rke2-multus` and `rke2-multus-crd` 4.3.214 (2026-12-10). The CNI specification is at version 1.1.0. CNI is a CNCF incubating project; Multus, Whereabouts and the SR-IOV components come from the Kubernetes Network Plumbing Working Group (NPWG) and are not CNCF projects. Every version, flag, chart value and command was checked against the official documentation and release pages on 2026-12-12. The `$` is the shell prompt; do not type it.
 
-#### What It Is
+#### Purpose and Scope
 
 By default, every Kubernetes pod has exactly one network interface, `eth0`, plus loopback. The cluster's network plugin creates it and connects it to the cluster network, the network that carries pod-to-pod traffic and Services. That plugin follows the CNI (Container Network Interface) specification: a contract in which the container runtime runs a plugin program and passes it a JSON configuration from `/etc/cni/net.d/` on the node. The plugin that creates `eth0` is the primary CNI, for example Cilium, Calico, Canal or Flannel.
 
@@ -71635,7 +73042,7 @@ Multus itself runs as a DaemonSet on every node. It writes its own configuration
   <figcaption>Multus builds no network itself. It calls the primary CNI for eth0 exactly as before, then calls one more plugin per NAD the pod asks for, so a missing net1 points at the NAD or that second plugin.</figcaption>
 </figure>
 
-##### What SR-IOV Adds
+##### SR-IOV Versus Software-Based Network Sharing
 
 macvlan and the other kernel plugins share one physical port in software, so every packet still passes through the host kernel. SR-IOV (Single Root I/O Virtualization) shares the port in hardware instead. A network card that supports SR-IOV presents its physical port as a physical function (PF), and can create many virtual functions (VFs): lightweight PCI devices with their own MAC address and queues. You hand one VF to one pod. The pod's packets then go from the card to the pod without the host's software switch, which gives near line-rate throughput and lower, steadier latency. [Configure SR-IOV Virtual Functions](#configure-sr-iov-virtual-functions) covers the details.
 
@@ -72520,7 +73927,7 @@ Multus sits in the path of every new pod on the node. While its DaemonSet pod re
 
 For a site without internet access, mirror every image to a local registry and point the manifests and values at it. The thick plugin uses one image, `ghcr.io/k8snetworkplumbingwg/multus-cni:v4.3.2-thick`; Whereabouts uses `ghcr.io/k8snetworkplumbingwg/whereabouts:v0.9.4`; the SR-IOV operator chart 1.7.0 lists its images under `images:` in its values, including the operator, config daemon, SR-IOV CNI, device plugin and webhook images. RKE2 publishes a `rke2-images-multus` archive with each release for air-gapped installs. Copy the CNI reference plugin archive and its checksum along with the images. [The Zarf manual](/docs/zarf/) and [the Harbor manual](/docs/harbor/) cover packaging and local registries.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start with the pod's events and its network-status annotation. Events show CNI errors; the annotation shows which interfaces Multus created.
 
@@ -72745,17 +74152,17 @@ Start with macvlan and Whereabouts. Move to ipvlan when the network limits MAC a
 
 #### About This Manual
 
-This manual runs Envoy as a standalone proxy from a static configuration file. It covers deployment, the listener, route and cluster model, TLS, the admin interface, access logs and stats, health checks, circuit breakers and outlier detection, and the failures you meet most. You need a Linux or container host, `curl`, and `openssl` for the TLS example. It leaves out writing your own dynamic configuration (xDS) control plane and Envoy as a service mesh sidecar, which [the Istio Field Manual](/docs/istio/) covers for Istio. [When to Move to Envoy Gateway](#when-to-move-to-envoy-gateway) introduces Envoy Gateway, the Kubernetes Gateway API implementation built on Envoy, and [Choosing Envoy](#choosing-envoy) compares Envoy with the [nginx](/docs/nginx/), [HAProxy](/docs/haproxy/) and [Traefik](/docs/traefik/) proxies. To get a proxy running, start at [Deploy Envoy](#deploy-envoy); to find out why requests fail, start at [When It Breaks](#when-it-breaks).
+This manual runs Envoy as a standalone proxy from a static configuration file. It covers deployment, the listener, route and cluster model, TLS, the admin interface, access logs and stats, health checks, circuit breakers and outlier detection, and the failures you meet most. You need a Linux or container host, `curl`, and `openssl` for the TLS example. It leaves out writing your own dynamic configuration (xDS) control plane and Envoy as a service mesh sidecar, which [the Istio Field Manual](/docs/istio/) covers for Istio. [Envoy Gateway Selection Criteria](#envoy-gateway-selection-criteria) introduces Envoy Gateway, the Kubernetes Gateway API implementation built on Envoy, and [Choosing Envoy](#choosing-envoy) compares Envoy with the [nginx](/docs/nginx/), [HAProxy](/docs/haproxy/) and [Traefik](/docs/traefik/) proxies. To get a proxy running, start at [Deploy Envoy](#deploy-envoy); to find out why requests fail, start at [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every configuration field, default and command was checked against the official Envoy documentation on 2026-12-12. The manual was written against **Envoy 1.40.2** (released 2026-10-27), the current release in the 1.40 line. On the check date the 1.37, 1.38 and 1.39 lines were also supported. Envoy has been a Cloud Native Computing Foundation (CNCF) **graduated** project since 2018-11-28. Graduated is the highest of the foundation's three maturity levels (sandbox, incubating, graduated). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-#### What It Is
+#### Purpose and Scope
 
 Envoy is a proxy for TCP and HTTP traffic. It sits between clients and your services: clients connect to Envoy, and Envoy forwards each request to a backend. Envoy is built to take its configuration as structured data through an API, not as a line-oriented text file. Lyft built it so that every service talked through one proxy instead of a mix of load balancers and client libraries, and released it as open source. Because its configuration is structured data, other projects can generate it. That is why Envoy runs underneath Istio's sidecar, Envoy Gateway, and other projects that need a proxy they can program.
 
 A concrete example: a request arrives on a **listener** bound to port 10000. The listener runs the connection through a chain of **filters**. For HTTP, the main filter is the HTTP connection manager. It parses the request, matches it against a **route**, and hands it to a **cluster**. A cluster is a named group of upstream addresses, called **endpoints**, and the cluster's load balancer picks one endpoint for each request. ("Upstream" means the backend side; "downstream" means the client side.) The same four objects appear in every Envoy, from a single sidecar to a large edge fleet:
 
-| Object | What It Is |
+| Object | Purpose and Scope |
 | --- | --- |
 | Listener | A bound address and port, and the filter chain every connection on it runs through. |
 | Filter chain | An ordered list of filters; for HTTP, typically the HTTP connection manager, which parses requests and applies routing. |
@@ -72779,7 +74186,7 @@ Envoy also has an **admin interface**. It is a plain HTTP server on its own port
 
 #### Deploy Envoy
 
-Envoy is a single binary with no database and no need for Kubernetes API access, so it runs standalone under Docker Compose or as a plain Kubernetes Deployment. This manual gives no Helm path, because the Envoy project publishes no Helm chart for plain Envoy. Its only official chart, [`envoyproxy/gateway-helm`](https://gateway.envoyproxy.io/docs/install/install-helm/), installs the Envoy Gateway control plane described in [When to Move to Envoy Gateway](#when-to-move-to-envoy-gateway). That chart does not give you a standalone proxy you configure directly.
+Envoy is a single binary with no database and no need for Kubernetes API access, so it runs standalone under Docker Compose or as a plain Kubernetes Deployment. This manual gives no Helm path, because the Envoy project publishes no Helm chart for plain Envoy. Its only official chart, [`envoyproxy/gateway-helm`](https://gateway.envoyproxy.io/docs/install/install-helm/), installs the Envoy Gateway control plane described in [Envoy Gateway Selection Criteria](#envoy-gateway-selection-criteria). That chart does not give you a standalone proxy you configure directly.
 
 Both deploy paths below use the same configuration file. Save this as `envoy.yaml`. It serves a fixed `ok` response on `/healthz` and proxies everything else to an upstream Service on port 8080. The admin interface binds to loopback only:
 
@@ -73125,7 +74532,7 @@ A `-` in place of the flag means Envoy saw nothing wrong. These are the flags yo
 | `UT` | Upstream request timeout: the route timeout (15 seconds by default) expired | 504 |
 | `NR` | No route found: no virtual host or route matched the request | 404 |
 
-Read the log with `kubectl -n field-envoy logs <pod-name>` on Kubernetes or `docker compose logs envoy` under Compose. Envoy buffers access log output and writes it out every 10 seconds by default (the `--file-flush-interval-msec` flag), so a new line can take up to 10 seconds to appear. [When It Breaks](#when-it-breaks) maps each common flag to its cause and fix.
+Read the log with `kubectl -n field-envoy logs <pod-name>` on Kubernetes or `docker compose logs envoy` under Compose. Envoy buffers access log output and writes it out every 10 seconds by default (the `--file-flush-interval-msec` flag), so a new line can take up to 10 seconds to appear. [Failure Modes and Fixes](#failure-modes-and-fixes) maps each common flag to its cause and fix.
 
 #### Split Traffic Between Two Clusters
 
@@ -73192,7 +74599,7 @@ Two flags control how long the handover takes. `--drain-time-s` (default 600 sec
 
 Hot restart suits a host or VM that runs Envoy directly, where nothing else prevents a listening gap. On Kubernetes, use the rolling update the Deployment already gives you: a new pod joins the Service's endpoints once its readiness probe passes, before an old pod is removed, so something is always listening. There is no wrapper script or shared memory to operate. Use hot restart only outside Kubernetes, and only when a short listening gap on every change is a real problem.
 
-#### When to Move to Envoy Gateway
+#### Envoy Gateway Selection Criteria
 
 Hand-editing listeners, routes and clusters works for a handful of Envoy instances whose configuration changes rarely. It stops working when routes must come from Kubernetes resources that application teams change throughout the day. The [Kubernetes Gateway API](https://gateway-api.sigs.k8s.io/) and Envoy Gateway solve that problem together.
 
@@ -73206,7 +74613,7 @@ $ helm install eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.1 -n e
 
 Choose Envoy Gateway over hand-written Envoy configuration when routing decisions belong to application teams through Kubernetes resources, not to whoever edits the proxy's file, and when routes change so often that a restart for every change slows you down. Keep plain Envoy, as this manual teaches it, for a small number of proxies whose configuration changes on your schedule.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start with the access log's response flag ([Read Access Logs and Response Flags](#read-access-logs-and-response-flags)) and the admin interface. Most failures below show a distinct flag.
 
@@ -73401,11 +74808,11 @@ Choose based on how configuration is generated, distributed and updated. Choose 
 
 #### About This Manual
 
-This manual covers gRPC for the platform engineer who builds, deploys and debugs services that use it. You write a service definition in Protocol Buffers, generate code, use the four call types, set deadlines, read status codes, turn on TLS and mutual TLS, add health checks and reflection, and deploy a sample service with the probes and load balancing it needs. It leaves out the full API of any one client library beyond the Go example, HTTP to gRPC transcoding (gRPC-Gateway and similar tools), and service mesh traffic management, which [the Istio Field Manual](/docs/istio/) owns. Read [the Networking Field Manual](/docs/networking/) first for TCP and DNS basics, and [the TLS and Certificates Field Manual](/docs/tls_certificates/) before the TLS section. You need Go, Docker, and a Kubernetes lab cluster for the deploy section. Where to go first: to call or inspect a running server, read [Inspect a Server With Reflection and `grpcurl`](#inspect-a-server-with-reflection-and-grpcurl); to fix a failing call, go to [When It Breaks](#when-it-breaks); to deploy, start at [Deploy a Sample gRPC Service](#deploy-a-sample-grpc-service).
+This manual covers gRPC for the platform engineer who builds, deploys and debugs services that use it. You write a service definition in Protocol Buffers, generate code, use the four call types, set deadlines, read status codes, turn on TLS and mutual TLS, add health checks and reflection, and deploy a sample service with the probes and load balancing it needs. It leaves out the full API of any one client library beyond the Go example, HTTP to gRPC transcoding (gRPC-Gateway and similar tools), and service mesh traffic management, which [the Istio Field Manual](/docs/istio/) owns. Read [the Networking Field Manual](/docs/networking/) first for TCP and DNS basics, and [the TLS and Certificates Field Manual](/docs/tls_certificates/) before the TLS section. You need Go, Docker, and a Kubernetes lab cluster for the deploy section. Where to go first: to call or inspect a running server, read [Inspect a Server With Reflection and `grpcurl`](#inspect-a-server-with-reflection-and-grpcurl); to fix a failing call, go to [Failure Modes and Fixes](#failure-modes-and-fixes); to deploy, start at [Deploy a Sample gRPC Service](#deploy-a-sample-grpc-service).
 
 gRPC is a Cloud Native Computing Foundation (CNCF) project at the **Incubating** maturity level, verified on cncf.io on 2026-12-12. This manual was written against **protoc 37.0** (released 2026-12-09), **grpc-go v1.86.0** (released 2026-12-11), **protoc-gen-go v1.36.12**, **protoc-gen-go-grpc v1.6.2**, **grpcurl v1.9.4**, and **Go 1.27.5**. The Kubernetes manifests assume Kubernetes v1.37, the version [the Kubernetes Field Manual](/docs/kubernetes/) is written against. Every version, command, and API shown was checked against the official gRPC, Protocol Buffers, and Kubernetes documentation on 2026-12-12. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-#### What It Is
+#### Purpose and Scope
 
 gRPC is a remote procedure call (RPC) framework. An RPC lets a program call a function that runs on another machine as if it were a local function. With gRPC, the client does not build an HTTP request or parse a response body. It calls a method on a local object, called a **stub**, and the stub sends the call to the server over the network and returns the result. You describe the service once, in a `.proto` file, and generate client and server code from that file in each language you need.
 
@@ -74009,7 +75416,7 @@ Three ways exist to run the check:
 
 - **The Kubernetes `grpc` probe**, stable since Kubernetes v1.27, calls `Check` with no extra binary in the container. That is why the manifest in the deploy section needed only the port. It connects in plain text. Kubernetes v1.37 adds `mode: TLS` under `grpc` as an alpha feature behind the `GRPCContainerProbeTLS` feature gate, and in that mode the kubelet does not verify the server certificate.
 - **[`grpc-health-probe`](https://github.com/grpc-ecosystem/grpc-health-probe)** is a small command-line program that calls the same protocol. The Compose health check uses it. It also works on a cluster without the native probe, and against a TLS server with its `-tls`, `-tls-ca-cert`, `-tls-client-cert`, and `-tls-client-key` flags, run as an `exec` probe.
-- **`grpcurl`** calls `grpc.health.v1.Health/Check` by hand, which is how you debug a failing probe. [When It Breaks](#the-health-probe-fails-but-calls-to-the-service-work) shows the command.
+- **`grpcurl`** calls `grpc.health.v1.Health/Check` by hand, which is how you debug a failing probe. [Failure Modes and Fixes](#the-health-probe-fails-but-calls-to-the-service-work) shows the command.
 
 A TCP connection check alone proves only that the port accepts connections. An HTTP health endpoint can report application readiness if you implement that logic; the gRPC health protocol gives gRPC-aware clients and probes a standard interface for the same answer.
 
@@ -74094,7 +75501,7 @@ conn, err := grpc.NewClient(
 
 The client looks up DNS again when a connection drops, not on a timer, so it can miss pods that start later. To make clients look up DNS regularly, set `MaxConnectionAge` on the server with `grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionAge: 5 * time.Minute})`. The server then closes each connection after that age, and the client reconnects and finds new pods.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named by what you see. Most entries start with `grpcurl`, because a direct call separates a server problem from a client or network problem.
 
@@ -74238,11 +75645,11 @@ These are the commands and values from the body of the manual that you return to
 
 #### About This Manual
 
-Choose, image, deploy and recover small computers at remote sites. This manual covers single-board computers in the Raspberry Pi class, GPU edge boards in the NVIDIA Jetson class, mini PCs and fanless industrial boxes, and rugged short-depth servers, including their storage, power, networking and K3s enrollment. It is for platform engineers who buy, build, ship and support these devices. Other manuals own the neighboring topics: [Linux Hardening](/docs/linux_hardening/) and [Node Hardening](/docs/node_hardening/), [Kubernetes](/docs/kubernetes/), [Networking](/docs/networking/) and [Network Switches](/docs/network_switches/), rack server BMCs in [Servers and Out-of-Band Management](/docs/servers_oob/), site power in [Power](/docs/power/), tunnels in [WireGuard](/docs/wireguard/), and packaging for disconnected sites in [Zarf](/docs/zarf/). Read the Networking and Kubernetes manuals first if those topics are new. If a device is failing now, go to [When It Breaks](#when-it-breaks).
+Choose, image, deploy and recover small computers at remote sites. This manual covers single-board computers in the Raspberry Pi class, GPU edge boards in the NVIDIA Jetson class, mini PCs and fanless industrial boxes, and rugged short-depth servers, including their storage, power, networking and K3s enrollment. It is for platform engineers who buy, build, ship and support these devices. Other manuals own the neighboring topics: [Linux Hardening](/docs/linux_hardening/) and [Node Hardening](/docs/node_hardening/), [Kubernetes](/docs/kubernetes/), [Networking](/docs/networking/) and [Network Switches](/docs/network_switches/), rack server BMCs in [Servers and Out-of-Band Management](/docs/servers_oob/), site power in [Power](/docs/power/), tunnels in [WireGuard](/docs/wireguard/), and packaging for disconnected sites in [Zarf](/docs/zarf/). Read the Networking and Kubernetes manuals first if those topics are new. If a device is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every version, flag and default was checked against vendor and project documentation on 2026-12-12. It was written against **K3s v1.37.3+k3s1** (released 2026-12-02, the current `stable` channel), **Node Feature Discovery v0.20.1** with Helm chart **0.20.1** (released 2026-10-23), **Raspberry Pi Imager 2.0.12** (released 2026-10-08), **JetPack 7.2.2 with Jetson Linux 39.2.2**, and the images `quay.io/prometheus/node-exporter:v1.13.1` and `eclipse-mosquitto:2.1.4-alpine`. K3s is a CNCF Sandbox project, accepted on 2020-08-19; Node Feature Discovery is a Kubernetes SIGs project, not a separate CNCF project. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-#### What It Is
+#### Purpose and Scope
 
 Edge hardware is any computer that runs where the work happens instead of in a data center: a sensor gateway on a pole, an inference box in a vehicle, a small server at a remote site. The software is often the same as in a cloud. What changes is everything around it: nobody is on site, power fails without warning, the link is slow or down, and the box sits in heat, dust and vibration where someone could take it.
 
@@ -74383,7 +75790,7 @@ A filesystem that survives a power cut still needs the box to come back. This se
 
 ##### Ride Through Brownouts With a UPS
 
-A brownout is a voltage dip short of an outage, enough to reset an SBC or corrupt a write. An uninterruptible power supply (UPS) bridges short dips and gives time for a clean shutdown in a long outage; small DC UPS units fit SBCs and routers. Network UPS Tools (NUT) reads the UPS over USB or the network, and its `upsmon` service shuts the host down on low battery. [The Power manual](/docs/power/#how-nut-coordinates-a-shutdown) covers UPS sizing and a coordinated shutdown across several hosts. Ask NUT for the status:
+A brownout is a voltage dip short of an outage, enough to reset an SBC or corrupt a write. An uninterruptible power supply (UPS) bridges short dips and gives time for a clean shutdown in a long outage; small DC UPS units fit SBCs and routers. Network UPS Tools (NUT) reads the UPS over USB or the network, and its `upsmon` service shuts the host down on low battery. [The Power manual](/docs/power/#nut-shutdown-sequence-and-roles) covers UPS sizing and a coordinated shutdown across several hosts. Ask NUT for the status:
 
 ```console
 $ upsc <ups-name>@localhost ups.status
@@ -75379,7 +76786,7 @@ Treat debug interfaces as root access: a console with automatic login hands a sh
 
 Keep an inventory tying each serial number to its node name, credentials and keys. When a device goes missing, delete its Kubernetes node, revoke its tunnel peer, and rotate every credential it held. On K3s, rotate the join token on a server with `k3s token rotate`; every server, and every agent that joined with the old token, must then restart with the new one. TPM-bound disk encryption with Secure Boot is what keeps the stolen disk unreadable.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry is named for what you see. It gives the symptom, the likely causes in order, the command that tells them apart, and the fix. Power and storage failures come first, then heat, flashing and the network, then the cluster.
 
@@ -75703,11 +77110,11 @@ This manual is for platform engineers who own rack servers end to end. It covers
 - To reach or restart a hung host: [Talk to a BMC With IPMI and Redfish](#talk-to-a-bmc-with-ipmi-and-redfish).
 - To install a new server: [Provision Bare Metal](#provision-bare-metal).
 - To get alerts on hardware faults: [Deploy Hardware Monitoring](#deploy-hardware-monitoring).
-- When something has already failed: [When It Breaks](#when-it-breaks).
+- When something has already failed: [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against the DMTF Redfish schema bundle **2026.2** (DSP8010), ipmitool **1.8.19**, smartmontools **7.5**, nvme-cli **3.3**, iPXE **2.0.0**, MAAS **3.8**, Tinkerbell **0.26.0**, Metal3 Bare Metal Operator **0.14.3**, and the Prometheus IPMI exporter **1.10.1** with its community Helm chart **0.8.2**, and checked against the DMTF schemas and each project's documentation and release pages on 2026-12-12. Metal3 is a CNCF incubating project and Tinkerbell a CNCF sandbox project, as listed on cncf.io that day. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-#### What It Is
+#### Purpose and Scope
 
 A rack server is two computers in one chassis. The host is the one you bought: CPUs, memory, disks and network cards that run your operating system. The BMC (baseboard management controller) is a small, separate computer on the motherboard with its own processor, firmware and network port. It runs whenever the chassis has power, even when the host is off, crashed, or has no operating system. Out-of-band management means reaching the server through the BMC instead of through the host.
 
@@ -76768,7 +78175,7 @@ Record before and after versions for every server in each wave, so a fault a wee
 
 Every task above fetched something: firmware, boot files, installer images, container images. Without internet access, serve everything locally: firmware bundles from an internal HTTPS server for `SimpleUpdate`, and iPXE binaries and installer images from the provisioning server. Mirror the exporter image and chart into your internal registry; the [Zarf Field Manual](/docs/zarf/) covers packaging both. Keep a laptop with ipmitool, curl and jq that can join the management network directly, for when the network's own services are down.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from what you see, lists the likely causes with the most common first, gives the command that tells them apart, and then the fix.
 
@@ -76985,11 +78392,11 @@ Remote commands take `-I lanplus -H <bmc> -U <user> -E`, with the password in `I
 
 #### About This Manual
 
-Use this manual to bring up and run the Ethernet switches under your own hardware: reach a new switch, carve VLANs, bundle links, stop loops, set MTU, protect access ports and build a top-of-rack pair for a small Kubernetes cluster. An optional part shows how to keep switch configuration in NetBox and push it with Ansible. You need console or management access to a lab switch you are allowed to break, and the [Networking Field Manual](/docs/networking/), which owns addressing, routing, BGP and DNS; read it first. Wireless, campus design and EVPN-VXLAN fabrics are out of scope. If something is failing now, go to [When It Breaks](#when-it-breaks).
+Use this manual to bring up and run the Ethernet switches under your own hardware: reach a new switch, carve VLANs, bundle links, stop loops, set MTU, protect access ports and build a top-of-rack pair for a small Kubernetes cluster. An optional part shows how to keep switch configuration in NetBox and push it with Ansible. You need console or management access to a lab switch you are allowed to break, and the [Networking Field Manual](/docs/networking/), which owns addressing, routing, BGP and DNS; read it first. Wireless, campus design and EVPN-VXLAN fabrics are out of scope. If something is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Everything here was checked against the IEEE standards pages, vendor documentation and project releases on 2026-12-12. The behavior described follows **IEEE 802.1Q-2022** (bridges and VLANs, which also carries RSTP and MSTP), **IEEE 802.1AX-2020** (link aggregation and LACP) and **IEEE 802.1AB-2026** (LLDP). Vendor examples use Arista EOS syntax, checked against Arista Validated Designs (AVD 6.5.0, Arista's own configuration generator) and Arista's ANTA test framework, and community SONiC syntax from the **SONiC 202605** release and its command reference. The deploy section pins **NetBox 4.7.7** (released 2026-12-08), the **`netbox/netbox` Helm chart 8.4.7**, **netbox-docker 5.1.2** with the image `netboxcommunity/netbox:v4.7.7-5.1.2`, and the Ansible collections **netbox.netbox 3.24.0**, **ansible.netcommon 8.8.0**, **arista.eos 12.3.0** and **dellemc.enterprise_sonic 4.1.0**. NAPALM is **5.2.0**. None of these is a CNCF project: SONiC is hosted by the Linux Foundation, and NetBox is maintained by its community and NetBox Labs. The `$` is the shell prompt; do not type it.
 
-#### What a Switch Does
+#### Switch Forwarding and Control Planes
 
 A switch connects the machines in a rack to each other and to the rest of the network. Every server, storage box and baseboard management controller (BMC, the small out-of-band computer that powers and consoles a server) plugs into one. When a switch is wrong, everything above it looks broken.
 
@@ -77993,7 +79400,7 @@ Read the release notes for changed defaults and supported upgrade paths, and upg
 
 For a disconnected site, keep everything offline: OS images with checksums, the Ansible collections (`ansible-galaxy collection download` makes tarballs), the NetBox images in a local registry, and configuration backups. Keep the exact SONiC image for your hardware platform. The [Zarf Field Manual](/docs/zarf/) covers the Kubernetes side.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Switch problems usually show up as host problems: a pod cannot pull an image, a node drops out of the cluster. Each entry below is named by what you see, lists the likely causes in order, and gives the switch counter or state that tells them apart.
 
@@ -78220,7 +79627,7 @@ Every command, configuration key, default and shipping limit was checked against
 You are not an electrician, and this manual does not make you one. Anything behind a wall plate, inside a breaker panel, UPS or generator, or wired to a battery bank larger than a portable unit is work for a qualified electrician under local code. This manual teaches you to plan, measure, plug in and monitor safely, and to know when to call one.
 :::
 
-#### What It Is
+#### Purpose and Scope
 
 Every computer turns electrical energy into computation and heat. Between the wall and the processor sits a chain: the utility or a generator, a breaker, a socket, a cord, often a UPS (uninterruptible power supply, a battery that carries the load through an outage) and a PDU (power distribution unit, a rack power strip), and the power supply unit (PSU) in each device, which turns alternating current (AC) into the low-voltage direct current (DC) the electronics use. A failure anywhere in the chain stops the machine, and an abrupt stop can corrupt a filesystem, a database or a cluster's quorum (the majority of members a cluster needs to keep working).
 
@@ -78451,7 +79858,7 @@ Grid power at many field sites, and nearly all generator power, is "dirty": volt
 | Frequency drift | Generators slow under sudden load and speed up when it drops. | Online double-conversion UPS |
 | Distortion and noise | The waveform is not a clean sine wave, and some supplies and UPSes reject it. | Online UPS, pure sine wave inverter, larger generator |
 
-##### Why Generators Trip Line-Interactive UPSes
+##### UPS Transfers to Battery on Generator Power
 
 A line-interactive UPS goes to battery when input voltage or frequency leaves its acceptance window. A small or loosely regulated generator wanders outside that window as the load changes, so the UPS flips between battery and line and drains the battery while the generator runs fine. Fix it, in order of preference, with an online double-conversion UPS, a larger and better-regulated generator, or the UPS's low-sensitivity or wide-input setting. Compare the generator's frequency regulation with the UPS's input range before you pair them, and size the generator generously above the UPS following both vendors' guidance. Connecting a generator to building wiring needs a transfer switch so it can never feed the utility lines: an electrician's job every time.
 
@@ -78535,7 +79942,7 @@ Call an electrician when a socket tests wrong, a breaker or RCD trips repeatedly
 
 A UPS buys minutes, and what you do with them decides whether the site comes back cleanly. This section designs the shutdown and the recovery; [Deploy NUT and Power Monitoring](#deploy-nut-and-power-monitoring) turns the design into configuration.
 
-##### How NUT Coordinates a Shutdown
+##### NUT Shutdown Sequence and Roles
 
 Network UPS Tools (NUT) is open-source software that watches a UPS and shuts hosts down in order. It has three layers:
 
@@ -79191,7 +80598,7 @@ Example: 10,000 mAh at 3.7 V = 10 Ah x 3.7 V = 37 Wh
 
 Tape exposed terminals or bag each spare, and keep spares and power banks with you if a carry-on is checked at the gate.
 
-##### What to Pack
+##### Power Kit Packing Checklist
 
 - C13 and C19 cords with the destination's plugs, and C13-to-C14 jumpers.
 - A plug-in power meter and a socket tester for the destination's socket type.
@@ -79200,7 +80607,7 @@ Tape exposed terminals or bag each spare, and keep spares and power banks with y
 - Spare UPS batteries only when you can ship them legally and the site can store them cool.
 - A printed First Moves table and the site's shutdown order.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry gives the symptom, likely causes in order, the command that tells them apart, and the fix. Commands use the UPS `rack-ups` and the primary at `192.0.2.10`.
 
@@ -79415,11 +80822,11 @@ Fix `NUT_EXPORTER_SERVER`, make `upsd` listen on the primary's local management 
 
 #### About This Manual
 
-This manual is the sizing arithmetic a platform engineer needs in a planning meeting or in the middle of an incident: units, disk and retention, usable capacity under RAID, ZFS, Ceph and Longhorn, IOPS and latency, memory and CPU on a Kubernetes node, node and pod counts, network transfer time, GPU memory, power and heat, and growth. Each topic gives the question, the formula, a worked example, the common mistake and a guideline for planning. The tools themselves belong to their manuals: [Kubernetes](/docs/kubernetes/) for objects and `kubectl`, [Prometheus](/docs/prometheus/) for metrics, [Rook](/docs/rook/) and [Longhorn](/docs/longhorn/) for replicated storage, [Networking](/docs/networking/) for how packets travel, and [Backup and Recovery](/docs/backup_recovery/) for backup policy. You need basic shell use and a rough idea of what a pod and a node are. This manual has no deployable software, so it has no deploy section. When you need a number fast, start at [Fast Answers](#fast-answers); when something is already failing, start at [When It Breaks](#when-it-breaks); every formula is collected in [Quick Reference](#quick-reference).
+This manual is the sizing arithmetic a platform engineer needs in a planning meeting or in the middle of an incident: units, disk and retention, usable capacity under RAID, ZFS, Ceph and Longhorn, IOPS and latency, memory and CPU on a Kubernetes node, node and pod counts, network transfer time, GPU memory, power and heat, and growth. Each topic gives the question, the formula, a worked example, the common mistake and a guideline for planning. The tools themselves belong to their manuals: [Kubernetes](/docs/kubernetes/) for objects and `kubectl`, [Prometheus](/docs/prometheus/) for metrics, [Rook](/docs/rook/) and [Longhorn](/docs/longhorn/) for replicated storage, [Networking](/docs/networking/) for how packets travel, and [Backup and Recovery](/docs/backup_recovery/) for backup policy. You need basic shell use and a rough idea of what a pod and a node are. This manual has no deployable software, so it has no deploy section. When you need a number fast, start at [Fast Answers](#fast-answers); when something is already failing, start at [Failure Modes and Fixes](#failure-modes-and-fixes); every formula is collected in [Quick Reference](#quick-reference).
 
 Kubernetes defaults (eviction thresholds, allocatable, maximum pods, CPU quota period, resource units) were checked against the **Kubernetes v1.37** documentation, whose newest patch is v1.37.4, on 2026-12-12. Linux behavior was checked against the kernel documentation and man7.org pages, Ceph defaults against the current Ceph documentation, and ZFS against the OpenZFS documentation (current release **OpenZFS 2.4.5**) on the same date; the shell examples were run with GNU coreutils 9.12 and Python 3. Figures labeled rough are orders of magnitude for planning; replace them with your own measurements before you buy.
 
-#### What It Is
+#### Purpose and Scope
 
 Capacity math answers four questions: will it fit, how long will it last, how much hardware to order, and how long a transfer or rebuild will take. Every answer has the same shape: a demand (bytes per day, pods, requests per second), a capacity (disk, memory, link speed), and the headroom you keep between them so that one bad day does not become an outage.
 
@@ -79452,8 +80859,8 @@ These are the numbers you need most often. The linked section derives each one.
 | Usable space of a three-replica store? | Raw divided by 3, then times the fill limit ([Redundancy](#storage-redundancy)) |
 | How full can a disk get? | Plan to 75 to 80 percent ([Disk](#size-a-volume-from-a-write-rate)) |
 | Disk at 92 percent: how long is left? | Free space to the stop point divided by net daily growth ([Time Until Full](#time-until-full)) |
-| Will this pod fit on a node? | Its requests must fit in allocatable minus what is already requested ([Memory](#what-a-node-has-to-hold)) |
-| How many nodes? | The largest of CPU, memory and pod-count need, plus one, then check that the pods really place ([Nodes](#how-many-nodes)) |
+| Will this pod fit on a node? | Its requests must fit in allocatable minus what is already requested ([Memory](#node-allocatable-memory-calculation)) |
+| How many nodes? | The largest of CPU, memory and pod-count need, plus one, then check that the pods really place ([Nodes](#node-count-estimation-from-resource-demand)) |
 | Heat from a rack? | Watts times 3.412 equals BTU per hour ([Power](#power-and-heat)) |
 | How much can one circuit carry? | Plan to 80 percent of volts times breaker amps for continuous load, then confirm local rules ([Power](#power-and-heat)) |
 
@@ -79671,7 +81078,7 @@ Common mistake: buying on IOPS and throughput without checking p99 latency, the 
 
 Storage questions repeat for every node, but the most urgent alerts usually concern memory. Memory pressure can stall processes while the kernel reclaims memory, or throttle allocations where a cgroup v2 `memory.high` boundary is configured. If memory still cannot be reclaimed under a hard limit, the kernel may kill a process. Plan for both latency degradation and OOM failures, and do not assume your nodes set `memory.high`; check the container's cgroup.
 
-##### What a Node Has to Hold
+##### Node Allocatable Memory Calculation
 
 ```text
 host memory = OS and system daemons + Kubernetes daemons + eviction threshold + sum of pod requests + headroom
@@ -79764,7 +81171,7 @@ Guideline: overcommit CPU limits for workloads whose peaks do not line up; keep 
 
 Memory and CPU per node lead to the cluster question: how many nodes a workload needs, and whether it still fits when one fails.
 
-##### How Many Nodes
+##### Node Count Estimation From Resource Demand
 
 Compute the node count for each dimension (CPU, memory and pod count) against a target fill (0.8 is common), take the largest, round up, and add one node for failure headroom. Max pods per node is 110 by default, as [Max Pods and Pod Addresses](#max-pods-and-pod-addresses) explains.
 
@@ -79772,7 +81179,7 @@ Compute the node count for each dimension (CPU, memory and pod count) against a 
 nodes = max(CPU requests / (CPU per node x fill), memory requests / (memory per node x fill), pods / (max pods per node x fill)), rounded up, + 1
 ```
 
-Worked example: 180 pods, each requesting `250m` CPU and `768Mi` memory, on the node from [What a Node Has to Hold](#what-a-node-has-to-hold) with 15 CPUs and 58 GiB left for applications:
+Worked example: 180 pods, each requesting `250m` CPU and `768Mi` memory, on the node from [Node Allocatable Memory Calculation](#node-allocatable-memory-calculation) with 15 CPUs and 58 GiB left for applications:
 
 | Dimension | Demand | Per Node at 80 Percent | Nodes |
 | --- | --- | --- | --- |
@@ -79925,7 +81332,7 @@ Order when time until the ceiling equals purchase lead time plus installation pl
 
 Guideline: recompute growth monthly from measured data, because an old forecast gives a wrong order date.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts with what you see, then the likely causes, the command that tells them apart, and the fix.
 
@@ -80123,11 +81530,11 @@ $ sudo tune2fs -m 1 /dev/<data-device>
 
 #### About This Manual
 
-Choose one owner for each platform resource, then define how its outputs reach the next layer. This manual compares the tools that can own a layer (Terraform and OpenTofu, Pulumi, Ansible, Crossplane, Helm with a GitOps controller, Cluster API, cloud-init and image builders such as Packer), works through a small site, and shows how to change owners without deleting live resources. It does not teach any one tool: each has its own manual, linked at first mention, and this manual sends you there for commands. It is for platform engineers who are building a platform or untangling one that grew without a plan. Read [the Platform Engineering manual](/docs/platform_engineering/) first if layers and reconciliation are new to you. To pick tools now, go to [Pick a Tool for Each Layer](#pick-a-tool-for-each-layer). If two tools are already fighting, go to [When It Breaks](#when-it-breaks).
+Choose one owner for each platform resource, then define how its outputs reach the next layer. This manual compares the tools that can own a layer (Terraform and OpenTofu, Pulumi, Ansible, Crossplane, Helm with a GitOps controller, Cluster API, cloud-init and image builders such as Packer), works through a small site, and shows how to change owners without deleting live resources. It does not teach any one tool: each has its own manual, linked at first mention, and this manual sends you there for commands. It is for platform engineers who are building a platform or untangling one that grew without a plan. Read [the Platform Engineering manual](/docs/platform_engineering/) first if layers and reconciliation are new to you. To pick tools now, go to [Pick a Tool for Each Layer](#pick-a-tool-for-each-layer). If two tools are already fighting, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked against official documentation, release pages and license files on 2026-12-12, for these versions: **Terraform 1.17.3** (released 2026-12-02), **OpenTofu 1.13.11** (2026-11-30), **Pulumi CLI 3.280.0** (2026-12-09), **ansible-core 2.22.1** (2026-11-30), **Crossplane 2.5.0** (2026-11-24), **Helm 4.3.3** (2026-12-06), **Argo CD 3.6.6** (2026-12-10), **Flux 2.10.2** (2026-12-10), **Cluster API 1.15.0** (2026-12-08), **Packer 1.16.3** (2026-11-25) and **cloud-init 26.2.1** (2026-12-10). CNCF (Cloud Native Computing Foundation) levels on cncf.io that day: Helm, Argo, Flux and Crossplane are graduated, and OpenTofu is sandbox. Cluster API is a Kubernetes subproject. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-#### What It Is
+#### Purpose and Scope
 
 A platform is built in layers, and every layer needs automation. No single tool does every layer well: a tool that creates cloud networks does not keep applications running, and neither one installs firmware. So every real platform uses several tools. The choice that matters is which tool owns which layer, and how each tool hands its results to the next one.
 
@@ -80152,9 +81559,9 @@ The last row is not a set of objects. It is how often each layer above it is che
 
 Two questions place any automation tool. Answer them before you compare features.
 
-**Does it run steps, or reach a desired state?** An **imperative** tool runs the steps you write, in order: "install package A, then copy file B, then restart service C." A **declarative** tool takes a description of the end state ("package A is installed, file B has this content") and works out the steps itself. Declarative tools are safer to run again, because they compare first and change only what differs. Ansible sits between the two: a playbook is an ordered list of tasks, but most modules check the target before they act, so a second run changes nothing.
+**Imperative Versus Declarative Tools.** An **imperative** tool runs the steps you write, in order: "install package A, then copy file B, then restart service C." A **declarative** tool takes a description of the end state ("package A is installed, file B has this content") and works out the steps itself. Declarative tools are safer to run again, because they compare first and change only what differs. Ansible sits between the two: a playbook is an ordered list of tasks, but most modules check the target before they act, so a second run changes nothing.
 
-**Does it run once, or all the time?** A **one-shot** tool acts only when someone or something runs it, such as `tofu apply` or `ansible-playbook`. Between runs, nothing watches the result. A **continuous** tool is a controller, a program that runs in a loop, compares the declaration with the real system on a timer or on each event, and corrects any difference. Kubernetes controllers, Crossplane, Cluster API, Argo CD and Flux work this way.
+**One-Shot Versus Continuous Tools.** A **one-shot** tool acts only when someone or something runs it, such as `tofu apply` or `ansible-playbook`. Between runs, nothing watches the result. A **continuous** tool is a controller, a program that runs in a loop, compares the declaration with the real system on a timer or on each event, and corrects any difference. Kubernetes controllers, Crossplane, Cluster API, Argo CD and Flux work this way.
 
 | | One-Shot | Continuous |
 | --- | --- | --- |
@@ -80293,7 +81700,7 @@ This example puts the table to work on one realistic platform, so you can see ea
 
 The OpenTofu and Ansible runs are one-shot, so the site also runs scheduled drift checks: `tofu plan -detailed-exitcode` every night and `ansible-playbook --check --diff` every week, with an alert on any change. Cluster API and Flux reconcile continuously.
 
-##### Where the Tools Hand Off
+##### Data Formats for Each Hand-Off
 
 Each arrow in the platform is a hand-off of data, and you can name the format of each one. If you cannot name the format, two tools are probably sharing a resource instead. The figure shows the six hand-offs of this site, and the table after it names the format of each one.
 
@@ -80469,7 +81876,7 @@ Apply it:
 $ ansible-playbook -i inventory.json site.yml
 ```
 
-This is a lab starting point. In production, generate `inventory.json` in the same pipeline job that runs Ansible, from the shared state backend, so the inventory is never older than the state. Never put a secret in an output that feeds inventory. For a cloud, a dynamic inventory plugin that asks the cloud API is often simpler than an output; [Where It Sits](/docs/ansible/#where-it-sits-terraform-provisions-ansible-configures) in the Ansible manual shows one. The `cloud.terraform` collection also ships inventory plugins that read a state file directly.
+This is a lab starting point. In production, generate `inventory.json` in the same pipeline job that runs Ansible, from the shared state backend, so the inventory is never older than the state. Never put a secret in an output that feeds inventory. For a cloud, a dynamic inventory plugin that asks the cloud API is often simpler than an output; [Where It Sits](/docs/ansible/#terraform-and-ansible-division-of-labor) in the Ansible manual shows one. The `cloud.terraform` collection also ships inventory plugins that read a state file directly.
 
 #### Avoid These Anti-Patterns
 
@@ -80622,7 +82029,7 @@ $ ansible-playbook -i <inventory> site.yml --check --diff
 
 **Run every layer disconnected.** For a site with no internet link, list for each tool what it downloads on a normal run and carry it in: providers and plugins (OpenTofu, Pulumi, Packer), collections (Ansible), packages and images (Crossplane, Cluster API, Helm charts). Rebuild one environment from an empty cache inside the network before you trust the list.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Most failures between layers look like a tool misbehaving. Usually two tools disagree, or a hand-off is stale. Each entry gives the symptom, the likely causes, the command that tells them apart, and the fix.
 
@@ -80822,7 +82229,7 @@ Fix: restore from backup ([the Backup and Recovery manual](/docs/backup_recovery
 
 #### About This Manual
 
-This manual helps you choose the layer beneath Kubernetes on hardware you own: Kubernetes directly on the servers, in virtual machines on a hypervisor, or on a hyperconverged platform. It compares the options, the node operating systems and the Kubernetes distributions that go with them, then shows how to describe clusters with Cluster API and OpenTofu and maintain the hosts beneath them. It is for platform engineers who must stand up clusters on hardware they own; read [the Networking manual](/docs/networking/) and [the Kubernetes manual](/docs/kubernetes/) first. To choose a design, start at [Choose How Kubernetes Runs on Your Hardware](#choose-how-kubernetes-runs-on-your-hardware). To build clusters from files in Git, go to [Deploy Cluster API](#deploy-cluster-api). When a node will not boot, join or move, go to [When It Breaks](#when-it-breaks). Neighboring topics have their own manuals:
+This manual helps you choose the layer beneath Kubernetes on hardware you own: Kubernetes directly on the servers, in virtual machines on a hypervisor, or on a hyperconverged platform. It compares the options, the node operating systems and the Kubernetes distributions that go with them, then shows how to describe clusters with Cluster API and OpenTofu and maintain the hosts beneath them. It is for platform engineers who must stand up clusters on hardware they own; read [the Networking manual](/docs/networking/) and [the Kubernetes manual](/docs/kubernetes/) first. To choose a design, start at [Choose How Kubernetes Runs on Your Hardware](#choose-how-kubernetes-runs-on-your-hardware). To build clusters from files in Git, go to [Deploy Cluster API](#deploy-cluster-api). When a node will not boot, join or move, go to [Failure Modes and Fixes](#failure-modes-and-fixes). Neighboring topics have their own manuals:
 
 - BMCs, PXE boot and bare-metal provisioning: [the Servers and Out-of-Band Management manual](/docs/servers_oob/)
 - Small devices at remote sites: [the Edge Hardware manual](/docs/edge_hardware/)
@@ -80831,7 +82238,7 @@ This manual helps you choose the layer beneath Kubernetes on hardware you own: K
 
 Every version, license, price and status here was checked against official project and vendor sources on 2026-12-12, and each product's version on that date appears beside it in the sections that follow. CNCF (Cloud Native Computing Foundation) maturity levels on cncf.io that day: KubeVirt, Rook and Cilium are graduated; Metal3, Flatcar and Longhorn are incubating; Kairos, k3s, k0s, Tinkerbell, MetalLB and OpenTofu are sandbox. Talos, Proxmox VE, LXD, Incus and Harvester are not CNCF projects, and Cluster API is a Kubernetes subproject. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-#### What It Is
+#### Purpose and Scope
 
 Kubernetes schedules containers onto nodes, but it does not create the nodes. On a public cloud, the provider creates a node when you ask for one. On hardware you own, you build that layer yourself. It has three parts, and you choose each one:
 
@@ -80961,7 +82368,7 @@ A **general-purpose distribution** (Ubuntu, RHEL, Debian) plus a distribution su
 
 An **immutable, API-managed OS** ships the whole system as one read-only image. You change it by applying a new configuration or a new image, and every node with the same configuration is identical. An A/B upgrade writes the new image to an inactive partition and reboots into it; if the boot fails, the node boots the previous image. You give up the package manager and often SSH.
 
-| OS | What It Is | Configuration | Upgrade | License and Status |
+| OS | Purpose and Scope | Configuration | Upgrade | License and Status |
 | --- | --- | --- | --- | --- |
 | Talos Linux v1.14.8 | An OS that exists only to run Kubernetes. No shell, no SSH; managed through an API with `talosctl`. | Machine configuration YAML | `talosctl upgrade`, A/B images | MPL-2.0; not CNCF |
 | Kairos v4.9.1 | A meta-distribution: it turns an existing distribution (Ubuntu, Fedora, Alpine and others) into an immutable image, delivered as a container image. | `#cloud-config` YAML | `kairos-agent upgrade`, A/B with a recovery partition | Apache 2.0; CNCF sandbox since 2024-04-13 |
@@ -80981,7 +82388,7 @@ Choose Talos for nodes that run only Kubernetes and that you want identical and 
 
 The distribution packages the control plane and the node agent. All of them run upstream Kubernetes components, so workloads move between them. The differences are in how you install, upgrade and back them up.
 
-| Distribution | What It Is | Fits | Version on 2026-12-12 |
+| Distribution | Purpose and Scope | Fits | Version on 2026-12-12 |
 | --- | --- | --- | --- |
 | kubeadm | The upstream tool that builds a cluster from packages you install. | General-purpose nodes; the default for Cluster API | Follows Kubernetes, v1.37.4 |
 | k3s | One binary, small footprint; SQLite or embedded etcd. CNCF sandbox. | Edge, small clusters, Kairos | v1.37.3+k3s1 |
@@ -81481,7 +82888,7 @@ A cloud gives you volumes and load balancers. On owned hardware you choose where
 
 Three choices cover most sites:
 
-| Option | What It Is | Fits | Failure Behavior |
+| Option | Purpose and Scope | Fits | Failure Behavior |
 | --- | --- | --- | --- |
 | Local disks | Each volume lives on one node's disk (local path or local PV). | Databases that replicate themselves, caches, CI | Data is gone or unreachable while that node is down |
 | Ceph | Replicated block, file and object storage across nodes. On a hypervisor, Ceph usually holds the VM disks; inside Kubernetes, [Rook](/docs/rook/) runs it. | VM disks, shared file systems, S3 | Survives node loss while a majority of monitors and `min_size` replicas remain |
@@ -81935,7 +83342,7 @@ Every layer downloads something, so an air-gapped site must mirror each one:
 
 Test the air gap by building a cluster on a network with no route out. A build on a connected network proves nothing about offline use.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from what you see. Work from the bottom layer up: hardware, hypervisor, VM, node OS, Kubernetes.
 
@@ -82209,9 +83616,9 @@ Whatever you choose, place the voting members of each layer so that losing any o
 
 This manual covers the Terraform command line in daily work: installing it, the init, plan and apply cycle, variables and outputs, state and how to repair it, drift and state locks, workspaces, managing a Helm release from Terraform, providers on a disconnected network, and the failures you meet most. It also covers OpenTofu, the open source fork, and says where the two differ. It leaves out writing providers, HCP Terraform, and Terraform Stacks. You need a shell, an account on the platform you provision (the [AWS manual](/docs/aws/) explains the vocabulary of the most common one), and your configuration in version control (see [the Git manual](/docs/git/)).
 
-It was checked against official documentation on 2026-12-09. It was written against **Terraform 1.17** (1.17.3, released 2026-12-02) and **OpenTofu 1.13** (1.13.11, released 2026-11-30). The [Manage a Helm Release From Terraform](#manage-a-helm-release-from-terraform) section pins the [`hashicorp/helm` provider](https://registry.terraform.io/providers/hashicorp/helm/latest) version 3.3.0, checked against the provider's own releases on 2026-12-12. Recent features carry the version that introduced them. Placeholders sit in angle brackets; `<addr>` is a resource address, defined in the next section. If a run failed, go to [When It Breaks](#when-it-breaks). If you are new to Terraform, read [What It Is](#what-it-is) and then [Plan and Apply](#plan-and-apply). For the commands you use every day, go to [Quick Reference](#quick-reference).
+It was checked against official documentation on 2026-12-09. It was written against **Terraform 1.17** (1.17.3, released 2026-12-02) and **OpenTofu 1.13** (1.13.11, released 2026-11-30). The [Manage a Helm Release From Terraform](#manage-a-helm-release-from-terraform) section pins the [`hashicorp/helm` provider](https://registry.terraform.io/providers/hashicorp/helm/latest) version 3.3.0, checked against the provider's own releases on 2026-12-12. Recent features carry the version that introduced them. Placeholders sit in angle brackets; `<addr>` is a resource address, defined in the next section. If a run failed, go to [Failure Modes and Fixes](#failure-modes-and-fixes). If you are new to Terraform, read [Purpose and Scope](#purpose-and-scope) and then [Plan and Apply](#plan-and-apply). For the commands you use every day, go to [Quick Reference](#quick-reference).
 
-#### What It Is
+#### Purpose and Scope
 
 Terraform is an infrastructure as code tool. You describe the infrastructure you want (networks, virtual machines, DNS records, storage buckets, firewall rules) in text files, and Terraform calls the platform's API to make the real infrastructure match. The files use HCL, the HashiCorp Configuration Language, and end in `.tf`.
 
@@ -82248,7 +83655,7 @@ The figure shows how these parts meet in one plan and apply.
 
 The figure shows one `terraform apply` run that plans and applies in one go. When you save a plan for review, plan and apply are separate runs, and each takes and releases the lock on its own. `terraform plan -out` writes the plan file and releases the lock. During review nothing holds the lock, so another run can change the state. `terraform apply` with the plan file takes the lock again, checks that the state has not changed since the plan, and only then executes it. If concurrent runs must be excluded for the whole sequence, serialize plan, review and apply in CI; [Apply Says the Saved Plan Is Stale](#apply-says-the-saved-plan-is-stale) shows what happens when they are not.
 
-##### Where It Sits: Terraform Provisions, Ansible Configures
+##### Terraform and Ansible Division of Labor
 
 Terraform and Ansible split the work. **Terraform provisions**: it creates and deletes the things a platform API exposes, such as the machine, its disk, its network and its DNS name. **Ansible configures**: it logs into the machine Terraform made and manages what runs inside it, such as packages, files, users and services. The [Ansible manual](/docs/ansible/) covers that half.
 
@@ -83184,7 +84591,7 @@ $ terraform workspace delete -force staging
 
 Once several people and pipelines share one state, two problems appear. The state stops matching the real infrastructure, which is called drift. And two runs try to write the same state at the same time, which is called lock contention. This section shows how to detect each one, how to recover, and how to arrange state so both happen less often.
 
-##### What Drift Is
+##### Infrastructure Drift Definition
 
 Drift is any difference between the real infrastructure and what the state records. It happens when someone changes an object outside Terraform: an engineer edits a firewall rule in the cloud console, an autoscaler changes an instance count, or another tool adds a tag. For example, the state says a security group allows port 443 only, and someone adds port 22 by hand. The next `terraform plan` refreshes the state, sees port 22, and proposes to remove it. Nobody asked for that change in code, so the plan surprises the reviewer.
 
@@ -83226,7 +84633,7 @@ Every drift report needs a decision: does the real infrastructure win, or does t
 - **The real infrastructure wins** when the change was correct and must stay, such as an emergency firewall rule. Update the configuration to match it first. Then run `terraform plan` and confirm it reports no changes for that object.
 - **Record the change in state only** when you want the state to show the real values before the code catches up. Run `terraform apply -refresh-only`, as [Plan Shows Changes Nobody Made](#plan-shows-changes-nobody-made) shows. The next normal plan still proposes to undo the change until the code matches.
 
-##### When `ignore_changes` Helps and When It Hides a Problem
+##### Appropriate and Risky Uses of `ignore_changes`
 
 The `lifecycle` block's `ignore_changes` argument tells Terraform to ignore differences in the listed attributes when it plans an update. Terraform still uses those attributes when it creates the object. `ignore_changes = all` ignores every attribute, so Terraform creates and destroys the object but never updates it.
 
@@ -83245,7 +84652,7 @@ resource "aws_autoscaling_group" "web" {
 
 `ignore_changes` is a warning sign when it covers an attribute that a person changes by hand. Each new entry then hides drift instead of fixing its cause, and the code no longer describes the real object. If a list grows every month, or if it contains `all`, find out who changes those attributes and move that work into code or into the system that owns it.
 
-##### How State Locking Works
+##### State Locking Mechanism
 
 A state lock is a marker that says "one run is writing this state now". Terraform takes the lock automatically for `plan`, `apply`, the `state` commands and every other operation that could write state, and releases it when the operation ends. A second run that finds the lock fails at once with `Error acquiring the state lock`, unless you add `-lock-timeout`, which makes it wait. Without the lock, two runs could each write their own version of the state, and the second write would lose the first run's changes.
 
@@ -83295,7 +84702,7 @@ To read a stuck DynamoDB lock directly, fetch its item. Replace the bucket and k
 $ aws dynamodb get-item --table-name <lock-table> --key '{"LockID": {"S": "example-tfstate/network/terraform.tfstate"}}'
 ```
 
-##### When It Is Safe to Release a Lock by Hand
+##### Release a State Lock by Hand Safely
 
 `terraform force-unlock` removes a lock from the backend. It does not touch the infrastructure or the state contents. The Terraform documentation says to use it only to release your own lock when automatic release failed, because releasing a lock that a live run holds lets two runs write the state at once.
 
@@ -83817,7 +85224,7 @@ $ tofu providers mirror -platform=linux_amd64 /opt/tofu/providers
 
 The CLI configuration from [Provider Lock Files and Offline Mirrors](#provider-lock-files-and-offline-mirrors) then points at this directory, with `registry.opentofu.org/*/*` in both patterns.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named for what you see. The most common failures come first.
 
@@ -83837,7 +85244,7 @@ Release the dead lock using the ID from the error:
 $ terraform force-unlock <lock-id>
 ```
 
-[When It Is Safe to Release a Lock by Hand](#when-it-is-safe-to-release-a-lock-by-hand) lists the checks to make first, and [How State Locking Works](#how-state-locking-works) shows where each backend keeps its lock. If locks collide every day, split the state as [Split State to Reduce Contention](#split-state-to-reduce-contention) describes.
+[Release a State Lock by Hand Safely](#release-a-state-lock-by-hand-safely) lists the checks to make first, and [State Locking Mechanism](#state-locking-mechanism) shows where each backend keeps its lock. If locks collide every day, split the state as [Split State to Reduce Contention](#split-state-to-reduce-contention) describes.
 
 ##### Plan Shows Changes Nobody Made
 
@@ -84124,11 +85531,11 @@ For OpenTofu, replace `terraform` with `tofu` and `registry.terraform.io` with `
 
 #### About This Manual
 
-This manual covers the Ansible you use at a shell: installing it, project configuration, inventory, ad hoc commands, writing and running playbooks, bringing a freshly installed machine under management, variables, vault, collections on a disconnected network, managing a Helm release from a playbook, linting, upgrades, debugging, and the failures you meet most. It leaves out writing your own modules and Ansible Automation Platform (the commercial web console that runs Ansible for a team). You need SSH access to the machines you manage (see [the SSH manual](/docs/ssh/)) and your playbooks in version control (see [the Git manual](/docs/git/)). If you are new to Ansible, read [What It Is](#what-it-is), then [Install](#install) and [Inventory](#inventory). If a run failed, go to [When It Breaks](#when-it-breaks), where each entry is named by the error you see. For a command you used before, go to [Quick Reference](#quick-reference).
+This manual covers the Ansible you use at a shell: installing it, project configuration, inventory, ad hoc commands, writing and running playbooks, bringing a freshly installed machine under management, variables, vault, collections on a disconnected network, managing a Helm release from a playbook, linting, upgrades, debugging, and the failures you meet most. It leaves out writing your own modules and Ansible Automation Platform (the commercial web console that runs Ansible for a team). You need SSH access to the machines you manage (see [the SSH manual](/docs/ssh/)) and your playbooks in version control (see [the Git manual](/docs/git/)). If you are new to Ansible, read [Purpose and Scope](#purpose-and-scope), then [Install](#install) and [Inventory](#inventory). If a run failed, go to [Failure Modes and Fixes](#failure-modes-and-fixes), where each entry is named by the error you see. For a command you used before, go to [Quick Reference](#quick-reference).
 
 It was written against **ansible-core 2.22** (2.22.1, released 2026-11-30), the **Ansible 15** community package (15.1.0, released 2026-12-01), **ansible-lint 26.11.1** (2026-11-25) and **Molecule 26.12.0** (2026-12-02), and checked against their official documentation on 2026-12-09. The Manage a Helm Release From Ansible section pins the **kubernetes.core 7.0.0** collection, checked against the Galaxy collection index on 2026-12-12. Nearly every command here works unchanged on older ansible-core releases; [Upgrading ansible-core](#upgrading-ansible-core) lists the changes that break older playbooks. Placeholders sit in angle brackets: `<pattern>` is a host pattern such as `all`, a group name, or `web*`, and `<host>` is one inventory host. Examples pass an inventory file named `inventory.ini` with `-i`; drop the flag where `ansible.cfg` already names your inventory.
 
-#### What It Is
+#### Purpose and Scope
 
 Ansible is an agentless automation tool: it needs no program of its own running on the machines it manages. From one machine, the **control node**, it connects to each **managed node** over SSH, copies a small program (a **module**) to it, runs the module, collects the JSON result and removes the program. Nothing is installed or left running on the managed nodes beyond Python and an SSH server. The figure shows the connections one playbook run makes.
 
@@ -84173,7 +85580,7 @@ The terms the rest of this manual uses:
 
 **ansible-core** is the engine plus the `ansible.builtin` collection. The **ansible** community package is ansible-core plus a curated set of collections; Ansible 15 requires ansible-core 2.22.
 
-##### Where It Sits: Terraform Provisions, Ansible Configures
+##### Terraform and Ansible Division of Labor
 
 Ansible and Terraform split the work. **Terraform provisions**: it creates the machine, its disk, its network and its DNS name through the platform's API. **Ansible configures**: it logs into those machines and manages packages, files, users and services. The [Terraform manual](/docs/terraform/) covers the first half. Ansible has cloud modules that can create infrastructure too, but Terraform's state and plan make it the better tool for that job. Use Ansible for what runs inside the machine.
 
@@ -84363,7 +85770,7 @@ Test connectivity and the remote Python in one step:
 $ ansible all -i inventory.ini -m ansible.builtin.ping
 ```
 
-Each host that answers prints `SUCCESS` and `"ping": "pong"`. A host that fails prints `UNREACHABLE` or `FAILED`; see [When It Breaks](#when-it-breaks).
+Each host that answers prints `SUCCESS` and `"ping": "pong"`. A host that fails prints `UNREACHABLE` or `FAILED`; see [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Run a command without a shell, so Ansible does not interpret pipes or redirects. Ansible can still expand environment variables and `~` in the arguments; set `expand_argument_vars: false` on a playbook task when the arguments must stay literal:
 
@@ -85107,7 +86514,7 @@ Upgrade in this order:
 
 #### Debug a Failed Run
 
-When a run fails and the error message is not enough, these commands show the connection, the configuration in effect and the data a task received. [When It Breaks](#when-it-breaks), next, lists the common failures by their error message.
+When a run fails and the error message is not enough, these commands show the connection, the configuration in effect and the data a task received. [Failure Modes and Fixes](#failure-modes-and-fixes), next, lists the common failures by their error message.
 
 Show the full connection attempt, including the exact `ssh` command line:
 
@@ -85198,7 +86605,7 @@ Read the documentation of a plugin that is not a module, such as a lookup. `-t` 
 $ ansible-doc -t lookup ansible.builtin.file
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### Host Unreachable Over SSH
 
@@ -85511,11 +86918,11 @@ ssh_args = -o ControlMaster=auto -o ControlPersist=60s
 
 #### About This Manual
 
-This manual covers running Harbor as a private registry: installing it with Helm or the offline installer, securing it with TLS and single sign-on, dividing it into projects, pushing to it from CI (continuous integration) pipelines, replicating between sites, scanning and signing what it holds, reclaiming disk, backing it up, and repairing it when pulls or pushes fail. It leaves out P2P preheat (loading images ahead of time into peer-to-peer distribution tools), webhooks, and building Harbor from source. You should know how to push and pull images with [Docker](/docs/docker/) or [Podman](/docs/podman/), and, for the Kubernetes install, how to run [Helm](/docs/helm/). For a new install, start at [Deploy Harbor](#deploy-harbor). For a failing pull or push, go to [When It Breaks](#when-it-breaks). For a disconnected site, read [Replication and Proxy Cache](#replication-and-proxy-cache) and [Feed the Scanner on a Disconnected Host](#feed-the-scanner-on-a-disconnected-host).
+This manual covers running Harbor as a private registry: installing it with Helm or the offline installer, securing it with TLS and single sign-on, dividing it into projects, pushing to it from CI (continuous integration) pipelines, replicating between sites, scanning and signing what it holds, reclaiming disk, backing it up, and repairing it when pulls or pushes fail. It leaves out P2P preheat (loading images ahead of time into peer-to-peer distribution tools), webhooks, and building Harbor from source. You should know how to push and pull images with [Docker](/docs/docker/) or [Podman](/docs/podman/), and, for the Kubernetes install, how to run [Helm](/docs/helm/). For a new install, start at [Deploy Harbor](#deploy-harbor). For a failing pull or push, go to [Failure Modes and Fixes](#failure-modes-and-fixes). For a disconnected site, read [Replication and Proxy Cache](#replication-and-proxy-cache) and [Feed the Scanner on a Disconnected Host](#feed-the-scanner-on-a-disconnected-host).
 
 It was written against **Harbor v2.16.0** (released 2026-11-10), with notes where the maintenance line **v2.15.5** (released 2026-11-12) differs, and against the Helm chart **v1.20.0** (released 2026-12-09), the first chart that installs Harbor v2.16.0. Every command, flag, and configuration key was checked against the official documentation at [goharbor.io/docs/2.16.0](https://goharbor.io/docs/2.16.0/), the v2.16.0 API specification and source templates, and the chart's `values.yaml` on 2026-12-12.
 
-#### What It Is
+#### Purpose and Scope
 
 Harbor is an open source container registry and a graduated Cloud Native Computing Foundation (CNCF) project. A plain registry stores images and answers pulls. Harbor wraps one (the CNCF Distribution registry) with what a shared, long-lived registry needs: access control, quotas, vulnerability scanning, signature enforcement, retention, garbage collection, replication, and an audit log. It stores any OCI artifact (content packaged in the Open Container Initiative format that registries speak), so Helm charts, signatures, and SBOMs (software bills of materials, lists of the packages inside an image) live beside images.
 
@@ -86427,7 +87834,7 @@ $ curl -s -u admin:<password> 'https://registry.example.test/api/v2.0/audit-logs
 
 Three API details cause most scripting errors. A repository name that contains a slash must be URL-encoded twice when it appears in the path, so `tools/app` becomes `tools%252Fapp`. List calls return 10 items by default; pass `page_size` and follow the `Link` header or `X-Total-Count`. Booleans and numbers in `configurations` and project `metadata` are often quoted strings; the API accepts both.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry is named for the symptom you see. It gives the likely causes in order, the command that tells them apart, and the fix. If you do not know which component failed, start with [Harbor Reports Unhealthy or the Portal Does Not Load](#harbor-reports-unhealthy-or-the-portal-does-not-load).
 
@@ -86722,7 +88129,7 @@ This manual is for an operator who builds Zarf packages on a connected network a
 
 On 2026-12-12 its commands and flags were checked against the official documentation at [docs.zarf.dev](https://docs.zarf.dev) and the CLI reference at the v1.1.0 tag. It was written against **Zarf v1.1.0** (released 2026-12-03) and the **v1beta1** package schema that became the default in v1.0.0 (released 2026-11-10). The proxy registry mode and default NodePort details were updated 2026-12-14 against the v1.1.0 source.
 
-#### What It Is
+#### Purpose and Scope
 
 Zarf is an open source package manager for delivering Kubernetes software into an air gap: a network with no route to the internet. A normal cluster pulls images from Docker Hub, charts from a Helm repository, and code from GitHub at the moment it needs them. A disconnected cluster cannot, so every one of those pulls fails.
 
@@ -87482,7 +88889,7 @@ The agent rewrites only at creation. Pods that already exist keep their old imag
 
 The default mutation policy, `all`, mutates everything. To exclude a resource or a whole namespace, label it `zarf.dev/agent: ignore`. To make mutation opt-in instead, initialize with `--agent-mutation-policy labeled`. Then the agent rewrites only resources or namespaces labeled `zarf.dev/agent: mutate`. A label on a resource always wins over a label on its namespace.
 
-`zarf init` labels every namespace that already exists with `zarf.dev/agent: ignore`, because Zarf cannot know that those namespaces' images are in its registry. Deploy packages into namespaces the package creates, or relabel an existing namespace as shown in [When It Breaks](#pods-stuck-in-imagepullbackoff-after-a-deploy).
+`zarf init` labels every namespace that already exists with `zarf.dev/agent: ignore`, because Zarf cannot know that those namespaces' images are in its registry. Deploy packages into namespaces the package creates, or relabel an existing namespace as shown in [Failure Modes and Fixes](#pods-stuck-in-imagepullbackoff-after-a-deploy).
 
 Open a tunnel to the in-cluster registry. The command prints the local address and keeps running:
 
@@ -88214,7 +89621,7 @@ $ zarf tools kubectl get pods -n zarf
 
 Keep the old binary and old init package until the new pair has deployed one real package end to end.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts with what you see, then gives the likely causes, the command that tells them apart, and the fix.
 
@@ -88596,13 +90003,13 @@ $ zarf package sign <package.tar.zst> --signing-key ./new-cosign.key --overwrite
 
 Use this manual to provision and change infrastructure with the Pulumi command line, from installing it and choosing where state lives to deploying, importing, testing and enforcing policy. Examples use **TypeScript**, with notes where Python differs; you need a shell, Node.js, an account on the platform you provision (the [AWS manual](/docs/aws/) explains the most common one) and your program in version control (see [the Git manual](/docs/git/)). The manual leaves out writing a Pulumi provider, Pulumi ESC (Environments, Secrets and Configuration, a separate Pulumi service) beyond a mention, and the Automation API (a library for running Pulumi from inside another program); if infrastructure as code is new to you, [the Terraform manual](/docs/terraform/) is optional background on providers, resources and the plan-then-apply cycle.
 
-If you need to start a new setup, read [Install the CLI](#install-the-cli) and then [Choose a State Backend](#choose-a-state-backend). If a command fails, go straight to [When It Breaks](#when-it-breaks). The commands you use every day are in [Quick Reference](#quick-reference). The manual was checked against the official Pulumi documentation and release notes on 2026-12-12, for **Pulumi CLI 3.280.0** (released 2026-12-09) and the **Pulumi Kubernetes provider 4.35.2** (released 2026-12-09). Pulumi is not a Cloud Native Computing Foundation (CNCF) project; Pulumi Corporation, a company, makes it and publishes it under a mixed open source and commercial model that [Licensing](#licensing-what-is-open-source-and-what-is-not) explains.
+If you need to start a new setup, read [Install the CLI](#install-the-cli) and then [Choose a State Backend](#choose-a-state-backend). If a command fails, go straight to [Failure Modes and Fixes](#failure-modes-and-fixes). The commands you use every day are in [Quick Reference](#quick-reference). The manual was checked against the official Pulumi documentation and release notes on 2026-12-12, for **Pulumi CLI 3.280.0** (released 2026-12-09) and the **Pulumi Kubernetes provider 4.35.2** (released 2026-12-09). Pulumi is not a Cloud Native Computing Foundation (CNCF) project; Pulumi Corporation, a company, makes it and publishes it under a mixed open source and commercial model that [Licensing](#licensing-what-is-open-source-and-what-is-not) explains.
 
-#### What It Is
+#### Purpose and Scope
 
 Pulumi is an infrastructure as code tool. You describe the infrastructure you want in a program, and Pulumi calls the target platform's API to make the real infrastructure match. [Terraform](/docs/terraform/) does the same job. The difference is the language. Terraform uses HCL (HashiCorp Configuration Language), a language built only for this purpose. A Pulumi program uses a general-purpose language: TypeScript, JavaScript, Python, Go, C#, Java, or YAML for programs with no logic. Because of that, you get the language's own tools: a type checker, editor autocomplete against the provider's API, loops and functions, and your team's existing test framework.
 
-Here is a small example in TypeScript. This file asks for one storage bucket, the same resource [the Terraform manual](/docs/terraform/#what-it-is) creates with HCL:
+Here is a small example in TypeScript. This file asks for one storage bucket, the same resource [the Terraform manual](/docs/terraform/#purpose-and-scope) creates with HCL:
 
 ```typescript
 import * as aws from "@pulumi/aws";
@@ -89093,7 +90500,7 @@ Before you depend on Pulumi, know which parts are open source and which are a co
 
 A bridged provider's generated Pulumi code is Apache 2.0, but it wraps the upstream Terraform provider's schema and logic, which keep that provider's own license. [The Terraform manual](/docs/terraform/#terraform-and-opentofu) covers HashiCorp's 2023 move of the Terraform CLI to the Business Source License. That change did not affect the major Terraform providers, which stayed under the Mozilla Public License (MPL) 2.0, so a bridged Pulumi provider for AWS or Google Cloud wraps MPL 2.0 code.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below starts with what you see, then gives the likely causes, the command that tells them apart, and the fix.
 
@@ -89346,11 +90753,11 @@ To choose between Terraform and OpenTofu themselves, use [the Terraform manual's
 
 #### About This Manual
 
-This manual covers Crossplane 2.x on Kubernetes: installing it, installing providers, managing single cloud resources, building your own API with composite resources and composition functions, offering that API to other teams, upgrading, and running on a disconnected network. It leaves out writing a provider or a function in Go, Upbound's commercial products, and a step-by-step migration from Crossplane 1.x. You need a disposable Kubernetes cluster and cluster administrator access. [The Kubernetes manual](/docs/kubernetes/) covers `kubectl` and custom resources, [the Helm manual](/docs/helm/) covers chart repositories and values files, and [the AWS manual](/docs/aws/) explains the account and IAM terms used in the S3 examples. For a first install, start at [Deploy Crossplane](#deploy-crossplane). If something is failing, go to [When It Breaks](#when-it-breaks).
+This manual covers Crossplane 2.x on Kubernetes: installing it, installing providers, managing single cloud resources, building your own API with composite resources and composition functions, offering that API to other teams, upgrading, and running on a disconnected network. It leaves out writing a provider or a function in Go, Upbound's commercial products, and a step-by-step migration from Crossplane 1.x. You need a disposable Kubernetes cluster and cluster administrator access. [The Kubernetes manual](/docs/kubernetes/) covers `kubectl` and custom resources, [the Helm manual](/docs/helm/) covers chart repositories and values files, and [the AWS manual](/docs/aws/) explains the account and IAM terms used in the S3 examples. For a first install, start at [Deploy Crossplane](#deploy-crossplane). If something is failing, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every version, API group and command was checked on 2026-12-12 against the official Crossplane documentation, the Helm chart, the project source and the GitHub releases. The manual was written against **Crossplane 2.5.0** (released 2026-11-24) and its Helm chart 2.5.0, the **Crossplane CLI 2.5.0** (released separately, 2026-08-21), **provider-kubernetes 1.4.1** (released 2026-10-08), **provider-aws-s3 2.10.0** (released 2026-11-20) and **function-patch-and-transform 0.11.3** (released 2026-11-24). Crossplane is a Graduated project of the Cloud Native Computing Foundation (CNCF), the foundation that also hosts Kubernetes. It reached Graduated, the highest CNCF maturity level, on 2025-10-28.
 
-#### What It Is
+#### Purpose and Scope
 
 Kubernetes already works one way: you declare an object, and a controller (a program that runs in a loop) keeps changing the real world until it matches the object. That loop is called reconciliation. Crossplane extends reconciliation to systems outside the cluster, most often a cloud provider. It adds custom resource definitions (CRDs, the Kubernetes feature that adds new object kinds) and controllers that call the AWS, Azure, Google Cloud or other APIs. The cluster becomes a control plane: one API that manages resources in many places.
 
@@ -89369,7 +90776,7 @@ Here is a concrete example. A platform team wants application teams to request "
   <figcaption>Follow the red arrows from the XR you create to the real S3 bucket. The provider is the only part that talks to the cloud, and it keeps checking, which is how drift gets corrected.</figcaption>
 </figure>
 
-##### How Crossplane Differs From Terraform
+##### Crossplane Compared to Terraform
 
 Crossplane and [Terraform](/docs/terraform/) both create cloud resources from a declared state, but they run differently:
 
@@ -89379,7 +90786,7 @@ Crossplane and [Terraform](/docs/terraform/) both create cloud resources from a 
 
 [Choosing Crossplane](#choosing-crossplane) compares the two for real decisions, after you have used the pieces.
 
-##### What Changed in Crossplane 2
+##### Crossplane 2 Model Changes
 
 Crossplane 2.x changed the model that older guides and blog posts teach. Know these changes before you read older material:
 
@@ -89740,7 +91147,7 @@ $ kubectl get buckets.s3.aws.m.upbound.io example-bucket-pfm -n default -o jsonp
 
 When both `SYNCED` and `READY` show `True`, the bucket exists in AWS.
 
-##### How Drift Correction Works
+##### Drift Correction and Management Policies
 
 `spec.forProvider` is the desired state. If someone changes the bucket in the AWS console or CLI, that change is drift. On the provider's next check, Crossplane changes the bucket back to match `spec.forProvider`. A Deployment behaves the same way when someone edits its pods by hand.
 
@@ -89782,7 +91189,7 @@ Managed resources work, but asking every application team to write a correct `Bu
 
 #### Define an API With a CompositeResourceDefinition
 
-An XRD defines a new Kubernetes API: the kind, its schema, and its scope. This example defines the `XDatabase` kind from [What It Is](#what-it-is). It is a teaching API: it keeps the name `XDatabase`, but the lab creates only an S3 bucket to demonstrate composition. The Composition patches `region`; the required `size` field is accepted but unused. The example provisions no database and no connection credentials. The XRD name must be `<plural>.<group>`:
+An XRD defines a new Kubernetes API: the kind, its schema, and its scope. This example defines the `XDatabase` kind from [Purpose and Scope](#purpose-and-scope). It is a teaching API: it keeps the name `XDatabase`, but the lab creates only an S3 bucket to demonstrate composition. The Composition patches `region`; the required `size` field is accepted but unused. The example provisions no database and no connection credentials. The XRD name must be `<plural>.<group>`:
 
 ```yaml
 # xdatabase-xrd.yaml
@@ -90091,7 +91498,7 @@ Do not use the `--registry` flag for this. Crossplane 2.x removed it, and the co
 
 Pin every package by digest, because nobody at a disconnected site will see a tag move. A successful install with a warm local cache does not prove the mirror serves every image. Rebuild from an empty cache before you trust the procedure.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start with `kubectl get` on the object that is failing, then read its conditions and events with `kubectl describe`. For anything created by a Composition, `crossplane resource trace` shows every object in the tree and which one is failing.
 
@@ -90342,11 +91749,11 @@ Many platforms use both: Terraform or OpenTofu for the cluster and the accounts 
 
 #### About This Manual
 
-This manual covers running a fleet of Kubernetes clusters with Cluster API through their whole life: create, scale, upgrade, remediate (replace failed machines) and retire. It shows a local lab on one computer, then the fleet tasks (ClusterClass, upgrades, health checks, GitOps and add-ons), then the operations work on the management cluster itself (provider upgrades, backup and moving, security and disconnected sites), and then the production choices: RKE2 as the Kubernetes distribution and Metal3 for bare metal. It leaves out writing a provider, ClusterClass runtime extensions, and the account setup of each cloud provider. You need to run Kubernetes and `kubectl` with confidence, as [the Kubernetes manual](/docs/kubernetes/) teaches, and Docker with a few gigabytes of spare memory for the lab. [The Bare Metal and Hypervisors manual](/docs/bare_metal_hypervisors/#deploy-cluster-api) installs Cluster API with the Proxmox provider, and [the Servers and Out-of-Band Management manual](/docs/servers_oob/) covers the BMC (baseboard management controller) that Metal3 drives. For a first run, start at [Build a Local Lab Fleet](#build-a-local-lab-fleet). If something is failing, go to [When It Breaks](#when-it-breaks).
+This manual covers running a fleet of Kubernetes clusters with Cluster API through their whole life: create, scale, upgrade, remediate (replace failed machines) and retire. It shows a local lab on one computer, then the fleet tasks (ClusterClass, upgrades, health checks, GitOps and add-ons), then the operations work on the management cluster itself (provider upgrades, backup and moving, security and disconnected sites), and then the production choices: RKE2 as the Kubernetes distribution and Metal3 for bare metal. It leaves out writing a provider, ClusterClass runtime extensions, and the account setup of each cloud provider. You need to run Kubernetes and `kubectl` with confidence, as [the Kubernetes manual](/docs/kubernetes/) teaches, and Docker with a few gigabytes of spare memory for the lab. [The Bare Metal and Hypervisors manual](/docs/bare_metal_hypervisors/#deploy-cluster-api) installs Cluster API with the Proxmox provider, and [the Servers and Out-of-Band Management manual](/docs/servers_oob/) covers the BMC (baseboard management controller) that Metal3 drives. For a first run, start at [Build a Local Lab Fleet](#build-a-local-lab-fleet). If something is failing, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every version, API group, flag and command was checked on 2026-12-15 against the Cluster API book, the project and provider GitHub releases, and each provider's documentation. The manual was written against **Cluster API v1.15.0** (released 2026-12-08) and its `clusterctl`, which serve the `v1beta2` API; the lab uses **kind v0.33.0**, the **Docker infrastructure provider v1.15.0** and the **Helm add-on provider v0.6.6**. The production sections name **Cluster API Provider RKE2 v0.27.4** (2026-12-04) and **Cluster API Provider Metal3 v1.14.3** (2026-11-19) with **Bare Metal Operator v0.14.3**. The lab runs on one computer with Docker. The RKE2 and Metal3 sections need real machines and follow each provider's own documentation; treat them as a design starting point and prove them in a lab of your own before production. Cluster API is a subproject of Kubernetes SIG Cluster Lifecycle (the special interest group that owns cluster installation and upgrade tools such as kubeadm).
 
-#### What It Is
+#### Purpose and Scope
 
 Kubernetes manages Pods with controllers: you declare a Deployment with three replicas, and a controller (a program that runs in a loop) creates or deletes Pods until three exist. Cluster API applies the same loop one level down. It adds custom resources (new object kinds) that describe whole clusters and the machines under them, and controllers that create virtual machines or servers, install Kubernetes on them, and keep the result matching the objects. A cluster becomes a YAML file that you apply, review in Git, and change like any other object.
 
@@ -91161,7 +92568,7 @@ Pick the infrastructure provider first, because it decides which bootstrap and c
 
 Each provider publishes a table of the Cluster API versions it supports; read it before every core upgrade. On a managed Kubernetes service, some providers can also create the managed control plane (for example CAPA for Amazon EKS and CAPZ for Azure AKS), which trades the control-plane work for the cloud's upgrade schedule. For the distribution, use kubeadm when you build your own machine images and want upstream Kubernetes, and RKE2 when you need its hardening profile and air-gapped install.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start every investigation in the management cluster. `clusterctl describe cluster <cluster-name> --show-conditions all` shows the whole tree with each object's conditions, and the failing object's message usually names the cause. The provider controller logs carry the rest:
 
@@ -91412,11 +92819,11 @@ Many platforms combine them: OpenTofu builds the networks, accounts and the mana
 
 #### About This Manual
 
-This manual covers UDS (Unified Defense Stack), the open source delivery platform maintained by Defense Unicorns, from the operator's chair: deploying UDS Core and application bundles, plugging an application into the platform, handling admission policy, signing what you ship, and operating the platform. It leaves out the commercial add-ons and the private `unicorn` image flavor, the CLI and operator source code, and the alpha Next bundle format beyond a summary. Read [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/), and [the Zarf manual](/docs/zarf/) first: every UDS bundle is a set of Zarf packages, and most packages carry Helm charts. To stand up a lab now, go to [Deploy UDS Core on a Lab Cluster](#deploy-uds-core-on-a-lab-cluster); when a deploy or a pod fails, go to [When It Breaks](#when-it-breaks).
+This manual covers UDS (Unified Defense Stack), the open source delivery platform maintained by Defense Unicorns, from the operator's chair: deploying UDS Core and application bundles, plugging an application into the platform, handling admission policy, signing what you ship, and operating the platform. It leaves out the commercial add-ons and the private `unicorn` image flavor, the CLI and operator source code, and the alpha Next bundle format beyond a summary. Read [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/), and [the Zarf manual](/docs/zarf/) first: every UDS bundle is a set of Zarf packages, and most packages carry Helm charts. To stand up a lab now, go to [Deploy UDS Core on a Lab Cluster](#deploy-uds-core-on-a-lab-cluster); when a deploy or a pod fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every command, flag, and field was checked on 2026-12-12 against the official documentation at [docs.defenseunicorns.com](https://docs.defenseunicorns.com/), the v0.43.0 and v1.19.0 repository tags, and the published OCI artifacts. The manual was written against **UDS CLI 0.43.0** and **UDS Core 1.19.0** (both published on GitHub on 2026-12-08), with the **Zarf v1.1.0** library and **Maru 0.7.0** task runner that UDS CLI 0.43.0 embeds. UDS is not a CNCF project: neither UDS nor Pepr appears on the CNCF landscape, where Defense Unicorns is listed as a member company. UDS Core and UDS CLI are licensed AGPL-3.0-or-later, with a commercial license also offered. The name history, the UDS Portal and Envoy Gateway components, and the bundle signing details were updated 2026-12-14 against the UDS Core 1.19.0 and UDS CLI 0.43.0 source. The `$` is the shell prompt; do not type it.
 
-#### What It Is
+#### Purpose and Scope
 
 A Kubernetes platform is never one application. A secure cluster needs a service mesh, an identity provider, an admission policy engine, logging, metrics, runtime detection, and backup, and then your workloads on top, each with its own configuration and all of them in a specific order. In a disconnected network (often called an air-gapped network, because no cable connects it to the internet), every one of those pieces must also be carried in as files, because nothing can be pulled from the internet at deploy time.
 
@@ -91939,7 +93346,7 @@ $ uds zarf tools kubectl get package podinfo -n podinfo
 
 When the status reads `Ready`, `https://podinfo.uds.dev` serves the page with the banner text you set at deploy. The monitor entry only produces scrapes when the monitoring layer is present, as in the demo bundle.
 
-##### How Networking Works on UDS Core
+##### UDS Core Package Network Policy
 
 Every namespace that has a `Package` gets a default-deny network policy, and Istio denies ingress unless something allows it. Traffic flows only where a `Package` declares it, which keeps every application's external dependencies written down in one reviewable place.
 
@@ -91985,7 +93392,7 @@ Keycloak is the platform's identity provider and can federate to an external one
 
 Keycloak's realm, theme, plugins, and certificate truststore come from **UDS Identity Config**, a separate project that builds the Keycloak configuration image UDS Core's identity layer consumes. Its README states that it is not designed or supported for use outside UDS. When the default realm does not fit, customize it through its documented options; do not reuse it with a standalone Keycloak.
 
-##### What You Get Without Asking
+##### Automatic Behavior From UDS Core Layers
 
 When the corresponding layers are installed, as in the full `k3d-core-demo` bundle or the `core` package, some platform behavior needs no `Package` entry. The slim lab bundle installs only the base and identity layers, so none of the following exists there; deploy the demo bundle, as [Deploy UDS Core on a Lab Cluster](#deploy-uds-core-on-a-lab-cluster) shows, to see it.
 
@@ -92246,7 +93653,7 @@ $ uds zarf tools clear-cache
 
 The UDS Policy Engine sits in front of every workload the cluster admits. It is a Pepr module: a mutating webhook that fills in safe defaults, followed by a validating webhook that rejects what it cannot fix. [The Pepr manual](/docs/pepr/) explains the framework; this section covers what the engine enforces and how to grant an exception.
 
-##### What It Changes and What It Rejects
+##### Admission Policy Mutations and Rejections
 
 Mutations run first. When a pod leaves the setting unset, the engine sets `allowPrivilegeEscalation: false`, sets `runAsNonRoot: true` with `runAsUser`, `runAsGroup`, and `fsGroup` defaulting to `1000` (override these with the `uds/user`, `uds/group`, and `uds/fsgroup` pod labels), and sets `capabilities.drop: ["ALL"]` on every container. This is why a pod with no security context deploys without errors but runs as user ID (UID) 1000.
 
@@ -92987,7 +94394,7 @@ $ uds pull oci://registry.example.test/bundles/platform:0.2.0 -o ./transfer
 
 Carry the tarball, the `uds` binary for the target architecture, your `uds-config.yaml`, and the public keys you verify with into the disconnected network, with checksums, as [the Moving Data manual](/docs/moving_data/) describes. Inside the disconnected network, `uds deploy` installs everything from the file with no network access: the bundle's Zarf init package sets up the in-cluster registry, and every later package pushes its images there. Two details often cause failures. Build the bundle for the target's architecture with `-a amd64` or `-a arm64`, and plan how keyless verification will work without the public transparency log before you leave the network.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Check in this order: confirm the kubeconfig context, inspect the artifact without a cluster (`uds inspect <bundle>`), then read the deploy output. UDS deploys one package at a time in order, so the output names the package that failed. `uds logs` prints the log of the most recent CLI operation:
 
@@ -93233,7 +94640,7 @@ This manual introduces OAuth 2.0 and OpenID Connect, then shows how to deploy an
 
 Every command, option and endpoint was checked against the official Keycloak documentation and the OAuth and OIDC specifications on 2026-12-12, for **Keycloak 26.8.2** (released 2026-11-05), the Quarkus-based distribution driven by `kc.sh`. The Keycloak Operator and its official Helm chart ship on the same release schedule and version number as the server. Where a Helm chart for the application itself is used instead of the Operator, this manual names **codecentric/keycloakx 7.4.0** (app version 26.8.2), the actively maintained community chart. The community project publishes no long-term support line: patch releases go to the current minor version, so plan to follow minor releases. Examples use a server at `https://auth.example.org`, a realm named `demo` and an application at `https://app.example.org`. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders; `<client-uuid>` and `<user-id>` are internal ids, not human names.
 
-#### What It Is
+#### Purpose and Scope
 
 Keycloak is an open source identity provider (IdP): a server that signs people and machines in and hands applications signed proof of who they are. Instead of every application storing passwords and building its own login page, each one sends the user to Keycloak, and Keycloak sends the user back with tokens the application can check. Keycloak is an incubating project of the Cloud Native Computing Foundation (CNCF).
 
@@ -93241,7 +94648,7 @@ For example, an internal dashboard at `https://app.example.org` sends an unauthe
 
 Keycloak organizes everything into a few objects:
 
-| Object | What It Is |
+| Object | Purpose and Scope |
 | --- | --- |
 | Realm | An isolated tenant with its own users, clients, roles, login settings and signing keys. The `master` realm administers the server; put applications in their own realms. |
 | Client | An application or service registered with a realm, identified by a client ID. |
@@ -93253,7 +94660,7 @@ Keycloak organizes everything into a few objects:
 
 The next section explains the login standards these objects implement. The rest of the manual then creates each object in the order you need them: a realm, then clients, then users, groups and roles.
 
-#### How OAuth 2.0 and OpenID Connect Work
+#### OAuth 2.0 and OIDC Core Concepts
 
 Keycloak implements two related standards, and every manual in this series that deals with login, such as the [Ory Field Manual](/docs/ory/) and the [oauth2-proxy Field Manual](/docs/oauth2_proxy/), uses the terms defined here. OAuth 2.0 ([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749)) lets an application get limited access to an API on a user's behalf without seeing the user's password. OpenID Connect (OIDC) adds a standard way to learn who the user is on top of OAuth 2.0.
 
@@ -93274,7 +94681,7 @@ A scope is a name the client puts in its request to say what it wants. The `open
 
 The issuer returns up to three tokens:
 
-| Token | Who Reads It | What It Is For |
+| Token | Who Reads It | Purpose and Scope For |
 | --- | --- | --- |
 | Access token | The resource server | Proof that the bearer may call the API. Short-lived, typically minutes. Keycloak issues it as a signed JWT (JSON Web Token). |
 | ID token | The client only | Proof of who signed in, with `aud` (audience) set to the client ID. Never send it to an API as an access token. |
@@ -94004,7 +95411,7 @@ $ bin/kc.sh bootstrap-admin user --db-url=jdbc:postgresql://db.example.org/keycl
 
 The command prompts for a password; `--username <name>` and `--password:env <VARIABLE>` make it scriptable, and the username defaults to `temp-admin`. `bootstrap-admin service` creates a temporary service account instead, for API-only recovery. Start the server, sign in, repair the real admin, and delete the temporary account. Until you delete it, anyone who learns its password has full admin access.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from what you see, names the likely causes, gives the command that tells them apart, and gives the fix. For a failed login, read the event log first: `kcadm.sh get events -r demo -q type=LOGIN_ERROR` shows the error reason Keycloak recorded. The log holds only events stored after you turned storage on, as [Record and Read Audit Events](#record-and-read-audit-events) shows.
 
@@ -94239,13 +95646,13 @@ Fix the Secret, the database network path, or the TLS Secret. The Operator then 
 
 #### About This Manual
 
-This manual shows you how to operate the self-hosted, open source Ory services for identity, token issuance, permissions and request enforcement. It covers deployment, diagnosis, migrations and recovery, and leaves out the hosted Ory Network and building a custom login UI. You need the OAuth 2.0 and OpenID Connect (OIDC) terms that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines, and working knowledge of HTTP, TLS, reverse proxies ([the nginx Field Manual](/docs/nginx/)) and database backups ([the Backup and Recovery Field Manual](/docs/backup_recovery/)).
+This manual shows you how to operate the self-hosted, open source Ory services for identity, token issuance, permissions and request enforcement. It covers deployment, diagnosis, migrations and recovery, and leaves out the hosted Ory Network and building a custom login UI. You need the OAuth 2.0 and OpenID Connect (OIDC) terms that the [Keycloak Field Manual](/docs/keycloak/#oauth-20-and-oidc-core-concepts) defines, and working knowledge of HTTP, TLS, reverse proxies ([the nginx Field Manual](/docs/nginx/)) and database backups ([the Backup and Recovery Field Manual](/docs/backup_recovery/)).
 
-To stand up a lab, go to [Deploy the Ory Stack](#deploy-the-ory-stack). To fix a failing login, token or permission check, go to [When It Breaks](#when-it-breaks). Before an upgrade, read [Run Database Migrations](#run-database-migrations).
+To stand up a lab, go to [Deploy the Ory Stack](#deploy-the-ory-stack). To fix a failing login, token or permission check, go to [Failure Modes and Fixes](#failure-modes-and-fixes). Before an upgrade, read [Run Database Migrations](#run-database-migrations).
 
 Every command, port and API path was checked on 2026-12-12 against the official Ory documentation and the source of the **v26.2.0** release of Kratos, Hydra, Keto and Oathkeeper (all four released 2026-03-20, still the current release on the check date). [Deploy the Ory Stack](#deploy-the-ory-stack) also pins the official Helm charts at `k8s.ory.sh/helm/charts`, chart version **0.65.0** with `appVersion` v26.2.0, matching the release this manual is written against. Examples use `https://identity.example.org` for Kratos and `https://login.example.org` as the Hydra issuer, with administrative ports on loopback. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders, and keep secret-bearing files and API responses private.
 
-#### What It Is
+#### Purpose and Scope
 
 Ory is a family of open source identity services written in Go. A single product such as [Keycloak](/docs/keycloak/) does login, OAuth, permissions and administration in one server. Ory splits those jobs into separate services that you deploy and combine as needed. Each one is a single binary with its own configuration and two listeners: a public API for browsers and applications, and an administrative API that must never face the internet. Kratos, Hydra and Keto store their state in a database with a component-specific schema. Oathkeeper has no database: it loads its configuration and access rules from files.
 
@@ -94732,7 +96139,7 @@ Register exact redirect URIs and reject unexpected return targets. Do not use br
 
 #### Check Access Tokens Hydra Issues
 
-Once a client has a token, every API it calls must check that token. The [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) explains access, ID and refresh tokens and how to validate them, and those rules apply here too. What differs is the Hydra default: access tokens are opaque random strings, not JWTs (JSON Web Tokens, signed tokens that an API can check by itself). The setting `strategies.access_token` defaults to `opaque`.
+Once a client has a token, every API it calls must check that token. The [Keycloak Field Manual](/docs/keycloak/#oauth-20-and-oidc-core-concepts) explains access, ID and refresh tokens and how to validate them, and those rules apply here too. What differs is the Hydra default: access tokens are opaque random strings, not JWTs (JSON Web Tokens, signed tokens that an API can check by itself). The setting `strategies.access_token` defaults to `opaque`.
 
 - **Opaque tokens:** an API checks each token by calling introspection on the Hydra admin API. Revocation takes effect immediately, but every API call depends on Hydra being up.
 - **JWT tokens:** set `strategies.access_token` to `jwt`, and APIs validate tokens locally against the JWKS (JSON Web Key Set, the public signing keys Hydra publishes). APIs keep working when Hydra is down, but a revoked token stays valid until it expires.
@@ -94906,7 +96313,7 @@ Some sites lose their network link to the central identity services. When that h
 
 For each site, record which components stay local: identity, database, authorization, key distribution, DNS, time and message delivery. Test a cold start as well as a running system with warm caches. Choose token and session lifetimes from your risk and recovery needs. If you stretch every credential to outlast a long outage, you also stretch the life of a stolen one. Rehearse by cutting one dependency at a time. Record what was accepted, refused and cached, and how the system recovered when the link returned.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Capture one failing flow with a disposable identity before you change anything. Avoid collecting unbounded logs that contain real sessions and personal data.
 
@@ -95081,17 +96488,17 @@ Do not repair login by deleting and recreating identities: a new identity gets a
 
 #### About This Manual
 
-This manual adds OpenID Connect (OIDC) login to a web application that has no login of its own, using oauth2-proxy. It covers deployment, session settings, access rules, identity-header trust and login failures. It leaves out the providers that do not speak OIDC and the alpha YAML configuration format. You need a working OIDC identity provider, a gateway such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) that terminates TLS (the encryption behind HTTPS), and the OAuth 2.0 and OIDC terms (issuer, client, scopes, tokens) that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines.
+This manual adds OpenID Connect (OIDC) login to a web application that has no login of its own, using oauth2-proxy. It covers deployment, session settings, access rules, identity-header trust and login failures. It leaves out the providers that do not speak OIDC and the alpha YAML configuration format. You need a working OIDC identity provider, a gateway such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) that terminates TLS (the encryption behind HTTPS), and the OAuth 2.0 and OIDC terms (issuer, client, scopes, tokens) that the [Keycloak Field Manual](/docs/keycloak/#oauth-20-and-oidc-core-concepts) defines.
 
-Every flag, default, endpoint and log message was checked on 2026-12-12 against the official documentation and the source of **oauth2-proxy v7.15.6** (released 2026-11-05). [Deploy oauth2-proxy](#deploy-oauth2-proxy) pins the project's official Helm chart, **`oauth2-proxy/oauth2-proxy` 10.7.4**, whose `appVersion` matches v7.15.6 exactly. Examples protect `https://app.example.org` with a Keycloak realm whose issuer is `https://auth.example.org/realms/demo`; substitute your own issuer. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders. If a login fails or loops, go to [When It Breaks](#when-it-breaks).
+Every flag, default, endpoint and log message was checked on 2026-12-12 against the official documentation and the source of **oauth2-proxy v7.15.6** (released 2026-11-05). [Deploy oauth2-proxy](#deploy-oauth2-proxy) pins the project's official Helm chart, **`oauth2-proxy/oauth2-proxy` 10.7.4**, whose `appVersion` matches v7.15.6 exactly. Examples protect `https://app.example.org` with a Keycloak realm whose issuer is `https://auth.example.org/realms/demo`; substitute your own issuer. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders. If a login fails or loops, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-#### What It Is
+#### Purpose and Scope
 
 oauth2-proxy is a small reverse proxy that handles login for an application. A reverse proxy is a server that receives requests on behalf of another server and passes them on. oauth2-proxy answers every request first. It sends anyone without a valid session to the identity provider (IdP), the service that checks passwords and issues tokens. It lets everyone else through, with their identity attached as HTTP headers. The application never sees a password or a token unless you choose to pass one to it.
 
 For example, an internal metrics dashboard has no login. You put oauth2-proxy in front of it and register oauth2-proxy as a client at Keycloak. A visitor who opens the dashboard goes to Keycloak, signs in, and comes back with a session cookie. oauth2-proxy then checks that the visitor is in the `operators` group and passes the request to the dashboard with `X-Forwarded-Email: alice@example.org` attached.
 
-In OAuth terms, oauth2-proxy is a confidential client of your IdP: a client that runs on a server and can keep a client secret. It uses the authorization code flow, in which the browser carries a short-lived code back to the proxy and the proxy exchanges that code for tokens. It validates the ID token it receives (the IdP's signed statement of who signed in) and turns it into its own session. The [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) explains these terms and flows; this manual uses them the same way.
+In OAuth terms, oauth2-proxy is a confidential client of your IdP: a client that runs on a server and can keep a client secret. It uses the authorization code flow, in which the browser carries a short-lived code back to the proxy and the proxy exchanges that code for tokens. It validates the ID token it receives (the IdP's signed statement of who signed in) and turns it into its own session. The [Keycloak Field Manual](/docs/keycloak/#oauth-20-and-oidc-core-concepts) explains these terms and flows; this manual uses them the same way.
 
 ##### The Parts and What Each Does
 
@@ -95719,7 +97126,7 @@ https://app.example.org/oauth2/sign_out?rd=https://auth.example.org/realms/demo/
 
 URL-encode the whole `rd` value in the link you publish. Register `https://app.example.org/` as a valid post-logout redirect URI on the client at the IdP.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start every investigation with the proxy's log; the line for the failed request almost always names the cause. Read recent authentication outcomes from the `app-proxy` container that `docker run` started. With Compose, use `docker compose logs oauth2-proxy` in place of `docker logs app-proxy`:
 
@@ -95887,11 +97294,11 @@ The browser shows a `401` or `403` page with a "Found." link. The gateway kept a
 
 #### About This Manual
 
-This manual covers giving workloads a cryptographic identity with SPIFFE and SPIRE: standing up a server and agents on Linux hosts and on Kubernetes, attesting nodes, registering workloads, fetching and rotating identities, federating trust domains, feeding identities to Envoy and Istio, and running SPIRE in production. It assumes you can read an X.509 certificate (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)); the [mTLS and X.509 Field Manual](/docs/mtls_x509/) owns CA hierarchy design and mutual TLS enforcement, and this manual links to it rather than repeating it. For Kubernetes installs you need [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/). If something is broken, go to [When It Breaks](#when-it-breaks). To stand up SPIRE, start at [Deploy SPIRE](#deploy-spire). To give a new workload an identity, read [Workload Registration](#workload-registration) and then [Fetching an SVID From a Workload](#fetching-an-svid-from-a-workload).
+This manual covers giving workloads a cryptographic identity with SPIFFE and SPIRE: standing up a server and agents on Linux hosts and on Kubernetes, attesting nodes, registering workloads, fetching and rotating identities, federating trust domains, feeding identities to Envoy and Istio, and running SPIRE in production. It assumes you can read an X.509 certificate (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)); the [mTLS and X.509 Field Manual](/docs/mtls_x509/) owns CA hierarchy design and mutual TLS enforcement, and this manual links to it rather than repeating it. For Kubernetes installs you need [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/). If something is broken, go to [Failure Modes and Fixes](#failure-modes-and-fixes). To stand up SPIRE, start at [Deploy SPIRE](#deploy-spire). To give a new workload an identity, read [Workload Registration](#workload-registration) and then [Fetching an SVID From a Workload](#fetching-an-svid-from-a-workload).
 
 It was written against **SPIRE 1.16.0** (released 2026-11-05), the `spire` Helm chart **0.31.1** from `spiffe/helm-charts-hardened` (released 2026-11-27, which deploys SPIRE 1.16.0), and **spire-controller-manager 0.8.1** (released 2026-10-31). Every command, flag and configuration key was checked against the SPIRE 1.16.0 repository documentation, the chart's values and spiffe.io on 2026-12-12. The official `ghcr.io/spiffe/spire-server` and `ghcr.io/spiffe/spire-agent` container images were checked at the same tag, `1.16.0`, on the same date. Example trust domains are `example.org` and `partner.example`. The `$` is the shell prompt; do not type it.
 
-#### What It Is
+#### Purpose and Scope
 
 SPIFFE answers one question: which piece of software is on the other end of this connection? Passwords, API keys and long-lived client certificates answer it badly. They must be placed on the machine before the software starts, so something has to hold them, copy them and rotate them, and whoever can read the file can be the service. A leaked key stays valid until a person notices.
 
@@ -95934,7 +97341,7 @@ A **trust bundle** is the set of CA certificates and JWT signing keys a workload
 
 The **Workload API** is a local gRPC service, on a Unix domain socket, from which a workload fetches its SVID and bundle. The caller presents nothing: no token, no password. The agent on the other side of the socket asks the kernel who is calling. For example, the kernel reports that the caller is process 4121, running as user ID 1000, and the agent then looks up that process's details.
 
-#### How SPIRE Fits Together
+#### SPIRE Server and Agent Architecture
 
 SPIRE is two binaries. `spire-server` runs once per trust domain; for availability, run several replicas against one shared database. It owns the CA keys, the datastore of registration entries and the record of attested agents. `spire-agent` runs on every node. It attests the node to the server, caches the SVIDs for the workloads registered on that node, and serves the Workload API socket. The figure shows which side opens each connection.
 
@@ -97189,7 +98596,7 @@ Reset it when done:
 $ spire-agent logger reset
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named for what you see. Work through the causes in order; the first is the most likely. Commands use the plain `spire-server` and `spire-agent` form from [Running the CLI on Each Layout](#running-the-cli-on-each-layout).
 
@@ -97467,11 +98874,11 @@ Defaults to remember:
 
 #### About This Manual
 
-This manual covers running cert-manager on Kubernetes: installing and upgrading it, issuing certificates from a private CA and from Let's Encrypt, requesting certificates from Ingress and Gateway resources, distributing trust with trust-manager, making applications pick up renewed certificates, rotating a CA issuer, monitoring, backup, running disconnected, and tracing a failed issuance. It assumes you can read a certificate with `openssl`, as taught in the [TLS and Certificates Field Manual](/docs/tls_certificates/), and that you know [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/). CA hierarchy design and client certificates belong to the [mTLS and X.509 Field Manual](/docs/mtls_x509/); workload identity at scale belongs to the [SPIRE Field Manual](/docs/spire/). For a first install, start at [Deploy cert-manager](#deploy-cert-manager). For a certificate that will not become Ready, go straight to [When It Breaks](#when-it-breaks).
+This manual covers running cert-manager on Kubernetes: installing and upgrading it, issuing certificates from a private CA and from Let's Encrypt, requesting certificates from Ingress and Gateway resources, distributing trust with trust-manager, making applications pick up renewed certificates, rotating a CA issuer, monitoring, backup, running disconnected, and tracing a failed issuance. It assumes you can read a certificate with `openssl`, as taught in the [TLS and Certificates Field Manual](/docs/tls_certificates/), and that you know [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/). CA hierarchy design and client certificates belong to the [mTLS and X.509 Field Manual](/docs/mtls_x509/); workload identity at scale belongs to the [SPIRE Field Manual](/docs/spire/). For a first install, start at [Deploy cert-manager](#deploy-cert-manager). For a certificate that will not become Ready, go straight to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **cert-manager 1.21.3**, released 2026-10-23. The 1.21 series (first released 2026-07-08) supports Kubernetes 1.33 to 1.36; the 1.20 series (1.20.5, released 2026-10-28) remains supported for Kubernetes 1.32 to 1.35 until 1.22 ships. It also uses **cmctl 2.6.2** (released 2026-10-27) and **trust-manager 0.26.0** (released 2026-10-27). Every command, field and Helm value was checked against the cert-manager documentation and release notes on 2026-12-12. The private CA examples are a lab starting point; a production CA needs the design work in the mTLS manual. The `$` is the shell prompt; do not type it.
 
-#### What It Is
+#### Purpose and Scope
 
 cert-manager is a Kubernetes controller that obtains certificates and keeps them renewed. A controller is a program that runs in the cluster, watches objects you declare, and changes the cluster to match them. You declare the certificate you want as a Kubernetes object. cert-manager generates a private key, gets the certificate signed by an issuer, and writes both into a Secret (the Kubernetes object that holds keys and passwords) that your ingress controller, gateway or pod mounts. Before the certificate expires, it repeats the process.
 
@@ -97485,7 +98892,7 @@ A few terms appear on every page of this manual:
 
 Five resource types carry the work, and a failure always sits in one of them:
 
-| Resource | What It Is |
+| Resource | Purpose and Scope |
 | --- | --- |
 | Issuer | How to get certificates signed, scoped to one namespace: a private CA, an ACME server such as Let's Encrypt (ACME is the protocol public CAs use to issue certificates automatically), HashiCorp Vault, or an external issuer plugin. |
 | ClusterIssuer | The same, usable from every namespace. Its Secrets live in the cluster resource namespace, `cert-manager` by default. |
@@ -97942,7 +99349,7 @@ Mount the ConfigMap into clients and point them at the file. A source with `useD
 
 A renewed Secret helps only if the application reads it. Kubernetes updates a Secret mounted as a volume after a delay. A Secret mounted with `subPath` is never updated, and a Secret exposed as environment variables never changes inside a running process. Many servers also read their certificate once at startup.
 
-Write down how each consumer reloads. There are four cases: it watches the file, it reloads on a signal, it needs a rolling restart, or its controller reloads it (most ingress controllers and gateways watch their Secrets). For consumers that need a restart, run a controller that restarts workloads when a referenced Secret changes; [Why Running Pods Keep the Old Value](/docs/secrets/#why-running-pods-keep-the-old-value) in the Secrets manual covers Reloader, one such controller.
+Write down how each consumer reloads. There are four cases: it watches the file, it reloads on a signal, it needs a rolling restart, or its controller reloads it (most ingress controllers and gateways watch their Secrets). For consumers that need a restart, run a controller that restarts workloads when a referenced Secret changes; [Secret Propagation Delay to Running Pods](/docs/secrets/#secret-propagation-delay-to-running-pods) in the Secrets manual covers Reloader, one such controller.
 
 Run a renewal drill on each consumer. Force a renewal:
 
@@ -98034,7 +99441,7 @@ Carry these into the disconnected environment: the cert-manager chart and its im
 
 Set the renewal margin from the longest planned disconnection, plus recovery time and clock error. Certificates do not gain lifetime when the issuer is unreachable, and setting clocks back is not a renewal strategy. Test the margin: keep the application serving, block only the issuer, watch renewal attempts fail with clear events, then restore the path before expiry and measure recovery.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named by what you see. Start with [Certificate Stays Not Ready](#certificate-stays-not-ready) when you do not know where the problem is; it walks the whole chain.
 
@@ -98260,11 +99667,11 @@ These are the commands and fields you return to most. The sections above explain
 
 #### About This Manual
 
-Use this manual to inspect, issue and troubleshoot server TLS certificates on hosts you run: read a certificate and its chain, make keys, requests and a small private certificate authority with `openssl`, make hosts trust it, probe a live server and watch for expiry. If a connection is failing now, go straight to [When It Breaks](#when-it-breaks). To issue a certificate for an internal service, start at [Creating Keys and Certificate Requests](#creating-keys-and-certificate-requests). Client certificates and CA hierarchies ([the mTLS and X.509 Field Manual](/docs/mtls_x509/)), certificates inside Kubernetes ([the cert-manager Field Manual](/docs/cert_manager/)), SSH certificates ([the SSH Field Manual](/docs/ssh/)) and image signing ([the Cosign Field Manual](/docs/cosign/)) have their own manuals.
+Use this manual to inspect, issue and troubleshoot server TLS certificates on hosts you run: read a certificate and its chain, make keys, requests and a small private certificate authority with `openssl`, make hosts trust it, probe a live server and watch for expiry. If a connection is failing now, go straight to [Failure Modes and Fixes](#failure-modes-and-fixes). To issue a certificate for an internal service, start at [Creating Keys and Certificate Requests](#creating-keys-and-certificate-requests). Client certificates and CA hierarchies ([the mTLS and X.509 Field Manual](/docs/mtls_x509/)), certificates inside Kubernetes ([the cert-manager Field Manual](/docs/cert_manager/)), SSH certificates ([the SSH Field Manual](/docs/ssh/)) and image signing ([the Cosign Field Manual](/docs/cosign/)) have their own manuals.
 
 It was written against **OpenSSL 3.5 LTS** (3.5.10, released 2026-12-01 and supported until 2030-04-08), the series most current Linux distributions ship. Every command also runs unchanged on the 4.1 feature series (4.1.1, released 2026-12-01). The protocol reference is TLS 1.3 as specified in RFC 9846 (July 2026), which replaced RFC 8446. Commands, flags and certificate rules were checked against the OpenSSL manual pages, the RFCs, the CA/Browser Forum Baseline Requirements and Let's Encrypt announcements on 2026-12-09. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Example names use `example.test` and addresses come from the documentation range `192.0.2.0/24`.
 
-#### What It Is
+#### Purpose and Scope
 
 TLS (Transport Layer Security) is the protocol under HTTPS and most other encrypted connections. It does two jobs. It encrypts the traffic, and it lets the client confirm that it reached the server it meant to reach. Certificates do the second job, and the second job is the one that breaks.
 
@@ -98278,7 +99685,7 @@ Here is what happens when you open `https://portal.example.test`:
 4. The client walks the chain from the server's certificate (the **leaf**) up to a **root** CA certificate in its **trust store**, the local list of roots it trusts. It checks every signature. It checks that today falls inside each certificate's validity dates. It checks that `portal.example.test` appears in the leaf's **Subject Alternative Name (SAN)** list.
 5. If every check passes, both sides derive session keys and the encrypted conversation begins.
 
-Most failures in this manual are one of those checks failing: a missing intermediate, a root the client does not trust, a name not in the SAN list, a date outside the window, or a key that does not match. Protocol negotiation and loading local files (an encrypted key, an unsupported PKCS#12 format) can fail before those checks run, and [When It Breaks](#when-it-breaks) covers those too. The figure shows where each certificate check sits.
+Most failures in this manual are one of those checks failing: a missing intermediate, a root the client does not trust, a name not in the SAN list, a date outside the window, or a key that does not match. Protocol negotiation and loading local files (an encrypted key, an unsupported PKCS#12 format) can fail before those checks run, and [Failure Modes and Fixes](#failure-modes-and-fixes) covers those too. The figure shows where each certificate check sits.
 
 <figure class="pfm-fig">
   <img class="fig-l" src="/diagrams/tls_certificates-light.svg" alt="How a client decides to trust a server certificate. 1: the client hello names the host it wants, portal.example.test, through SNI, and the server picks the leaf certificate for that name. The server sends the leaf and the intermediate CA certificate; it keeps the private key, which never leaves the server and must match the public key in the leaf. 2: the client checks that the name is in the leaf's SAN list and that today is inside its validity dates, then follows the leaf's issuer to the intermediate and checks its signature. 3: it follows the intermediate's issuer to a root CA certificate that is already in the client's trust store. If any link is missing, untrusted, expired or for the wrong name, the connection fails." width="760" height="376" loading="lazy" />
@@ -98649,7 +100056,7 @@ Probe a mail server that upgrades a plain connection to TLS with STARTTLS:
 $ openssl s_client -connect mail.example.test:25 -starttls smtp -brief </dev/null
 ```
 
-#### How Long Public Certificates Live
+#### Public Certificate Validity Period Schedule
 
 Public certificates now expire after a short time, and the maximum lifetime keeps falling on a fixed schedule. That schedule is why renewal must be automated. Publicly trusted CAs follow the CA/Browser Forum Baseline Requirements, the rules that CAs and browser makers agree on together. Ballot SC-081, a vote of the Forum in April 2025, set this schedule:
 
@@ -98748,7 +100155,7 @@ Run it against a directory with your threshold. A file that holds only a key is 
 $ sh check_cert_expiry.sh /etc/ssl/local 1209600
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from what you see, then gives the likely causes, the command that tells them apart, and the fix. The verify codes come from the table in [Probing a Live Server](#probing-a-live-server).
 
@@ -99024,9 +100431,9 @@ Export the bundle again with current OpenSSL so later imports do not need the fl
 
 This manual covers mutual TLS (mTLS): Transport Layer Security where both ends of a connection present a certificate. It also covers the X.509 design decisions behind mTLS. You learn how to lay out a private certificate authority (CA) hierarchy, give servers and clients separate identities, require client certificates at a proxy and in application code, issue certificates through step-ca (Smallstep's open source online CA) and cert-manager, and rotate a CA without cutting anyone off. Read the [TLS and Certificates Field Manual](/docs/tls_certificates/) first; it covers reading certificates, chains, file formats, trust stores and server-side failures, and this manual builds on it. You need OpenSSL, curl and a scratch directory. The Python, Go and step-ca sections also need Python 3, Go or the `step` CLI. The lab CA in this manual is for learning and design. It is not a production PKI (public key infrastructure: the keys, CAs and processes that issue certificates).
 
-It was written against **OpenSSL 3.5 LTS** (3.5.10, released 2026-12-01), and every OpenSSL command also runs on the 4.1 feature series. The step-ca commands match the **step CLI 0.31.0** (released 2026-09-25) and the step-ca documentation; the cert-manager example matches **cert-manager 1.21.3** (released 2026-10-23). Every command, directive and API was checked against official documentation on 2026-12-09. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders. To design a new setup, start at [What It Is](#what-it-is) and [Designing the CA Hierarchy](#designing-the-ca-hierarchy). To turn on client certificates in a proxy, go to [Requiring Client Certificates at a Proxy](#requiring-client-certificates-at-a-proxy). To replace a CA, go to [Rotating Trust Without an Outage](#rotating-trust-without-an-outage). For a failing handshake, go to [When It Breaks](#when-it-breaks).
+It was written against **OpenSSL 3.5 LTS** (3.5.10, released 2026-12-01), and every OpenSSL command also runs on the 4.1 feature series. The step-ca commands match the **step CLI 0.31.0** (released 2026-09-25) and the step-ca documentation; the cert-manager example matches **cert-manager 1.21.3** (released 2026-10-23). Every command, directive and API was checked against official documentation on 2026-12-09. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders. To design a new setup, start at [Purpose and Scope](#purpose-and-scope) and [Designing the CA Hierarchy](#designing-the-ca-hierarchy). To turn on client certificates in a proxy, go to [Requiring Client Certificates at a Proxy](#requiring-client-certificates-at-a-proxy). To replace a CA, go to [Rotating Trust Without an Outage](#rotating-trust-without-an-outage). For a failing handshake, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-#### What It Is
+#### Purpose and Scope
 
 In ordinary TLS, only the server proves who it is. In mutual TLS, the server also asks the client for a certificate, and the client proves it holds the matching private key. Both sides then know which identity is on the other end before any application data moves.
 
@@ -99522,7 +100929,7 @@ In a second terminal in the same directory, call it with the client identity. `-
 $ curl --resolve api.example.internal:8443:127.0.0.1 --fail --show-error --cacert root.pem --cert client-chain.pem --key client.key https://api.example.internal:8443/healthz
 ```
 
-curl prints `ok`. With TLS 1.3, a client without a certificate fails the handshake with the `certificate required` alert, and the server logs `tls: client didn't provide a certificate`. The identity check and the authorization rule sit in the same handler, which is where [What It Is](#what-it-is) says they belong.
+curl prints `ok`. With TLS 1.3, a client without a certificate fails the handshake with the `certificate required` alert, and the server logs `tls: client didn't provide a certificate`. The identity check and the authorization rule sit in the same handler, which is where [Purpose and Scope](#purpose-and-scope) says they belong.
 
 #### Issuing Through step-ca
 
@@ -99653,7 +101060,7 @@ Plan renewal lead time, how long before expiry renewal starts, from four delays:
 
 A compromised CA is not a scheduled rotation. While the overlap stays open, the attacker's certificates also stay valid. Decide the trade-off between containment and availability with the service owners, and write it down.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from the error you see. Run the commands from the directory that holds the certificate files, and replace `api.example.internal` with your server's name.
 
@@ -99823,7 +101230,7 @@ This manual covers storing and delivering credentials on a Kubernetes platform: 
 
 It was written against **External Secrets Operator v2.15.0** (released 2026-11-10, Helm chart 2.15.0), **Sealed Secrets v0.41.2** (2026-10-26, Helm chart 2.22.0), **SOPS v3.13.3** (2026-07-23), **age v1.4.0** (2026-12-01), **OpenBao v2.7.3** (2026-11-19, Helm chart 0.30.8), **Vault 2.2.2** (2026-11-12, Helm chart 0.35.0), **Secrets Store CSI Driver v1.6.2** (2026-11-05, Helm chart 1.6.2) and **Reloader v1.4.25** (2026-11-20, Helm chart 2.2.21). Every command, flag and configuration key was checked against each project's official documentation and repository on 2026-12-12. Every value shown as `<password>`, `<token>` or `<api-key>` is a placeholder. The `$` is the shell prompt; do not type it.
 
-#### What It Is
+#### Purpose and Scope
 
 A secret is any value whose disclosure lets someone act as you: a database password, an API token, a private key, a connection string with the password inside it. Every running service needs some. Each one has to get from the person or system that creates it to the process that uses it, without being copied anywhere an attacker can read.
 
@@ -99909,7 +101316,7 @@ Debug logging that prints configuration, access logs with tokens in query string
 
 Helm stores every value you ever passed in a release Secret named `sh.helm.release.v1.<release>.v<n>`. Anyone who can read that Secret can run `helm get values <release> --all` and see every password you set. To keep a credential out of the release record, pass the chart a reference to a Secret managed outside the chart. SOPS keeps a values file encrypted in Git, but a value decrypted for Helm still lands in the release record and needs the same access protection.
 
-#### How Kubernetes Secrets Work
+#### Kubernetes Secret Storage Mechanics
 
 Most delivery paths end in a Kubernetes Secret, so you need to know what it does and does not protect. A Secret is a namespaced object whose `data` field holds base64-encoded bytes. Base64 is an encoding, not encryption: anyone who can read the object can read the value.
 
@@ -101131,7 +102538,7 @@ Whichever pattern you chose, rotation is a procedure, not a command. The order i
 
 Revoking first turns a rotation into an outage. Step 3 is where most rotations go wrong, so start with how a new value reaches a running process.
 
-##### Why Running Pods Keep the Old Value
+##### Secret Propagation Delay to Running Pods
 
 A new value in a Secret does not reach a running process by itself:
 
@@ -101467,7 +102874,7 @@ An air-gapped network has no connection to the internet. Nothing in this manual 
 
 Clocks still matter. age and SOPS do not check time, but TLS does, and a network with no time source ends up with clocks that make valid certificates look expired or not yet valid.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### A Secret Was Committed to Git
 
@@ -101721,7 +103128,7 @@ Print your installed version before anything else. The first word must be `OpenS
 $ openssl version
 ```
 
-#### What It Is
+#### Purpose and Scope
 
 Cryptography is a set of mathematical tools that turn a security question into a check a computer can run. A platform depends on it everywhere: every TLS connection, SSH login, VPN tunnel, signed container image, encrypted disk and stored password uses a few building blocks. You rarely implement one, but you choose them, configure them and debug them. The most expensive mistakes come from using the right tool for the wrong job. The [SSH Field Manual](/docs/ssh/) and the [WireGuard Field Manual](/docs/wireguard/) cover those protocols; this manual covers the building blocks under them.
 
@@ -101739,7 +103146,7 @@ A hash with no key proves integrity only if the hash reaches you over a channel 
 
 A fourth operation sits between hashing and signing. A **MAC** (message authentication code) proves a message came from someone who holds a shared secret key, with no public and private split. HMAC-SHA256 is the one you meet most, in webhook signatures, API request signing and session cookies. [Prove a Message With a Shared Key (HMAC)](#prove-a-message-with-a-shared-key-hmac) shows how to compute and check one.
 
-#### What Cryptography Does Not Promise
+#### Limits of Cryptographic Protection
 
 The gaps matter as much as the promises. "It is encrypted" often ends a design review too early, so check each of these separately.
 
@@ -102237,7 +103644,7 @@ What to do now:
 2. Treat any backup or archive encrypted to a long-lived classical public key as a harvest-now target. Re-encrypt it to post-quantum recipients, such as age 1.4 keys.
 3. Inventory where RSA and elliptic curve keys sign things you must trust after 2030, the date after which NIST IR 8547 deprecates them.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### An Algorithm Is Not Found or a Command Is Invalid
 
@@ -102446,9 +103853,9 @@ Look for it by design review rather than waiting for a symptom. Any process that
 
 This manual is for the engineer who must make a Kubernetes cluster refuse bad resources, correct incomplete ones, create the same defaults in every namespace, verify image signatures, and prove all of it with reports. It covers installing Kyverno, writing each policy type, exceptions, testing with the command-line interface (CLI), reports, safe rollout, performance, and migrating classic policies. It does not cover the Envoy and JSON (non-Kubernetes) uses of the engine. You need a working cluster and `kubectl`; the [Kubernetes Security manual](/docs/kubernetes_security/) explains the API request path and Pod Security Admission that this manual builds on.
 
-It was checked against the official documentation and the v1.20.0 custom resource definitions (CRDs) on 2026-12-12 and written against **Kyverno v1.20.0** (released 2026-11-12) and its Helm chart 3.10.0. Where to go first: to install, read [Deploy Kyverno](#deploy-kyverno); to write a first policy, read [Policy Anatomy](#policy-anatomy); to upgrade an older install, read [Migrate From ClusterPolicy](#migrate-from-clusterpolicy); when deploys are failing, go to [When It Breaks](#when-it-breaks).
+It was checked against the official documentation and the v1.20.0 custom resource definitions (CRDs) on 2026-12-12 and written against **Kyverno v1.20.0** (released 2026-11-12) and its Helm chart 3.10.0. Where to go first: to install, read [Deploy Kyverno](#deploy-kyverno); to write a first policy, read [Policy Anatomy](#policy-anatomy); to upgrade an older install, read [Migrate From ClusterPolicy](#migrate-from-clusterpolicy); when deploys are failing, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-#### What It Is
+#### Purpose and Scope
 
 Kyverno is a policy engine for Kubernetes, a graduated project of the Cloud Native Computing Foundation (CNCF) since March 2026. You write policies as ordinary Kubernetes resources, and Kyverno applies them to every object that is created or changed in the cluster. A policy can reject an object ("every Deployment needs a `team` label"), change it ("add `team: unassigned` when the label is missing"), create other objects ("every new namespace gets a default-deny NetworkPolicy"), delete objects on a schedule, or check that a container image carries a valid signature.
 
@@ -102458,11 +103865,11 @@ Policies are written in CEL, the Common Expression Language that Kubernetes itse
 
 Validation and image-verification policies follow the same steps: write the policy as a Kubernetes resource, test it offline with the CLI, audit a narrow scope, confirm from the reports that it evaluated what you expect, then enforce it with `Deny`. Mutation, generation and deletion work differently: preview the patched output and the generated or deleted targets before you turn those effects on.
 
-##### What Changed in 1.20
+##### Kyverno 1.20 CEL Policy API Change
 
 Kyverno 1.20 changes which policy API the engine runs. If you used Kyverno before, read this first. The classic `kyverno.io/v1` `ClusterPolicy` and `Policy` kinds, the `CleanupPolicy` kinds, and the `kyverno.io` `PolicyException` are deprecated since 1.19 and **no longer execute** in 1.20: the API server still stores and lists them, but Kyverno does not enforce them. The replacement is the `policies.kyverno.io/v1` family, written in CEL: `ValidatingPolicy`, `MutatingPolicy`, `GeneratingPolicy`, `DeletingPolicy`, and `ImageValidatingPolicy`. This manual writes every policy in that form and keeps one section, [Migrate From ClusterPolicy](#migrate-from-clusterpolicy), for reading the old form and converting it.
 
-##### Where Kyverno Sits in a Request
+##### Kyverno Admission Control Architecture
 
 Kyverno is a dynamic admission controller: a webhook the API server calls before it stores an object. The API server authenticates and authorizes a request, applies defaults, then calls the registered admission webhooks before it persists anything. Mutating webhooks run first, serially, in lexical order of their names. Validating webhooks run after that, in parallel, and every one of them must approve. Kyverno registers one `MutatingWebhookConfiguration` and one `ValidatingWebhookConfiguration` for resources. It rewrites their `rules` so the API server sends only the kinds and operations that installed policies match. For example, if no policy matches Pods, no Pod request ever reaches Kyverno. The [Kubernetes Security manual](/docs/kubernetes_security/) walks the full request path.
 
@@ -103462,7 +104869,7 @@ A YAML (non-Helm) install is not blocked. The legacy objects stay, marked `NotRe
 
 There is no automatic converter. Convert by hand, then check each result with the Kyverno Playground (the project's browser-based policy tester) and `kyverno apply`. The `kyverno migrate --resource validatingpolicies.policies.kyverno.io` command does not convert classic policies; it only rewrites stored objects to the current CRD version after an API version change.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from what you see. It lists the likely causes, most likely first, then the commands that tell them apart, then the fix.
 
@@ -103770,11 +105177,11 @@ Fix: convert each one to a `policies.kyverno.io/v1` policy and apply it, as [Mig
 
 #### About This Manual
 
-This manual covers running Falco for runtime threat detection on Linux hosts and Kubernetes nodes: choosing a driver, installing, reading and writing rules, tuning noise, routing alerts, running without internet access, and fixing the failures you meet most. It is for platform and security engineers who run the detector, not for rule authors working on the upstream ruleset. You need a working Linux host or cluster; the [Kubernetes manual](/docs/kubernetes/) and the [Helm manual](/docs/helm/) cover the platform pieces this manual assumes. To install on a cluster, go to [On Kubernetes With Helm](#on-kubernetes-with-helm). If Falco alerts too much, go to [Tune Out Noise](#tune-out-noise). If something fails, go to [When It Breaks](#when-it-breaks).
+This manual covers running Falco for runtime threat detection on Linux hosts and Kubernetes nodes: choosing a driver, installing, reading and writing rules, tuning noise, routing alerts, running without internet access, and fixing the failures you meet most. It is for platform and security engineers who run the detector, not for rule authors working on the upstream ruleset. You need a working Linux host or cluster; the [Kubernetes manual](/docs/kubernetes/) and the [Helm manual](/docs/helm/) cover the platform pieces this manual assumes. To install on a cluster, go to [On Kubernetes With Helm](#on-kubernetes-with-helm). If Falco alerts too much, go to [Tune Out Noise](#tune-out-noise). If something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked against the official documentation and project repositories on 2026-12-12 and written against **Falco 0.45.2** (released 2026-10-29), the `falco-rules` 5.2.0 ruleset (2026-09-07), the `falco` Helm chart 9.2.2 (2026-10-30), and Falcosidekick 2.35.1 (2026-10-26). Falco is pre-1.0 and changes options between minor releases, so recheck flags with `falco --help` after any upgrade.
 
-#### What It Is
+#### Purpose and Scope
 
 Falco is a runtime security detector, a graduated project of the Cloud Native Computing Foundation (CNCF). It watches what processes on a machine do (start programs, open files, connect sockets, change privileges) and raises an alert when that behavior matches a rule. A typical rule says "a shell started inside a container with a terminal attached". That is normal on a laptop and suspicious on a production web server. When a rule matches an event and Falco emits its alert, people say the rule "fires".
 
@@ -103796,7 +105203,7 @@ The figure follows one event through all three steps. The rest of this manual gi
   <figcaption>The kernel driver only copies each system call into the ring buffer, so nothing is blocked; the rules run in userspace, and an alert reaches people only through an output you configure.</figcaption>
 </figure>
 
-##### What Falco Sees
+##### Falco Visibility Coverage
 
 Falco gets most of its data from the kernel driver. **Plugins** are shared libraries that Falco loads to add fields or whole new event sources; they fill in the rest. Falco sees:
 
@@ -103806,7 +105213,7 @@ Falco gets most of its data from the kernel driver. **Plugins** are shared libra
 - Pod namespace, name, and labels when the runtime exposes them, and richer Kubernetes metadata when the `k8smeta` plugin and `k8s-metacollector` (a small service that watches the Kubernetes API and feeds object data to that plugin) are deployed.
 - Event streams that do not come from the kernel, through plugins: Kubernetes audit logs, cloud audit trails, identity provider logs.
 
-##### What Falco Does Not See
+##### Falco Visibility Gaps
 
 Know the blind spots before you rely on Falco. Falco does not see:
 
@@ -104769,7 +106176,7 @@ $ sudo falco -o "log_level=debug" -o "log_stderr=true" --dry-run 2>&1 | grep -i 
 
 Set resource limits. The chart defaults to a request of 100m CPU and 512 Mi and a limit of 1000m and 1024 Mi. A node with many CPUs and large buffers needs the memory limit raised. Otherwise the OOM (out of memory) killer restarts Falco, and you lose its process state and the events during the restart.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below starts from what you see, lists the likely causes in order, gives the command that tells them apart, and then the fix.
 
@@ -104985,11 +106392,11 @@ Each usual cause shows as one line in the log or the Pod description:
 
 #### About This Manual
 
-This manual covers Trivy, a scanner that finds vulnerabilities, misconfigurations, secrets and license problems in container images, source trees, infrastructure code, SBOMs and running clusters, and how to turn its findings into pipeline gates. It is for engineers who own a build pipeline or the security of a cluster. You need a shell and, for image scans, a container engine or registry access; [the Pipelines manual](/docs/pipelines/) covers the CI systems the gate examples plug into. Start at [Install and Verify](#install-and-verify), or go to [When It Breaks](#when-it-breaks) when a scan fails.
+This manual covers Trivy, a scanner that finds vulnerabilities, misconfigurations, secrets and license problems in container images, source trees, infrastructure code, SBOMs and running clusters, and how to turn its findings into pipeline gates. It is for engineers who own a build pipeline or the security of a cluster. You need a shell and, for image scans, a container engine or registry access; [the Pipelines manual](/docs/pipelines/) covers the CI systems the gate examples plug into. Start at [Install and Verify](#install-and-verify), or go to [Failure Modes and Fixes](#failure-modes-and-fixes) when a scan fails.
 
 It was checked against the official documentation on 2026-12-12 and written against **Trivy v0.77.0** (released 2026-12-01), the Trivy Operator 0.37.0 with its Helm chart 0.39.0 (2026-12-07), and `trivy-action` v0.36.0 (2026-04-22). Trivy is pre-1.0 and flags marked experimental change between releases, so recheck them with `trivy <command> --help` after an upgrade.
 
-#### What It Is
+#### Purpose and Scope
 
 Trivy is an open source security scanner from Aqua Security, a security software company. You point it at something you are about to ship, and it reports the known problems inside. For example, it finds an OS package with a published CVE (a Common Vulnerabilities and Exposures entry, the public ID for a known flaw), a Terraform bucket without encryption, an AWS key committed to a repository, or a dependency under a license your company does not allow.
 
@@ -106290,7 +107697,7 @@ Or let the chart run the server for you by setting `operator.builtInTrivyServer=
 
 The Operator and server setups in this section are a starting point for a lab. Run the Operator with more than one replica only where its leader election is configured, run the Compose server behind the TLS proxy named above before it crosses any network you do not control, and see the [Secrets manual](/docs/secrets/) for keeping the server token and any registry credentials out of git.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry is named for what you see. It lists the likely causes, the command that tells them apart, and the fix. The entries run from the failures readers hit most often to the rarer ones.
 
@@ -106590,11 +107997,11 @@ The commands you reach for most, in the order this manual presents them. Replace
 
 #### About This Manual
 
-This manual covers cosign, the Sigstore command-line tool, for signing container images, attestations and files, and for verifying them on a laptop, in a pipeline and at cluster admission. It also covers signing without the public Sigstore services, for private and disconnected networks. It assumes you know registries and image digests (see the [Docker Field Manual](/docs/docker/)) and can read an X.509 certificate (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)). Admission policy gets one section here; the [Kyverno Field Manual](/docs/kyverno/) owns it in depth. Storing and rotating the signing key itself belongs to the [Secrets Management Field Manual](/docs/secrets/). To sign your first image, read [What It Is](#what-it-is), then [Sign With a Key Pair](#sign-with-a-key-pair) or [Sign in CI](#sign-in-ci). To run the whole keyless flow by hand, from an empty folder to a verified identity, work through [Lab: Keyless Sign and Verify in CI](#lab-keyless-sign-and-verify-in-ci). If a verification fails now, go to [When It Breaks](#when-it-breaks).
+This manual covers cosign, the Sigstore command-line tool, for signing container images, attestations and files, and for verifying them on a laptop, in a pipeline and at cluster admission. It also covers signing without the public Sigstore services, for private and disconnected networks. It assumes you know registries and image digests (see the [Docker Field Manual](/docs/docker/)) and can read an X.509 certificate (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)). Admission policy gets one section here; the [Kyverno Field Manual](/docs/kyverno/) owns it in depth. Storing and rotating the signing key itself belongs to the [Secrets Management Field Manual](/docs/secrets/). To sign your first image, read [Purpose and Scope](#purpose-and-scope), then [Sign With a Key Pair](#sign-with-a-key-pair) or [Sign in CI](#sign-in-ci). To run the whole keyless flow by hand, from an empty folder to a verified identity, work through [Lab: Keyless Sign and Verify in CI](#lab-keyless-sign-and-verify-in-ci). If a verification fails now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **cosign v3.1.6**, released 2026-11-25, a security release that fixes four verification advisories; run at least this version. The project also supports the last v2 release, **v2.6.6** (2026-12-03). Commands and flags were checked against the generated CLI reference at the v3.1.6 tag and the Sigstore documentation on 2026-12-12. Policy-controller, the cluster-side piece this manual deploys, was checked against its chart, version 0.10.8 (app version 0.13.1), on the same date. The `$` is the shell prompt; do not type it.
 
-#### What It Is
+#### Purpose and Scope
 
 Cosign signs software artifacts and checks those signatures. After a build you sign the image *digest* (the `sha256:...` hash that names one exact image manifest). Before a deploy, a cluster, a pipeline or a person verifies the signature. Verification rejects an image whose digest or signature does not satisfy the trust policy you configured, so an image swapped in the registry or rebuilt by an identity the policy does not accept does not run. A compromised identity that the policy still accepts can create a valid signature, so protect signing access and watch for unauthorized use.
 
@@ -106669,7 +108076,7 @@ Pull the current Sigstore trust root into the local TUF cache at `$HOME/.sigstor
 $ cosign initialize
 ```
 
-#### What a Signature Covers and Where It Is Stored
+#### Signature Binding and Storage Location
 
 With cosign installed, look at what it produces before you sign anything. Cosign v3.1.6 normally signs an in-toto statement (a small JSON document that names the artifact it describes) whose subject identifies the image digest, and stores it in a Sigstore bundle. The legacy *simple signing* payload instead names the digest in `critical.image.docker-manifest-digest`, with the type `cosign container image signature` and any annotations you added. Both bind one manifest digest, not a tag. If you sign a tag, you sign whatever the tag pointed at when you ran the command. If someone later moves the tag, the signature is still valid, but it no longer describes the image the tag serves.
 
@@ -106816,7 +108223,7 @@ $ cosign import-key-pair --key openssl.key
 Cosign uploads key-based signatures to the Rekor transparency log by default, the same as keyless ones. The log entry lets a verifier prove the signature existed at a point in time without trusting your clock. [Sign Without a Transparency Log](#sign-without-a-transparency-log) covers the alternative.
 :::
 
-##### Where to Keep the Private Key
+##### Private Key Storage Options
 
 A key file on a build agent is the weakest option, because anyone who can read the agent's disk can sign. Cosign accepts a key reference URI anywhere it accepts a path, so the private key can live in a key management service (KMS) that signs on request and never exports the key. The same URI works for `generate-key-pair --kms`, `sign --key`, `verify --key` and `public-key --key`. Running Vault or OpenBao, including the transit engine that backs `hashivault://`, is covered in the [Secrets Management Field Manual](/docs/secrets/).
 
@@ -106912,13 +108319,13 @@ Use the device-code flow on a machine without a browser. Cosign prints a URL and
 $ cosign sign --fulcio-auth-flow device registry.example.test/app@sha256:<digest>
 ```
 
-##### What the Transparency Log Proves
+##### Rekor Transparency Log Guarantees and Limits
 
 Rekor is a Merkle tree log: each entry's hash feeds a tree of hashes whose root the log signs, so removing or changing any entry changes the root and is detectable. When cosign records a signature, Rekor returns a signed timestamp and an *inclusion proof* (the hashes that show the entry is in the tree). A verifier checks that the signature was logged while the Fulcio certificate was valid. That check is why a 10-minute certificate still verifies years later.
 
 The log proves that a given identity signed a given digest at a given time, publicly. It does not prove that the identity should have signed, that the account was not compromised during the token's lifetime, or that the artifact is safe. Sigstore's threat model says so: compromised OIDC accounts are out of scope, and detecting misuse depends on someone watching the log for their identity. If you sign with a human or workflow identity, run a monitor for it, or accept that you will not notice misuse. `sigstore/rekor-monitor` is the reference tool and runs as a scheduled workflow.
 
-Since 2025 the public instance also runs a tile-based Rekor v2 log, `log2025-1.rekor.sigstore.dev`, listed in the trust root beside the original. Signatures recorded there need a current verifier; [When It Breaks](#when-it-breaks) covers the symptoms an old one shows.
+Since 2025 the public instance also runs a tile-based Rekor v2 log, `log2025-1.rekor.sigstore.dev`, listed in the trust root beside the original. Signatures recorded there need a current verifier; [Failure Modes and Fixes](#failure-modes-and-fixes) covers the symptoms an old one shows.
 
 #### Verify a Keyless Signature by Identity
 
@@ -107701,7 +109108,7 @@ $ rekor-cli search --public-key cosign.pub --pki-format x509
 
 Keyless identities have no key to rotate. To revoke, you change the identity your verifiers accept. A renamed workflow file, a new branch or a new repository changes the certificate identity, and the regular expression in your policy decides whether old signatures still pass. For a compromised account, remove the identity from policy, review the log for signatures by that identity, and re-sign from a clean identity. Each Fulcio certificate is short-lived, but an attacker who keeps access to the identity provider can obtain new certificates, so certificate expiry alone does not end the compromise. Revoke that access and update verifier policy. Every signature the attacker made through the public instance leaves a permanent record in the log.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts with what you see. Run the command in the entry to find which cause applies, then apply the fix for that cause.
 
@@ -108024,7 +109431,7 @@ Policy-controller settings and their defaults:
 
 This manual shows you how to lock down one Linux host that runs containers, from accounts and SSH through the firewall, audit, encryption and log forwarding, and ends with a checklist you can run on every new host. It assumes you can manage services and read the journal, as taught in the [Linux and systemd Field Manual](/docs/linux_systemd/), and use SSH, as taught in the [SSH Field Manual](/docs/ssh/). Cluster-wide security, golden images, STIG scans and runtime threat detection have their own manuals, linked where this one meets them.
 
-To harden a new host, read [Decide What You Defend](#decide-what-you-defend) and work down, or run the [Hardening Checklist](#hardening-checklist) if you know the steps; if a change locked you out or broke a service, go to [When It Breaks](#when-it-breaks). Commands, keys and defaults were checked on 2026-12-09 against the upstream manual pages, the kernel documentation, the Ubuntu and Red Hat documentation and the CIS benchmark listings. The manual covers **Ubuntu** 24.04 LTS and 26.04 LTS (26.04 ships OpenSSH 10.2, systemd 259, Linux 7.0, sudo-rs as the default `sudo` and chrony as the default time daemon) and **RHEL** 9.9 and 10.3 (both released 2026-11-11 with OpenSSH 9.9p1). Commands that need root use `sudo`; where the families differ, the Ubuntu command comes first.
+To harden a new host, read [Decide What You Defend](#decide-what-you-defend) and work down, or run the [Hardening Checklist](#hardening-checklist) if you know the steps; if a change locked you out or broke a service, go to [Failure Modes and Fixes](#failure-modes-and-fixes). Commands, keys and defaults were checked on 2026-12-09 against the upstream manual pages, the kernel documentation, the Ubuntu and Red Hat documentation and the CIS benchmark listings. The manual covers **Ubuntu** 24.04 LTS and 26.04 LTS (26.04 ships OpenSSH 10.2, systemd 259, Linux 7.0, sudo-rs as the default `sudo` and chrony as the default time daemon) and **RHEL** 9.9 and 10.3 (both released 2026-11-11 with OpenSSH 9.9p1). Commands that need root use `sudo`; where the families differ, the Ubuntu command comes first.
 
 Print the release you are on before you start:
 
@@ -108032,7 +109439,7 @@ Print the release you are on before you start:
 $ cat /etc/os-release
 ```
 
-#### What It Is
+#### Purpose and Scope
 
 Hardening a host means three things: removing ways in, shrinking what an intruder can do after getting in, and keeping evidence of what happened. Defaults differ by distribution and image. RHEL turns on firewalld and SELinux; Ubuntu turns on AppArmor but leaves ufw inactive; either may allow password logins, expose every port a package opens and keep logs only on the machine an attacker would want to clean up. Start by taking an inventory of what your image already does: its accounts, listening services, firewall, mandatory access control and logging. List the listening sockets and the processes behind them:
 
@@ -109080,7 +110487,7 @@ $ sudo usg audit cis_level1_server
 
 The HTML and XML reports land under `/var/lib/usg/`. Without Pro, the upstream ComplianceAsCode data stream `ssg-ubuntu2404-ds.xml` carries the `cis_level1_server` and `cis_level2_server` profiles (still marked draft upstream), and `oscap` evaluates it as above.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named by what you see. It gives the likely causes in order, the command that tells them apart, and the fix.
 
@@ -109384,7 +110791,7 @@ Run this top to bottom on a new host, before it joins a cluster and before it ho
 | Re-enroll the TPM after a planned firmware change | `sudo systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7 /dev/<device>` |
 | Run a CIS-style scan | `sudo lynis audit system` |
 
-##### Where Each Setting Lives
+##### Control File Locations by Distribution
 
 | Control | Ubuntu | RHEL |
 | --- | --- | --- |
@@ -109440,11 +110847,11 @@ Run this top to bottom on a new host, before it joins a cluster and before it ho
 
 #### About This Manual
 
-This manual is for engineers who need policy decisions in their platform. It follows two tracks on one engine, Open Policy Agent (OPA): writing and testing Rego policy and running OPA as a standalone decision service, and enforcing policy on Kubernetes with Gatekeeper. It leaves out OPA as an Envoy or Istio authorization plugin, partial evaluation and commercial products built around OPA. You need Docker and Docker Compose for the standalone track and a disposable Kubernetes cluster for Gatekeeper. To write your first policy, start at [What It Is](#what-it-is); if something fails, go to [When It Breaks](#when-it-breaks).
+This manual is for engineers who need policy decisions in their platform. It follows two tracks on one engine, Open Policy Agent (OPA): writing and testing Rego policy and running OPA as a standalone decision service, and enforcing policy on Kubernetes with Gatekeeper. It leaves out OPA as an Envoy or Istio authorization plugin, partial evaluation and commercial products built around OPA. You need Docker and Docker Compose for the standalone track and a disposable Kubernetes cluster for Gatekeeper. To write your first policy, start at [Purpose and Scope](#purpose-and-scope); if something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Commands, flags and defaults were checked against the official OPA and Gatekeeper documentation on 2026-12-12, for **OPA 1.23.2** and **Gatekeeper 3.24.0** with its Helm chart, also 3.24.0. Both releases came out on 2026-12-09. The Rego examples and their output were run against OPA 1.23.2 in a container. OPA is a Graduated project of the Cloud Native Computing Foundation (CNCF), the foundation that also hosts Kubernetes. Graduated is the CNCF's highest maturity level, and OPA reached it on 2021-01-29. Gatekeeper lives in the same `open-policy-agent` GitHub organization and community, but the CNCF does not list it as a separate project.
 
-#### What It Is
+#### Purpose and Scope
 
 A policy engine answers one narrow question: given this input, what does the rule say? OPA takes an input document in JSON, evaluates a policy written in **Rego**, OPA's own query language, and returns a decision, also in JSON. Nothing about OPA is specific to Kubernetes. The same engine can decide whether an API request is authorized, whether a Terraform plan is safe to apply, or whether a CI pipeline configuration follows a rule. You change only the input you send and the Rego you load.
 
@@ -110045,7 +111452,7 @@ Choose Kyverno when policy only ever needs to reason about Kubernetes objects, a
 
 Some platforms run both: Kyverno for Kubernetes-only rules (labels, resource quotas, Pod Security) and standalone OPA for policy that spans more than one system. Consider that split when distinct policy owners or integration needs justify it, and weigh the cost: two policy languages, two release cycles and two systems to debug in an incident.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### `opa test` Reports FAIL on a Rule That Looks Correct
 
@@ -110255,11 +111662,11 @@ Fix the Rego syntax or add the missing `type` declarations. If you moved to v1 s
 
 #### About This Manual
 
-This manual covers Kubescape, a scanner that checks Kubernetes clusters, manifests, Helm charts, and container images for security problems and scores them against named compliance standards. It covers the command-line tool (CLI) and the in-cluster Kubescape Operator. It leaves out the commercial dashboard from ARMO, the company that started Kubescape, except for the one setting that connects to it. It also leaves out the runtime detection and remediation features (both off by default) and general Kubernetes RBAC (role-based access control) and admission concepts, which [the Kubernetes Security manual](/docs/kubernetes_security/) owns. For a first scan, start at [Install the Kubescape CLI](#install-the-kubescape-cli). For a CI (continuous integration) gate, go to [Score Compliance and Gate a Pipeline](#score-compliance-and-gate-a-pipeline). For a failure, go to [When It Breaks](#when-it-breaks). The CLI sections need a kubeconfig or a folder of manifests; the operator sections need a lab cluster and `kubectl`.
+This manual covers Kubescape, a scanner that checks Kubernetes clusters, manifests, Helm charts, and container images for security problems and scores them against named compliance standards. It covers the command-line tool (CLI) and the in-cluster Kubescape Operator. It leaves out the commercial dashboard from ARMO, the company that started Kubescape, except for the one setting that connects to it. It also leaves out the runtime detection and remediation features (both off by default) and general Kubernetes RBAC (role-based access control) and admission concepts, which [the Kubernetes Security manual](/docs/kubernetes_security/) owns. For a first scan, start at [Install the Kubescape CLI](#install-the-kubescape-cli). For a CI (continuous integration) gate, go to [Score Compliance and Gate a Pipeline](#score-compliance-and-gate-a-pipeline). For a failure, go to [Failure Modes and Fixes](#failure-modes-and-fixes). The CLI sections need a kubeconfig or a folder of manifests; the operator sections need a lab cluster and `kubectl`.
 
 This manual was written against **Kubescape CLI v4.0.21** (released 2026-11-13) and the **`kubescape-operator` Helm chart v1.42.0** (app version 1.42.0, released 2026-11-06), which installs component images `kubescape:v4.0.20`, `kubevuln:v0.3.578`, `node-agent:v0.3.310`, `operator:v0.2.209`, `storage:v0.0.382`, and `synchronizer:v0.0.175`. The commands, flags, framework names, and custom resources were checked against the official Kubescape and ARMO documentation and the `kubescape/kubescape`, `kubescape/regolibrary`, and `kubescape/helm-charts` repositories on 2026-12-12.
 
-#### What It Is
+#### Purpose and Scope
 
 Kubescape is an open source security scanner for Kubernetes. It reads Kubernetes objects, live in a cluster or as YAML files, checks them against a set of rules, and reports what is wrong and how serious it is. It also scans container images for known vulnerabilities.
 
@@ -110824,7 +112231,7 @@ To check what a service account can do, ask the API server. This example checks 
 $ kubectl auth can-i delete networkpolicies --as system:serviceaccount:kubescape:operator -A
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts with what you see, then gives the likely causes, the command that tells them apart, and the fix. CLI problems come first, then operator problems.
 
@@ -111029,11 +112436,11 @@ Add Kyverno, Falco, or Trivy, alongside Kubescape or instead of it, when admissi
 
 #### About This Manual
 
-This manual covers Pepr, the open source TypeScript framework maintained by Defense Unicorns for writing Kubernetes admission webhooks and operators. It covers scaffolding a module, choosing its failure policy and timeout, building and deploying it, writing mutate, validate, watch, and reconcile actions, testing against a lab cluster, and operating, upgrading, removing, and debugging modules in production. It explains how the runtime works without walking through its source code, and it leaves out WebAssembly helpers and publishing capabilities as npm libraries. Read [the Kubernetes manual](/docs/kubernetes/) and [the Kubernetes Security manual](/docs/kubernetes_security/) first; the second explains the admission chain that Pepr runs in. You need Node.js, npm, Docker, k3d (a tool that runs a small k3s Kubernetes cluster inside Docker), and `kubectl`. You do not need to be a TypeScript expert. To ship your first policy, read [What It Is](#what-it-is), then [Deploy Pepr](#deploy-pepr) and [Write Actions](#write-actions). If writes are failing or a policy stopped enforcing, go straight to [When It Breaks](#when-it-breaks).
+This manual covers Pepr, the open source TypeScript framework maintained by Defense Unicorns for writing Kubernetes admission webhooks and operators. It covers scaffolding a module, choosing its failure policy and timeout, building and deploying it, writing mutate, validate, watch, and reconcile actions, testing against a lab cluster, and operating, upgrading, removing, and debugging modules in production. It explains how the runtime works without walking through its source code, and it leaves out WebAssembly helpers and publishing capabilities as npm libraries. Read [the Kubernetes manual](/docs/kubernetes/) and [the Kubernetes Security manual](/docs/kubernetes_security/) first; the second explains the admission chain that Pepr runs in. You need Node.js, npm, Docker, k3d (a tool that runs a small k3s Kubernetes cluster inside Docker), and `kubectl`. You do not need to be a TypeScript expert. To ship your first policy, read [Purpose and Scope](#purpose-and-scope), then [Deploy Pepr](#deploy-pepr) and [Write Actions](#write-actions). If writes are failing or a policy stopped enforcing, go straight to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every command, flag, and default was checked on 2026-12-12 against the official documentation at [docs.pepr.dev](https://docs.pepr.dev/), the v2.0.9 repository tag, the npm registry, and a module scaffolded, built, and rendered with Pepr 2.0.9. The manual was written against **Pepr 2.0.9** (released 2026-12-03), which ships the controller image `ghcr.io/defenseunicorns/pepr/controller:v2.0.9` and declares **Node.js 22.19.0 or newer** in its npm package metadata. Pepr is licensed Apache-2.0. It is not a CNCF project: it does not appear on the CNCF landscape. The Store write interval was updated 2026-12-14 against the Pepr 2.0.9 source. The command additions for building, deploying, and operating modules were checked 2026-12-18 against the v2.0.9 tag, and the UDS commands against UDS CLI 0.43.0 and UDS Core 1.19.0. The `$` is the shell prompt; do not type it.
 
-#### What It Is
+#### Purpose and Scope
 
 Kubernetes lets you inspect every create, update, and delete before the API server stores it. You register an **admission webhook**: an HTTPS service that the API server calls on each matching write. The webhook can return a patch that changes the object (**mutation**) or an allow or deny verdict (**validation**). Platforms use webhooks to add sidecars (extra helper containers) to pods, to add a label to every workload, and to refuse a configuration that would break the platform.
 
@@ -111762,7 +113169,7 @@ Read one module's stored keys and values. Anyone who can read this object reads 
 $ kubectl get peprstore pepr-owner-policy-store -n pepr-system -o yaml
 ```
 
-#### How the Runtime Works
+#### Pepr Admission Controller Internals
 
 You can operate Pepr without reading its source, but a few mechanisms explain most of its behavior in production.
 
@@ -112276,7 +113683,7 @@ For a module installed with Helm that is the only one in the cluster, uninstall 
 $ helm uninstall owner-policy
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start every investigation with the admission pods and the webhook configuration, because most admission problems come from one of the two. The webhook configurations are named `pepr-<uuid>`, and the webhook inside them is named `pepr-<uuid>.pepr.dev`.
 
@@ -112500,7 +113907,7 @@ Before you choose any of them, check whether the API server can enforce the rule
 #### Sources
 
 - [Pepr documentation](https://docs.pepr.dev/): prerequisites, actions, and user guide.
-- [Pepr v2.0.9 release](https://github.com/defenseunicorns/pepr/releases/tag/v2.0.9) and [repository](https://github.com/defenseunicorns/pepr): version, release date, controller image, generated object names and labels, the module size check, and the behavior described in How the Runtime Works.
+- [Pepr v2.0.9 release](https://github.com/defenseunicorns/pepr/releases/tag/v2.0.9) and [repository](https://github.com/defenseunicorns/pepr): version, release date, controller image, generated object names and labels, the module size check, and the behavior described in Pepr Admission Controller Internals.
 - [Pepr on npm](https://www.npmjs.com/package/pepr): the published 2.0.9 package, its Apache-2.0 license, and its Node.js `engines` requirement.
 - [Pepr CLI reference](https://docs.pepr.dev/user-guide/pepr-cli/): `init`, `build`, `deploy`, `dev`, `monitor`, `uuid`, `crd`, `kfc`, and `update` flags, and what `pepr dev` leaves behind.
 - [Customization](https://docs.pepr.dev/user-guide/customization/): `package.json` keys, Helm values, watch and reconcile environment variables, and `webhookTimeout` range.
@@ -112528,7 +113935,7 @@ This manual connects Risk Management Framework (RMF) controls, STIG findings and
 
 Every version, date and command here was checked against NIST, DISA, DoD CIO, FedRAMP, Federal Register and project sources on 2026-12-12; re-check them before you quote them in a deliverable. [Versions This Manual Covers](#versions-this-manual-covers) lists the standards, STIG releases and tool versions it was written against. The `$` is the shell prompt; do not type it.
 
-#### What It Is
+#### Purpose and Scope
 
 A US federal or DoD system cannot go live on a government network until one named official accepts its security risk in writing. That signature is the ATO. The RMF is the process that produces the evidence the official reads before signing, and it does not stop at the signature: the system keeps producing evidence for as long as it runs.
 
@@ -112807,7 +114214,7 @@ On 2025-09-24 the DoD CIO announced the **Cybersecurity Risk Management Construc
 
 An ATO covers a system the government runs, but most platforms sit on a commercial cloud whose data centers and managed services fall inside your boundary. FedRAMP (the Federal Risk and Authorization Management Program, run by the General Services Administration) assesses a cloud service once so that every agency can reuse the evidence. The DoD adds its own layer on top, the Impact Levels.
 
-##### What FedRAMP Certifies
+##### FedRAMP Certification Scope and Structure
 
 FedRAMP evaluates a commercial cloud service offering, not your system. Each agency still categorizes its own system, reviews the provider's package, and has its AO sign the ATO. The FedRAMP Consolidated Rules for 2026 (CR26), the program's single published ruleset, make this explicit with new names: a FedRAMP authorization is now a **FedRAMP Certification**, and the provider's continuous monitoring is **Ongoing Certification**. Office of Management and Budget (OMB) Memorandum M-24-15 (July 25, 2024) rescinded the policy that created the Joint Authorization Board (JAB) and its provisional ATOs (P-ATOs), so read "JAB P-ATO" in older packages as history.
 
@@ -112858,7 +114265,7 @@ The cloud covers its own layer only. The operating systems and clusters you run 
 
 A company that builds things for the DoD runs its own email, file shares, pipelines and clusters. Those are not federal systems, and the CMMC rule states that it does not apply to federal systems a contractor operates for the government. When the company's own systems hold FCI or CUI, the contract requires a published standard, and CMMC is how the DoD checks it.
 
-##### Where the Requirements Come From
+##### FAR and DFARS Requirement Sources
 
 Two contract clauses carry the obligation. They come from the FAR (Federal Acquisition Regulation), which applies to all federal contracts, and the DFARS (Defense Federal Acquisition Regulation Supplement), which adds DoD rules. **FAR 52.204-21** sets 15 basic safeguarding requirements for systems that hold FCI. **DFARS 252.204-7012** covers CUI: implement NIST SP 800-171 and report cyber incidents to the DoD within 72 hours of discovery. When an external cloud provider stores, processes or transmits covered defense information in performance of the contract, the clause also requires that provider to meet security requirements equivalent to the FedRAMP Moderate baseline and to comply with the clause's requirements for cyber incident reporting, malicious software, media preservation, access for forensic analysis and damage assessment. Determine which data and contract scope apply before you apply that requirement to a service.
 
@@ -112892,7 +114299,7 @@ A Level 2 score starts at 110 and loses each unmet requirement's weight: 5 point
 - Some requirements, including the SSP itself, can never sit on a POA&M.
 - Close the POA&M and post the closeout in SPRS within 180 days, or the Conditional status expires.
 
-##### Where CMMC Stands on 2026-12-12
+##### CMMC Implementation Status on 2026-12-12
 
 The **CMMC Program rule, 32 CFR Part 170**, was published on 2024-10-15 and took effect on 2024-12-16. The **DFARS acquisition rule**, which adds clause 252.204-7021 and provision 252.204-7025, was published on 2025-09-10 and took effect on 2025-11-10. That started Phase 1, in which contracts may require Level 1 (Self) or Level 2 (Self). The rule schedules Phase 2 (C3PAO assessments as a condition of award) for 2026-11-10, Phase 3 for 2027-11-10 and full implementation for 2028-11-10.
 
@@ -112904,7 +114311,7 @@ The pause did not change the rule text or the duty to protect CUI: self-assessme
 
 Every asset in scope must meet the requirements, so scope is where a platform team saves or loses the most money. The CMMC rule sorts Level 2 assets into five categories:
 
-| Category | What It Is | Assessed Against |
+| Category | Purpose and Scope | Assessed Against |
 | --- | --- | --- |
 | CUI Assets | Process, store or transmit CUI | All Level 2 requirements |
 | Security Protection Assets | Provide security functions, such as the identity provider and log pipeline | The requirements relevant to their function |
@@ -113239,7 +114646,7 @@ Run this before you ask for an assessment. It follows the order a package is bui
 10. Every OSCAL reference is pinned to a tagged release, every OSCAL file passes `oscal-cli validate`, and any Lula 1 pipeline gates on `lula evaluate`.
 11. Every control inherited from a cloud provider cites a service inside the provider's FedRAMP certified boundary (and DoD PA at your IL), and every customer responsibility from its package is implemented.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Compliance failures often look like stalled paperwork, but most have a technical cause and a fix. The entries start with scan and tooling failures, then evidence the assessor rejects, then problems with the authorization itself.
 
@@ -113432,11 +114839,11 @@ Compliance evidence is tied to specific releases, so an assessor compares your e
 
 #### About This Manual
 
-This manual covers the hands-on STIG work a platform engineer does each week: scanning hosts, images and Kubernetes nodes, turning results into checklists, applying fixes, writing exceptions and keeping systems compliant between assessments. It is for the engineer who opens it the week before an assessment, or the morning a scan shows 140 open findings. To scan a host or image today, start at [Deploy the STIG Tooling](#deploy-the-stig-tooling). To fill in a checklist from scan results, go to [Turn Results Into a Checklist](#turn-results-into-a-checklist). If a fix broke a working system, go to [What Breaks When You Apply a STIG](#what-breaks-when-you-apply-a-stig). Read [the Compliance manual](/docs/compliance/) first, at least its section [STIGs: From a Rule to a Control Finding](/docs/compliance/#stigs-from-a-rule-to-a-control-finding); it owns the controls and the authorization decision that STIG results feed.
+This manual covers the hands-on STIG work a platform engineer does each week: scanning hosts, images and Kubernetes nodes, turning results into checklists, applying fixes, writing exceptions and keeping systems compliant between assessments. It is for the engineer who opens it the week before an assessment, or the morning a scan shows 140 open findings. To scan a host or image today, start at [Deploy the STIG Tooling](#deploy-the-stig-tooling). To fill in a checklist from scan results, go to [Turn Results Into a Checklist](#turn-results-into-a-checklist). If a fix broke a working system, go to [STIG Settings That Break Systems](#stig-settings-that-break-systems). Read [the Compliance manual](/docs/compliance/) first, at least its section [STIGs: From a Rule to a Control Finding](/docs/compliance/#stigs-from-a-rule-to-a-control-finding); it owns the controls and the authorization decision that STIG results feed.
 
 Every version, file name, flag and command was checked against DISA, NIST and project sources on 2026-12-12. The manual is written against the DISA **RHEL 9 STIG V2R10** (benchmark date 30 Sep 2026; 445 rules), **Ubuntu 24.04 LTS STIG V1R7** (30 Sep 2026), **Kubernetes STIG V2R6** (01 Apr 2026), **Container Platform SRG V2R5** (30 Sep 2026), **STIG Viewer 3.8.0** with its user guide V1R8 (13 Aug 2026), and DISA's SCAP Compliance Checker, **SCC 5.15**. The tooling is **ComplianceAsCode content 0.1.83** (released 2026-11-27) and its Ansible Galaxy role **RedHatOfficial.rhel9_stig 0.1.83**, **OpenSCAP 1.3.16** as packaged in Red Hat Universal Base Image (UBI) 9.9 (upstream also released 1.4.6 on 2026-10-22) and **OpenSCAP 1.3.9** as packaged in Ubuntu 24.04, **STIG Manager 1.6.21** (2026-12-11) and the **Compliance Operator 1.8.2**. None of these tools is a CNCF project. The `$` is the shell prompt; do not type it.
 
-#### What It Is
+#### Purpose and Scope
 
 A STIG (Security Technical Implementation Guide) is a configuration rulebook for one product, published by DISA (the Defense Information Systems Agency). Each rule says what must be true, how to check it and how to fix it. The RHEL 9 STIG, for example, has a rule that locks an account after three failed logons, with the exact line to look for in `/etc/security/faillock.conf` and the line to add when it is missing. Department of Defense (DoD) systems must meet the STIGs for every product they run. The checklist that records each rule's status is the core evidence behind a DoD authorization. DISA publishes each STIG as an XML file in XCCDF (Extensible Configuration Checklist Description Format), a standard format for lists of rules, so that tools can read it.
 
@@ -113748,7 +115155,7 @@ Read the summary it printed:
 $ kubectl -n stig-scan logs job/stig-scan-node-1
 ```
 
-The ARF (Asset Reporting Format) results file lands in `/var/lib/stig-scans/` on the node. Create one Job per node from your pipeline. Check the counts, not only the Job status. On a kind (Kubernetes in Docker) test cluster, whose nodes run Debian 12, this Job completes with `477 Result notapplicable` and exit code `0`, because the RHEL content finds no RHEL to check. [When It Breaks](#the-scan-passes-but-every-rule-is-not-applicable) covers that case.
+The ARF (Asset Reporting Format) results file lands in `/var/lib/stig-scans/` on the node. Create one Job per node from your pipeline. Check the counts, not only the Job status. On a kind (Kubernetes in Docker) test cluster, whose nodes run Debian 12, this Job completes with `477 Result notapplicable` and exit code `0`, because the RHEL content finds no RHEL to check. [Failure Modes and Fixes](#the-scan-passes-but-every-rule-is-not-applicable) covers that case.
 
 ##### With Docker Compose: Run the STIG Manager Tracker
 
@@ -113950,7 +115357,7 @@ The scanner's own vocabulary maps onto checklist statuses like this:
 | `notapplicable` | Not Applicable, with a reason in Comments |
 | `notchecked`, `error`, `unknown`, or no result | Not Reviewed |
 
-A scanner `notapplicable` on an image means the content excluded that platform, not that the rule's condition is absent. Give each one a reason, such as "host control; see the node checklist". Older scanners can also write an empty `--stig-viewer` file; [When It Breaks](#the---stig-viewer-file-has-no-rule-results) covers it.
+A scanner `notapplicable` on an image means the content excluded that platform, not that the rule's condition is absent. Give each one a reason, such as "host control; see the node checklist". Older scanners can also write an empty `--stig-viewer` file; [Failure Modes and Fixes](#the---stig-viewer-file-has-no-rule-results) covers it.
 
 ##### Convert Results to a STIG Viewer CSV With a Script
 
@@ -114052,7 +115459,7 @@ Two government tools do the same job as OpenSCAP and the script, and you meet th
 
 #### Apply the STIG
 
-Scanning tells you what is wrong; remediation changes the system. Make the change in the image or template where you can, so hosts start compliant, and on running hosts through configuration management where you cannot. [The Node and VM Hardening manual](/docs/node_hardening/#build-golden-images-with-packer) builds such golden images. Read [What Breaks When You Apply a STIG](#what-breaks-when-you-apply-a-stig) before you apply anything to a running host.
+Scanning tells you what is wrong; remediation changes the system. Make the change in the image or template where you can, so hosts start compliant, and on running hosts through configuration management where you cannot. [The Node and VM Hardening manual](/docs/node_hardening/#build-golden-images-with-packer) builds such golden images. Read [STIG Settings That Break Systems](#stig-settings-that-break-systems) before you apply anything to a running host.
 
 ##### Generate a Fix From Your Own Results
 
@@ -114062,7 +115469,7 @@ OpenSCAP can write remediation for only the rules that failed in one scan, a sma
 $ oscap xccdf generate fix --fix-type ansible --result-id xccdf_org.open-scap_testresult_xccdf_org.ssgproject.content_profile_stig --output failed-fix.yml arf.xml
 ```
 
-In OpenSCAP 1.3.16, `--fix-type` also accepts `bash`, `puppet`, `anaconda`, `ignition`, `kubernetes`, `blueprint` and `bootc`. Read the playbook's `vars:` block before you run it. The one generated above sets `var_system_crypto_policy: FIPS` and `var_accounts_user_umask: 077`, both of which change behavior, as [What Breaks When You Apply a STIG](#what-breaks-when-you-apply-a-stig) explains. The playbook needs the `community.general` and `ansible.posix` collections.
+In OpenSCAP 1.3.16, `--fix-type` also accepts `bash`, `puppet`, `anaconda`, `ignition`, `kubernetes`, `blueprint` and `bootc`. Read the playbook's `vars:` block before you run it. The one generated above sets `var_system_crypto_policy: FIPS` and `var_accounts_user_umask: 077`, both of which change behavior, as [STIG Settings That Break Systems](#stig-settings-that-break-systems) explains. The playbook needs the `community.general` and `ansible.posix` collections.
 
 ##### Remediate in Place, Then Rescan
 
@@ -114087,7 +115494,7 @@ The rule that never passes is the one the tailoring file removes. That is the cy
 
 For running fleets, apply STIG settings through Ansible so each change is reviewed and repeatable; [the Ansible manual](/docs/ansible/) covers running playbooks. Three sources exist:
 
-| Source | What It Is | License |
+| Source | Purpose and Scope | License |
 | --- | --- | --- |
 | `RedHatOfficial.rhel9_stig` on Ansible Galaxy | A role generated from ComplianceAsCode for each content release (0.1.83 targets V2R10); requires Ansible 2.16 or later | BSD-3-Clause |
 | DISA STIG Ansible zips | `U_RHEL_9_V2R10_STIG_Ansible.zip` in the STIG library: a `rhel9STIG` role, `site.yml` and `enforce.sh` | No license file; DISA publishes it as a resource, with no mandate to use it |
@@ -114126,7 +115533,7 @@ $ ansible-playbook -i "localhost," -c local failed-fix.yml | awk '/^TASK/{t=$0} 
 
 Fix or exclude that task, report it to the ComplianceAsCode project, and keep the double run in CI.
 
-#### What Breaks When You Apply a STIG
+#### STIG Settings That Break Systems
 
 Some STIG settings break working systems. Apply the profile in a test environment first, and learn the settings in this table before you apply it to a running host.
 
@@ -114270,7 +115677,7 @@ Fail the job when that prints anything, or when `comm -13 baseline-unreviewed.tx
 
 Many systems that must meet STIGs have no internet access, and this whole workflow runs there. Carry in the STIG zips, the ComplianceAsCode release with its `.sha512` file, the scanner image pinned by digest, the Ansible content with its collections, the STIG Viewer package, and the STIG Manager, Keycloak and MySQL images if you run the tracker. Verify each checksum after the transfer, as [Build the Scanner Image](#build-the-scanner-image) shows for the ComplianceAsCode release. [The Zarf manual](/docs/zarf/) packages images and files for transfer.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### The Scan Passes but Every Rule Is Not Applicable
 
@@ -114435,7 +115842,7 @@ This manual covers Lula, the open-source compliance-as-code tool maintained by D
 
 Every version, command and flag was checked against both repositories, their release pages and the npm registry on 2026-12-12, and the Lula 1 examples were run with the v0.16.0 binary against local files. The manual was written against **the current Lula 0.9.5** (npm package `lula2`, released 2026-02-23; the last commit on `main` is from 2026-09-24), which needs **Node.js 22.20 or later**, and **Lula 1 v0.16.0** (released 2025-01-31, the last release), which reads and writes **OSCAL 1.1.3**. An earlier npm name for the current Lula, `lula-next`, stopped at 0.0.2 in August 2025; install `lula2`. Both projects are licensed Apache-2.0, and neither is a CNCF (Cloud Native Computing Foundation) project. The `$` is the shell prompt; do not type it.
 
-#### What It Is
+#### Purpose and Scope
 
 A **control** is one security requirement that a system must meet. Most US Government systems use the controls in NIST SP 800-53, which have IDs such as `SC-8` (Transmission Confidentiality and Integrity). The letters name the control family, here `SC` for System and Communications Protection.
 
@@ -114685,7 +116092,7 @@ Know these limits before you rely on `crawl`:
 - In version 0.9.5 it reads one page of the pull request's changed-file list, which the GitHub API sizes at 30 files by default. Annotated files beyond the first 30 are not checked.
 - It reports changes but does not exit nonzero on them. The review state, not the job status, is the signal.
 
-#### How Lula 1 Checks a Control
+#### Lula 1 Component Definition and Validation Files
 
 This section and the four after it cover Lula 1, the maintenance-mode tool. Use it when you need automated, OSCAL-native evidence that a running system still meets its controls. Pin v0.16.0, which is the last release.
 
@@ -114845,7 +116252,7 @@ Keep a passing and a failing resources file next to each validation, and run bot
 
 **Drift** is a change that makes a running system stop meeting a control it met before. Catching drift is the job Lula 1 exists for, and teams often wire it up wrong. This walk-through uses the file-domain example, so it needs no cluster.
 
-Put `component.yaml` and `validation.yaml` from [How Lula 1 Checks a Control](#how-lula-1-checks-a-control) in one directory, and start with TLS disabled. Save this as `config.yaml`:
+Put `component.yaml` and `validation.yaml` from [Lula 1 Component Definition and Validation Files](#lula-1-component-definition-and-validation-files) in one directory, and start with TLS disabled. Save this as `config.yaml`:
 
 ```yaml
 transport:
@@ -114979,7 +116386,7 @@ Carry `npm-cache` across and run the same offline install inside. The command is
 
 The `crawl` command needs the GitHub API, so it does not work without GitHub access.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Most Lula problems come from mixing up the two tools, the OSCAL version, or what each command's exit code means. The entries follow the order you meet the tools: install and start, the current Lula, then Lula 1.
 
@@ -115146,11 +116553,11 @@ This manual takes a service from source to a signed container image and a deploy
 - To pick a base image, go to [Choosing a Base Image](#choosing-a-base-image).
 - To take one service from source to a signed, admitted deployment, follow [Deploy a Hardened Image](#deploy-a-hardened-image).
 - Before a security review, work through [The Hardening Checklist](#the-hardening-checklist).
-- If a pod is denied or a scan fails, go to [When It Breaks](#when-it-breaks).
+- If a pod is denied or a scan fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Vendor access and licensing terms, image tags, flags and policy fields were checked against official sources on 2026-12-12. It was written against **Syft 1.57.2** (released 2026-11-16), **Grype 0.122.1** (2026-11-18), **Trivy 0.77.0** (2026-12-01), **cosign 3.1.6** (2026-11-25), **Kyverno 1.20.0** with Helm chart 3.10.0 (2026-11-12), **Kubernetes 1.37**, **Go 1.27.5** and the distroless `static-debian13` image. Image access terms changed in 2025 and 2026 and keep changing, so recheck a vendor's terms before you build a program on them. The `$` is the shell prompt; do not type it. The example registry is `registry.example.test`.
 
-#### What It Is
+#### Purpose and Scope
 
 A container image is a stack of filesystem layers plus a small configuration document: the user to run as, the entrypoint, environment variables and labels. When you build a service, most of those layers are not yours. A typical image carries four things:
 
@@ -115198,7 +116605,7 @@ Two points cause the most confusion in assessments. First, a hardened image is e
 
 Iron Bank is the US Department of Defense (DoD) repository of hardened container images, run by Platform One, the DoD's DevSecOps program (DevSecOps: development, security and operations in one delivery pipeline). Its documentation describes more than 1,000 hardened vendor and open source images, and its services have distinct names you will see everywhere:
 
-| Service | What It Is |
+| Service | Purpose and Scope |
 | --- | --- |
 | Iron Bank (`ironbank.dso.mil`) | The catalog site listing images and their scan reports |
 | Repo1 (`repo1.dso.mil`) | The public GitLab that holds every hardening repository and the build pipeline |
@@ -115290,7 +116697,7 @@ UBI comes in four variants: `ubi` (full `dnf`), `ubi-minimal` (`microdnf`), `ubi
 
 Two more bases appear in reviews. `scratch` is the empty image: the smallest possible base for a static binary, but you copy in CA certificates and time zone data yourself. Alpine is small but uses musl instead of glibc, so choose it only when your stack is tested on musl. Software built and tested only against glibc can behave differently on musl.
 
-##### Access at a Glance
+##### Base Image Access and Licensing Summary
 
 | Source | Cost to Pull | Account | Version Tags | FIPS Images |
 | --- | --- | --- | --- | --- |
@@ -115309,8 +116716,8 @@ A hardened base protects you only if your own build keeps it that way. Most fail
 
 - **Multi-stage builds.** Compile in a build stage, then copy only the artifact into a minimal runtime stage, so compilers and package caches never ship.
 - **Smallest runtime that works.** `scratch` or distroless `static` for a static binary; distroless `base` or `cc`, a Chainguard or DHI runtime image, or `ubi-micro` for a dynamic one.
-- **A numeric non-root user.** Set `USER 65532:65532`, not `USER nonroot`: Kubernetes `runAsNonRoot` cannot prove a user name is not root, so the kubelet refuses to start the container ([When It Breaks](#container-will-not-start-image-has-a-non-numeric-user)).
-- **No shell or package manager at runtime.** An attacker finds no `sh`, `curl` or `apt` to build on. The cost is debugging, covered in [When It Breaks](#exec-fails-because-the-image-has-no-shell).
+- **A numeric non-root user.** Set `USER 65532:65532`, not `USER nonroot`: Kubernetes `runAsNonRoot` cannot prove a user name is not root, so the kubelet refuses to start the container ([Failure Modes and Fixes](#container-will-not-start-image-has-a-non-numeric-user)).
+- **No shell or package manager at runtime.** An attacker finds no `sh`, `curl` or `apt` to build on. The cost is debugging, covered in [Failure Modes and Fixes](#exec-fails-because-the-image-has-no-shell).
 - **Pin by digest.** A tag is a movable pointer; a digest (`sha256:...`, the hash of the image manifest) names exact content. Write both, `FROM golang:1.27.5-trixie@sha256:<digest>`, and pair every pin with a bot (Renovate or Dependabot) that opens a reviewed change when the tag moves. A pin that nobody updates keeps the old packages and collects findings as they age.
 - **Base as a build argument.** Pass the base as an `ARG`, as Iron Bank requires, so a pipeline can swap in a mirror without editing the Dockerfile.
 - **No `ADD`, and a `.dockerignore`.** `ADD` fetches URLs and unpacks archives; use `COPY`, and exclude `.git`, keys and build output from the context.
@@ -115561,7 +116968,7 @@ Print the reference by digest. Everything from here on uses this value, never th
 $ docker image inspect registry.example.test/apps/hello:1.0.0 --format '{{index .RepoDigests 0}}'
 ```
 
-Create a signing key pair; cosign prompts for a passphrase and writes `cosign.key` (the private key, which you keep secret) and `cosign.pub` (the public key, which verifiers use). For anything beyond a lab, keep the private key in a KMS (key management service) instead of a file, as [the Cosign manual](/docs/cosign/#where-to-keep-the-private-key) explains:
+Create a signing key pair; cosign prompts for a passphrase and writes `cosign.key` (the private key, which you keep secret) and `cosign.pub` (the public key, which verifiers use). For anything beyond a lab, keep the private key in a KMS (key management service) instead of a file, as [the Cosign manual](/docs/cosign/#private-key-storage-options) explains:
 
 ```console
 $ cosign generate-key-pair
@@ -116028,7 +117435,7 @@ This table brings the earlier sections together. Find the row that matches your 
 | Validated cryptography is required | UBI, Iron Bank FIPS-friendly bases, Chainguard FIPS or DHI FIPS | Match the module to your CMVP evidence |
 | Disconnected site | Any of the above, mirrored by digest with signatures and SBOMs | Choose the source whose evidence your reviewer accepts |
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### Exec Fails Because the Image Has No Shell
 
@@ -116218,7 +117625,7 @@ This manual applies a security baseline across Kubernetes nodes and virtual mach
 
 Every version, flag, default and command was checked against official documentation, release pages and source on 2026-12-12. Versions: **Packer 1.16.3** (released 2026-11-25) with the QEMU plugin 1.1.8 and Ansible plugin 1.1.6, **kube-bench 0.17.0**, **kured 1.23.0** with Helm chart 6.1.0, **ComplianceAsCode 0.1.83**, **OpenSCAP 1.4.6**, the Ansible Lockdown **UBUNTU24-CIS 1.9.0** role, **Clevis 25**, **Tang 16**, **fapolicyd 2.0.2**, **Kubernetes v1.37**, and **RKE2** and **k3s v1.37.3**. Node operating systems: **RHEL 9.9 and 10.3**, **Ubuntu 24.04 and 26.04 LTS**, **Debian 13.8**, **Talos Linux 1.14.8**, **Flatcar** Stable 4757.2.4 and LTS 4081.3.12, and **Bottlerocket 1.71.0**. kured is a CNCF Sandbox project and Flatcar a CNCF Incubating project; kube-bench and Packer are not CNCF projects. The `$` is the shell prompt; do not type it.
 
-#### What It Is
+#### Purpose and Scope
 
 Hardening one host is a checklist you run by hand. Hardening a fleet is a system that keeps hundreds of hosts at one known state without anyone logging in. The controls are the same; four things change.
 
@@ -117073,7 +118480,7 @@ Know the limit. The initramfs and Dropbear's host key sit on the unencrypted boo
 
 **Secure Boot** enforces: firmware refuses a boot loader or kernel not signed by a trusted key. **Measured boot** records: each stage hashes the next into TPM PCRs (PCR 7 holds the Secure Boot state; by systemd convention PCR 11 holds the measured UKI) and blocks nothing. The record is used two ways: a TPM-sealed disk key is released only if measurements match, and a remote verifier can check a signed quote of the PCRs before trusting the node. Keylime, a CNCF Sandbox project, does this remote attestation for fleets. Talos combines all three when you install it from its Secure Boot image and turn on TPM disk encryption in the machine configuration: a signed UKI under Secure Boot, and disk keys bound by default to PCR 7 plus a signed PCR 11 policy, so signed upgrades keep decrypting.
 
-##### What Each Control Defends Against
+##### Boot and Disk Control Threat Coverage
 
 | Control | Defends Against | Does Not Defend Against |
 | --- | --- | --- |
@@ -117110,7 +118517,7 @@ $ sudo fapolicyd --permissive --debug-deny
 
 When the list is clean, set `permissive = 0` and restart. `fapolicyd-cli --check-status` reports daemon health.
 
-##### What fapolicyd Blocks on Kubernetes Nodes
+##### fapolicyd Trust Gaps on Kubernetes Nodes
 
 fapolicyd trusts what the package manager installed, and a Kubernetes node runs many programs it did not install: Kubernetes binaries from tarballs (a downloaded `kubelet`, RKE2's tarball install in `/usr/local/bin`, the single `k3s` binary), CNI plugins that a DaemonSet copies into `/opt/cni/bin`, statically built agents, and automation (Ansible copies Python module files to a temporary directory on the node, which the default rules treat as untrusted). Prefer RPM installs, which RKE2 and most runtimes publish. For the rest, add files to a named trust file under `/etc/fapolicyd/trust.d/`:
 
@@ -117198,7 +118605,7 @@ Nodes nobody can touch are often on networks nobody can reach. Everything above 
 - **Time.** TPM quotes, certificates and scan evidence assume correct clocks; run local NTS (Network Time Security, authenticated NTP) sources as the [Linux Hardening Field Manual](/docs/linux_hardening/#time-sync-as-a-security-control) describes.
 - **Results.** Queue scan output locally and forward it when the link returns, so evidence has no gaps.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from what you see, then gives the likely causes, the command that tells them apart, and the fix.
 
@@ -117483,11 +118890,11 @@ A common split: an immutable OS for workers that run only pods, and RHEL or Ubun
 
 #### About This Manual
 
-This manual covers the Git command line you use every day and the commands you need to recover from mistakes: setup and commit signing, the daily commit loop, branches, remotes, merge and rebase, reading and searching history, undoing changes, stash, bisect, tags, worktrees and recovery, plus shallow, sparse and offline copies, cherry-picks and patch files, and finding large files in history. It is for an engineer who is comfortable in a shell and wants exact commands that work with no network. Hosting platforms are in [the GitLab manual](/docs/gitlab/), automated builds in [the CI/CD Pipelines manual](/docs/pipelines/), and code review in [the Reviewing Pull Requests manual](/docs/pr_review/). If you push over SSH, set up a key first with [the SSH manual](/docs/ssh/). If something went wrong, start at [When It Breaks](#when-it-breaks). For everyday commands, read [The Daily Loop](#the-daily-loop) and keep [Quick Reference](#quick-reference) open.
+This manual covers the Git command line you use every day and the commands you need to recover from mistakes: setup and commit signing, the daily commit loop, branches, remotes, merge and rebase, reading and searching history, undoing changes, stash, bisect, tags, worktrees and recovery, plus shallow, sparse and offline copies, cherry-picks and patch files, and finding large files in history. It is for an engineer who is comfortable in a shell and wants exact commands that work with no network. Hosting platforms are in [the GitLab manual](/docs/gitlab/), automated builds in [the CI/CD Pipelines manual](/docs/pipelines/), and code review in [the Reviewing Pull Requests manual](/docs/pr_review/). If you push over SSH, set up a key first with [the SSH manual](/docs/ssh/). If something went wrong, start at [Failure Modes and Fixes](#failure-modes-and-fixes). For everyday commands, read [The Daily Loop](#the-daily-loop) and keep [Quick Reference](#quick-reference) open.
 
 The manual was checked against the official documentation at git-scm.com on 2026-12-09 and written against **Git 2.56.1**, released 2026-10-26. Everything works on Git 2.40 or later unless a section names a newer version. Git 3.0 has no release date yet; when it ships, new repositories default to a branch named `main`, SHA-256 object names and the reftable reference format (branch and tag names stored in binary table files under `.git/reftable/` instead of one small file per name), and existing repositories keep working as they are. Placeholders sit in angle brackets, such as `<branch>`, `<sha>`, `<path>`, `<remote>` and `<tag>`. Replace each one with your own value.
 
-#### What It Is
+#### Purpose and Scope
 
 Git is a version control system: it records snapshots of a set of files over time, so you can see what changed, when, by whom and why, and go back to any earlier state. Git is distributed: a normal full clone holds the repository's fetched history and objects locally, so you can commit, branch, read the log and recover mistakes with no server at all. Shallow clones omit older history, and partial clones may fetch omitted objects on demand. Before you rely on these workflows offline, prepare a full clone and initialize any submodules you need. After that, the network matters only when you exchange work with another copy.
 
@@ -119483,11 +120890,11 @@ Delete every unreachable object now:
 $ git gc --prune=now
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from the message or situation you see, then gives the cause and the fix.
 
-##### I Pushed a Bad Commit
+##### Revert or Rewrite a Pushed Bad Commit
 
 The commit is on the remote and others may already have it. Prefer a revert, which adds a new commit that undoes it. Rewrite history only if the team agrees.
 
@@ -119531,7 +120938,7 @@ Then overwrite the remote safely:
 $ git push --force-with-lease origin <branch>
 ```
 
-##### I Committed to the Wrong Branch
+##### Move a Commit to the Correct Branch
 
 You made a commit on the wrong branch and have not pushed it.
 
@@ -119569,7 +120976,7 @@ Remove it from the wrong branch:
 $ git reset --hard HEAD~1
 ```
 
-##### I Committed a Secret
+##### Remove a Secret From a Commit
 
 A password, token or key is in a commit. What to do depends on whether you pushed it.
 
@@ -119789,7 +121196,7 @@ $ gpgconf --kill gpg-agent
 
 Other causes, in order: `user.signingkey` names a key that is not in your keyring (check with `gpg --list-secret-keys --keyid-format=long`), or the key has expired. With SSH signing, check that `user.signingkey` points at a file that exists and, when it names a public key, that `ssh-add -l` lists the matching private key in a running agent; load it with `ssh-add <private-key-path>`.
 
-##### I Reset Hard to the Wrong Commit
+##### Undo a Hard Reset to the Wrong Commit
 
 You ran `reset --hard` to the wrong place. The reflog still records the old tip.
 
@@ -120010,11 +121417,11 @@ In GitHub Actions, `actions/checkout` makes a depth-1 clone by default; set `fet
 
 #### About This Manual
 
-This manual covers daily GitLab work from a terminal: installing a self-managed instance, connecting runners, the `.gitlab-ci.yml` pipeline file, the `glab` command-line tool, the REST API, the container registry, and backing up and upgrading the instance. It is for an engineer who writes pipelines or runs GitLab. It assumes you know Git ([the Git manual](/docs/git/)) and the general ideas of CI/CD, which [the CI/CD Pipelines manual](/docs/pipelines/) teaches across systems; this manual covers how GitLab implements them. Code review practice is in [the Reviewing Pull Requests manual](/docs/pr_review/). To write your first pipeline, start at [Anatomy of `.gitlab-ci.yml`](#anatomy-of-gitlab-ciyml). When a pipeline does not start or a job does not run, go straight to [When It Breaks](#when-it-breaks). Before an upgrade, read [Upgrade Along the Supported Path](#upgrade-along-the-supported-path).
+This manual covers daily GitLab work from a terminal: installing a self-managed instance, connecting runners, the `.gitlab-ci.yml` pipeline file, the `glab` command-line tool, the REST API, the container registry, and backing up and upgrading the instance. It is for an engineer who writes pipelines or runs GitLab. It assumes you know Git ([the Git manual](/docs/git/)) and the general ideas of CI/CD, which [the CI/CD Pipelines manual](/docs/pipelines/) teaches across systems; this manual covers how GitLab implements them. Code review practice is in [the Reviewing Pull Requests manual](/docs/pr_review/). To write your first pipeline, start at [Anatomy of `.gitlab-ci.yml`](#anatomy-of-gitlab-ciyml). When a pipeline does not start or a job does not run, go straight to [Failure Modes and Fixes](#failure-modes-and-fixes). Before an upgrade, read [Upgrade Along the Supported Path](#upgrade-along-the-supported-path).
 
 The manual was checked against the official GitLab documentation on 2026-12-12 and written against **GitLab 19.6**, released 2026-11-19 (patch releases through 19.6.3), **GitLab Runner 19.6**, and **`glab` 1.138.0**. [Deploy GitLab](#deploy-gitlab) also pins the official Helm chart, `gitlab/gitlab` **10.6.4**, which installs GitLab 19.6.3. Self-managed commands assume the Linux package installation, formerly called Omnibus. Examples use `https://gitlab.example.com`, project ID `42`, and `<token>` for a personal access token.
 
-#### What It Is
+#### Purpose and Scope
 
 GitLab is one application for the whole delivery path of a project: Git repository hosting, merge requests (GitLab's name for pull requests), issues, CI/CD pipelines, a container and package registry, and deployment environments. You use it as the hosted service GitLab.com, or run it yourself as GitLab Self-Managed.
 
@@ -120867,7 +122274,7 @@ Check that batched background migrations have finished before each next step (on
 $ sudo gitlab-rake gitlab:background_migrations:list
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry is named by what you see. It gives the likely causes, most likely first, the command that tells them apart, and the fix.
 
@@ -121074,11 +122481,11 @@ Push fails with `You are not allowed to push code to protected branches on this 
 
 #### About This Manual
 
-This manual explains CI/CD pipelines in terms that hold for every system, then covers two systems in depth: GitHub Actions, the CI/CD service built into GitHub, and Tekton, which runs pipelines as Kubernetes objects on your own cluster. To write your first workflow, start at [Actions: Write a First Workflow](#actions-write-a-first-workflow), and check it before you push with [Actions: Check Workflow Files Before You Push](#actions-check-workflow-files-before-you-push). If a run failed, go to [Actions: Debug a Failed Run](#actions-debug-a-failed-run) or [Tekton: Debug a Failed TaskRun](#tekton-debug-a-failed-taskrun), then to [When It Breaks](#when-it-breaks), which lists failures by the symptom you see.
+This manual explains CI/CD pipelines in terms that hold for every system, then covers two systems in depth: GitHub Actions, the CI/CD service built into GitHub, and Tekton, which runs pipelines as Kubernetes objects on your own cluster. To write your first workflow, start at [Actions: Write a First Workflow](#actions-write-a-first-workflow), and check it before you push with [Actions: Check Workflow Files Before You Push](#actions-check-workflow-files-before-you-push). If a run failed, go to [Actions: Debug a Failed Run](#actions-debug-a-failed-run) or [Tekton: Debug a Failed TaskRun](#tekton-debug-a-failed-taskrun), then to [Failure Modes and Fixes](#failure-modes-and-fixes), which lists failures by the symptom you see.
 
 GitLab CI/CD uses the same concepts and has its own manual, [the GitLab manual](/docs/gitlab/). What tests belong in which stage is in [the Testing manual](/docs/testing/), code review is in [the Reviewing Pull Requests manual](/docs/pr_review/), and deploying from Git with a GitOps controller is in [the Argo CD manual](/docs/argocd/) and [the Flux manual](/docs/flux/). The Tekton sections assume a working cluster and `kubectl` ([the Kubernetes manual](/docs/kubernetes/)). The manual was checked against the official GitHub and Tekton documentation on 2026-12-12. It was written against GitHub Actions as documented on that date, with the action versions listed in [Actions: Use and Pin Common Actions](#actions-use-and-pin-common-actions) and **GitHub CLI (`gh`) 2.106.1**, released 2026-12-04. It covers **Tekton Pipelines v1.19.0**, released 2026-11-30, and the long-term support release **v1.18.0**, released 2026-10-29, both on the stable `tekton.dev/v1` API, with **`tkn` 0.47.1**, released 2026-12-04. [Deploy Self-Hosted Actions Runners](#deploy-self-hosted-actions-runners) pins the two Helm charts of actions-runner-controller at version **0.15.1**. In examples, `<owner>/<repo>` is a GitHub repository and `registry.example.com` is a container registry.
 
-#### What It Is
+#### Purpose and Scope
 
 **Continuous integration** (CI) means every change pushed to a shared repository is built and tested automatically, so a broken change is caught within minutes of the push. **Continuous delivery** (CD) extends that: a change that passes is packaged and made ready to deploy. With **continuous deployment**, the change is also deployed without a human step. A **pipeline** is the automation that does this work: a defined set of jobs that runs when something happens in the repository.
 
@@ -121862,7 +123269,7 @@ Turn on step debug output for every run:
 $ gh variable set ACTIONS_STEP_DEBUG --body true
 ```
 
-If the failure matches a symptom in [When It Breaks](#when-it-breaks), go there for the cause and fix.
+If the failure matches a symptom in [Failure Modes and Fixes](#failure-modes-and-fixes), go there for the cause and fix.
 
 ##### Measure How Often a Workflow Fails
 
@@ -122119,7 +123526,7 @@ Read one step's log straight from its container:
 $ kubectl logs <pod> -c step-compile -n <namespace>
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts with the symptom you see, then gives the likely causes, the command that tells them apart, and the fix. GitHub Actions entries come first, then Tekton.
 
@@ -122443,7 +123850,7 @@ This manual is about the discipline of continuous delivery, not the tools that r
 
 Read it when a team claims to "do CD" and you want to know whether that is true, when you are setting up delivery for a new platform, or when a delivery rule you inherited does not fit a regulated or disconnected system and you need to know which part of it is load-bearing.
 
-#### What It Is
+#### Purpose and Scope
 
 Two terms get blurred, so separate them first. **Continuous integration** is about getting work together safely and often. **Continuous delivery** is about getting that work to production safely and in one standard way. A team can do the first and not the second. Neither is a tool you install; both are a set of habits a pipeline enforces.
 
@@ -122481,7 +123888,7 @@ The baseline is written for a connected, fast-moving team. On regulated and disc
 
 **Rollback on demand is a data contract, not a checkbox.** You can roll back code in seconds only if the old version can still read what the new one wrote. A green "rollback on demand" next to an irreversible migration is a lie you will discover at the worst time. Expand the schema in one release and contract it in a later one, so a rollback never lands on data the running code cannot read.
 
-#### What Limits the Baseline
+#### Limits of the Delivery Baseline
 
 The baseline keeps many bad changes from reaching production, but no pipeline detects every failure. Some appear only under real load, with real data, or through interactions between services. Pair prevention with canaries, alerts tied to user symptoms, and a rollback you can trigger in one step.
 
@@ -122711,7 +124118,7 @@ Search a binary for text that must not ship in it, such as home directory paths,
 $ strings <binary> | grep -ciE '/home/|/Users/|<internal-name>'
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 These symptoms show that part of the baseline has slipped.
 
@@ -122769,11 +124176,11 @@ Assume it is published, even if you push a fix a minute later: clones, forks, ca
 
 #### About This Manual
 
-This manual describes the whole route a change takes from a developer's commit to a running production service, built as one template that a platform team offers to every application team. It covers the ten stages of that route, what each stage proves and what makes it fail, the template itself (a reusable GitHub Actions workflow), promotion between environments, verification and rollback, delivery to disconnected sites, and how to measure the result. It does not teach pipeline mechanics such as triggers, runners, caching and debugging a run; [the CI/CD Pipelines manual](/docs/pipelines/) owns those. Each tool on the path has its own manual, linked where the tool first appears. Read [the Platform Engineering manual](/docs/platform_engineering/) for why a platform offers golden paths, and [the Git manual](/docs/git/) if pull requests and tags are new to you. To build a working path now, go to [Deploy the Golden Path](#deploy-the-golden-path). If an existing path is failing, go to [When It Breaks](#when-it-breaks).
+This manual describes the whole route a change takes from a developer's commit to a running production service, built as one template that a platform team offers to every application team. It covers the ten stages of that route, what each stage proves and what makes it fail, the template itself (a reusable GitHub Actions workflow), promotion between environments, verification and rollback, delivery to disconnected sites, and how to measure the result. It does not teach pipeline mechanics such as triggers, runners, caching and debugging a run; [the CI/CD Pipelines manual](/docs/pipelines/) owns those. Each tool on the path has its own manual, linked where the tool first appears. Read [the Platform Engineering manual](/docs/platform_engineering/) for why a platform offers golden paths, and [the Git manual](/docs/git/) if pull requests and tags are new to you. To build a working path now, go to [Deploy the Golden Path](#deploy-the-golden-path). If an existing path is failing, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 The examples were checked against official documentation on 2026-12-12. They pin `actions/checkout` v7.0.1, `actions/download-artifact` v8.0.2, `actions/attest` v4.2.2, `actions/create-github-app-token` v3.4.0, `docker/login-action` v4.8.0, `sigstore/cosign-installer` v4.1.4 with **cosign v3.1.6**, `aquasecurity/trivy-action` v0.36.0 with **Trivy v0.77.0**, and `anchore/sbom-action` v0.24.4 with **Syft v1.57.2**. Local checks use **actionlint 1.7.12**, **kubeconform v0.8.0**, the `registry:3.1.4` image and Go 1.27.5. The GitOps examples match **Argo CD 3.6.6**, **Flux 2.10.2**, **Kargo v1.12.8** and **Zarf v1.1.0**. The tool manuals go deeper: [cosign](/docs/cosign/), [Trivy](/docs/trivy/), [Argo CD](/docs/argocd/), [Flux](/docs/flux/), [Zarf](/docs/zarf/), [Harbor](/docs/harbor/) for a private registry, and [Kubernetes](/docs/kubernetes/) for the commands in the verification stage. In the examples, `example-org` is a GitHub organization, `hello` is the application, and `localhost:5000` is a registry on your workstation. The `$` is the shell prompt; do not type it.
 
-#### What a Golden Path Is
+#### Golden Path Definition and Example Flow
 
 A golden path is the supported, ready-made route for one common job. Here the job is "get a change into production." The platform team builds the route once, and every application team uses it by adding a short file to their repository. Teams that use it get building, testing, scanning, signing, deployment and rollback without building any of it themselves.
 
@@ -124042,9 +125449,9 @@ The environment repository holds the promotion record. Count promotion commits t
 $ git log --since='30 days ago' --format='%cs' -- envs/prod/kustomization.yaml | sort | uniq -c
 ```
 
-Measure per service, report each throughput number next to an instability number, and never use the numbers to rank teams. [How to Measure a Platform](/docs/platform_engineering/#how-to-measure-a-platform) explains why, and lists leading signals for the path itself: open exceptions, the age of the oldest base image, and the share of deploys that bypassed the path.
+Measure per service, report each throughput number next to an instability number, and never use the numbers to rank teams. [Platform Effectiveness Metrics](/docs/platform_engineering/#platform-effectiveness-metrics) explains why, and lists leading signals for the path itself: open exceptions, the age of the oldest base image, and the share of deploys that bypassed the path.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts with the symptom you see, then the likely causes in order, the command that tells them apart, and the fix.
 
@@ -124220,11 +125627,11 @@ A 409 means another commit changed the file after the job read it, usually two m
 
 #### About This Manual
 
-This manual covers running Argo CD from the `argocd` command-line interface (CLI): a minimal install, connecting repositories and clusters, creating and syncing Applications, reading diffs and health, rolling back, limiting teams with projects, backing up, and fixing the failures you meet most. It does not cover high-availability sizing, Argo Rollouts or the source hydrator. It is for engineers who already deploy with `kubectl` and keep manifests in Git; if you do not, start with [the Kubernetes manual](/docs/kubernetes/) and [the Git manual](/docs/git/). To install, go to [Deploy Argo CD](#deploy-argo-cd). To ship a change, go to [Sync Applications](#sync-applications). To undo a bad deploy, go to [Roll Back a Bad Deploy](#roll-back-a-bad-deploy). When something fails, go to [When It Breaks](#when-it-breaks).
+This manual covers running Argo CD from the `argocd` command-line interface (CLI): a minimal install, connecting repositories and clusters, creating and syncing Applications, reading diffs and health, rolling back, limiting teams with projects, backing up, and fixing the failures you meet most. It does not cover high-availability sizing, Argo Rollouts or the source hydrator. It is for engineers who already deploy with `kubectl` and keep manifests in Git; if you do not, start with [the Kubernetes manual](/docs/kubernetes/) and [the Git manual](/docs/git/). To install, go to [Deploy Argo CD](#deploy-argo-cd). To ship a change, go to [Sync Applications](#sync-applications). To undo a bad deploy, go to [Roll Back a Bad Deploy](#roll-back-a-bad-deploy). When something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked against the official Argo CD documentation on 2026-12-12 and written against **Argo CD 3.6**, using the newest patch on that date, 3.6.6, and the community Helm chart `argo/argo-cd` **10.20.9**, whose `appVersion` matches 3.6.6. The examples assume a Kubernetes cluster and the `kubectl` and `argocd` CLIs. In the examples, `<app>` is an Application name, `<project>` a project name, `<namespace>` a Kubernetes namespace, `<sha>` a Git commit hash, and `argocd.example.test` stands in for your Argo CD server.
 
-#### What Argo CD Is
+#### Argo CD Architecture and Terminology
 
 Argo CD is a GitOps controller for Kubernetes. GitOps is a way of running systems in which the desired state lives as declarative files in a version-controlled source such as Git. A software agent running beside the system pulls that state and keeps moving the live system toward it. The OpenGitOps project states this as four principles: declarative, versioned and immutable, pulled automatically, and continuously reconciled. In practice, a change to production is a commit, and undoing it is a revert.
 
@@ -124989,7 +126396,7 @@ $ helm upgrade argocd argo/argo-cd --version <chart-version> --namespace argocd 
 
 Then run `kubectl get pods -n argocd` and wait until every Pod is `Running` again, and update the CLI to the same release.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts with the symptom you see, then gives the cause, the command that confirms it, and the fix.
 
@@ -125300,7 +126707,7 @@ This manual covers Flux 2 from the `flux` CLI: bootstrapping a cluster from Git,
 
 It was checked against the official Flux documentation on 2026-12-12 and written against **Flux 2.10**. Version 2.10.0 shipped on 2026-10-26, and the newest patch on the check date was 2.10.2 (2026-12-10). Flux 2.10 supports Kubernetes 1.35 (1.35.2 or later), 1.36 (1.36.1 or later) and 1.37; the project supports only the three newest Kubernetes minors. Upgrade warnings for 2.9 and 2.10 are in [Upgrade Flux Safely](#upgrade-flux-safely). [Deploy Flux](#deploy-flux) covers installing the controllers with plain manifests, the official path, or with the community Helm chart `fluxcd-community/flux2` **2.20.0** (controller `appVersion` 2.10.0).
 
-#### What Flux Is
+#### Flux Purpose and Scope
 
 Flux is a GitOps toolkit for Kubernetes. GitOps is a way of running systems in which the desired state lives as declarative files in a version-controlled source such as Git. A software agent running beside the system pulls that state and continuously reconciles the live system toward it. The OpenGitOps project states this as four principles: declarative, versioned and immutable, pulled automatically, and continuously reconciled. A change to production is a commit; undoing it is a revert.
 
@@ -125940,7 +127347,7 @@ $ flux get kustomizations -A --watch
 
 #### Trace Why an Object Is Not Ready
 
-When something is not ready, check each step in order: source fetched, artifact built, applied, healthy. Each command below answers one step. `flux events`, `flux logs` and `flux trace` are marked preview upstream, so their output format can change between minor releases. [When It Breaks](#when-it-breaks) maps common symptoms to fixes.
+When something is not ready, check each step in order: source fetched, artifact built, applied, healthy. Each command below answers one step. `flux events`, `flux logs` and `flux trace` are marked preview upstream, so their output format can change between minor releases. [Failure Modes and Fixes](#failure-modes-and-fixes) maps common symptoms to fixes.
 
 Show Kubernetes events from all Flux objects:
 
@@ -126059,7 +127466,7 @@ Remove Flux from a cluster:
 $ flux uninstall --namespace=flux-system
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start with `flux get all -A --status-selector ready=false`. It lists every object that is not ready, and the `MESSAGE` column usually names the entry below that applies. Fix the first broken step in the chain (source, then Kustomization, then workload) before the ones that depend on it.
 
@@ -126342,11 +127749,11 @@ Then upgrade the controllers by running your bootstrap command again. Keep that 
 
 #### About This Manual
 
-This manual covers Backstage from the terminal: the software catalog and its `catalog-info.yaml` files, Software Templates that create a new service and add it to the catalog, TechDocs for documentation kept next to the code, plugins, sign-in tied to catalog ownership, and the operations that keep a running Backstage healthy (upgrades, database backups, and running disconnected). It does not teach writing a custom plugin, SAML or LDAP sign-in, or Red Hat Developer Hub, which packages Backstage with its own dynamic plugin system. Read [the Platform Engineering manual](/docs/platform_engineering/) first for what an internal developer platform is and why a team builds one. You need Node.js, Yarn, Docker, and either `kubectl` or Docker Compose; [the Git manual](/docs/git/) covers the Git repositories that hold every `catalog-info.yaml` here. To stand up a first instance, go to [Deploy Backstage](#deploy-backstage). To fix a running one, go to [When It Breaks](#when-it-breaks).
+This manual covers Backstage from the terminal: the software catalog and its `catalog-info.yaml` files, Software Templates that create a new service and add it to the catalog, TechDocs for documentation kept next to the code, plugins, sign-in tied to catalog ownership, and the operations that keep a running Backstage healthy (upgrades, database backups, and running disconnected). It does not teach writing a custom plugin, SAML or LDAP sign-in, or Red Hat Developer Hub, which packages Backstage with its own dynamic plugin system. Read [the Platform Engineering manual](/docs/platform_engineering/) first for what an internal developer platform is and why a team builds one. You need Node.js, Yarn, Docker, and either `kubectl` or Docker Compose; [the Git manual](/docs/git/) covers the Git repositories that hold every `catalog-info.yaml` here. To stand up a first instance, go to [Deploy Backstage](#deploy-backstage). To fix a running one, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 The commands, configuration keys and versions in this manual were checked against the official Backstage documentation and GitHub releases on 2026-12-12. It was written against **Backstage 1.57.0** (released 2026-11-17), the **`@backstage/create-app` 0.9.4** scaffolding tool, and the community **`backstage/backstage`** Helm chart **2.12.0**. Backstage is a Cloud Native Computing Foundation (CNCF) **Incubating** project: it entered the CNCF Sandbox in September 2020, moved to Incubating on 2022-03-15, and had not graduated when [cncf.io's project page](https://www.cncf.io/projects/backstage/) was checked on 2026-12-12. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders such as `<app-name>`.
 
-#### What It Is
+#### Purpose and Scope
 
 A platform team that runs Kubernetes, a CI system, a service mesh and a dozen other tools gives its engineers a dozen places to look for three answers: who owns this service, what does it depend on, and where are its docs. Backstage is an open source framework for building one internal web portal that answers those questions. Spotify built it and gave it to the CNCF, where it is developed today.
 
@@ -127217,7 +128624,7 @@ The Backstage documentation does not describe running without network access, bu
 
 To avoid the image pull, install the `mkdocs-techdocs-core` Python package into your own backend image and set `generator.runIn: local`. The cost is that you must keep Python and MkDocs patched inside an image that otherwise only runs Node.js. Pair it with `publisher.type: local` and a persistent volume, because the local publisher otherwise keeps generated pages only in the pod's temporary filesystem, and they are lost when the pod restarts.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### A New `catalog-info.yaml` Never Shows Up
 
@@ -127394,11 +128801,11 @@ Symptom: `curl` to a path under `/api/`, such as `/api/catalog/entities`, return
 
 #### About This Manual
 
-This manual shows you how to install Knative Serving and Eventing from a shell, run a container that scales to zero, split traffic between versions, tune cold starts, and route events from a producer to the services that want them. It leaves out Knative Functions, writing your own Source or Channel, and progressive-delivery tools such as Flagger. You need a Kubernetes cluster you administer and `kubectl`; read [the Kubernetes manual](/docs/kubernetes/) first, and [the Event-Driven Architecture manual](/docs/event_driven/) for the general patterns (queues, delivery guarantees, idempotent consumers) that this manual does not re-teach. To get a first Service running, start at [Deploy Knative](#deploy-knative). If a Service is stuck or an event never arrives, go to [When It Breaks](#when-it-breaks).
+This manual shows you how to install Knative Serving and Eventing from a shell, run a container that scales to zero, split traffic between versions, tune cold starts, and route events from a producer to the services that want them. It leaves out Knative Functions, writing your own Source or Channel, and progressive-delivery tools such as Flagger. You need a Kubernetes cluster you administer and `kubectl`; read [the Kubernetes manual](/docs/kubernetes/) first, and [the Event-Driven Architecture manual](/docs/event_driven/) for the general patterns (queues, delivery guarantees, idempotent consumers) that this manual does not re-teach. To get a first Service running, start at [Deploy Knative](#deploy-knative). If a Service is stuck or an event never arrives, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 The commands, custom resource fields, annotations and defaults were checked against the official Knative documentation and the project's GitHub releases on 2026-12-12. The manual was written against **Knative Serving 1.24.2** (released 2026-12-08), **Knative Eventing 1.24.1** (released 2026-12-01), the **Knative Operator 1.24.2** (released 2026-12-01) and **kn CLI 1.24.1** (released 2026-12-01). The manual uses `kubectl` throughout; `kn` is an optional Knative CLI that creates and reads the same objects.
 
-#### What It Is
+#### Purpose and Scope
 
 Knative adds two kinds of workload to a Kubernetes cluster:
 
@@ -127706,11 +129113,11 @@ Keep the `pfm-knative` namespace and the port-forward. The next sections build o
 
 Treat this lab as a starting point, not a production design. A Service for real traffic needs a real domain in `config-domain` instead of `example.com`, TLS at the networking layer ([the TLS Certificates manual](/docs/tls_certificates/) covers issuing the certificate), and credentials from [the Secrets manual](/docs/secrets/) instead of values built into the image.
 
-#### What Serving Creates From One Service
+#### Knative Serving Object Model
 
 You wrote one object in `hello.yaml`, but Knative created four. When a rollout is stuck or traffic goes to the wrong version, you need to know which object to read.
 
-| Object | Kind | What It Is |
+| Object | Kind | Purpose and Scope |
 | --- | --- | --- |
 | Service | `Service` (`serving.knative.dev/v1`) | What you write. It holds the image, its settings, and how traffic splits across versions. `kubectl` calls it `ksvc` to tell it apart from a Kubernetes Service. |
 | Configuration | `Configuration` | The desired state for the current version, copied from the Service's `spec.template`. You rarely edit it directly. |
@@ -128044,7 +129451,7 @@ $ kubectl apply -f all-events-trigger.yaml
 
 Read the `event-display` logs again with the same `kubectl logs` command. The new events have types such as `dev.knative.apiserver.ref.add` and `dev.knative.apiserver.ref.update`. Each PingSource event now appears twice, because both Triggers match it.
 
-Kafka, RabbitMQ and Redis each have their own Source in a separate `knative-extensions` repository with its own releases, as [What It Is](#what-it-is) explains. Install that Source's own manifests; it does not come with core Eventing.
+Kafka, RabbitMQ and Redis each have their own Source in a separate `knative-extensions` repository with its own releases, as [Purpose and Scope](#purpose-and-scope) explains. Install that Source's own manifests; it does not come with core Eventing.
 
 ##### Clean Up The Lab
 
@@ -128104,7 +129511,7 @@ The Knative install guides assume the cluster can download release files from Gi
 
 The Operator helps with the last step. The `spec.registry` section of `KnativeServing` and `KnativeEventing` rewrites image references: `default` sets a template such as `registry.example.test/knative/${NAME}:<tag>` for all images, `override` sets a full reference for individual containers, and `imagePullSecrets` names the Secrets used to pull them. With plain manifests, you rewrite the image references in the YAML yourself. [The Zarf manual](/docs/zarf/) covers packaging images and manifests for a disconnected cluster, and [the Harbor manual](/docs/harbor/) covers running the private registry.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start each diagnosis by reading the status of the Knative object closest to the symptom. Knative writes the real reason into status conditions.
 
@@ -128122,7 +129529,7 @@ Read the Revision's conditions, which carry the real reason:
 $ kubectl describe revision -n <namespace> -l serving.knative.dev/service=<service>
 ```
 
-An image pull failure or a crashing container looks the same as for a plain Deployment, and [the Kubernetes manual's pod triage](/docs/kubernetes/#when-it-breaks) applies. If the Revision is ready but the Service is not, check the networking layer's pods. A Kourier gateway that never started leaves every Route unreachable even when every Revision is healthy. This command checks the manifest path's namespace; after an Operator install, check `knative-serving`:
+An image pull failure or a crashing container looks the same as for a plain Deployment, and [the Kubernetes manual's pod triage](/docs/kubernetes/#failure-modes-and-fixes) applies. If the Revision is ready but the Service is not, check the networking layer's pods. A Kourier gateway that never started leaves every Route unreachable even when every Revision is healthy. This command checks the manifest path's namespace; after an Operator install, check `knative-serving`:
 
 ```console
 $ kubectl get pods -n kourier-system
@@ -128330,9 +129737,9 @@ Knative is also close to a managed function-as-a-service (FaaS) platform: both s
 
 This manual covers Dapr (Distributed Application Runtime), a sidecar that gives your application one API for calling other services, storing state, publishing events, reaching external systems and reading secrets. It deploys the sidecars on Kubernetes with Helm or with Docker Compose, configures those building blocks with `Component`, `Subscription` and `Resiliency` resources, operates the control plane, and diagnoses the failures you meet most. You need a disposable Kubernetes cluster with cluster administrator access, or Docker with Compose v2.
 
-It was checked against the official Dapr documentation on 2026-12-12, for **Dapr runtime (`daprd`) 1.19.3** (released 2026-12-02), the **Dapr CLI 1.19.1**, and the Helm chart `dapr/dapr` **1.19.3**. Dapr is a Cloud Native Computing Foundation (CNCF) project. It reached the CNCF's highest maturity level, Graduated, in 2024. The actor, workflow, jobs, configuration, distributed lock, conversation and cryptography building blocks, multi-cluster setups and managed Dapr services are out of scope; the official docs in [Sources](#sources) cover them. Read [the Kubernetes manual](/docs/kubernetes/) first if you have not run a Deployment and a Service before, and [the Event-Driven Architecture manual](/docs/event_driven/) if you have not worked with message delivery guarantees, such as at-least-once delivery. To install Dapr, go to [Deploy Dapr](#deploy-dapr). To fix a running setup, go to [When It Breaks](#when-it-breaks). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders such as `<namespace>`.
+It was checked against the official Dapr documentation on 2026-12-12, for **Dapr runtime (`daprd`) 1.19.3** (released 2026-12-02), the **Dapr CLI 1.19.1**, and the Helm chart `dapr/dapr` **1.19.3**. Dapr is a Cloud Native Computing Foundation (CNCF) project. It reached the CNCF's highest maturity level, Graduated, in 2024. The actor, workflow, jobs, configuration, distributed lock, conversation and cryptography building blocks, multi-cluster setups and managed Dapr services are out of scope; the official docs in [Sources](#sources) cover them. Read [the Kubernetes manual](/docs/kubernetes/) first if you have not run a Deployment and a Service before, and [the Event-Driven Architecture manual](/docs/event_driven/) if you have not worked with message delivery guarantees, such as at-least-once delivery. To install Dapr, go to [Deploy Dapr](#deploy-dapr). To fix a running setup, go to [Failure Modes and Fixes](#failure-modes-and-fixes). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders such as `<namespace>`.
 
-#### What It Is
+#### Purpose and Scope
 
 Most applications talk to infrastructure through vendor code. An order service that stores data in one database and sends events through one message broker imports that database's client library and that broker's client library. If the team later moves to a different database or broker, the application code changes everywhere those libraries appear.
 
@@ -128594,7 +130001,7 @@ A lab cluster or a single Compose host is a starting point, not a production des
 
 #### Call Another Service (Service Invocation)
 
-With a sidecar running, the first building block to use is service invocation: one application calls another by app ID, through both sidecars, and neither knows the other's address. This is the order and inventory example from [What It Is](#what-it-is).
+With a sidecar running, the first building block to use is service invocation: one application calls another by app ID, through both sidecars, and neither knows the other's address. This is the order and inventory example from [Purpose and Scope](#purpose-and-scope).
 
 Your code calls its own sidecar, never the other application, at this URL:
 
@@ -128883,7 +130290,7 @@ Then restart every Dapr-enabled Deployment, with the `kubectl rollout restart` c
 
 Test this on a lab cluster before you rely on it: block the control plane, repeat a call you already proved works, and then apply a new component and confirm that it loads only after the control plane returns.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from what you see, lists the likely causes in order, gives the command that tells them apart, and gives the fix.
 
@@ -129095,11 +130502,11 @@ Dapr's service invocation overlaps with a service mesh, which also provides mTLS
 
 #### About This Manual
 
-This manual covers the six main Carvel tools: `ytt`, `kbld`, `kapp`, `kapp-controller` (with its `kctrl` command line), `imgpkg` and `vendir`. You use them to write configuration, pin it, deploy it and carry it into a network with no internet. The manual does not cover `secretgen-controller` beyond a short mention, or the experimental `kwt` and Terraform provider. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/). If something is failing now, go to [When It Breaks](#when-it-breaks).
+This manual covers the six main Carvel tools: `ytt`, `kbld`, `kapp`, `kapp-controller` (with its `kctrl` command line), `imgpkg` and `vendir`. You use them to write configuration, pin it, deploy it and carry it into a network with no internet. The manual does not cover `secretgen-controller` beyond a short mention, or the experimental `kwt` and Terraform provider. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/). If something is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked against carvel.dev and the `carvel-dev` repositories on 2026-12-17, and written against **ytt 0.56.0**, **kbld 0.50.0**, **kapp 0.66.3**, **kapp-controller and kctrl 0.61.2**, **imgpkg 0.49.2** and **vendir 0.47.0**, the newest release of each on that date. The workflows were run on macOS on Apple silicon, against a throwaway `kind` cluster on Kubernetes 1.34.11 and a local registry that served TLS from a private certificate authority. Replace `registry.example.test` with your own registry.
 
-#### What It Is
+#### Purpose and Scope
 
 Carvel is a set of small tools for shipping applications to Kubernetes. Each tool does one job and hands plain files to the next, so you can adopt one and leave the rest. `ytt` can feed `kubectl`, and `kapp` can deploy YAML that another program rendered.
 
@@ -129351,7 +130758,7 @@ A **library** is a directory under `_ytt_lib/` that renders on its own, with its
 --- #@ template.replace(web.with_data_values({"name": "green"}).eval())
 ```
 
-##### What `ytt` Can Reach
+##### `ytt` Access Scope and Limits
 
 Template code sees only the files you pass with `-f`, and it has no network or general filesystem access. `ytt` sets no CPU or memory limit of its own, so put a timeout around templates you did not write. `-f` and `--data-values-file` also accept HTTP URLs; prefer vendored local files in pipelines.
 
@@ -130078,7 +131485,7 @@ The tools keep little state of their own, so operating them is mostly a matter o
 
 **Disconnected work.** `ytt` and `kapp` need no internet. `kbld` needs the registry unless every image resolves from a lock. `vendir` needs its sources, so sync before you disconnect and carry the vendored files.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start with the message. Each tool prints the failing step, and the in-cluster resources keep the detail in `.status.usefulErrorMessage`.
 
@@ -130235,11 +131642,11 @@ Choose Carvel when you want separate tools that work on plain YAML, when you mus
 
 #### About This Manual
 
-This manual is for an engineer who knows one cloud, or none, and has to work on Amazon Web Services (AWS) today. It teaches the vocabulary and the shape of the platform so you can read an architecture diagram, a Terraform file ([the Terraform manual](/docs/terraform/)) or a colleague's sentence and know what each name means. It is not a step-by-step build guide for any one service. You need basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell. To set up a terminal, start at [Getting Started With the AWS CLI](#getting-started-with-the-aws-cli). If a command fails, go to [When It Breaks](#when-it-breaks). To read a diagram drawn for another cloud, use [The Same Service on Each Cloud](#the-same-service-on-each-cloud).
+This manual is for an engineer who knows one cloud, or none, and has to work on Amazon Web Services (AWS) today. It teaches the vocabulary and the shape of the platform so you can read an architecture diagram, a Terraform file ([the Terraform manual](/docs/terraform/)) or a colleague's sentence and know what each name means. It is not a step-by-step build guide for any one service. You need basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell. To set up a terminal, start at [Getting Started With the AWS CLI](#getting-started-with-the-aws-cli). If a command fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes). To read a diagram drawn for another cloud, use [The Same Service on Each Cloud](#the-same-service-on-each-cloud).
 
 It was checked against AWS documentation, the AWS products page and AWS What's New on 2026-12-09, and the commands match AWS CLI version 2 (release 2.43.6, published 2026-12-09). AWS renames services often: AWS Application Migration Service became AWS Transform MGN in June 2026, and Amazon QuickSight became Amazon Quick Suite in October 2025 and is now AWS Quick. The core services here have kept their names for years, but check a service's own page before you write anything that has to stay correct.
 
-#### What It Is
+#### Purpose and Scope
 
 AWS is a public cloud: you rent computing, storage, databases and networking from Amazon through an API, pay for what you use, and never touch the hardware. Every action, whether a click in the web console, a CLI command or a Terraform apply, becomes an authenticated API call to a service endpoint such as `ec2.us-east-1.amazonaws.com`.
 
@@ -130253,7 +131660,7 @@ Three ideas carry the rest of this manual. An **account** is the container that 
 
 If you know Google Cloud or Azure, the account plays the role of a Google Cloud project or an Azure subscription. The [Google Cloud manual](/docs/gcp/) and the [Azure manual](/docs/azure/) cover those platforms, and the service map near the end of this manual lines up all three.
 
-#### How AWS Is Organized
+#### AWS Account and Region Structure
 
 Every AWS resource belongs to exactly one account, so start with accounts. This section then covers how accounts are grouped, where resources run, how access is granted, and how you name and label resources.
 
@@ -130763,7 +132170,7 @@ This table maps each AWS service to its closest Google Cloud and Azure counterpa
 | AWS Shield | Cloud Armor | Azure DDoS Protection | Absorbs denial-of-service traffic |
 | AWS GovCloud (US) | Assured Workloads | Azure Government | Controlled environment for regulated US public-sector work |
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Most AWS failures come with an error code in the message. Find the code or the symptom below. In almost every case, the first command to run is `aws sts get-caller-identity`, which shows the identity and account the CLI is using.
 
@@ -131015,11 +132422,11 @@ The AWS Health Dashboard shows two views: events affecting your own account's re
 
 #### About This Manual
 
-This manual covers the AWS Command Line Interface (AWS CLI) version 2 as a tool: installing and pinning it, signing in as a person, a workload or a pipeline, keeping accounts apart, finding commands, shaping output for scripts, everyday jobs and its errors. It does not teach the AWS services; [the AWS manual](/docs/aws/) explains accounts, Regions, IAM and the service catalog. It leaves out the SDKs, AWS CloudShell and AWS Tools for PowerShell. You need a shell ([the Bash manual](/docs/bash/)) and, for the pipeline examples, `jq` ([the jq and yq manual](/docs/jq_yq/)). If a command is failing now, go to [When It Breaks](#when-it-breaks).
+This manual covers the AWS Command Line Interface (AWS CLI) version 2 as a tool: installing and pinning it, signing in as a person, a workload or a pipeline, keeping accounts apart, finding commands, shaping output for scripts, everyday jobs and its errors. It does not teach the AWS services; [the AWS manual](/docs/aws/) explains accounts, Regions, IAM and the service catalog. It leaves out the SDKs, AWS CloudShell and AWS Tools for PowerShell. You need a shell ([the Bash manual](/docs/bash/)) and, for the pipeline examples, `jq` ([the jq and yq manual](/docs/jq_yq/)). If a command is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked against docs.aws.amazon.com and the `aws/aws-cli` version 2 changelog on 2026-12-17, and written against **AWS CLI 2.44.2**, released 2026-12-16, the newest release on that date. Version 1 entered maintenance mode on 2026-07-15 and reaches end of support on 2027-07-15. The offline examples (help pages, `aws configure list`, and the error text for a missing profile, Region or credentials) were run against release 2.36.47 on macOS with an empty configuration.
 
-#### What It Is
+#### Purpose and Scope
 
 The AWS CLI is one program, `aws`, that turns a command line into a signed HTTPS request to an AWS service API and prints the response.
 
@@ -131033,7 +132440,7 @@ The rest of this manual uses these terms:
 - **STS** (AWS Security Token Service) hands out temporary credentials when you assume an IAM role.
 - A **partition** is a group of Regions with its own accounts and endpoints: commercial AWS (`aws`), AWS GovCloud (US) (`aws-us-gov`), China (`aws-cn`). An account belongs to one partition.
 
-##### How One Command Becomes an API Call
+##### Request Path From Command to API Call
 
 The figure follows `aws ec2 describe-instances --profile dev` from your keyboard to the EC2 endpoint and back.
 
@@ -131045,7 +132452,7 @@ The figure follows `aws ec2 describe-instances --profile dev` from your keyboard
 
 The signature (Signature Version 4, or SigV4) is a hash of the request made with your secret key and the current time. AWS recomputes it and rejects the call if the key or your clock is wrong; the secret key never leaves your machine.
 
-#### How the CLI Chooses Settings and Credentials
+#### Credential and Setting Resolution Order
 
 Most surprises come from the CLI using a setting or credential you did not expect. It looks in several places and stops at the first that answers. The official order is:
 
@@ -131276,7 +132683,7 @@ Long-term keys still work through `aws configure`, which writes them to `~/.aws/
 
 ##### Workloads Running on AWS
 
-Code on AWS should use the role of what it runs on, with no profile and no key. The CLI finds these by itself, at the end of the [order above](#how-the-cli-chooses-settings-and-credentials):
+Code on AWS should use the role of what it runs on, with no profile and no key. The CLI finds these by itself, at the end of the [order above](#credential-and-setting-resolution-order):
 
 - **EC2 instance:** the instance profile role, from the instance metadata service (IMDS) at `169.254.169.254`. `AWS_EC2_METADATA_DISABLED=true` stops the CLI asking.
 - **ECS task:** the task role. ECS sets `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` in the container.
@@ -131403,7 +132810,7 @@ $ aws-vault login dev
 
 On macOS, aws-vault keeps its own keychain named `aws-vault`, which the `--keychain` flag or `AWS_VAULT_KEYCHAIN_NAME` changes. Prefer IAM Identity Center or `aws login` where you can; aws-vault makes long-term keys safer to hold, not short-lived.
 
-##### Where Credentials Live on Disk
+##### Credential File Locations on Disk
 
 Every method leaves something in your home directory. Treat these paths as secrets and never commit them:
 
@@ -131692,7 +133099,7 @@ Keep aliases out of shared scripts; the file is personal.
 
 These are the commands people run most, by job. [The AWS manual](/docs/aws/) explains each service.
 
-##### Who Am I
+##### Current Identity Check
 
 Print only the account number:
 
@@ -132039,7 +133446,7 @@ Version 1 prints `aws-cli/1.`. The changes that most often break version 1 scrip
 
 Version 1.44.0 and later have an upgrade debug mode that flags commands that will behave differently, and AWS publishes a tool that lints Bash scripts and rewrites most findings. The migration guide lists all 16 breaking changes.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start with `aws sts get-caller-identity` (who you are) and `aws configure list` (where each setting came from). Most failures below come down to one of them differing from what you assumed.
 
@@ -132193,11 +133600,11 @@ Remove all but one and open a new terminal.
 
 #### About This Manual
 
-Use this manual to understand Google Cloud's (often still called GCP, Google Cloud Platform) projects, identity model, common services and CLI, so you can read an architecture diagram or a Terraform file and know what each name means. It is not a step-by-step build guide for any one service. It assumes basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell; no previous Google Cloud experience is required. Start with [Set Up the gcloud CLI](#set-up-the-gcloud-cli), use [When It Breaks](#when-it-breaks) for a failed command, and use [The Same Service on Each Cloud](#the-same-service-on-each-cloud) to translate a name from AWS or Azure.
+Use this manual to understand Google Cloud's (often still called GCP, Google Cloud Platform) projects, identity model, common services and CLI, so you can read an architecture diagram or a Terraform file and know what each name means. It is not a step-by-step build guide for any one service. It assumes basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell; no previous Google Cloud experience is required. Start with [Set Up the gcloud CLI](#set-up-the-gcloud-cli), use [Failure Modes and Fixes](#failure-modes-and-fixes) for a failed command, and use [The Same Service on Each Cloud](#the-same-service-on-each-cloud) to translate a name from AWS or Azure.
 
 It was checked against Google Cloud documentation, release notes and the products page on 2026-12-09, and the commands match Google Cloud CLI (`gcloud`) release 595.0.0 from 2026-12-08. Google renames and retires products often. This manual uses current names, and each service entry gives the older name you may still meet in documents.
 
-#### What It Is
+#### Purpose and Scope
 
 Google Cloud is Google's public cloud. You rent computing, storage, databases, networking and data analytics from Google, pay for what you use, and never touch the hardware. Every action, whether a click in the Google Cloud console, a `gcloud` command or a Terraform apply, becomes an authenticated call to a service API (application programming interface) such as `compute.googleapis.com`.
 
@@ -132213,7 +133620,7 @@ The figure follows that call through the three checks it must pass before the VM
 
 If you know AWS or Azure, the project plays the role of an AWS account or an Azure subscription. The [AWS manual](/docs/aws/) and the [Azure manual](/docs/azure/) cover those platforms, and [The Same Service on Each Cloud](#the-same-service-on-each-cloud) lines up all three.
 
-#### How Google Cloud Is Organized
+#### Google Cloud Resource Hierarchy and Governance
 
 Almost every `gcloud` command and Terraform provider block starts with "which project", so this section starts with projects, then explains what sits above them (the resource hierarchy) and who may act on them (IAM).
 
@@ -132510,7 +133917,7 @@ Private access to one specific service, yours, Google's or a vendor's, through a
 
 #### Identity and Secrets
 
-IAM itself is explained in [How Google Cloud Is Organized](#how-google-cloud-is-organized). These services cover the identities workloads run as, encryption keys and secrets. [The Secrets manual](/docs/secrets/) covers secret handling across tools.
+IAM itself is explained in [Google Cloud Resource Hierarchy and Governance](#google-cloud-resource-hierarchy-and-governance). These services cover the identities workloads run as, encryption keys and secrets. [The Secrets manual](/docs/secrets/) covers secret handling across tools.
 
 Most daily IAM work is granting a role. This command adds one principal to one role on a project. The member takes a prefix that says what kind of principal it is, such as `user:`, `group:` or `serviceAccount:`:
 
@@ -132656,7 +134063,7 @@ This table maps each Google Cloud service to its closest AWS and Azure counterpa
 | Cloud Armor | AWS Shield | Azure DDoS Protection | Absorbs denial-of-service traffic |
 | Assured Workloads | AWS GovCloud (US) | Azure Government | Controlled environment for regulated US public-sector work |
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Most Google Cloud problems show an error status such as `PERMISSION_DENIED` or `RESOURCE_EXHAUSTED`. Find the status or the symptom you see below.
 
@@ -132957,11 +134364,11 @@ These are the commands from this manual that you come back for. The body of the 
 
 #### About This Manual
 
-This manual teaches the Google Cloud CLI as a tool: the `gcloud` command, its companions `gcloud storage` and `bq`, and the status of the older `gsutil`. You learn to install and pin it, sign in safely, keep accounts and projects apart, find commands, shape output for scripts, and read its errors. It does not teach Google Cloud services; [the Google Cloud manual](/docs/gcp/) covers projects, IAM and the services, and this manual links there for concepts. You need a shell ([the Bash manual](/docs/bash/)) and, for the JSON examples, `jq` ([the jq and yq manual](/docs/jq_yq/)). If a command is failing now, go to [When It Breaks](#when-it-breaks).
+This manual teaches the Google Cloud CLI as a tool: the `gcloud` command, its companions `gcloud storage` and `bq`, and the status of the older `gsutil`. You learn to install and pin it, sign in safely, keep accounts and projects apart, find commands, shape output for scripts, and read its errors. It does not teach Google Cloud services; [the Google Cloud manual](/docs/gcp/) covers projects, IAM and the services, and this manual links there for concepts. You need a shell ([the Bash manual](/docs/bash/)) and, for the JSON examples, `jq` ([the jq and yq manual](/docs/jq_yq/)). If a command is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked against docs.cloud.google.com and the Google Cloud CLI release notes on 2026-12-17, and written against **Google Cloud CLI 596.0.0**, released 2026-12-15, the newest release on that date. The configuration, filter and format examples were run against a local install of release 582.0.0 with an empty configuration directory and no signed-in account, so no output here comes from a real project. Replace `example-project` with your own project ID. The [AWS CLI manual](/docs/aws_cli/) and the [Azure CLI manual](/docs/azure_cli/) cover the other two clouds the same way.
 
-#### What It Is
+#### Purpose and Scope
 
 The Google Cloud CLI is a set of command-line tools that call Google Cloud's APIs (application programming interfaces) for you. Every Google Cloud service exposes an HTTPS API, such as `compute.googleapis.com` for Compute Engine. When you run `gcloud compute instances list`, the CLI works out which project and account to use, gets an OAuth 2.0 access token (a bearer credential that lasts one hour by default), sends HTTPS requests to the API, and prints the result. A `curl` call with the same token could do the same; the CLI builds the requests for you.
 
@@ -132994,7 +134401,7 @@ The figure follows one command from your shell to the API and back.
   <figcaption>gcloud resolves settings, then a credential, then calls the API. Terraform and client libraries take a separate path through Application Default Credentials.</figcaption>
 </figure>
 
-#### How `gcloud` Decides What to Use
+#### Property and Credential Resolution Order
 
 Most surprises come from a setting or credential you forgot you had. Two separate orders decide them.
 
@@ -133310,7 +134717,7 @@ $ gcloud iam workload-identity-pools providers list --workload-identity-pool=ci-
 
 `--cred-file` also accepts a service account key, and older guides use `gcloud auth activate-service-account --key-file`. Use a key only where federation is impossible, keep it in a secret manager, and rotate it.
 
-##### Where Credentials Live
+##### Credential File Locations
 
 Everything sits in the configuration directory: `~/.config/gcloud` on Linux and macOS, `%APPDATA%\gcloud` on Windows, or the directory in `CLOUDSDK_CONFIG`.
 
@@ -134033,9 +135440,9 @@ $ gcloud config set api_endpoint_overrides/storage https://storage-example.p.goo
 
 **Government and sovereign clouds.** Google runs no separate government partition. Assured Workloads folders, including the FedRAMP and Impact Level packages, live in the ordinary cloud and use the same CLI; the controls apply to the folder, not the tool. Google Cloud Dedicated, the partner-operated sovereign offering, is a separate **universe** with its own API domain in place of `googleapis.com`. Set `core/universe_domain` to the domain the operator gives you (or pass `--universe-domain` to `install.sh` for the whole installation) and sign in with the workforce login configuration they provide. [The Google Cloud manual](/docs/gcp/#government-and-sovereign-clouds) describes the offerings.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
-Read the line that starts with `ERROR: (gcloud.<command>)`: the part in parentheses names the command that failed, and the rest usually says which check refused it. [The Google Cloud manual](/docs/gcp/#when-it-breaks) covers service-side errors such as quota, IAM and networking.
+Read the line that starts with `ERROR: (gcloud.<command>)`: the part in parentheses names the command that failed, and the rest usually says which check refused it. [The Google Cloud manual](/docs/gcp/#failure-modes-and-fixes) covers service-side errors such as quota, IAM and networking.
 
 ##### The Required Property Is Not Set
 
@@ -134161,11 +135568,11 @@ No error appears; the work landed elsewhere. A `CLOUDSDK_CORE_PROJECT` or `CLOUD
 
 #### About This Manual
 
-This manual is for an engineer who knows one cloud, or none, and has to work on Microsoft Azure today. It teaches the vocabulary and the shape of the platform so you can read an architecture diagram, a Terraform file or a colleague's sentence and know what each name means. It is not a step-by-step build guide for any one service. You need basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell. To sign in and pick the right subscription, start at [Getting Started With the Azure CLI](#getting-started-with-the-azure-cli). For an error message, go to [When It Breaks](#when-it-breaks). To translate a name from AWS or Google Cloud, go to [The Same Service on Each Cloud](#the-same-service-on-each-cloud).
+This manual is for an engineer who knows one cloud, or none, and has to work on Microsoft Azure today. It teaches the vocabulary and the shape of the platform so you can read an architecture diagram, a Terraform file or a colleague's sentence and know what each name means. It is not a step-by-step build guide for any one service. You need basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell. To sign in and pick the right subscription, start at [Getting Started With the Azure CLI](#getting-started-with-the-azure-cli). For an error message, go to [Failure Modes and Fixes](#failure-modes-and-fixes). To translate a name from AWS or Google Cloud, go to [The Same Service on Each Cloud](#the-same-service-on-each-cloud).
 
 It was checked against Microsoft Learn documentation, Azure Updates and the Azure products page on 2026-12-09, and the commands match Azure CLI 2.94.1, released 2026-12-07. Azure announces retirements years ahead, and several are in progress: Azure Active Directory became Microsoft Entra ID in 2023, Basic Load Balancer retired on 2025-09-30, Azure Cache for Redis is retiring in favor of Azure Managed Redis, and Microsoft Sentinel leaves the Azure portal for the Microsoft Defender portal by 2027-03-31. This manual uses current names. When a document or colleague uses an old name, it means the same service or its direct replacement.
 
-#### What It Is
+#### Purpose and Scope
 
 Azure is Microsoft's public cloud: you rent computing, storage, databases and networking from Microsoft through an API, pay for what you use, and never touch the hardware. Every resource-management action becomes an authenticated call to **Azure Resource Manager (ARM)**, the control-plane API (the API that creates, changes and deletes resources) at `management.azure.com`. A click in the Azure portal, an `az` command and a Terraform apply that creates a resource all end up as the same kind of call. Data operations, such as reading a blob or querying a database, go to the service's own data-plane endpoint instead and pass that service's authorization checks.
 
@@ -134179,7 +135586,7 @@ Three ideas carry the rest of this manual. A **subscription** is the container t
 
 If you know AWS or Google Cloud, the subscription plays the role of an AWS account or a Google Cloud project. The [AWS manual](/docs/aws/) and the [Google Cloud manual](/docs/gcp/) cover those platforms, and the service map near the end of this manual lines up all three.
 
-#### How Azure Is Organized
+#### Azure Resource Hierarchy and Governance
 
 Azure has more layers than the other two clouds. Each layer answers a different question: who are you, which rules apply, who pays, and which resources belong together.
 
@@ -134202,7 +135609,7 @@ A typical structure looks like this:
 
 **Resource locks** are a third control. A lock on a subscription, resource group or resource applies to everyone, whatever their role. `CanNotDelete` blocks deletion but allows changes. `ReadOnly` blocks changes as well. Locks cover only control-plane operations: a lock on a storage account stops someone deleting the account, not deleting the blobs inside it. Teams put locks on shared networking and production resources to prevent accidents, and protect the data itself with the service's own authorization and data-protection features (such as soft delete and versioning).
 
-**Resource providers.** Every resource type belongs to a **resource provider** namespace, such as `Microsoft.Compute` for VMs or `Microsoft.ContainerService` for AKS. A subscription must be registered for a provider before it can create that provider's resources. Many providers register automatically on first use. The rest produce an error that [When It Breaks](#subscription-not-registered-for-a-resource-provider) covers.
+**Resource providers.** Every resource type belongs to a **resource provider** namespace, such as `Microsoft.Compute` for VMs or `Microsoft.ContainerService` for AKS. A subscription must be registered for a provider before it can create that provider's resources. Many providers register automatically on first use. The rest produce an error that [Failure Modes and Fixes](#subscription-not-registered-for-a-resource-provider) covers.
 
 **Resource IDs.** Every resource has a **resource ID**, a path that names its subscription, resource group, provider, type and name:
 
@@ -134429,7 +135836,7 @@ A managed jump host (a server you connect through to reach private machines) for
 
 #### Identity and Secrets
 
-[How Azure Is Organized](#how-azure-is-organized) explains the tenant and RBAC. The services here cover identities for people and workloads, keys and secrets. [The Secrets manual](/docs/secrets/) covers secret handling across tools.
+[Azure Resource Hierarchy and Governance](#azure-resource-hierarchy-and-governance) explains the tenant and RBAC. The services here cover identities for people and workloads, keys and secrets. [The Secrets manual](/docs/secrets/) covers secret handling across tools.
 
 **Microsoft Entra ID**
 The directory of users, groups and applications behind every tenant, and the service that signs people and workloads in. It was named Azure Active Directory until 2023. The rename changed the name, not the service.
@@ -134566,7 +135973,7 @@ This table maps each Azure service to its closest AWS and Google Cloud counterpa
 | Azure DDoS Protection | AWS Shield | Cloud Armor | Absorbs denial-of-service traffic |
 | Azure Government | AWS GovCloud (US) | Assured Workloads | Controlled environment for regulated US public-sector work |
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Most Azure failures return an error code. Find yours below. Before anything else, run `az account show`: a wrong account or a wrong active subscription causes many of these errors.
 
@@ -134604,7 +136011,7 @@ $ az policy state list --resource <resource-id>
 
 Symptom: `ScopeLocked` on a delete or update that should otherwise work.
 
-A resource lock (described in [How Azure Is Organized](#how-azure-is-organized)) on the resource or on a scope above it blocks the change, whatever your role. List the locks on a resource group:
+A resource lock (described in [Azure Resource Hierarchy and Governance](#azure-resource-hierarchy-and-governance)) on the resource or on a scope above it blocks the change, whatever your role. List the locks on a resource group:
 
 ```console
 $ az lock list --resource-group <resource-group> --output table
@@ -134827,11 +136234,11 @@ The public Azure status page shows broad incidents by service and region. **Azur
 
 #### About This Manual
 
-This manual teaches the Azure command-line interface, `az`, as a tool: install and pin it, sign in as a person, a workload or a pipeline, keep tenants and subscriptions apart, find commands from the built-in help, shape output for scripts, and read its failures. It does not teach the Azure services. For tenants, subscriptions, resource groups, role-based access control (RBAC) and locks, read [the Azure manual](/docs/azure/) first. You need a shell and basic JSON. If something is failing now, go to [When It Breaks](#when-it-breaks). The companion manuals cover [the AWS CLI](/docs/aws_cli/) and [the Google Cloud CLI](/docs/gcloud_cli/).
+This manual teaches the Azure command-line interface, `az`, as a tool: install and pin it, sign in as a person, a workload or a pipeline, keep tenants and subscriptions apart, find commands from the built-in help, shape output for scripts, and read its failures. It does not teach the Azure services. For tenants, subscriptions, resource groups, role-based access control (RBAC) and locks, read [the Azure manual](/docs/azure/) first. You need a shell and basic JSON. If something is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes). The companion manuals cover [the AWS CLI](/docs/aws_cli/) and [the Google Cloud CLI](/docs/gcloud_cli/).
 
 It was checked against Microsoft Learn's Azure CLI documentation, the command reference and the `Azure/azure-cli` GitHub releases on 2026-12-17, and written against **Azure CLI 2.94.1**, the newest release on that date, published on GitHub on 2026-12-07. A new minor version ships about once a month, so compare `az version` with the release notes before you rely on a flag this manual marks as new.
 
-#### What It Is
+#### Purpose and Scope
 
 The Azure CLI is a Python program that turns a command such as `az vm list` into authenticated HTTPS calls to Azure's APIs and prints the JSON that comes back. It runs on Linux, macOS and Windows. Most commands call **Azure Resource Manager**, the control-plane API at `management.azure.com` that creates, changes and deletes resources. Some call a service's **data plane** instead, such as a storage account's blob endpoint, and the `az ad` commands call **Microsoft Graph**, the API for Microsoft Entra ID.
 
@@ -134851,7 +136258,7 @@ The figure follows one command from your shell to Azure and back.
   <figcaption>Everything that decides which identity, subscription and cloud a command uses lives in one folder on your disk. Point AZURE_CONFIG_DIR at another folder and you get a separate, signed-out CLI.</figcaption>
 </figure>
 
-##### How a Setting Is Chosen
+##### Configuration Setting Precedence Order
 
 A setting such as the output format or a default resource group can come from several places. The CLI takes the first it finds:
 
@@ -135027,7 +136434,7 @@ With thousands of subscriptions, skip discovery (since 2.86.0; needs `--tenant` 
 $ az login --tenant <tenant-id> --skip-subscription-discovery --subscription <subscription-id>
 ```
 
-##### What Mandatory MFA Broke
+##### Mandatory MFA Breaks Automated Sign-In
 
 Starting in September 2025, Microsoft requires multifactor authentication (MFA) for Microsoft Entra **user** accounts that use the Azure CLI and other command-line tools. Service principals and managed identities are not affected.
 
@@ -135107,7 +136514,7 @@ $ az login --service-principal --username <client-id> --password="$AZURE_CLIENT_
 
 `--password` no longer accepts a certificate file; use `--certificate`.
 
-##### Where Tokens Live
+##### Token Storage Locations
 
 A sign-in writes files to the configuration folder, so treat the folder as a credential:
 
@@ -135200,7 +136607,7 @@ The first command finds no account and tells you to run `az login`, so you sign 
 
 Separate folders also prevent a concurrency problem. Microsoft warns that commands running at the same time on one machine can conflict when they write the same MSAL token cache, and recommends one `AZURE_CONFIG_DIR` per concurrent script. On a shared build agent, give each job a temporary folder and delete it afterward.
 
-Three more habits help. Keep the subscription selector on for people, and set `core.login_experience_v2=off` only in an automation tool's own folder. Give people Reader in production by default, with change rights through a time-limited elevation. Put `CanNotDelete` locks on shared resource groups, as [the Azure manual](/docs/azure/#how-azure-is-organized) explains.
+Three more habits help. Keep the subscription selector on for people, and set `core.login_experience_v2=off` only in an automation tool's own folder. Give people Reader in production by default, with change rights through a time-limited elevation. Put `CanNotDelete` locks on shared resource groups, as [the Azure manual](/docs/azure/#azure-resource-hierarchy-and-governance) explains.
 
 #### Configure the CLI
 
@@ -136289,7 +137696,7 @@ Microsoft ships two command-line tools over the same APIs. The Azure CLI is one 
 
 Choose the CLI when your team works in POSIX shells, when one script must run on Linux agents and laptops alike, or when you process JSON with `jq`. Choose Azure PowerShell when your team lives in PowerShell and wants typed objects. Each keeps its own sign-in state. For many resources, declare them in Bicep or Terraform and keep the CLI for inspection and glue; [the Pipelines manual](/docs/pipelines/) covers where that automation runs.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start with `az account show` and `az version`. A wrong account, subscription, cloud or CLI version explains more failures than anything below.
 
@@ -136431,7 +137838,7 @@ Use this manual to choose a database family for a new system, then to run Postgr
 
 Versions, defaults and commands were checked against each project's official documentation on 2026-12-12. The manual was written against **PostgreSQL 19** (19.0, released 2026-11-19) and **PostgreSQL 18** (18.7), **pgBackRest 2.60.1**, **PgBouncer 1.26.1** and **SQLite 3.55.0**. The deploy section was checked against **CloudNativePG 1.31.0** (Helm chart `cloudnative-pg` version 0.30.0) and the `postgres:19` Docker Hub image. Every `psql` query shown works on PostgreSQL 15 through 19 unless a version is named inline. Placeholders sit in angle brackets: `<db>` is a database name, `<pid>` a backend process ID, `<table>` a table name, `<stanza>` a pgBackRest stanza name.
 
-#### What It Is
+#### Purpose and Scope
 
 A database is the system of record for state that must survive a crash: orders, accounts, configuration, anything an application cannot recompute. It gives you three guarantees a plain file does not. A **transaction** groups several changes so they all happen or none do; moving money between two accounts never leaves one debited and the other not credited. **Durability** means a committed change survives a power cut. **Concurrency control** means two users editing the same row at once get a defined result instead of a corrupt one.
 
@@ -136461,9 +137868,9 @@ Before you choose a product, name the one requirement that matters most for the 
 | Vector | Nearest-neighbor similarity search over embeddings (lists of numbers a model produces to represent text or images) for retrieval-augmented generation (RAG), semantic search, deduplication | pgvector inside PostgreSQL | You have not yet counted your chunks (the pieces of text you embed); many document collections fit in a single PostgreSQL table |
 | Distributed SQL | SQL plus ACID transactions across nodes or regions with no data loss on a node failure | TiDB or YugabyteDB (Apache 2.0 cores); CockroachDB where its license fits | The real problem is "the database is slow" or "we might grow"; measure what schema, query and single-server capacity changes give you before you accept the extra cost of running a distributed database |
 
-ACID in the last row is shorthand for the guarantees in [What It Is](#what-it-is): atomic, consistent, isolated and durable transactions. Streaming and queueing systems have their own manuals ([Kafka](/docs/kafka/), [NATS](/docs/nats/), [MQTT](/docs/mqtt/)), as does [object storage](/docs/object_storage/); this table stops at the database boundary. For a MySQL workload that outgrows one primary server, [the Vitess manual](/docs/vitess/) covers sharding MySQL.
+ACID in the last row is shorthand for the guarantees in [Purpose and Scope](#purpose-and-scope): atomic, consistent, isolated and durable transactions. Streaming and queueing systems have their own manuals ([Kafka](/docs/kafka/), [NATS](/docs/nats/), [MQTT](/docs/mqtt/)), as does [object storage](/docs/object_storage/); this table stops at the database boundary. For a MySQL workload that outgrows one primary server, [the Vitess manual](/docs/vitess/) covers sharding MySQL.
 
-##### Current Line and License, at a Glance
+##### Database Version and License Summary
 
 Versions and licenses change faster than the families above, so confirm them before a design review.
 
@@ -137058,7 +138465,7 @@ ok
 
 To copy a live database to another host over SSH, use `sqlite3_rsync`, included with SQLite 3.47.0 and later, which transfers only the changed pages.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named for what you see. It gives the likely causes in order, the command that tells them apart, and the fix.
 
@@ -137316,11 +138723,11 @@ The commands below repeat the body in short form. The `SELECT` and `SHOW` statem
 
 #### About This Manual
 
-This manual covers the S3 object storage model and the command-line tools that operate it: `aws s3` and `aws s3api` from the AWS CLI, and the MinIO client `mc`. It then covers access policies, versioning, lifecycle rules, presigned URLs, replication and the self-hosted S3-compatible servers. Bulk transfer tools (`rclone`, `s5cmd`) and end-to-end checksum verification belong to [the Moving Data manual](/docs/moving_data/), and backup strategy to [the Backup and Recovery manual](/docs/backup_recovery/). You need a shell, the AWS CLI v2, and credentials for a bucket on AWS or on a self-hosted store; [the AWS manual](/docs/aws/) covers CLI setup and IAM. Where to go first: to run commands against a bucket, read [Work With Buckets and Objects](#work-with-buckets-and-objects); to get a lab server, read [Deploy RustFS](#deploy-rustfs); to recover a deleted object, read [Recover a Deleted Object](#recover-a-deleted-object); for an error message, go to [When It Breaks](#when-it-breaks).
+This manual covers the S3 object storage model and the command-line tools that operate it: `aws s3` and `aws s3api` from the AWS CLI, and the MinIO client `mc`. It then covers access policies, versioning, lifecycle rules, presigned URLs, replication and the self-hosted S3-compatible servers. Bulk transfer tools (`rclone`, `s5cmd`) and end-to-end checksum verification belong to [the Moving Data manual](/docs/moving_data/), and backup strategy to [the Backup and Recovery manual](/docs/backup_recovery/). You need a shell, the AWS CLI v2, and credentials for a bucket on AWS or on a self-hosted store; [the AWS manual](/docs/aws/) covers CLI setup and IAM. Where to go first: to run commands against a bucket, read [Work With Buckets and Objects](#work-with-buckets-and-objects); to get a lab server, read [Deploy RustFS](#deploy-rustfs); to recover a deleted object, read [Recover a Deleted Object](#recover-a-deleted-object); for an error message, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-It was written against the **AWS CLI v2** (2.43 line) and the Amazon S3 User Guide, together with the project pages of each self-hosted server named in [Choosing a Self-Hosted S3 Server](#choosing-a-self-hosted-s3-server) and the [Deploy RustFS](#deploy-rustfs) examples, which pin **RustFS 1.0.7** and its Helm chart, version **1.0.7**, checked on 2026-12-12. The examples use AWS S3 semantics. Most object commands also work against an S3-compatible store once you set `--endpoint-url`, its credentials, its region and, where it needs one, path-style addressing. Advanced features (replication, bucket policies, object lock, conditional writes, lifecycle storage classes) vary by server, so check the server's feature list before you apply those examples, and server administration commands are specific to each server. [When It Breaks](#when-it-breaks) covers the common differences. Examples use the endpoint `https://s3.example.test` and a bucket named `example-bucket`; replace both with your real values.
+It was written against the **AWS CLI v2** (2.43 line) and the Amazon S3 User Guide, together with the project pages of each self-hosted server named in [Choosing a Self-Hosted S3 Server](#choosing-a-self-hosted-s3-server) and the [Deploy RustFS](#deploy-rustfs) examples, which pin **RustFS 1.0.7** and its Helm chart, version **1.0.7**, checked on 2026-12-12. The examples use AWS S3 semantics. Most object commands also work against an S3-compatible store once you set `--endpoint-url`, its credentials, its region and, where it needs one, path-style addressing. Advanced features (replication, bucket policies, object lock, conditional writes, lifecycle storage classes) vary by server, so check the server's feature list before you apply those examples, and server administration commands are specific to each server. [Failure Modes and Fixes](#failure-modes-and-fixes) covers the common differences. Examples use the endpoint `https://s3.example.test` and a bucket named `example-bucket`; replace both with your real values.
 
-#### What It Is
+#### Purpose and Scope
 
 Object storage keeps data as whole objects in a flat namespace and serves them over HTTP. You do not mount it or edit a file in place. You `PUT` an object, `GET` it back, `LIST` what exists, and `DELETE` it. This model gives up file-system features such as in-place edits, renames and locks. In return you get very large scale, low-cost capacity and access from any host that can make an HTTPS request.
 
@@ -137334,7 +138741,7 @@ Amazon S3 (Simple Storage Service) defined the API. "S3-compatible" now describe
   <figcaption>Every client speaks the same HTTPS API to one endpoint, whether that is AWS S3 or a self-hosted server. The bucket behind it holds whole objects under flat keys, so backups/site1/ is a shared prefix, not a folder.</figcaption>
 </figure>
 
-#### How S3 Stores Data
+#### S3 Storage Model and Consistency
 
 Four ideas explain almost every S3 behavior, including the ones that surprise new users.
 
@@ -137908,7 +139315,7 @@ For many objects, very large objects, or transfers between S3 and another kind o
 
 Before you change what a bucket keeps, decide who can use it. S3 separates authentication (proving who sent a request) from authorization (deciding what that sender may do).
 
-Every request is authenticated with **Signature Version 4 (SigV4)**. The client builds a standard form of the request, derives a signing key from its secret key for one date, region and service, and sends an HMAC (hash-based message authentication code) signature. The server repeats the calculation and compares. Your client does this for you, but the steps explain the signature failures in [When It Breaks](#when-it-breaks).
+Every request is authenticated with **Signature Version 4 (SigV4)**. The client builds a standard form of the request, derives a signing key from its secret key for one date, region and service, and sends an HMAC (hash-based message authentication code) signature. The server repeats the calculation and compares. Your client does this for you, but the steps explain the signature failures in [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Authorization comes from policy statements. IAM (Identity and Access Management) policies attach to users and roles; bucket policies attach to the bucket. Each statement names actions and resources. A resource is written as an **ARN** (Amazon Resource Name), such as `arn:aws:s3:::example-bucket`. This minimal policy grants list, read and write on one prefix:
 
@@ -138064,7 +139471,7 @@ Self-hosted stores implement their own bucket or site replication with the same 
 
 **Replication is not backup.** It copies new writes, including bad ones, such as a bulk overwrite by a faulty script. Whether deletions follow depends on the configuration: on AWS, a rule in the current configuration format (one with a `Filter` element) replicates delete markers only when you turn on delete-marker replication, an older rule without `Filter` replicates them, and deleting a specific object version is never replicated. In versioned buckets an overwrite adds a new version, so older versions survive on both sides until lifecycle rules expire them. Use replication for availability and for keeping a copy in another location, and design retention, access controls and restore tests separately. Keep an independent backup for anything you cannot afford to lose; see [the Backup and Recovery manual](/docs/backup_recovery/).
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### 403 Forbidden or AccessDenied
 
@@ -138349,9 +139756,9 @@ Rows without a product name are Amazon S3 and AWS CLI values; self-hosted stores
 
 This manual covers the rules that make a backup policy mean something, then the tools: restic as the worked example for host-level backup, `pg_dump`, `pg_restore` and WAL archiving for PostgreSQL, LVM and ZFS snapshots, and where Kubernetes fits. It owns backup principles for the series: the 3-2-1 rule, recovery objectives and restore drills. Kubernetes objects and volumes belong to [the Velero manual](/docs/velero/), Longhorn volume backups to [the Longhorn manual](/docs/longhorn/), etcd snapshots to [the etcd manual](/docs/etcd/), and pgBackRest to [the Databases manual](/docs/databases/). You need a Linux shell ([the Linux and systemd manual](/docs/linux_systemd/)) and, for the object storage examples, an S3-compatible bucket ([the Object Storage manual](/docs/object_storage/)).
 
-It was written against **restic 0.20.0**, released 2026-11-19, and PostgreSQL 19, released 2026-11-19. Every restic command shown also works on the 0.18 and 0.19 lines. Commands and defaults were checked against the official documentation on 2026-12-09. To back up a host, start at [restic End to End](#restic-end-to-end). To prove a backup works, go to [Testing Restores on a Schedule](#testing-restores-on-a-schedule). When a backup or restore fails, go to [When It Breaks](#when-it-breaks).
+It was written against **restic 0.20.0**, released 2026-11-19, and PostgreSQL 19, released 2026-11-19. Every restic command shown also works on the 0.18 and 0.19 lines. Commands and defaults were checked against the official documentation on 2026-12-09. To back up a host, start at [restic End to End](#restic-end-to-end). To prove a backup works, go to [Testing Restores on a Schedule](#testing-restores-on-a-schedule). When a backup or restore fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-#### What It Is
+#### Purpose and Scope
 
 A backup is an independent copy of data that you can restore after the original is lost, damaged or encrypted by an attacker. Recovery is the process of getting a working service back from that copy, and it is the part that counts. For example, a nightly copy of a database to a bucket in another region is a backup. Restoring it onto a clean server, starting the application and confirming last night's orders are present is recovery.
 
@@ -138387,7 +139794,7 @@ All three produce "another copy", and confusing them leaves gaps that lose data.
 
 Copy-on-write means the snapshot shares blocks with the original and stores a block of its own only when the original changes, which is why it is fast to take and small at first.
 
-In short: replication keeps the service available, snapshots give fast local rollback, and backups let you recover from loss, provided a rehearsed restore shows the retained copies meet your recovery objectives. A database with three replicas and no backup loses all three copies to one `DELETE` with a wrong `WHERE` clause, because every replica applies the same delete.
+Replication keeps the service available, snapshots give fast local rollback, and backups let you recover from loss, provided a rehearsed restore shows the retained copies meet your recovery objectives. A database with three replicas and no backup loses all three copies to one `DELETE` with a wrong `WHERE` clause, because every replica applies the same delete.
 
 ##### RPO and RTO
 
@@ -138867,7 +140274,7 @@ Record each drill in the same shape so you can compare them over time:
 | Data lost (measured RPO) | Under 1 minute |
 | Runbook fixes | Step 4 used an expired credential; restore host lacked the PostgreSQL 19 packages |
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts with what you see, then gives the likely causes, the command that tells them apart, and the fix.
 
@@ -139031,11 +140438,11 @@ The snapshot was crash-consistent: it captured the volume mid-write with no coor
 
 #### About This Manual
 
-This manual covers how to get bytes from one system to another reliably: resume a transfer that died halfway, prove the copy matches the original, move data over a link that drops or is slow, cross an air gap (a break with no network, which you cross by carrying media), and handle files too large for one piece of media. It owns file transfer and integrity checking for the series. SSH keys, configuration and jump hosts belong to [the SSH manual](/docs/ssh/), the S3 object model to [the Object Storage manual](/docs/object_storage/), and backup policy to [the Backup and Recovery manual](/docs/backup_recovery/). You need a Linux or macOS shell and SSH access to the far side. To copy a directory now, go to [Copy a Directory Tree](#copy-a-directory-tree). On a link that keeps dropping, go to [Moving Data Over Bad Links](#moving-data-over-bad-links). To prove a copy is intact, go to [Checksumming End to End](#checksumming-end-to-end). When a transfer fails, go to [When It Breaks](#when-it-breaks).
+This manual covers how to get bytes from one system to another reliably: resume a transfer that died halfway, prove the copy matches the original, move data over a link that drops or is slow, cross an air gap (a break with no network, which you cross by carrying media), and handle files too large for one piece of media. It owns file transfer and integrity checking for the series. SSH keys, configuration and jump hosts belong to [the SSH manual](/docs/ssh/), the S3 object model to [the Object Storage manual](/docs/object_storage/), and backup policy to [the Backup and Recovery manual](/docs/backup_recovery/). You need a Linux or macOS shell and SSH access to the far side. To copy a directory now, go to [Copy a Directory Tree](#copy-a-directory-tree). On a link that keeps dropping, go to [Moving Data Over Bad Links](#moving-data-over-bad-links). To prove a copy is intact, go to [Checksumming End to End](#checksumming-end-to-end). When a transfer fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every command was checked against the tool's own manual page or documentation on 2026-12-09. The manual was written against **rsync 3.5.2** (released 2026-11-04), **OpenSSH 10.6** for `scp` and `sftp`, **zstd 1.6.0** (released 2026-11-23), **b3sum 1.8.9** (released 2026-12-01), **rclone 1.76.1** (released 2026-12-09) and **s5cmd 2.3.0**. Placeholders sit in angle brackets. Examples use the documentation hosts `src.example.org` and `dst.example.org`.
 
-#### What It Is
+#### Purpose and Scope
 
 Copying a file is one command. It stops being that simple when the transfer is large, the link (the network path between the two systems) is poor, or the data matters. Three problems come up again and again:
 
@@ -139073,7 +140480,7 @@ On recent macOS releases, `/usr/bin/rsync` is `openrsync`, a separate implementa
 
 rsync is the default tool for moving a directory tree between two systems. It does three things a plain copy does not: it sends only the parts of a file that changed, it resumes a broken transfer instead of restarting it, and it can confirm afterward that source and destination match. rsync 3.5.0 (August 2026) fixed 33 security issues in path handling and the daemon protocol, so run 3.5.0 or later on both ends.
 
-##### How rsync Sends Only What Changed
+##### rsync Delta Transfer Algorithm
 
 Over a network, rsync does not resend a changed file whole. It uses the **delta transfer** algorithm instead. The receiver splits its existing copy into blocks and sends a checksum of each block. The sender slides a rolling checksum (one that is cheap to update one byte at a time) through the new version to find which of those blocks it already contains. Only the data the receiver does not have crosses the link. The figure shows the order of those steps for a file with one changed block.
 
@@ -139186,7 +140593,7 @@ When neither argument has a `host:` part, the copy is local. rsync then skips th
 
 rsync is not always installed on the far side, and sometimes you need one file now. `scp` and `sftp` use SSH directly, so anything that authenticates your `ssh` command also works for them, with no separate setup.
 
-Since OpenSSH 9.0, `scp` uses the SFTP protocol underneath instead of the legacy SCP protocol. This removed a class of path-handling problems. You do not notice the change in ordinary use. For a destination too old to support SFTP (a legacy appliance or an old NAS), [When It Breaks](#scp-fails-against-an-old-device-with-a-protocol-error) shows the fallback.
+Since OpenSSH 9.0, `scp` uses the SFTP protocol underneath instead of the legacy SCP protocol. This removed a class of path-handling problems. You do not notice the change in ordinary use. For a destination too old to support SFTP (a legacy appliance or an old NAS), [Failure Modes and Fixes](#scp-fails-against-an-old-device-with-a-protocol-error) shows the fallback.
 
 Copy a file, preserving modification time and permissions:
 
@@ -139538,7 +140945,7 @@ Decompress it with the same window:
 $ zstd -d --long=30 largefile.img.zst -o largefile.img
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named by what you see. Each gives the likely causes, a command that tells them apart, and the fix.
 
@@ -139772,11 +141179,11 @@ rsync exit codes you meet most often:
 
 #### About This Manual
 
-This manual installs a Vitess lab, routes a MySQL workload through vtgate, moves tables and shards, and covers failover, backup, upgrades and client authentication. It is for an engineer who already runs MySQL, and it leaves out MySQL administration itself. It assumes familiarity with Kubernetes ([the Kubernetes manual](/docs/kubernetes/)) and with quorum-based metadata stores such as etcd ([the etcd manual](/docs/etcd/)). Check your application's SQL compatibility before you migrate it. If a cluster is already failing, go to [When It Breaks](#when-it-breaks).
+This manual installs a Vitess lab, routes a MySQL workload through vtgate, moves tables and shards, and covers failover, backup, upgrades and client authentication. It is for an engineer who already runs MySQL, and it leaves out MySQL administration itself. It assumes familiarity with Kubernetes ([the Kubernetes manual](/docs/kubernetes/)) and with quorum-based metadata stores such as etcd ([the etcd manual](/docs/etcd/)). Check your application's SQL compatibility before you migrate it. If a cluster is already failing, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **Vitess v24.0.6**, released 2026-12-02, the newest patch in the current v24.0 line; the v23.0 line also still receives patches (v23.0.9, also released 2026-12-02). Vitess supports the core features of MySQL 8.0.x and 8.4.x, and vtgate advertises itself as MySQL 8.4 by default. v24.0 is the last release line that supports MySQL 8.0; the project plans to replace 8.0 support with the next MySQL long-term release after 8.4. The Kubernetes examples use the **vitess-operator**, maintained at `planetscale/vitess-operator`, version v2.17.2 (released 2026-12-02). Vitess is a **graduated** project of the Cloud Native Computing Foundation (CNCF): accepted in 2018 at the Incubating level and moved to Graduated on 2019-11-05, per the CNCF project page. Every command and field was checked against the official Vitess documentation and the `vitessio/vitess` and `planetscale/vitess-operator` repositories on 2026-12-12.
 
-#### What It Is
+#### Purpose and Scope
 
 One MySQL server can take only so many writes and hold only so much data before it runs out of CPU, memory or disk. You can split the data across servers by hand, but then you must decide which rows go on which server and teach every application query about that split. Vitess does the splitting for you. It hides the split behind a proxy that speaks the ordinary MySQL protocol, so most queries do not change.
 
@@ -140292,7 +141699,7 @@ Vitess completes the `caching_sha2_password` handshake only over TLS. Turn on TL
 
 vtgate rereads the file when it receives the `SIGHUP` signal, and also on a timer if you set `--mysql-auth-static-reload-interval`. If neither applies, restart vtgate to load a changed file.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start with the symptom you see. Each entry lists the likely causes in order, the command that tells them apart, and the fix.
 
@@ -140479,11 +141886,11 @@ In these commands, `<addr>` is the vtctld address (`localhost` while the port-fo
 
 #### About This Manual
 
-This manual covers running and operating Apache Kafka from a shell: a minimal single-node broker, topic and partition design, producing and consuming, consumer group health, access control, quotas, moving partitions between brokers, and the failures you hit most. It is for an engineer who has to set up or keep running a Kafka cluster and needs the exact commands. It does not cover Kafka Streams, Kafka Connect or client application code. You need a Linux shell, Java 17 or later, and a basic understanding of TCP ports and DNS; [the Networking manual](/docs/networking/) and [the Linux and systemd manual](/docs/linux_systemd/) cover both. To learn Kafka, start at [What It Is](#what-it-is) and run the [quick start](#quick-start-single-node-kraft-broker). To check whether consumers keep up, go to [Consumer Groups and Lag](#consumer-groups-and-lag). When something fails, go to [When It Breaks](#when-it-breaks).
+This manual covers running and operating Apache Kafka from a shell: a minimal single-node broker, topic and partition design, producing and consuming, consumer group health, access control, quotas, moving partitions between brokers, and the failures you hit most. It is for an engineer who has to set up or keep running a Kafka cluster and needs the exact commands. It does not cover Kafka Streams, Kafka Connect or client application code. You need a Linux shell, Java 17 or later, and a basic understanding of TCP ports and DNS; [the Networking manual](/docs/networking/) and [the Linux and systemd manual](/docs/linux_systemd/) cover both. To learn Kafka, start at [Purpose and Scope](#purpose-and-scope) and run the [quick start](#quick-start-single-node-kraft-broker). To check whether consumers keep up, go to [Consumer Groups and Lag](#consumer-groups-and-lag). When something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 The manual was checked against the official Kafka documentation on 2026-12-12. It was written against **Apache Kafka 4.4.0**, released 2026-10-22. Since Kafka 4.0, every cluster runs in KRaft mode only: ZooKeeper support was removed, so a cluster still on ZooKeeper must migrate to KRaft on a 3.x release before it can upgrade to 4.x. The Kubernetes deployment path uses the Strimzi Kafka Operator, whose current release supports Kafka 4.3.2 rather than 4.4.0; [Deploy Kafka](#deploy-kafka) explains the gap.
 
-#### What It Is
+#### Purpose and Scope
 
 Kafka is a distributed, partitioned, replicated log. A **log** here means an append-only list of records on disk, each record numbered by its position, called its **offset**. Producers append records to the end; consumers read from any offset they choose and record how far they got. Reading does not delete anything, so a consumer can rewind to an earlier offset and replay.
 
@@ -140790,7 +142197,7 @@ Check that the broker answers. The image holds the same CLI scripts as the tarba
 $ docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
 ```
 
-These steps are a lab starting point, not a production design. For production on Strimzi, scale the `KafkaNodePool` to three or more replicas and add a TLS listener with SASL or mutual TLS authentication. Then carry the three-copy design from [What It Is](#what-it-is) into the configuration: in `spec.kafka.config`, set `default.replication.factor: 3`, `min.insync.replicas: 2`, `offsets.topic.replication.factor: 3`, `transaction.state.log.replication.factor: 3` and `transaction.state.log.min.isr: 2`. Those settings are defaults for topics created afterward. Topics that already exist, including Kafka's internal offsets and transaction topics, keep one copy per partition until you reassign each partition to three brokers with a plan that lists three replicas, as in [Move Partitions Between Brokers](#move-partitions-between-brokers), and set `min.insync.replicas=2` on each topic. More brokers alone do not add copies. Keep the entity operator's topic and user operators on, so that Strimzi manages topics and access rules ([Access Control](#access-control) explains them) from files in Git instead of by hand; [the TLS Certificates manual](/docs/tls_certificates/) and [the Secrets manual](/docs/secrets/) cover the certificate and credential side. The Compose file above has no authentication at all, so keep it off any network you do not control.
+These steps are a lab starting point, not a production design. For production on Strimzi, scale the `KafkaNodePool` to three or more replicas and add a TLS listener with SASL or mutual TLS authentication. Then carry the three-copy design from [Purpose and Scope](#purpose-and-scope) into the configuration: in `spec.kafka.config`, set `default.replication.factor: 3`, `min.insync.replicas: 2`, `offsets.topic.replication.factor: 3`, `transaction.state.log.replication.factor: 3` and `transaction.state.log.min.isr: 2`. Those settings are defaults for topics created afterward. Topics that already exist, including Kafka's internal offsets and transaction topics, keep one copy per partition until you reassign each partition to three brokers with a plan that lists three replicas, as in [Move Partitions Between Brokers](#move-partitions-between-brokers), and set `min.insync.replicas=2` on each topic. More brokers alone do not add copies. Keep the entity operator's topic and user operators on, so that Strimzi manages topics and access rules ([Access Control](#access-control) explains them) from files in Git instead of by hand; [the TLS Certificates manual](/docs/tls_certificates/) and [the Secrets manual](/docs/secrets/) cover the certificate and credential side. The Compose file above has no authentication at all, so keep it off any network you do not control.
 
 #### Topics and Partitions
 
@@ -140908,7 +142315,7 @@ Apply the reset. This rewinds the group, so it reprocesses every retained record
 $ bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --group archive --topic site-a.readings --reset-offsets --to-earliest --execute
 ```
 
-To rewind by a time period instead, as in the archiver example in [What It Is](#what-it-is), use `--by-duration` with an ISO 8601 duration. `P1D` means one day before now. Preview first, then repeat with `--execute`:
+To rewind by a time period instead, as in the archiver example in [Purpose and Scope](#purpose-and-scope), use `--by-duration` with an ISO 8601 duration. `P1D` means one day before now. Preview first, then repeat with `--execute`:
 
 ```console
 $ bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --group archive --topic site-a.readings --reset-offsets --by-duration P1D --dry-run
@@ -141030,7 +142437,7 @@ Exactly-once processing (each record affects the result one time, even after ret
 
 Producers and consumers both expect a stable path to the brokers. Across a link that drops for minutes at a time, do not point a producer at a remote cluster directly. Put a local buffer on the producer's side (a local broker, a file spool, an outbox table) and forward to the remote cluster when the link is up. [Choosing Kafka](#choosing-kafka) covers when a lighter transport at the site, bridged into Kafka at the central site, fits better.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below starts with what you see, then the likely cause, the command that confirms it and the fix.
 
@@ -141308,11 +142715,11 @@ This manual is for an engineer who runs NATS servers from a shell, not for clien
 
 The manual was written against **NATS Server 2.15.3**, released 2026-11-11, and **NATS CLI 0.5.2**, released 2026-11-18, and checked against the official NATS documentation on 2026-12-12. The server (`nats-server`) and the command-line tool (`nats`) are separate programs with separate version numbers; pin both. The Deploy NATS section was checked against NATS Helm chart **2.15.3**, which installs NATS Server 2.15.3 by default, and the `nats:2.15.3-alpine` container image.
 
-- New to NATS? Read [What It Is](#what-it-is), then work through the lab from [Install the Server and CLI](#install-the-server-and-cli).
+- New to NATS? Read [Purpose and Scope](#purpose-and-scope), then work through the lab from [Install the Server and CLI](#install-the-server-and-cli).
 - Putting a server into service? Go to [Deploy NATS](#deploy-nats), then [Secure Subjects and Operations](#secure-subjects-and-operations).
-- Something failing now? Go to [When It Breaks](#when-it-breaks).
+- Something failing now? Go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-#### What It Is
+#### Purpose and Scope
 
 NATS is a messaging system built around one small server binary. Clients connect to a server and publish messages to **subjects**, dot-separated names such as `site-a.sensor-1.readings`. Each dot-separated part is a **token**, so that subject has three tokens. Other clients subscribe to subjects, with wildcards: `*` matches exactly one token, and `>` matches one or more tokens at the end. For example, `site-a.*.readings` matches `site-a.sensor-1.readings`, and `site-a.>` matches every subject that starts with `site-a.`. The server routes each message to the current subscribers.
 
@@ -142009,7 +143416,7 @@ Two server limits also affect design. Since NATS 2.15, each stream allows at mos
 
 The numbers that matter in operation are the server's `/healthz` and `/jsz` (JetStream usage) monitoring endpoints, and for each consumer its pending messages and outstanding acknowledgements from `nats consumer info`. [The Observability manual](/docs/observability/) and [the Prometheus manual](/docs/prometheus/) cover turning them into alerts.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below starts with what you see, then the likely causes, the command that tells them apart, and the fix. The commands use the lab address `127.0.0.1`; replace it with your server's address or a forwarded port.
 
@@ -142239,11 +143646,11 @@ Read the site server's log for the leaf connection error, and check the hub's `/
 
 #### About This Manual
 
-This manual covers MQTT from the broker operator's side: installing Mosquitto on a host or deploying it in a container or on Kubernetes, the few protocol ideas behind its settings, TLS, passwords and access control lists (ACLs, the rules that say which user may read or write which topics), bridging, monitoring, and the failures you meet most. It is for the engineer who runs the broker that devices connect to, not for firmware developers. You need a Debian or Ubuntu host (or a Docker or Kubernetes platform), plus a certificate authority (CA) certificate, a server certificate and a server key for TLS; [the TLS Certificates manual](/docs/tls_certificates/) shows how to make them, and [the Linux and systemd manual](/docs/linux_systemd/) covers managing the service. To build a secured broker on a host, read [Install Mosquitto on a Host](#install-mosquitto-on-a-host) and then [Quick Start: Require TLS, Passwords and ACLs](#quick-start-require-tls-passwords-and-acls). To run it in a container or on Kubernetes, go to [Deploy Mosquitto in a Container or on Kubernetes](#deploy-mosquitto-in-a-container-or-on-kubernetes). When something fails, go to [When It Breaks](#when-it-breaks).
+This manual covers MQTT from the broker operator's side: installing Mosquitto on a host or deploying it in a container or on Kubernetes, the few protocol ideas behind its settings, TLS, passwords and access control lists (ACLs, the rules that say which user may read or write which topics), bridging, monitoring, and the failures you meet most. It is for the engineer who runs the broker that devices connect to, not for firmware developers. You need a Debian or Ubuntu host (or a Docker or Kubernetes platform), plus a certificate authority (CA) certificate, a server certificate and a server key for TLS; [the TLS Certificates manual](/docs/tls_certificates/) shows how to make them, and [the Linux and systemd manual](/docs/linux_systemd/) covers managing the service. To build a secured broker on a host, read [Install Mosquitto on a Host](#install-mosquitto-on-a-host) and then [Quick Start: Require TLS, Passwords and ACLs](#quick-start-require-tls-passwords-and-acls). To run it in a container or on Kubernetes, go to [Deploy Mosquitto in a Container or on Kubernetes](#deploy-mosquitto-in-a-container-or-on-kubernetes). When something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 **Mosquitto** is the broker used throughout: a single small program with no clustering to operate, which makes it the common choice for one broker per site. The manual was written against **Mosquitto 2.1.4**, released 2026-11-17, and checked against the official Mosquitto documentation, the OASIS MQTT specifications and the official `eclipse-mosquitto` Docker Hub image on 2026-12-12. Distribution packages often carry an older 2.0 release; where 2.0 behaves differently, the text says so. The container and Kubernetes examples pin the image to the `2.1.4-alpine` tag.
 
-#### What It Is
+#### Purpose and Scope
 
 MQTT is a small publish/subscribe protocol for unreliable networks and constrained devices, such as sensors and other IoT (Internet of Things) equipment. The OASIS standards body publishes it as versions 3.1.1 and 5.0. Every **client** holds one long-lived TCP connection to a **broker**, the server in the middle. The connection can be wrapped in TLS (Transport Layer Security, the same encryption HTTPS uses). Clients **publish** messages to named **topics** and **subscribe** to the topics they want. The broker matches each published message against the subscriptions and forwards a copy to every match. Publishers and subscribers never connect to each other.
 
@@ -142981,7 +144388,7 @@ $ mosquitto_sub -h broker.example.com -p 8883 --cafile ca.pem -u consumer-01 -P 
 
 Updates arrive every `sys_interval` seconds, 10 by default. Set `sys_interval 0` to turn them off. [The Observability manual](/docs/observability/) covers getting these numbers into alerts.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below starts with what you see, then the likely causes, the command that tells them apart and the fix.
 
@@ -143260,11 +144667,11 @@ Choose something else in these cases:
 
 #### About This Manual
 
-This manual covers Zenoh from the operator's side: the data model, the router, peer and client modes, key design, installing and deploying the `zenohd` router, securing it with mutual TLS and access control, storage, bridging MQTT devices in, and the failures you meet most. It is for an engineer who runs the routers that applications connect to. It does not cover application programming with the Zenoh client libraries, `zenoh-pico` firmware, or the ROS 2 middleware. To stand up a secure router, read [Install the Router](#install-the-router) and then [Secure the Router With mTLS and Access Control](#secure-the-router-with-mtls-and-access-control). When data stops arriving, go straight to [When It Breaks](#when-it-breaks).
+This manual covers Zenoh from the operator's side: the data model, the router, peer and client modes, key design, installing and deploying the `zenohd` router, securing it with mutual TLS and access control, storage, bridging MQTT devices in, and the failures you meet most. It is for an engineer who runs the routers that applications connect to. It does not cover application programming with the Zenoh client libraries, `zenoh-pico` firmware, or the ROS 2 middleware. To stand up a secure router, read [Install the Router](#install-the-router) and then [Secure the Router With mTLS and Access Control](#secure-the-router-with-mtls-and-access-control). When data stops arriving, go straight to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 You need a Debian or Ubuntu host, OpenSSL and a working idea of certificates. [The TLS Certificates manual](/docs/tls_certificates/) and [the mTLS and X.509 manual](/docs/mtls_x509/) cover the certificate side, and [the Linux and systemd manual](/docs/linux_systemd/) covers managing the service. The manual was written against **Zenoh 1.10.2**, released 28 October 2026, and checked against the official Zenoh documentation, the 1.10.2 reference configuration file, the `zenohd` source and packaging, and the `eclipse/zenoh:1.10.2` container image on 2026-12-12. Zenoh 1.0 changed both the wire protocol and the configuration format, so 0.x nodes do not work with 1.x nodes. If you inherit a 0.x configuration, rewrite it against the 1.x reference file instead of patching it.
 
-#### What It Is
+#### Purpose and Scope
 
 Zenoh is a protocol and a set of libraries for moving data between programs. It is an Eclipse Foundation project with a Rust core, plus `zenoh-pico`, a C implementation small enough for microcontrollers. One protocol covers three jobs: **publish/subscribe** (send data to whoever is listening), **query** (ask a question and collect answers) and **storage** (keep values so a query can return them later).
 
@@ -143272,7 +144679,7 @@ A concrete example: a temperature sensor publishes readings on the key `site-a/s
 
 Unlike an MQTT broker or a NATS server, Zenoh does not need a central server. Programs on one LAN can talk to each other directly as **peers**, while **routers** carry traffic between sites and enforce policy. This manual calls the whole set of connected routers, peers and clients the **fabric**. Zenoh suits live data over unreliable links. In exchange, each router is a service you operate, with its own failure modes. [The Event-Driven Architecture manual](/docs/event_driven/) covers the messaging patterns that sit above any transport, and compares Zenoh with [MQTT](/docs/mqtt/), [NATS](/docs/nats/) and [Kafka](/docs/kafka/).
 
-#### How Data Moves: Keys and Four Operations
+#### Zenoh Key Space and Core Operations
 
 Every piece of data in Zenoh travels on a **key**, a `/`-separated path such as `site-a/sensor-1/readings`. A **key expression** is a pattern that matches a set of keys. Subscribers, queries and access control rules all use key expressions. Four operations cover nearly everything you build on that key space:
 
@@ -144045,7 +145452,7 @@ $ docker run --init -p 1883:1883 -v /etc/zenoh-bridge-mqtt:/etc/zenoh-bridge-mqt
 
 The same code also ships as `zenoh-plugin-mqtt`, which loads into `zenohd` itself. The plugin releases in step with the router, so install the version that matches `zenohd`.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Many Zenoh failures do not raise an error: a put returns success, a probe passes, and data still does not arrive. Each entry below is named by what you see, and gives the likely causes, the command that tells them apart, and the fix.
 
@@ -144269,10 +145676,10 @@ This manual covers the ideas that apply to every broker: the four messaging mode
 This is a concept manual with no single version. The transport comparison and the operator details were checked on 2026-12-09 against each project's own release notes and documentation. Releases current on that date: Zenoh 1.10.2, Mosquitto 2.1.4, EMQX Enterprise 6.3.3, Apache Kafka 4.4.0, Redpanda 26.3.2, NATS Server 2.15.3 with NATS CLI 0.5.2, RabbitMQ 4.4.1, Apache Pulsar 5.0.1, the Strimzi Kafka operator 1.3.1, KEDA 2.21.1, the CloudEvents specification 1.0.2 and the AsyncAPI specification 3.1.0.
 
 :::note[Related manuals and common jobs]
-[The Kafka manual](/docs/kafka/), [the NATS manual](/docs/nats/), [the MQTT manual](/docs/mqtt/) and [the Zenoh manual](/docs/zenoh/) own their systems, and [the CloudEvents manual](/docs/cloudevents/) owns the event envelope specification. To pick a broker, go to [Choosing a Transport](#choosing-a-transport). When a database change must publish an event, see [Transactional Outbox](#transactional-outbox); when an event is processed twice, [Idempotent Consumers](#idempotent-consumers); when messages are late, missing, duplicated or out of order, [When It Breaks](#when-it-breaks).
+[The Kafka manual](/docs/kafka/), [the NATS manual](/docs/nats/), [the MQTT manual](/docs/mqtt/) and [the Zenoh manual](/docs/zenoh/) own their systems, and [the CloudEvents manual](/docs/cloudevents/) owns the event envelope specification. To pick a broker, go to [Choosing a Transport](#choosing-a-transport). When a database change must publish an event, see [Transactional Outbox](#transactional-outbox); when an event is processed twice, [Idempotent Consumers](#idempotent-consumers); when messages are late, missing, duplicated or out of order, [Failure Modes and Fixes](#failure-modes-and-fixes).
 :::
 
-#### What It Is
+#### Purpose and Scope
 
 An **event** is a record that something happened: an order was placed, a sensor crossed a threshold, a file finished uploading. In an event-driven system, the service where it happened (the **producer**) publishes the event, and every service that cares (each a **consumer**) receives it and decides what to do. A **broker** is the server in between. It accepts events from producers and delivers them to consumers. Producers and consumers name a **topic** (also called a subject, key or channel) instead of naming each other.
 
@@ -144462,7 +145869,7 @@ Terms in the table: JVM is the Java virtual machine that Kafka runs on. An **exc
 
 How to read the columns: replay decides most choices. If an offline consumer must see what it missed, you need a log, or a storage layer beside a pub/sub transport. Footprint and ops weight are costs you pay every week, not only at install time. Count the stateful tiers you will run.
 
-##### Which Transport Fits Which Job
+##### Messaging Transport Selection by Use Case
 
 **Zenoh** when the data is live telemetry over unreliable links, nodes should talk directly on a LAN and through routers across a WAN, and you want one transport from a small device to a datacenter. Add storage only where replay is required. See [the Zenoh manual](/docs/zenoh/).
 
@@ -144594,7 +146001,7 @@ These rules keep scaling stable:
 - **Scale to zero only for batch work.** For a live stream, `minReplicaCount: 1` avoids a cold start on the first message after a quiet period.
 - **Use `TriggerAuthentication`** for broker credentials. Never put them inline in the `ScaledObject`.
 
-##### When Not to Use Kubernetes
+##### Broker Deployment Outside Kubernetes
 
 Kubernetes is not always the right place for a broker. In these cases, consider running the broker directly on the host, as the next section shows.
 
@@ -144688,7 +146095,7 @@ Confirm that it came back. The status shows `active (running)` with a new start 
 $ sudo systemctl status nats.service
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 These are the failures event-driven systems hit most, named by what you see. Failures of one broker (a broker that will not start, a refused connection) are in that broker's manual.
 
@@ -144989,7 +146396,7 @@ This manual explains the CloudEvents attributes, how HTTP, Kafka, NATS and MQTT 
 
 This manual was checked on **2026-12-12** against **CloudEvents specification v1.0.2** (Git tag `ce@v1.0.2`, published 2022-02-06), the newest release on that date. The project's `main` branch holds a `1.0.3-wip` draft, a patch-level revision. No 1.1 or 2.0 draft exists; the repository keeps only a list of ideas for a possible version 2, with no date. Where this manual describes draft-only behavior, it says so. CloudEvents is a graduated project of the Cloud Native Computing Foundation (CNCF), since 2024-01-25.
 
-#### What It Is
+#### Purpose and Scope
 
 Every event-driven system needs an **envelope**: the metadata around "something happened", separate from the details of what happened. Without a standard, each team picks its own field names. One service calls the unique identifier `id`, another calls it `eventId`. One puts the timestamp in `time`, another in `occurred_at`. A router, logging pipeline or audit tool then has to learn every service's format, and nobody can write such a tool once and reuse it.
 
@@ -145054,7 +146461,7 @@ HTTP is the most common transport for CloudEvents, and its binding defines three
 
 ##### Binary Mode
 
-In **binary mode**, the HTTP body is `data` exactly as it is. The `datacontenttype` attribute becomes the normal `Content-Type` header. Every other attribute, required, optional or extension, becomes its own header named `ce-<attribute>`. Here is the order event from [What It Is](#what-it-is) as a binary-mode request:
+In **binary mode**, the HTTP body is `data` exactly as it is. The `datacontenttype` attribute becomes the normal `Content-Type` header. Every other attribute, required, optional or extension, becomes its own header named `ce-<attribute>`. Here is the order event from [Purpose and Scope](#purpose-and-scope) as a binary-mode request:
 
 ```text
 POST / HTTP/1.1
@@ -145072,7 +146479,7 @@ HTTP header values can hold only printable ASCII. So when an attribute value con
 
 ##### Structured Mode
 
-In **structured mode**, the whole event, attributes and `data` together, is encoded by one **event format** into the body. Every implementation that supports structured mode must support the JSON event format. The `Content-Type` header then names the event format, `application/cloudevents+json`, not the payload type. The JSON document in [What It Is](#what-it-is) is a structured-mode body.
+In **structured mode**, the whole event, attributes and `data` together, is encoded by one **event format** into the body. Every implementation that supports structured mode must support the JSON event format. The `Content-Type` header then names the event format, `application/cloudevents+json`, not the payload type. The JSON document in [Purpose and Scope](#purpose-and-scope) is a structured-mode body.
 
 When `data` is binary, such as an image or a Protobuf message, the JSON event format cannot hold it as `data`. The format stores it Base64-encoded in a member named `data_base64` instead, and an event has either `data` or `data_base64`, never both.
 
@@ -145080,7 +146487,7 @@ When `data` is binary, such as an image or a Protobuf message, the JSON event fo
 
 In **batched mode**, one body carries several events, encoded as a JSON array with `Content-Type: application/cloudevents-batch+json`. A sender must not use batched mode unless the receiver asked for it.
 
-##### How a Receiver Tells the Modes Apart
+##### Mode Detection From the Content-Type Header
 
 A receiver reads the `Content-Type` header and applies one rule:
 
@@ -145358,7 +146765,7 @@ Build against structured mode for NATS. Binary mode over NATS is draft behavior,
 
 #### The MQTT Protocol Binding
 
-MQTT is a publish/subscribe protocol for small devices and unreliable networks. Its binding depends on the MQTT protocol version that the broker and clients speak, as [the MQTT manual](/docs/mqtt/#what-it-is) explains.
+MQTT is a publish/subscribe protocol for small devices and unreliable networks. Its binding depends on the MQTT protocol version that the broker and clients speak, as [the MQTT manual](/docs/mqtt/#purpose-and-scope) explains.
 
 - **MQTT 3.1.1** cannot carry custom metadata beside a message. The binding allows **structured mode only**: the payload is always the JSON event format.
 - **MQTT 5** added **User Properties**, name-value pairs on each message, and the binding uses them for binary mode. `data` is the PUBLISH payload as-is, and `datacontenttype` maps to the MQTT 5 `Content Type` property. Every other attribute becomes a User Property with its name unchanged: `id`, not `ce-id` or `ce_id`.
@@ -145398,7 +146805,7 @@ For `dataschema`:
 
 When routers or consumers need a value without parsing `data`, put it in an extension attribute. Keep the HTTP header size warning from [Required and Optional Attributes](#required-and-optional-attributes) in mind for events sent in HTTP binary mode.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Most CloudEvents failures have one cause: the producer and the consumer disagree about where an attribute travels or how it is encoded. Each entry below starts with what you see.
 
@@ -145589,7 +146996,7 @@ Aster is an evaluation-stage data mesh for applications that must write while di
 
 The manual was written against the `main` branch of [`defenseunicorns/aster`](https://github.com/defenseunicorns/aster) at commit `4e5be6c` (2026-12-11), workspace version **0.1.0-alpha.1**, licensed under **Apache-2.0**. Defense Unicorns publishes the repository. Every command, flag, default and status statement was checked against the project's README, documentation, changelog and source on 2026-12-12; anything the project lists as open or planned is marked that way here. For the lab you need a Linux or macOS workstation with Git, a Rust toolchain installed through `rustup`, Python 3 and OpenSSL; you need Docker only for the Compose model. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-#### What It Is
+#### Purpose and Scope
 
 Some networks cannot be trusted to stay up: a vehicle drives out of radio range, a satellite link drops for hours, a laptop sleeps between check-ins. Engineers call these **DIL** networks: disconnected, intermittent and limited. Most data systems assume a reachable server, so on a DIL network the application stops working when the network does.
 
@@ -145618,7 +147025,7 @@ The rest of the manual depends on a few terms, all from the project's [core conc
 
 Aster's README says it is not a message broker, database, VPN, radio manager or media transport. It also says that if every client can reliably reach one service, a conventional database or broker is simpler. [NATS](/docs/nats/), [MQTT](/docs/mqtt/) and [Zenoh](/docs/zenoh/) solve neighboring problems; [Choosing Aster](#choosing-aster) compares them.
 
-#### What Aster Guarantees About Your Data
+#### Data Write and Consistency Guarantees
 
 Before you run anything, understand what a successful write means, because Aster's answer differs from a broker's. These guarantees come from the project's concepts and architecture documents.
 
@@ -145647,7 +147054,7 @@ Before you run anything, understand what a successful write means, because Aster
 
 The classes are not equally complete. Event has a live Rust API, the local agent API and the `asterctl` command line. The agent API is the interface a local program calls, over the Connect, gRPC or gRPC-Web remote procedure call protocols. State and Record have live Rust APIs and network reconciliation, but the agent does not serve them yet. Blob publish and read work through the Rust API, the agent and `asterctl` on Linux. The README's "Current implementation boundary" table is the authority on what is done and what is open.
 
-#### How Nodes Prove Who They Are
+#### Node Identity and Authorization Model
 
 A node never trusts a peer because it can reach it. Aster keeps separate identities, and each proves something different.
 
@@ -145667,7 +147074,7 @@ One more credential protects the local application interface. The **application 
 
 Provisioning is the largest open item: the project does not yet provide production authority-side issuance. The bundles you create in a lab with `aster playground-init` are **unprotected reference** bundles. They hold plaintext key material, protected only by owner-only file permissions, and they are for evaluation only.
 
-#### How Items Are Protected at the Source
+#### Item Encryption and Authentication at the Source
 
 Many systems encrypt the link and store plaintext at each hop. Aster protects each item when it is created, and that protection stays with the item across every store and hop.
 
@@ -145689,7 +147096,7 @@ The project's security document also states the limits:
 
 A second profile, `0x0002` (classical P-256 over the QUIC transport's protection), is evaluation-only, limited to Event and control objects, and not selected by the stock commands.
 
-#### Where a Node Stores Its Data
+#### Node Storage Layout and Local State
 
 Offline-first works only if the local store survives crashes, so each node keeps everything in its state directory.
 
@@ -145704,7 +147111,7 @@ The protocol store never holds application payload plaintext. On the client side
 
 One rule about restores matters more than any other: publisher counters must never roll backward. The concepts document states that a node that loses its complete store must be reprovisioned with a new identity. If you restore an older copy of `mesh.redb` under the same identity, you risk that rollback. [Back Up and Recover](#back-up-and-recover) explains what the project supports today.
 
-#### What Happens When Two Nodes Meet
+#### Node Contact and Synchronization Sequence
 
 Everything so far happens on one node. When two nodes meet, they work in this order, from the [architecture document](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docs/architecture.md):
 
@@ -145851,7 +147258,7 @@ The agent prints a `READY` line with `mission_auth=hybrid-pq` and `provisioning=
 $ ./target/debug/asterctl --token-file ~/aster-lab/mission/node-0/client.token --port 18181 status
 ```
 
-Status shows `Sync: Awaiting authenticated contact` and zero contacts. Numbered publishing needs a publication journal (see [Where a Node Stores Its Data](#where-a-node-stores-its-data)). Create it once and keep it:
+Status shows `Sync: Awaiting authenticated contact` and zero contacts. Numbered publishing needs a publication journal (see [Node Storage Layout and Local State](#node-storage-layout-and-local-state)). Create it once and keep it:
 
 ```console
 $ ./target/debug/asterctl publication-init --journal ~/aster-lab/a-events.redb --client-id lab-a-events
@@ -146038,7 +147445,7 @@ Nodes negotiate the highest protocol version both support on each contact, so Ev
 
 The project does not yet supply a tested method to back up and restore a node's application state. Its Compose procedure says not to claim recovery from copied state until one exists. It documents only backup of a Compose credential generation: stop the agent, copy, checksum and encrypt the generation directory, and test the restore.
 
-Never copy `mesh.redb` while the agent runs. Restoring an old store under the same identity can roll back publisher counters (see [Where a Node Stores Its Data](#where-a-node-stores-its-data)), so you reprovision a node that loses its store. After you reprovision it and recreate the grants and subscriptions it needs, the node may recover eligible items that peers still retain. That recovery depends on contact, authorization, retention and capacity. It does not restore the lost node's complete operational state, and it does not replace a tested backup procedure. [The Backup and Recovery manual](/docs/backup_recovery/) covers restore testing in general.
+Never copy `mesh.redb` while the agent runs. Restoring an old store under the same identity can roll back publisher counters (see [Node Storage Layout and Local State](#node-storage-layout-and-local-state)), so you reprovision a node that loses its store. After you reprovision it and recreate the grants and subscriptions it needs, the node may recover eligible items that peers still retain. That recovery depends on contact, authorization, retention and capacity. It does not restore the lost node's complete operational state, and it does not replace a tested backup procedure. [The Backup and Recovery manual](/docs/backup_recovery/) covers restore testing in general.
 
 ##### Check the Security Boundaries
 
@@ -146060,7 +147467,7 @@ $ sha256sum --check SHA256SUMS
 
 A checksum proves the files arrived intact. It does not prove who built them; a checksum is not a signature.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry names the symptom you see, the likely causes in order, the check that tells them apart, and the fix. In the commands, `<token-file>` and `<port>` are the token file and API port of the node you are checking.
 
@@ -146274,9 +147681,9 @@ Commands, run from the repository directory for a source build (prefix `./target
 
 This manual chooses what to measure, defines service level objectives and turns failures into alerts that page only for real user pain. It also covers outside probes, log queries, telemetry cost and checks that the monitoring pipeline still works. It deploys Loki and blackbox_exporter, which no other manual owns; the [Prometheus](/docs/prometheus/) (metrics, the PromQL query language, rules and Alertmanager), [Grafana](/docs/grafana/) (dashboards) and [OpenTelemetry](/docs/opentelemetry/) (instrumentation, traces and the Collector) manuals cover their own tools. It is for engineers who run services and are on call, or soon will be.
 
-The practices come from Google's Site Reliability Engineering (SRE) book and workbook. Examples were checked on 2026-12-09 against the official documentation for **Prometheus 3.16.0**, **Alertmanager 0.35.1**, **Loki 3.7.11**, **node_exporter 1.13.1** and **blackbox_exporter 0.30.0**, the current stable releases that day. The deploy steps pin the [`grafana-community/loki` Helm chart](https://artifacthub.io/packages/helm/grafana-community/loki) version 22.0.1 (app version 3.7.11) and the [`prometheus-community/prometheus-blackbox-exporter` chart](https://artifacthub.io/packages/helm/prometheus-community/prometheus-blackbox-exporter) version 12.1.1 (app version v0.30.0), checked against those charts on 2026-12-12. The rules also run unchanged on the Prometheus 3.13 long-term support line. You need a running Prometheus to try the rules; [the Prometheus manual](/docs/prometheus/) sets one up and helps you choose between the two lines, and [the Grafana manual](/docs/grafana/) deploys Grafana. Example addresses use the documentation range 192.0.2.0/24 and names under `example.org`. If you are on call now, go to [When It Breaks](#when-it-breaks); to add alerting to a service, read [Define SLIs and SLOs](#define-slis-and-slos).
+The practices come from Google's Site Reliability Engineering (SRE) book and workbook. Examples were checked on 2026-12-09 against the official documentation for **Prometheus 3.16.0**, **Alertmanager 0.35.1**, **Loki 3.7.11**, **node_exporter 1.13.1** and **blackbox_exporter 0.30.0**, the current stable releases that day. The deploy steps pin the [`grafana-community/loki` Helm chart](https://artifacthub.io/packages/helm/grafana-community/loki) version 22.0.1 (app version 3.7.11) and the [`prometheus-community/prometheus-blackbox-exporter` chart](https://artifacthub.io/packages/helm/prometheus-community/prometheus-blackbox-exporter) version 12.1.1 (app version v0.30.0), checked against those charts on 2026-12-12. The rules also run unchanged on the Prometheus 3.13 long-term support line. You need a running Prometheus to try the rules; [the Prometheus manual](/docs/prometheus/) sets one up and helps you choose between the two lines, and [the Grafana manual](/docs/grafana/) deploys Grafana. Example addresses use the documentation range 192.0.2.0/24 and names under `example.org`. If you are on call now, go to [Failure Modes and Fixes](#failure-modes-and-fixes); to add alerting to a service, read [Define SLIs and SLOs](#define-slis-and-slos).
 
-#### What Observability Is
+#### Observability Definition and Telemetry Signals
 
 Monitoring answers questions you thought of in advance: is the disk above 90 percent, is the service up. **Observability** is the property of a system that lets you answer questions you did not think of in advance, from the telemetry it already emits, without shipping new code. **Telemetry** is the data a system reports about itself. You need both monitoring and observability. Monitoring tells you something is wrong; observability lets you find out why.
 
@@ -146284,7 +147691,7 @@ Here is an example. The slowest one percent of requests to a checkout service ju
 
 Telemetry comes in four signals:
 
-| Signal | What It Is | Answers | Cost Driver | Tool in This Series |
+| Signal | Purpose and Scope | Answers | Cost Driver | Tool in This Series |
 | --- | --- | --- | --- | --- |
 | Metrics | Numbers sampled over time, each series identified by a name and labels | How much, how often, how fast, trending which way | Number of distinct label combinations | [Prometheus](/docs/prometheus/) |
 | Logs | Timestamped text or structured records of events | What exactly happened, with what message | Volume of bytes | Loki, in this manual; shipped by [Fluent Bit](/docs/fluent_bit/) |
@@ -146876,7 +148283,7 @@ $ logcli series '{job="nginx"}'
 
 #### Control Metrics Cost and Label Cardinality
 
-Every signal in this manual costs memory, disk and query time, and the cost grows without anyone deciding it should. For metrics the cost driver is cardinality, defined in [What Observability Is](#what-observability-is): the number of distinct label combinations. For logs it is bytes, and for traces it is the number of traces kept. This section shows how to count the cost before you add it, how to find what costs the most today, and how to cut it at the point where data enters each store. [The Capacity Math manual](/docs/capacity_math/#estimate-log-and-metrics-volume) turns these counts into disk sizes.
+Every signal in this manual costs memory, disk and query time, and the cost grows without anyone deciding it should. For metrics the cost driver is cardinality, defined in [Observability Definition and Telemetry Signals](#observability-definition-and-telemetry-signals): the number of distinct label combinations. For logs it is bytes, and for traces it is the number of traces kept. This section shows how to count the cost before you add it, how to find what costs the most today, and how to cut it at the point where data enters each store. [The Capacity Math manual](/docs/capacity_math/#estimate-log-and-metrics-volume) turns these counts into disk sizes.
 
 ##### Count the Series Before You Add a Label
 
@@ -147064,7 +148471,7 @@ The command prints the receiver name. [The Prometheus manual](/docs/prometheus/#
 $ amtool alert add alertname=PipelineTest severity=page --annotation=summary='Scheduled test page, no action needed' --alertmanager.url=http://192.0.2.30:9093
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below starts from what you see. The first three are about alerts, the next four about metrics and probes, then two about Loki and one about traces.
 
@@ -147350,11 +148757,11 @@ Alert checklist:
 
 #### About This Manual
 
-This manual covers OpenTelemetry from the service outward: instrumenting an application, installing and configuring the OpenTelemetry Collector, deploying it with Helm, the Operator or Docker Compose, sending a test span through it, exporting to a backend, keeping data through a backend outage, sampling traces, and watching the Collector itself. It leaves out backend products (trace stores, log stores, vendor platforms) and language-specific SDK tutorials; [the Jaeger manual](/docs/jaeger/) covers one trace backend. It is for engineers who run telemetry pipelines and need to know where data goes missing. Read [the Observability manual](/docs/observability/) first for what to measure and how to alert on it; [the Prometheus manual](/docs/prometheus/) covers the metrics backend most Collector setups feed. To get a first pipeline working, go to [Install the Collector](#install-the-collector) and then [Run a Local Receiver](#run-a-local-receiver). If data is missing right now, go to [When It Breaks](#when-it-breaks).
+This manual covers OpenTelemetry from the service outward: instrumenting an application, installing and configuring the OpenTelemetry Collector, deploying it with Helm, the Operator or Docker Compose, sending a test span through it, exporting to a backend, keeping data through a backend outage, sampling traces, and watching the Collector itself. It leaves out backend products (trace stores, log stores, vendor platforms) and language-specific SDK tutorials; [the Jaeger manual](/docs/jaeger/) covers one trace backend. It is for engineers who run telemetry pipelines and need to know where data goes missing. Read [the Observability manual](/docs/observability/) first for what to measure and how to alert on it; [the Prometheus manual](/docs/prometheus/) covers the metrics backend most Collector setups feed. To get a first pipeline working, go to [Install the Collector](#install-the-collector) and then [Run a Local Receiver](#run-a-local-receiver). If data is missing right now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Collector examples target **OpenTelemetry Collector Contrib 0.166.0** (released 2026-11-24), the newest distribution release on the date this manual was checked against the official OpenTelemetry documentation, specification and release pages: 2026-12-09. The Collector core repository released v0.167.0 on that same date, before a matching distribution release. The v0.167.0 changes that matter to operators are called out where they apply. The Deploy the Collector section pins the [`open-telemetry/opentelemetry-collector` chart](https://artifacthub.io/packages/helm/opentelemetry-helm/opentelemetry-collector) version 0.184.3 (the same Contrib 0.166.0 image) and the [`open-telemetry/opentelemetry-operator` chart](https://artifacthub.io/packages/helm/opentelemetry-helm/opentelemetry-operator) version 0.131.0 (Operator app version 0.165.0), checked against those charts on 2026-12-12. You need `curl`, Python 3 and an `otelcol-contrib` binary of the same version for the lab sections.
 
-#### What OpenTelemetry Is
+#### OpenTelemetry Signals and Core Components
 
 OpenTelemetry (often shortened to OTel) is a vendor-neutral, open source project from the Cloud Native Computing Foundation (CNCF) that standardizes how software produces and ships telemetry. Telemetry is the data a running system emits about itself so you can see what it is doing. OpenTelemetry does not store or display that data. It gets the data out of your code and delivers it to the backend you choose, so you can switch backends without re-instrumenting every service.
 
@@ -147378,7 +148785,7 @@ The project has five parts you meet in practice:
 
 Two kinds of attributes recur through this manual. **Resource attributes** describe what emitted the data, for example `service.name="checkout"`. **Span attributes** describe one operation, for example the HTTP route it served. Consistent names across signals let you go from a slow trace to the matching metrics and logs.
 
-#### How Telemetry Moves
+#### Telemetry Data Path From SDK to Backend
 
 Before you configure anything, look at the path data takes. Every hop has its own buffer, limits and failure behavior. A typical path looks like this:
 
@@ -148068,7 +149475,7 @@ Watch for these changes in the current release line:
 - **Persistent queue format.** v0.167.0 removed migration of the persistent queue format used before v0.130.0. A queue last written by a version older than v0.130.0 starts empty after the upgrade. Drain old queues before upgrading across that gap.
 - **Server TLS validation.** v0.167.0 rejects a receiver TLS configuration that sets `ca_file` without `client_ca_file`, behind a beta feature gate. Servers never used `ca_file`. Move the CA to `client_ca_file` if you meant to verify client certificates.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from what you see, lists the likely causes with the most likely first, gives the check that tells them apart, and then the fix.
 
@@ -148287,11 +149694,11 @@ Pipeline checklist:
 
 #### About This Manual
 
-Use this manual to deploy Prometheus, query its metrics, configure recording and alerting rules and route alerts, and to keep the server healthy through cardinality control, remote write and upgrades. Other manuals in this library point here for PromQL and alerting rules. You need a shell, `curl` and `jq` ([the jq and yq manual](/docs/jq_yq/)); the Kubernetes examples assume a working cluster and `kubectl` ([the Kubernetes manual](/docs/kubernetes/)). Start with [Run a Minimal Server](#run-a-minimal-server), or jump to [When It Breaks](#when-it-breaks) during an incident.
+Use this manual to deploy Prometheus, query its metrics, configure recording and alerting rules and route alerts, and to keep the server healthy through cardinality control, remote write and upgrades. Other manuals in this library point here for PromQL and alerting rules. You need a shell, `curl` and `jq` ([the jq and yq manual](/docs/jq_yq/)); the Kubernetes examples assume a working cluster and `kubectl` ([the Kubernetes manual](/docs/kubernetes/)). Start with [Run a Minimal Server](#run-a-minimal-server), or jump to [Failure Modes and Fixes](#failure-modes-and-fixes) during an incident.
 
 It was written against **Prometheus 3.16.0** (released 2026-11-05) and the **Prometheus 3.13 long-term support (LTS) line** (3.13.7, released 2026-12-09, supported until 2027-07-31), with **Alertmanager 0.35.1** (released 2026-11-24). Prometheus 3.17.0 became the current stable release on 2026-12-10. The Helm chart and the Compose example in Deploy Prometheus install 3.17.0; the Helm section shows how to pin 3.16.0 instead. Every version, flag, default and command was checked against the official Prometheus documentation, the [`kube-prometheus-stack` chart](https://artifacthub.io/packages/helm/prometheus-community/kube-prometheus-stack) (version 96.2.1) and GitHub releases on 2026-12-12. Examples use documentation addresses (192.0.2.0/24) and `example.org` names; placeholders sit in angle brackets.
 
-#### What Prometheus Is
+#### Prometheus Architecture and Core Concepts
 
 Prometheus is a monitoring server. It collects numeric measurements from your systems, stores them on local disk as time series, and lets you query them and alert on them. It is a Cloud Native Computing Foundation (CNCF) graduated project and the default metrics system in most Kubernetes platforms.
 
@@ -148700,7 +150107,7 @@ Functions that take a range (`rate`, `increase`, `avg_over_time`) return an inst
 
 The rule that matters most is **rate before aggregate**. `sum(rate(x[5m]))` is correct. `rate(sum(x)[5m:])`, a **subquery** that sums first and then takes the rate, hides counter resets inside the sum and gives wrong answers. Apply `rate()` or `increase()` first, then `sum`, `avg` or another aggregation on top.
 
-You can run every expression in this section in the web UI at `http://<host>:9090`, or through the HTTP API as shown in [When It Breaks](#when-it-breaks).
+You can run every expression in this section in the web UI at `http://<host>:9090`, or through the HTTP API as shown in [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 ##### Rates From Counters With `rate()` and `increase()`
 
@@ -149271,7 +150678,7 @@ Take a snapshot. The response names a new directory under `<data-dir>/snapshots/
 $ curl -s -X POST http://192.0.2.10:9090/api/v1/admin/tsdb/snapshot
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start every investigation with three checks, in this order, before you change anything. On Kubernetes, start the port-forward from [Deploy Prometheus](#deploy-prometheus) and replace `192.0.2.10` with `localhost`.
 
@@ -149600,7 +151007,7 @@ This manual covers running Grafana as a platform operator: a first server, deplo
 
 It was written against **Grafana 13.4.0** (released 2026-12-08), the current stable release; the same day brought patch releases for the 13.3, 13.2, 13.1, 13.0 and 12.4 lines. The Deploy Grafana section pins the [`grafana-community/grafana` Helm chart](https://artifacthub.io/packages/helm/grafana-community/grafana) version 15.0.0, which installs that same 13.4.0 app version. Every setting, endpoint and command was checked against the official Grafana documentation, that chart and GitHub releases on 2026-12-12. Examples use documentation addresses (192.0.2.0/24) and the name `grafana.example.org`; placeholders sit in angle brackets.
 
-#### What Grafana Is
+#### Grafana Purpose and Scope
 
 Grafana is a web application that queries other systems and draws the answers as dashboards. It stores none of your metrics, logs or traces. Instead, each **data source** (a configured connection to Prometheus, Loki, PostgreSQL, CloudWatch and many more) answers queries, and Grafana renders the results as **panels**: a graph, a single number, a table. A **dashboard** is a page of panels saved as one JSON document. Grafana can also evaluate **alert rules** against any data source and send notifications.
 
@@ -150277,7 +151684,7 @@ $ pg_restore -h 192.0.2.40 -U grafana -d grafana --clean grafana-<yyyy-mm-dd>.du
 
 Whichever database you run, also back up `grafana.ini`, the provisioning directory, and the data directory (`/var/lib/grafana` by default), which holds installed plugins and rendered image and report files. Keep the `secret_key` setting from the `[security]` section with the backup. Grafana encrypts data source passwords and other secrets with it, and a restored database without the matching key cannot decrypt them.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start with three checks, in order, before you change anything.
 
@@ -150501,11 +151908,11 @@ SQLite allows one writer at a time. As more people edit and alerting writes more
 
 #### About This Manual
 
-This manual is a method for the first hour of a platform failure: decide what is failing, find the layer where it fails, keep the evidence, change one thing, and prove the fix. It follows one request through hosts, the cluster, name resolution, identity, registries, databases, the entry proxy, storage, and time, and gives the one check at each layer that separates one cause from another. It does not teach each tool in depth; each layer links to the manual that owns it. It is for the on-call engineer who has authorized read access to the affected environment and a working knowledge of [Linux and systemd](/docs/linux_systemd/) and [Kubernetes](/docs/kubernetes/). If something is failing now, start with [Spend the First Five Minutes in This Order](#spend-the-first-five-minutes-in-this-order), then use the layer table in [What Triage Is](#what-triage-is) to jump to the layer that fails. The [Quick Reference](#quick-reference) holds the checklist and the first command for each question.
+This manual is a method for the first hour of a platform failure: decide what is failing, find the layer where it fails, keep the evidence, change one thing, and prove the fix. It follows one request through hosts, the cluster, name resolution, identity, registries, databases, the entry proxy, storage, and time, and gives the one check at each layer that separates one cause from another. It does not teach each tool in depth; each layer links to the manual that owns it. It is for the on-call engineer who has authorized read access to the affected environment and a working knowledge of [Linux and systemd](/docs/linux_systemd/) and [Kubernetes](/docs/kubernetes/). If something is failing now, start with [Spend the First Five Minutes in This Order](#spend-the-first-five-minutes-in-this-order), then use the layer table in [Triage Methodology and Failure-Layer Model](#triage-methodology-and-failure-layer-model) to jump to the layer that fails. The [Quick Reference](#quick-reference) holds the checklist and the first command for each question.
 
 Commands were checked on 2026-12-09 against the Kubernetes 1.37 documentation, the systemd 262 manual pages, the chrony 4.9 documentation, and the PostgreSQL 19 documentation (the views used here are unchanged since PostgreSQL 10). HTTP status meanings follow RFC 9110. Replace `<namespace>`, `<pod>`, `<container>`, `<deployment>`, `<service>`, `<claim>`, and `<node>` with your own objects. Example names and addresses are placeholders.
 
-#### What Triage Is
+#### Triage Methodology and Failure-Layer Model
 
 **Triage** is deciding where to look, and in what order, before you change anything. During an outage you feel pressure to act: restart the pod, roll back the release, scale up. Each of those actions changes the system you are trying to understand, and some destroy the evidence that would show the cause.
 
@@ -150530,7 +151937,7 @@ Each layer of a typical platform has one first check, a section in this manual, 
 | Layer | First Check | Owning Manual |
 | --- | --- | --- |
 | [Host](#check-the-host) | Load, memory, disk, inodes, failed units | [Linux and systemd](/docs/linux_systemd/) |
-| [Processes and ports](#find-what-is-really-running-and-listening) | Which process listens, since when, on which binary or image | [Linux and systemd](/docs/linux_systemd/), [Docker](/docs/docker/) |
+| [Processes and ports](#identify-the-process-listening-on-each-port) | Which process listens, since when, on which binary or image | [Linux and systemd](/docs/linux_systemd/), [Docker](/docs/docker/) |
 | [Cluster](#check-cluster-readiness) | Node conditions, API readiness | [Kubernetes](/docs/kubernetes/) |
 | [Workload](#tell-pending-pods-from-crashing-pods) | Pod status, events, previous logs | [Kubernetes](/docs/kubernetes/) |
 | [Service routing](#follow-a-service-to-its-endpoints) | EndpointSlices behind the Service | [Kubernetes](/docs/kubernetes/) |
@@ -150596,7 +152003,7 @@ Escalate to the system's owner before any of these actions:
 
 #### Check the Host
 
-Host pressure (a shortage of CPU, memory, disk space, or disk throughput) produces errors in unrelated services at nearly the same time. Check it before you assume an application changed. [The Linux and systemd manual](/docs/linux_systemd/#system-state-at-a-glance) explains each of these commands and what to do about each result.
+Host pressure (a shortage of CPU, memory, disk space, or disk throughput) produces errors in unrelated services at nearly the same time. Check it before you assume an application changed. [The Linux and systemd manual](/docs/linux_systemd/#quick-host-health-checks) explains each of these commands and what to do about each result.
 
 Read load and uptime:
 
@@ -150642,7 +152049,7 @@ $ systemctl --failed --no-pager
 
 Do not delete logs to recover space until you know what is consuming it and have kept the evidence you need. Database write-ahead logs, container layers, and application data each need their own retention procedure.
 
-#### Find What Is Really Running and Listening
+#### Identify the Process Listening on Each Port
 
 Host pressure tells you whether the machine is struggling. The next question is whether the machine runs what you think it runs. A deploy can report success while the old process keeps serving: the binary was replaced on disk but the process never restarted, the container still runs the previous image, a service listens only on the loopback address (`127.0.0.1`, reachable from the host itself and nowhere else), or a forgotten test copy holds the port. Ask the operating system which process owns the port, what it is, and when it started. These checks are read-only, so they are safe during an incident.
 
@@ -151100,7 +152507,7 @@ The incident note is what the next on-call engineer reads, so keep it factual an
 
 Do not describe a dependency outage as an application fix, a restart as a root cause, or a merged change as a verified deployment. Those distinctions keep the next incident from starting with a misleading history.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 The first entry covers losing your main diagnostic tool during an outage. The rest describe common ways an incident response goes wrong: each gives the symptom, the cause, a check that confirms it, and the habit that fixes it.
 
@@ -151301,15 +152708,15 @@ For the technical diagnosis, open [the Platform Triage manual](/docs/platform_tr
 
 #### About This Manual
 
-This manual covers the human side of a failure: how a team declares and runs an incident, keeps a timeline, finds the conditions that caused it, writes a postmortem, and makes sure the follow-up work gets done. It also covers blameless culture, the postmortem review meeting, and what incident numbers can and cannot tell you. It leaves the technical diagnosis to [the Platform Triage manual](/docs/platform_triage/), alert design to [the Observability manual](/docs/observability/), and rollback mechanics to [the Golden Path to Production manual](/docs/golden_path/#stage-10-roll-back) and [the Kubernetes manual](/docs/kubernetes/#roll-out-and-roll-back-a-change). It is for on-call engineers, team leads, and anyone asked to write or review a postmortem. If an incident is happening now, use the box above and then [Run an Incident](#run-an-incident). If you must write a postmortem today, go to [Write the Postmortem](#write-the-postmortem). If the same failure keeps coming back, start at [When It Breaks](#when-it-breaks).
+This manual covers the human side of a failure: how a team declares and runs an incident, keeps a timeline, finds the conditions that caused it, writes a postmortem, and makes sure the follow-up work gets done. It also covers blameless culture, the postmortem review meeting, and what incident numbers can and cannot tell you. It leaves the technical diagnosis to [the Platform Triage manual](/docs/platform_triage/), alert design to [the Observability manual](/docs/observability/), and rollback mechanics to [the Golden Path to Production manual](/docs/golden_path/#stage-10-roll-back) and [the Kubernetes manual](/docs/kubernetes/#roll-out-and-roll-back-a-change). It is for on-call engineers, team leads, and anyone asked to write or review a postmortem. If an incident is happening now, use the box above and then [Run an Incident](#run-an-incident). If you must write a postmortem today, go to [Write the Postmortem](#write-the-postmortem). If the same failure keeps coming back, start at [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 This manual describes a practice, not a piece of software, so there is no software version to pin. The roles, severity guidance and postmortem practices were checked against their published sources on 2026-12-13: the Google SRE book and workbook, the PagerDuty Incident Response and Howie guides, and the safety research listed in [Sources](#sources). The issue form in [Deploy the Incident Kit in a Repository](#deploy-the-incident-kit-in-a-repository) follows the GitHub issue forms syntax and was checked with check-jsonschema 0.40.0. Every example incident, system and name in this manual is invented.
 
-#### Why This Exists
+#### Common Failures Without an Incident Process
 
 Teams without a practiced incident process fail in the same ways. Ten people join a call and nobody leads, so three of them change the system at once. Customers report the outage on social media before anyone inside sends an update. The service recovers, but nobody can say what fixed it. A week later, the review asks "who did this?", the engineer involved stops talking, and the report ends with "human error, retrain staff." The action items sit in a backlog until the same failure happens again. A practiced process replaces each of these with a habit: one leader, one channel, steady updates, a written timeline, a search for conditions instead of culprits, and tracked fixes.
 
-#### What Incidents and Postmortems Are
+#### Incident and Postmortem Terminology
 
 An **incident** is an unplanned event that hurts users or puts them at risk, and that needs a coordinated response. A failed deploy that is rolled back in two minutes by the person who made it is usually not an incident. A database that will stop accepting writes in a few hours is one, even if no user has noticed yet.
 
@@ -151503,7 +152910,7 @@ Rules for the timeline:
 - **Record every change,** including restarts, scaling, configuration edits and feature flag changes, with the person who made it.
 - **Record decisions and their reasons.** "Did not delete WAL files: they are the only copy of unarchived changes" explains a choice the postmortem will ask about.
 
-##### Why Memory Is Not Enough
+##### Hindsight Bias in Incident Memory
 
 After a stressful night, people remember the order of events poorly. They also fill gaps with what makes sense now that they know the outcome. Richard Cook's "How Complex Systems Fail" calls this hindsight bias: knowing how it ended changes how people judge what responders should have seen. Within a day, "the alert fired and we found the problem" replaces "the alert fired, we looked at the wrong service for 40 minutes, and then a log line pointed us at the database." The second version is the one the postmortem needs. Write it down while it happens.
 
@@ -151534,7 +152941,7 @@ Rebuild the timeline soon. Kubernetes events expire after one hour by default, a
 
 With a timeline in hand, the review asks why the incident happened. This is the part most teams get wrong. The methods below help, and each has a failure mode you need to know.
 
-##### Why "the Root Cause" Is Usually the Wrong Question
+##### Contributing Factors Over a Single Root Cause
 
 The phrase "root cause" suggests that one event caused the incident and that removing it prevents a repeat. In modern systems this is rarely true. Richard Cook's "How Complex Systems Fail" states it plainly: "Post-accident attribution to a 'root cause' is fundamentally wrong." An incident needs several conditions at the same time. Each one alone was harmless or was handled.
 
@@ -151647,7 +153054,7 @@ The model gives the review a clear task: for each defense that the problem passe
 
 The methods above work only if people tell the truth about what they saw and did. That depends on what happens to them after they do.
 
-##### What Blameless Means and Does Not Mean
+##### Scope and Limits of Blameless Reviews
 
 A **blameless** review assumes, in the words of the Google SRE book, that "everyone involved in an incident had good intentions and did the right thing with the information they had." It looks for the conditions behind actions instead of a person to punish.
 
@@ -151665,7 +153072,7 @@ Blameful language has a cost. The Google SRE workbook notes that it makes engine
 
 You can see whether a team has it. Do people say "I ran that command" in the review, or do they wait to be asked? Does the person closest to the incident speak, or only the senior engineers? Do people report near misses that nobody else saw?
 
-##### What Leaders Do to Keep Reviews Blameless
+##### Leadership Actions That Sustain Blameless Reviews
 
 Blameless culture is set by what leaders do in the hour after an incident, not by a policy page. If you lead a team:
 
@@ -152258,7 +153665,7 @@ The Google SRE book notes that some teams keep incident documents outside the sy
 
 The steps above are a starting point for one team. Across an organization, keep one shared severity table and one template, and let teams add fields without removing any. [The Platform Engineering manual](/docs/platform_engineering/#runbooks-that-work-under-pressure) covers runbooks, and [Design Alerts People Can Act On](/docs/observability/#design-alerts-people-can-act-on) in the Observability manual covers the alerts that start most incidents.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Incident practice fails in recognizable ways. Each entry gives the symptom as you would notice it, the likely causes, how to confirm, and the fix.
 
@@ -152298,7 +153705,7 @@ $ gh issue list --label postmortem-action --state open --limit 1000 --json numbe
 
 **Check:** read the last three postmortems. Count contributing factors that name a person's action without the conditions behind it.
 
-**Fix:** rewrite those factors as conditions. Use the "how" questions from [Ask How and What Made Sense, Not Who](#ask-how-and-what-made-sense-not-who). Pick a facilitator who was not in the response. Leaders follow [What Leaders Do to Keep Reviews Blameless](#what-leaders-do-to-keep-reviews-blameless), and postmortems stay out of performance reviews.
+**Fix:** rewrite those factors as conditions. Use the "how" questions from [Ask How and What Made Sense, Not Who](#ask-how-and-what-made-sense-not-who). Pick a facilitator who was not in the response. Leaders follow [Leadership Actions That Sustain Blameless Reviews](#leadership-actions-that-sustain-blameless-reviews), and postmortems stay out of performance reviews.
 
 ##### Postmortems Are Never Written
 
@@ -152465,7 +153872,7 @@ This quick guide covers the vocabulary and arithmetic of site reliability engine
 
 SRE is a practice, not one tool. Definitions and guidelines were checked against the Google SRE book and workbook on 2026-12-13. The deploy section was run with **Sloth v0.16.0** and **promtool** from **Prometheus v3.17.0**, the current releases that day. Every number in a worked example was computed with Python 3.
 
-#### What Site Reliability Engineering Is
+#### SRE Definition and Core Principle
 
 Site reliability engineering is running production systems with software engineering methods. Its central idea: 100 percent reliability is the wrong target. Users cannot tell the difference above some level, and each extra step costs more and slows change. So you pick a target below 100 percent and spend the gap on change.
 
@@ -152481,7 +153888,7 @@ For example, a checkout service targets 99.9 percent successful requests. Last m
 
 Three terms form a chain: you measure an SLI, set an SLO on it, and may promise an SLA based on it.
 
-| Term | What It Is | Who Sets It | What Happens on a Miss |
+| Term | Purpose and Scope | Who Sets It | What Happens on a Miss |
 | --- | --- | --- | --- |
 | SLI | A measurement of what users feel, usually good events / valid events | The team, with product owners | Nothing; it is a measurement |
 | SLO | A target for an SLI over a time window | The team that runs the service | The team changes its priorities ([error budget policy](#write-an-error-budget-policy)) |
@@ -152874,7 +154281,7 @@ The SRE workbook's example policy attributes "roughly 70%" of outages to changes
 
 The SRE book describes three engagement models: a PRR before SRE takes over a service, early engagement during design, and shared frameworks that make services production-ready by default; platform teams usually work through the third, the [golden path](/docs/golden_path/). Keep a reliability roadmap fed by postmortem action items and the toil log. Report SLO compliance and budget spent to leadership, not raw uptime: "met its SLO in 11 of 12 weeks, spent 40 percent of its budget, mostly on one release" leads to a decision.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry gives the cause, a check that tells causes apart, and the fix. For a live outage, use [the Platform Triage manual](/docs/platform_triage/).
 
@@ -152958,9 +154365,9 @@ ticket alert (30 days)        = 1x over 3d and 6h
 
 This manual covers Jaeger as a tracing backend: the version 2 design built on the OpenTelemetry Collector, a lab instance, deployment with Helm or Docker Compose, storage backends, sampling, reading traces in the UI, and the operations work of upgrades, retention, security and disconnected sites. It does not cover instrumenting applications or the general Collector configuration model; [the OpenTelemetry Field Manual](/docs/opentelemetry/) owns both. [The Observability Field Manual](/docs/observability/) owns what to measure, and [the Grafana Field Manual](/docs/grafana/) owns dashboards. This manual assumes your services already send spans over OTLP (OpenTelemetry Protocol, the wire format OpenTelemetry SDKs and Collectors use to send telemetry).
 
-The commands, ports, defaults and chart values were checked against the official Jaeger documentation, the `jaegertracing/jaeger` and `jaegertracing/helm-charts` repositories and Artifact Hub on 2026-12-09, for **Jaeger 2.23.0** (released 2026-11-05) and Helm chart **`jaegertracing/jaeger` 4.21.0**, which installs Jaeger 2.23.0 by default. Where to go first: to see Jaeger work in five minutes, read [Run a Minimal Lab Instance](#run-a-minimal-lab-instance); to install it in a cluster, read [Deploy Jaeger](#deploy-jaeger) and [Configure Storage](#configure-storage); if traces are missing, go to [When It Breaks](#when-it-breaks). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders with your own values.
+The commands, ports, defaults and chart values were checked against the official Jaeger documentation, the `jaegertracing/jaeger` and `jaegertracing/helm-charts` repositories and Artifact Hub on 2026-12-09, for **Jaeger 2.23.0** (released 2026-11-05) and Helm chart **`jaegertracing/jaeger` 4.21.0**, which installs Jaeger 2.23.0 by default. Where to go first: to see Jaeger work in five minutes, read [Run a Minimal Lab Instance](#run-a-minimal-lab-instance); to install it in a cluster, read [Deploy Jaeger](#deploy-jaeger) and [Configure Storage](#configure-storage); if traces are missing, go to [Failure Modes and Fixes](#failure-modes-and-fixes). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders with your own values.
 
-#### What It Is
+#### Purpose and Scope
 
 A **trace** is the record of one request as it crosses every service that handled it. A **span** is one unit of work inside that trace: one HTTP call, one database query, or one function that matters. Each span carries a start time, a duration, the service and operation name, and a set of key and value tags. Spans link to each other by ID, so a trace is a tree of spans with one root. Every span in a trace carries the same **trace ID**, a 32-character hexadecimal value such as `4bf92f3577b34da6a3ce929d0e0e4736`.
 
@@ -152970,7 +154377,7 @@ Jaeger stores and retrieves those spans. It receives spans, writes them to a sto
 
 Jaeger is a Graduated project of the Cloud Native Computing Foundation (CNCF, the foundation that hosts Kubernetes and Prometheus). It reached Graduated status on October 31, 2019, according to the CNCF project page.
 
-##### What Changed Since Jaeger 1
+##### Jaeger 2 Architecture and the Move From Jaeger 1
 
 If you learned Jaeger before 2024, read this section before you change a current installation. Jaeger version 1 shipped as several separate programs. A `jaeger-agent` sidecar on each host forwarded spans from the application to a central `jaeger-collector`. A separate `jaeger-query` service served the UI and API. An optional `jaeger-ingester` read spans from Kafka. Each program had its own flags and its own Jaeger-specific protocol.
 
@@ -153010,7 +154417,7 @@ Start the all-in-one container, publishing the UI port and the receiver ports. N
 $ docker run --rm --name jaeger -p 127.0.0.1:16686:16686 -p 127.0.0.1:4317:4317 -p 127.0.0.1:4318:4318 -p 127.0.0.1:5778:5778 -p 127.0.0.1:9411:9411 cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
 ```
 
-The ports are the UI and query API (16686), OTLP over gRPC (4317), OTLP over HTTP (4318), the remote sampling API (5778) and a Zipkin-compatible receiver (9411). The container also listens on 8888 for its own metrics and 13133 for its health check. This command does not publish those two; add `-p 127.0.0.1:8888:8888 -p 127.0.0.1:13133:13133` if you want to reach them from the host, as some checks in [When It Breaks](#when-it-breaks) do.
+The ports are the UI and query API (16686), OTLP over gRPC (4317), OTLP over HTTP (4318), the remote sampling API (5778) and a Zipkin-compatible receiver (9411). The container also listens on 8888 for its own metrics and 13133 for its health check. This command does not publish those two; add `-p 127.0.0.1:8888:8888 -p 127.0.0.1:13133:13133` if you want to reach them from the host, as some checks in [Failure Modes and Fixes](#failure-modes-and-fixes) do.
 
 With port 13133 published, this command asks the health check for its status:
 
@@ -153296,7 +154703,7 @@ Some sites lose their network link to a central Jaeger backend for hours or days
 
 Decide in advance whether the site's traces must reach a central Jaeger at all, or whether local troubleshooting at the site is the real requirement. Jaeger cannot merge two separately stored sets of traces. If you need central visibility, run an OpenTelemetry Collector at the site to buffer spans and forward them when the link returns. The export from the site Collector to the central Jaeger is an ordinary OTLP export, so [the OpenTelemetry Field Manual](/docs/opentelemetry/) guidance on exporter outages and queue sizing applies directly.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below starts from what you see, lists the likely causes from most to least common, gives a command that tells the causes apart, and gives the fix. For general Kubernetes triage, see [the Platform Triage Field Manual](/docs/platform_triage/).
 
@@ -153508,11 +154915,11 @@ A vendor-hosted tracing service removes the storage and upgrade work this manual
 
 #### About This Manual
 
-This manual covers tracing through message brokers and tracing at a site with a slow or unreliable link. [The OpenTelemetry manual](/docs/opentelemetry/) owns SDKs, the Collector, `traceparent` over HTTP and sampling; [the Jaeger manual](/docs/jaeger/) owns the trace store; [the Observability manual](/docs/observability/) owns what to measure. Read the OpenTelemetry manual first. If a trace breaks at a broker, go to [Carry Trace Context in Message Headers](#carry-trace-context-in-message-headers). To build a site, go to [Deploy a Site Tracing Stack](#deploy-a-site-tracing-stack). If something is wrong now, go to [When It Breaks](#when-it-breaks).
+This manual covers tracing through message brokers and tracing at a site with a slow or unreliable link. [The OpenTelemetry manual](/docs/opentelemetry/) owns SDKs, the Collector, `traceparent` over HTTP and sampling; [the Jaeger manual](/docs/jaeger/) owns the trace store; [the Observability manual](/docs/observability/) owns what to measure. Read the OpenTelemetry manual first. If a trace breaks at a broker, go to [Carry Trace Context in Message Headers](#carry-trace-context-in-message-headers). To build a site, go to [Deploy a Site Tracing Stack](#deploy-a-site-tracing-stack). If something is wrong now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 The examples were run on 2026-12-14 with **OpenTelemetry Collector Contrib 0.167.0** (released 2026-12-11), **Jaeger 2.23.0**, **NATS Server 2.15.3**, the **OpenTelemetry Python SDK 1.46.1**, **nats-py 2.17.0** and **eclipse-zenoh 1.10.2**. The Helm example renders chart **`open-telemetry/opentelemetry-collector` 0.184.3**. Span names and attributes follow **OpenTelemetry semantic conventions v1.46.0**, released 2026-12-14. Every source was checked against official documentation on 2026-12-14. You need Docker with Compose, `curl` and [`jq`](/docs/jq_yq/).
 
-#### What Changes When a Trace Crosses a Broker or a Link
+#### Trace Context Challenges at a Broker or Weak Link
 
 A trace is a tree of spans, each one timed operation, that records one piece of work across services. Services join their spans by passing **trace context**: the trace ID, the calling span's ID, and flags. The W3C Trace Context standard writes it as one string:
 
@@ -153542,7 +154949,7 @@ This manual builds one site. A NATS broker carries orders between two services. 
 
 Every broker gets the same fix: the producer writes trace context into the message's metadata, and the consumer reads it. OpenTelemetry calls the metadata a **carrier**, and the code that writes (injects) and reads (extracts) it a **propagator**.
 
-##### Where Each Broker Keeps Trace Context
+##### Trace Context Fields by Broker Protocol
 
 | Broker | Metadata Field | Notes |
 | --- | --- | --- |
@@ -153625,7 +155032,7 @@ asyncio.run(main())
 provider.shutdown()  # flush spans before exit
 ```
 
-Save the consumer as `app/consumer.py`. It continues the trace for `orders.` subjects, which your own services publish, and starts a new trace for `partner.orders`, which stands for another organization. The subject split is a lab convention only: the lab broker has no authentication, so any client can publish to `orders.created`. [Do Not Trust Trace Context From Another Organization](#do-not-trust-trace-context-from-another-organization) shows how to make it a real boundary:
+Save the consumer as `app/consumer.py`. It continues the trace for `orders.` subjects, which your own services publish, and starts a new trace for `partner.orders`, which stands for another organization. The subject split is a lab convention only: the lab broker has no authentication, so any client can publish to `orders.created`. [Restart Trace Context at a Trust Boundary](#restart-trace-context-at-a-trust-boundary) shows how to make it a real boundary:
 
 ```python
 # consumer.py SECONDS: process orders; continue trusted traces, restart untrusted ones
@@ -153697,7 +155104,7 @@ carrier = json.loads(sample.attachment.to_string()) if sample.attachment else {}
 ctx = extract(carrier)
 ```
 
-##### What the Header Costs on the Wire
+##### Trace Context Header Overhead on the Wire
 
 On a slow link with small messages, the header is a real cost. In the lab's raw NATS protocol capture, the header block holding only `traceparent` was 82 bytes of a 174-byte message, 47 percent, because the payload was 92 bytes. `tracestate` can add up to 32 entries, and `baggage` grows with whatever services put in it. On constrained links, set `OTEL_PROPAGATORS=tracecontext` to drop the baggage propagator. That still sends `traceparent`, and `tracestate` too whenever the span carries one, so count those bytes in the link budget. If your policy requires removing `tracestate`, strip it explicitly at the boundary and test that it is gone.
 
@@ -154332,7 +155739,7 @@ A 12-hour outage queues 2,020 x 43,200 = 87.3 MB. When the link returns, new tra
 
 Tail sampling holds 40 traces per second x 10 seconds of `decision_wait`, about 400 traces, far below `num_traces: 20000`.
 
-#### Do Not Trust Trace Context From Another Organization
+#### Restart Trace Context at a Trust Boundary
 
 If your consumer continues a partner's trace context, a sender can merge unrelated work into one trace, force you to record everything with the sampled flag, and push `tracestate` and `baggage` into your services. The W3C Trace Context standard gives the answer: a service at the boundary of a secure network restarts the trace.
 
@@ -154400,7 +155807,7 @@ When you finish with the lab, remove it. This deletes the containers, the networ
 $ docker compose down -v
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### The Consumer Starts a New Trace for Every Message
 
@@ -154522,9 +155929,9 @@ Further reading: Amrit Sarkar, [Distributed Tracing Infrastructure at Scale](htt
 
 This manual covers Fluent Bit, an agent that collects, processes and forwards logs. It shows you how to deploy Fluent Bit as a Kubernetes DaemonSet (a workload that runs one pod on every node) or as a standalone host agent, build a pipeline that reads, parses, enriches and ships logs, and keep delivery going when a backend is slow or down. It does not cover writing custom plugins in C or Go, running the backends that receive the logs, or every setting of every plugin. Read [the Observability manual](/docs/observability/) first for why you ship logs and how to query them in Loki. [The OpenTelemetry manual](/docs/opentelemetry/) covers the OpenTelemetry Collector, and [the Kafka manual](/docs/kafka/) covers running Kafka brokers. You need a disposable Kubernetes cluster with [Helm](/docs/helm/), or a Linux host with Docker.
 
-Commands, configuration keys and defaults were checked on 2026-12-12 against the official Fluent Bit documentation, its GitHub releases and the Helm chart source. The manual was written against **Fluent Bit 5.2.1** (released 2026-11-24) and the official **fluent-bit-collector** Helm chart **1.2.0** (app version 5.2.1). To install on Kubernetes, start at [On Kubernetes With Helm](#on-kubernetes-with-helm). If logs stop arriving or arrive wrong, go to [When It Breaks](#when-it-breaks). For commands and defaults, go to [Quick Reference](#quick-reference).
+Commands, configuration keys and defaults were checked on 2026-12-12 against the official Fluent Bit documentation, its GitHub releases and the Helm chart source. The manual was written against **Fluent Bit 5.2.1** (released 2026-11-24) and the official **fluent-bit-collector** Helm chart **1.2.0** (app version 5.2.1). To install on Kubernetes, start at [On Kubernetes With Helm](#on-kubernetes-with-helm). If logs stop arriving or arrive wrong, go to [Failure Modes and Fixes](#failure-modes-and-fixes). For commands and defaults, go to [Quick Reference](#quick-reference).
 
-#### What It Is
+#### Purpose and Scope
 
 Every running program writes logs: lines of text that record what happened. On a server, those lines sit in files. Local log files have limited retention: they disappear when files rotate, pods are evicted or nodes are replaced. Kubernetes normally keeps the logs of one previous container instance, but that is not a durable, searchable archive, and you do not want to log in to each node to read them. Fluent Bit solves this problem. It reads log data where programs write it, processes it, and sends it to a central store where you can search it. Fluent Bit is one compiled program written in C, so it starts fast and uses little memory.
 
@@ -154640,7 +156047,7 @@ Read the log of one Fluent Bit pod to confirm it is sending, not failing. Look f
 $ kubectl logs -n logging daemonset/fluent-bit-collector --tail=20
 ```
 
-This command reads one pod that the DaemonSet selects. To read the pod on a specific node, see the start of [When It Breaks](#when-it-breaks).
+This command reads one pod that the DaemonSet selects. To read the pod on a specific node, see the start of [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 ##### On Kubernetes With Manifests
 
@@ -154951,7 +156358,7 @@ With records parsed, the next stage changes them. A filter changes a record that
 
 The filter you meet on nearly every Kubernetes deployment is `kubernetes`. It attaches the metadata that makes a log line useful once it leaves the node: which pod, which namespace, which labels.
 
-##### How the Kubernetes Filter Finds Pod Metadata
+##### Pod Metadata Lookup in the Kubernetes Filter
 
 The filter first works out which pod wrote the record, using only the record's tag. With `tag: kube.*` on the `tail` input, Fluent Bit replaces the `*` with the file's full path and changes each `/` to `.`. Kubernetes names each container log file `<pod>_<namespace>_<container>-<container-id>.log`. A line from `/var/log/containers/checkout-7f9d8-abcde_shop_app-<container-id>.log` therefore gets this tag:
 
@@ -155209,7 +156616,7 @@ $ kubectl get clusterrole fluent-bit-collector -o yaml
 
 Do not bind other workloads to this service account or its ClusterRole. A workload that needs different permissions gets its own service account.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Start each diagnosis on the node where the problem shows. List the Fluent Bit pods with the node each one runs on:
 
@@ -155405,11 +156812,11 @@ Fluent Bit fits when you need a small agent on every node of a large fleet, with
 
 #### About This Manual
 
-This manual covers Bash as a scripting language for platform work: strict mode, quoting, parameter expansion, arrays, functions, tests and arithmetic, loops, exit codes, `trap`, `getopts`, here-documents, subshells, reading input, portability, file descriptors, background jobs, `shopt` globbing, `printf`, ShellCheck, bats-core, and running a finished script on Kubernetes or Docker Compose. It also covers the interactive shell: history, aliases and finding out what a name runs. It is for an engineer who types commands at a prompt and now writes scripts that run with nobody watching. The commands a script calls (`find`, `grep`, `sed`, `awk`, `xargs`), pipes and redirection are in [the Shell and Coreutils manual](/docs/shell_coreutils/); read it first or alongside this one. To start a new script, read [Start Every Script in Strict Mode](#start-every-script-in-strict-mode) and [Quote Every Expansion](#quote-every-expansion). To fix a script that fails, go to [When It Breaks](#when-it-breaks). To run a finished script once or on a schedule, go to [Deploy a Bash Script](#deploy-a-bash-script).
+This manual covers Bash as a scripting language for platform work: strict mode, quoting, parameter expansion, arrays, functions, tests and arithmetic, loops, exit codes, `trap`, `getopts`, here-documents, subshells, reading input, portability, file descriptors, background jobs, `shopt` globbing, `printf`, ShellCheck, bats-core, and running a finished script on Kubernetes or Docker Compose. It also covers the interactive shell: history, aliases and finding out what a name runs. It is for an engineer who types commands at a prompt and now writes scripts that run with nobody watching. The commands a script calls (`find`, `grep`, `sed`, `awk`, `xargs`), pipes and redirection are in [the Shell and Coreutils manual](/docs/shell_coreutils/); read it first or alongside this one. To start a new script, read [Start Every Script in Strict Mode](#start-every-script-in-strict-mode) and [Quote Every Expansion](#quote-every-expansion). To fix a script that fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes). To run a finished script once or on a schedule, go to [Deploy a Bash Script](#deploy-a-bash-script).
 
 Everything was checked on 2026-12-12 against the GNU Bash Reference Manual and the projects' release notes. The manual was written against **Bash 5.3**, released 2025-07-05 and at patch level 5.3.20 when checked, with notes for the **Bash 3.2.57** that macOS ships as `/bin/bash`. Tooling covers **ShellCheck 0.12.0** (2026-12-02) and **bats-core 1.14.0** (2026-07-21), and the deploy examples pin the official `bash:5.3.20-alpine3.25` image.
 
-#### What Bash Is
+#### Bash Definition and Expansion Order
 
 Bash is a shell: a program that reads commands, expands them, and runs them. A **script** is a file of those commands. Its first line, the **shebang**, names the interpreter:
 
@@ -157138,7 +158545,7 @@ $ docker compose logs check-endpoints
 
 These steps are a lab starting point. For production, ship the script in a versioned image so you know which version ran, alert on failed Jobs instead of reading logs, and mount credentials from Kubernetes Secrets as files, as [the Secrets manual](/docs/secrets/) describes. [The Docker manual](/docs/docker/) covers Compose health checks.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named by what you see. It gives the likely causes, the command that tells them apart, and the fix.
 
@@ -157350,17 +158757,17 @@ $ flock -n /run/lock/job.lock /opt/scripts/job.sh
 
 #### About This Manual
 
-This manual covers Python as the language for platform tooling, automation scripts and small services. It explains how Python thinks, how to set up projects with `uv`, the idioms a reviewer expects, the standard library modules you use most, type checking with `mypy`, error handling for unattended scripts, threads and `asyncio`, and testing with `pytest`. Then you build two small tools, test them, and deploy a Python service with Docker Compose and Kubernetes. It is for an engineer who already writes code in another language; it is not a first programming course. [The Shell and Coreutils manual](/docs/shell_coreutils/) covers the shell pipelines this manual compares against, and [the Docker manual](/docs/docker/) and [the Kubernetes manual](/docs/kubernetes/) cover the tools the deploy section uses. To set up a project, start at [Set Up a Project Environment](#set-up-a-project-environment). To fix a failure, go to [When It Breaks](#when-it-breaks).
+This manual covers Python as the language for platform tooling, automation scripts and small services. It explains how Python thinks, how to set up projects with `uv`, the idioms a reviewer expects, the standard library modules you use most, type checking with `mypy`, error handling for unattended scripts, threads and `asyncio`, and testing with `pytest`. Then you build two small tools, test them, and deploy a Python service with Docker Compose and Kubernetes. It is for an engineer who already writes code in another language; it is not a first programming course. [The Shell and Coreutils manual](/docs/shell_coreutils/) covers the shell pipelines this manual compares against, and [the Docker manual](/docs/docker/) and [the Kubernetes manual](/docs/kubernetes/) cover the tools the deploy section uses. To set up a project, start at [Set Up a Project Environment](#set-up-a-project-environment). To fix a failure, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every version here was checked against the official Python, uv, mypy and pytest release pages on 2026-12-12. This manual is written against the **CPython 3.14** series; its latest patch, **3.14.11**, was released on 2026-12-08. **CPython 3.15** is the newest feature release (latest patch 3.15.3, released the same day); where 3.15 changes behavior that this manual relies on, the text says so. The current tools are **uv 0.13.15** (released 2026-12-12), **mypy 2.4.1** and **pytest 9.2.0**. The lab output shown comes from CPython 3.14.7 and uv 0.10.11 on macOS arm64, with `pytest` 9.2.0 and `mypy` 2.4.1 fetched through `uvx`.
 
-#### What It Is
+#### Purpose and Scope
 
 Python is an interpreted language: you run the source file directly with the `python3` program, with no separate build step. If you come from a compiled language, the first difference is that Python checks only the syntax before the program starts. A typo in an attribute name is not caught in advance. You find it when execution reaches that line. In Go or Rust, the compiler runs these checks for you. In Python, you add them yourself with type hints, a linter and tests. Four ideas explain most of the language.
 
 First, everything is an object, including functions, classes and modules. A function is a value: you can pass it to another function, store it in a dict and return it. A class is an object that creates other objects. This is why callbacks, decorators and plugin registries are common in Python: they pass ordinary values around.
 
-Second, a variable is a name bound to an object, not a box that holds a copy. Assignment never copies; it points another name at the same object. For example, after `a = [1]` and `b = a`, the call `b.append(2)` changes the list that `a` also names, so `a` is now `[1, 2]`. This surprises most people who come from languages that copy values on assignment, and it causes the mutable default argument bug described in [When It Breaks](#a-default-argument-keeps-old-data-between-calls).
+Second, a variable is a name bound to an object, not a box that holds a copy. Assignment never copies; it points another name at the same object. For example, after `a = [1]` and `b = a`, the call `b.append(2)` changes the list that `a` also names, so `a` is now `[1, 2]`. This surprises most people who come from languages that copy values on assignment, and it causes the mutable default argument bug described in [Failure Modes and Fixes](#a-default-argument-keeps-old-data-between-calls).
 
 Third, the data model is a set of named hooks. Python defines built-in behavior through dunder methods, which are methods whose names start and end with a double underscore, such as `__len__`, `__iter__` and `__enter__`. `len(x)` calls `x.__len__()`, a `for` loop calls `__iter__`, and a `with` block calls `__enter__` and `__exit__`. When you know the hooks, the built-in syntax is predictable.
 
@@ -159259,7 +160666,7 @@ $ python -m pip install --no-index --find-links wheels -r requirements.txt
 
 The exported file pins each package to the hashes the lock accepted, so `pip` refuses a wheel that does not match one of them. A hash proves the file is one the lock allows, not that you tested it; test the bundle itself. [The Moving Data manual](/docs/moving_data/) covers getting files onto a disconnected network.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named by what you see. It gives the likely causes, the command that tells them apart, and the fix.
 
@@ -159454,7 +160861,7 @@ Fix: pass `flush=True` to `print` for lines that must appear at once, set `PYTHO
 - [pip download](https://pip.pypa.io/en/stable/cli/pip_download/) and [pip install](https://pip.pypa.io/en/stable/cli/pip_install/): downloading wheels and installing with `--no-index` and `--find-links`.
 - [mypy](https://mypy.readthedocs.io/): static type checking and strict mode; [mypy on PyPI](https://pypi.org/project/mypy/) for the current release.
 - [pytest](https://docs.pytest.org/): the pytest test runner, fixtures, and parametrization; [pytest on PyPI](https://pypi.org/project/pytest/) for the current release.
-- [Ruff rules](https://docs.astral.sh/ruff/rules/): the `E722` (bare `except`) and `S602` (`shell=True`) checks used in When It Breaks.
+- [Ruff rules](https://docs.astral.sh/ruff/rules/): the `E722` (bare `except`) and `S602` (`shell=True`) checks used in Failure Modes and Fixes.
 - [PEP 8](https://peps.python.org/pep-0008/): the style conventions the ecosystem enforces.
 - [Official Python Docker image](https://hub.docker.com/_/python): base image variants and tags, including the Debian codename used in the deploy section.
 - [PEP 3333](https://peps.python.org/pep-3333/) and [the ASGI specification](https://asgi.readthedocs.io/en/latest/): the WSGI and ASGI server interfaces named in the deploy section.
@@ -159476,7 +160883,7 @@ This manual shows you how to build and operate Go services with explicit error h
 
 Every version and command here was checked against the official Go release notes and documentation on 2026-12-12. The manual is written against **Go 1.27**, released on 2026-08-19; the current patch is **go1.27.5**, released on 2026-12-08. Each major release is supported until two newer major releases exist, so the 1.26 and 1.27 lines are both supported today. The lab runs on any Go 1.25 or later toolchain, and Step 8 shows the `go` command upgrading itself to 1.27.5.
 
-#### What It Is
+#### Purpose and Scope
 
 Go is a compiled, statically typed programming language with a garbage collector (a part of the runtime that frees memory your program no longer uses) and concurrency built into the language. The compiler turns your code into one executable file that contains your code, the Go runtime, and the garbage collector. Many Go services build as a single static executable for a chosen operating system and CPU, which you copy to a server and run without installing a language runtime beside it. Kubernetes, etcd, Prometheus, and many other projects of the CNCF (Cloud Native Computing Foundation, the foundation that hosts Kubernetes and related open source projects) are written in Go and ship as single binaries.
 
@@ -159562,7 +160969,7 @@ You commit two files that describe the module:
 - `go.mod` holds the module path, the `go` directive (the minimum Go language version the module needs), an optional `toolchain` directive (the toolchain version you prefer), and the dependency requirements. The `tool` directive (Go 1.24 and later) records developer tools such as `govulncheck`, so every developer runs the same version.
 - `go.sum` holds a cryptographic hash of every module version in the build. Commit it. On first download, the `go` command checks each module against the public checksum database at `sum.golang.org`, so a changed or tampered module fails the build.
 
-##### How Go Chooses Dependency Versions
+##### Minimal Version Selection for Dependencies
 
 Go uses a rule called Minimal Version Selection (MVS) to choose dependency versions, and it differs from npm or Cargo. For each module, Go takes the highest of the minimum versions that any module in the build asks for. It never takes a newer release on its own. For example, if your code requires `example.com/dep v1.2.0` and another dependency requires `v1.4.0`, the build uses `v1.4.0`, even if `v1.9.0` exists. Builds are reproducible without a separate lock file. MVS selects versions from the module graph rather than automatically taking every new release, but commands such as `go get` and `go mod tidy`, and changes to module and workspace inputs, can change that graph. Review and commit the resulting `go.mod` and `go.sum` changes.
 
@@ -159584,7 +160991,7 @@ Move a dependency to a specific version:
 $ go get example.com/dep@v1.4.0
 ```
 
-##### How the `go` Command Chooses a Toolchain
+##### Toolchain Selection With `GOTOOLCHAIN`
 
 The `go` directive in `go.mod` is a requirement, not a comment. When a module needs a newer Go than the one you run, the `GOTOOLCHAIN` setting decides what happens:
 
@@ -159733,7 +161140,7 @@ func fetchAll(ctx context.Context, client *http.Client, urls []string) ([][]byte
 
 `SetLimit` allows at most eight requests in flight, so a long list of URLs cannot start an unbounded number of goroutines. It bounds active functions only. The client's timeout or the context's deadline stops a request that never answers, because `http.DefaultClient` has none. A non-success status is not an error to `client.Do`, so the function checks it. `io.LimitReader` caps each body at 1 MiB, but the results still add up to as much as 1 MiB for every URL; for a long list, stream each body to a consumer instead of keeping them all. Since Go 1.22, each loop iteration gets its own `i` and `u`, so the closure can use them safely without the old `u := u` copy. `defer resp.Body.Close()` right after the error check closes the body on every path. Without it, file handles and connections in the `CLOSE_WAIT` state (closed by the server but never closed by your program) pile up until the process fails.
 
-#### How the Runtime Schedules Work and Manages Memory
+#### Go Runtime Scheduling and Memory Management
 
 The Go runtime decides how goroutines share CPUs and when memory is freed. Two settings, `GOMAXPROCS` and `GOMEMLIMIT`, matter most when Go runs in a container with CPU and memory limits.
 
@@ -159954,7 +161361,7 @@ $ GOOS=windows CGO_ENABLED=0 go list -deps -f '{{.ImportPath}}' ./cmd/<name>
 
 ##### Inspect and Update Dependencies
 
-Minimal Version Selection, described in [How Go Chooses Dependency Versions](#how-go-chooses-dependency-versions), never upgrades a dependency on its own. These commands show you what you have, why you have it, and what is newer.
+Minimal Version Selection, described in [Minimal Version Selection for Dependencies](#minimal-version-selection-for-dependencies), never upgrades a dependency on its own. These commands show you what you have, why you have it, and what is newer.
 
 List every module in the build, with the version selected:
 
@@ -160831,7 +162238,7 @@ The patterns in this manual fit the kinds of programs platform teams write. [The
 - Kubernetes controllers (programs that watch cluster objects and change the cluster to match what the objects ask for): controller-runtime, client-go, and the kubelet all use the same context-first, error-wrapping style, so the upstream code becomes easier to read as you adopt it.
 - Reconcile loops: a loop that compares desired and actual state on a timer is `for { select { case <-ctx.Done(): return; case <-ticker.C: converge(ctx) } }`. It is the same idea as a configuration management agent run, inside one process.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below starts from what you see. Several checks read the debug listener from the lab (`127.0.0.1:6060` by default); in your own service, use the address where you serve `net/http/pprof`.
 
@@ -161097,11 +162504,11 @@ Direct fetches use `git`, so the build machine also needs credentials for the re
 
 #### About This Manual
 
-This manual is for an engineer who already ships code in another language, Go most of all, and wants to read Rust fluently and write it to a reviewer's standard; it is not a first programming course. It explains ownership, types, traits and async with Tokio, then has you build `trackrelay`, a small async TCP service, on one laptop, tour a production Rust codebase ([Zenoh](/docs/zenoh/), a pub/sub protocol and runtime), and deploy and build it offline. You need a shell and an internet connection for the first install. [The Go Field Manual](/docs/go/) covers the language this manual compares against most, and [the Docker Field Manual](/docs/docker/) and [the Kubernetes Field Manual](/docs/kubernetes/) cover the tools the deploy section builds on. To set up a machine, go to [The Toolchain](#the-toolchain). To fix a compiler error, go to [When It Breaks](#when-it-breaks). To ship a service, go to [Deploy a Rust Service](#deploy-a-rust-service).
+This manual is for an engineer who already ships code in another language, Go most of all, and wants to read Rust fluently and write it to a reviewer's standard; it is not a first programming course. It explains ownership, types, traits and async with Tokio, then has you build `trackrelay`, a small async TCP service, on one laptop, tour a production Rust codebase ([Zenoh](/docs/zenoh/), a pub/sub protocol and runtime), and deploy and build it offline. You need a shell and an internet connection for the first install. [The Go Field Manual](/docs/go/) covers the language this manual compares against most, and [the Docker Field Manual](/docs/docker/) and [the Kubernetes Field Manual](/docs/kubernetes/) cover the tools the deploy section builds on. To set up a machine, go to [The Toolchain](#the-toolchain). To fix a compiler error, go to [Failure Modes and Fixes](#failure-modes-and-fixes). To ship a service, go to [Deploy a Rust Service](#deploy-a-rust-service).
 
 It was written against **Rust 1.100.1** (released 2026-11-27), the current stable release, and the **Rust 2024** edition, stabilized in Rust 1.85.0 and still the newest edition. The async examples use **Tokio 1.54.2**, the Zenoh tour and lab use **Zenoh 1.10.2**, and the deploy section uses **Axum 0.8.9**. The labs were run with Rust 1.96.0 on macOS arm64; Rust's compatibility guarantee means edition 2024 code written and tested there also builds unchanged on the current stable release. Every version here was checked against the official Rust release notes, crates.io, and the Zenoh project on 2026-12-12.
 
-#### What It Is
+#### Purpose and Scope
 
 Rust is a compiled language for programs that must be fast and must not crash or corrupt memory: network services, command-line tools, embedded and edge software. Its compiler checks rules about memory and threads that other languages check at run time or not at all. A new Rust programmer spends a lot of time reading compiler errors. Each error is a bug that the compiler stopped before it reached production. Three ideas carry most of the language.
 
@@ -161397,7 +162804,7 @@ $ cargo tree -d
 
 #### Ownership, Borrowing, and Lifetimes
 
-Ownership is the idea from [What It Is](#what-it-is) that the rest of the language builds on. This section shows the three rules in code and the compiler error each one produces when you break it.
+Ownership is the idea from [Purpose and Scope](#purpose-and-scope) that the rest of the language builds on. This section shows the three rules in code and the compiler error each one produces when you break it.
 
 ##### Moves and Copies
 
@@ -162384,7 +163791,7 @@ $ cargo build --release --frozen
 
 Rerun `cargo vendor` on the connected machine every time `Cargo.lock` changes, and carry the new `vendor/` directory across with the code. The toolchain itself also has to reach the disconnected host. Install it there from the standalone installers that the rustup book lists, or carry a container image such as `rust:1.100.1-trixie` across with [the Docker manual's save and load steps](/docs/docker/#save-and-load-for-disconnected-hosts).
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Rust failures fall into three groups: the compiler rejects the code, the program misbehaves at run time, or the build and deploy steps fail. Each entry below is named by what you see.
 
@@ -162519,9 +163926,9 @@ Symptom: a patch that passes on your machine fails Zenoh's (or another project's
 
 This manual covers Perl 5 as a text tool for platform work: the variable model (sigils and context), regular expressions, one-liners that replace `grep`, `sed` and `awk`, file processing, modules from CPAN, hands-on labs, and a small containerized service. It is for an engineer who already writes shell or Python scripts and needs to read, fix or write Perl. It assumes you know what a shell pipe, a regular expression and a hash table are. [The Regex manual](/docs/regex/) covers pattern syntax across tools in more depth, and [the Shell and Coreutils manual](/docs/shell_coreutils/) covers the pipelines that the one-liners here replace.
 
-Where to go first: to fix a log or config file from the command line, read [Replace grep, sed and awk With One-Liners](#replace-grep-sed-and-awk-with-one-liners). To read a script someone else wrote, read [What It Is](#what-it-is). To fix an error message, go to [When It Breaks](#when-it-breaks). The manual was checked against the official Perl documentation on 2026-12-12. The current stable release is Perl 5.44.0, released 2026-07-15, and the lab output shown comes from Perl 5.44.0 on macOS arm64.
+Where to go first: to fix a log or config file from the command line, read [Replace grep, sed and awk With One-Liners](#replace-grep-sed-and-awk-with-one-liners). To read a script someone else wrote, read [Purpose and Scope](#purpose-and-scope). To fix an error message, go to [Failure Modes and Fixes](#failure-modes-and-fixes). The manual was checked against the official Perl documentation on 2026-12-12. The current stable release is Perl 5.44.0, released 2026-07-15, and the lab output shown comes from Perl 5.44.0 on macOS arm64.
 
-#### What It Is
+#### Purpose and Scope
 
 Perl is a general-purpose interpreted language, first released in 1987, built for processing text. You meet it on servers because many Linux distributions install it for their own tools, and because older automation (build scripts, log parsers, monitoring checks) is often written in it. Its main use in platform work today is short programs that read text, match patterns and write reshaped text.
 
@@ -162828,7 +164235,7 @@ Unlike `sed -i`, Perl's `-i` flag behaves the same on Linux and macOS, so a scri
 Use `-p` when every line passes through, edited or not. Use `-n` when you decide which lines to print. The only difference is the automatic `print` after each line.
 :::
 
-#### Do Text Surgery With One-Liners
+#### Edit Files in Place With One-Liners
 
 The one-liners above answer questions about a file. Most of the time on a real machine you need to change one: fix a setting on line 40, comment out a block, add a line after a section header, or rename a host in thirty files. These recipes do that with the same flags. Each edit that uses `-i.bak` keeps the original next to the file, so you can compare and restore. Test every edit without `-i` first and read the output.
 
@@ -163691,7 +165098,7 @@ If you already work in shell, Python or Go, most Perl idioms have a direct equiv
 
 The difference that most often surprises a Python or Go programmer is context. An array used where Perl expects a scalar gives its length, not its first element and not an error. When a result surprises you, check which context the expression ran in.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from the message or behavior you see. Run `perl -c script.pl` first for any script that will not start: it reports compile errors with file and line numbers without running the script.
 
@@ -163885,11 +165292,11 @@ $ perl -ne 'print "$ARGV:$.: $_" if /TODO/; close ARGV if eof' *.conf
 
 #### About This Manual
 
-This manual covers YAML as a platform engineer meets it: the structure of mappings and sequences, how a plain value becomes a string, number or boolean, the quoting rules, multi-line strings, anchors, aliases and merge keys, several documents in one file, comments, the differences between YAML 1.1 and 1.2 and which tools follow which, tags, indentation errors, linting with yamllint, and validating files against a schema. It ends by reading a Kubernetes manifest, a Helm values file and a Compose file line by line. Querying and editing YAML from the command line with `yq` is in [the jq and yq manual](/docs/jq_yq/); this manual covers the language those tools read. If a file fails to parse, go first to [Fix Indentation Errors](#fix-indentation-errors) and [When It Breaks](#when-it-breaks). If a value arrives as the wrong type, read [Know What Type a Scalar Becomes](#know-what-type-a-scalar-becomes).
+This manual covers YAML as a platform engineer meets it: the structure of mappings and sequences, how a plain value becomes a string, number or boolean, the quoting rules, multi-line strings, anchors, aliases and merge keys, several documents in one file, comments, the differences between YAML 1.1 and 1.2 and which tools follow which, tags, indentation errors, linting with yamllint, and validating files against a schema. It ends by reading a Kubernetes manifest, a Helm values file and a Compose file line by line. Querying and editing YAML from the command line with `yq` is in [the jq and yq manual](/docs/jq_yq/); this manual covers the language those tools read. If a file fails to parse, go first to [Fix Indentation Errors](#fix-indentation-errors) and [Failure Modes and Fixes](#failure-modes-and-fixes). If a value arrives as the wrong type, read [Know What Type a Scalar Becomes](#know-what-type-a-scalar-becomes).
 
 Everything was checked on 2026-12-12 against the specification and the projects' official documentation. The manual follows the **YAML 1.2.2** specification, revised 2021-10-01, and notes where tools still follow YAML 1.1. Tool behavior was checked with **yamllint 1.38.0** (released 2026-01-13), **PyYAML 6.0.3** (6.0.4, released 2026-11-20, is the current release), `kubectl` against a test cluster, Helm, and **Docker Compose 5.8.1**. You need a text editor and, for the validation steps, the tools from [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/) and [the Docker manual](/docs/docker/).
 
-#### What YAML Is
+#### YAML Format Overview and Node Types
 
 YAML (the name stands for "YAML Ain't Markup Language") is a text format for structured data. It describes the same things JSON (JavaScript Object Notation) does: maps of keys to values, ordered lists, strings, numbers, booleans and null. It uses less punctuation: indentation shows nesting, and most strings need no quotes. People find it easier to read and write than JSON, which is why Kubernetes manifests, Helm values, Compose files, [Ansible](/docs/ansible/) playbooks and most continuous integration (CI) pipelines use it.
 
@@ -164552,7 +165959,7 @@ $ docker compose config
 
 `docker compose config --quiet` prints nothing and only sets the exit status, which suits CI.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### kubectl Says the Field Is Unknown
 
@@ -164772,11 +166179,11 @@ Change the script to call `yaml.safe_load_all`, which returns one result per doc
 
 #### About This Manual
 
-Use this manual to write, read and port the regular expressions you meet in platform work, from `grep` one-liners to validation code, and to keep a pattern from turning into an outage. You need a terminal and basic shell use; the shell examples share a small log fixture that [One-Liners by Tool](#one-liners-by-tool) builds. How each command-line tool reads files, edits in place and chains in a pipeline belongs to [the Shell and Coreutils manual](/docs/shell_coreutils/). If a pattern matches nothing, matches the wrong text or hangs, go to [When It Breaks](#when-it-breaks).
+Use this manual to write, read and port the regular expressions you meet in platform work, from `grep` one-liners to validation code, and to keep a pattern from turning into an outage. You need a terminal and basic shell use; the shell examples share a small log fixture that [One-Liners by Tool](#one-liners-by-tool) builds. How each command-line tool reads files, edits in place and chains in a pipeline belongs to [the Shell and Coreutils manual](/docs/shell_coreutils/). If a pattern matches nothing, matches the wrong text or hangs, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked on 2026-12-09 against each engine's own documentation: GNU grep 3.12 and GNU sed 4.10, the BSD `grep` and `sed` in macOS 26, PCRE2 10.49, Perl 5.44.0, Python 3.14 and 3.15, Node.js 24 and 26 (the Maintenance and Active LTS lines), Go 1.27, the Rust `regex` crate 1.13.2, ripgrep 16.0.0 and jq 1.8.2. Where a behavior belongs to one engine, the engine is named inline. Every shell example uses the fixture built in [One-Liners by Tool](#one-liners-by-tool) unless it builds its own.
 
-#### What Regular Expressions Are
+#### Regular Expressions and Their Flavors
 
 A regular expression, or **regex**, is a small pattern language for describing text. The pattern `status=5[0-9][0-9]` means "the letters `status=`, then a `5`, then any two digits", so it matches `status=500` and `status=503` in a log line and skips `status=200`. Most characters in a pattern match themselves. A few **metacharacters**, such as `.`, `*`, `[` and `(`, have special meanings that let one pattern describe many strings. The text the pattern runs against is the **subject**: a log line, a file, or a string in your program.
 
@@ -165247,7 +166654,7 @@ Both commands print the same three lines:
 
 In program code, the same idea is two matches joined with `and`, or one capture followed by an ordinary string comparison.
 
-#### How the Flavors Differ
+#### Regex Feature Support Across Flavors
 
 The sections above named the engine for each feature. This table collects those differences in one place, so you can check whether a pattern will work before you move it to another tool or language.
 
@@ -165614,7 +167021,7 @@ There is no `\1` or `$1` in a jq replacement. Name every group you plan to reuse
 
 Everything so far was about what a pattern matches. This section is about how long it takes. A regex on a backtracking engine is a program whose running time depends on the input. Most patterns run in time proportional to input length. Some run in time proportional to the square of the input. A few double their time with every added character. That last kind can stop a service, and an attacker who controls the input can trigger it on purpose. This attack is called ReDoS (regular expression denial of service).
 
-##### Why Some Patterns Take Exponential Time
+##### Exponential Time From Nested Quantifiers
 
 `(a+)+$` against a run of `a` characters followed by `!` can never match, because the `!` sits before the end. A person sees that at once. A backtracking engine proves it by trying every way to split the run of `a`s between the inner and the outer quantifier. A run of n characters splits `2^(n-1)` ways, so every added character doubles the work.
 
@@ -165658,13 +167065,13 @@ Then limit the damage for every pattern you have not reviewed. Reject input over
 
 The lasting fix is an RE2-class engine. It cannot backtrack exponentially, and it documents its time bound, which still grows with pattern size and input size and can differ between a single search and iterating over every match. Keep the input length limit in place, and check the guarantee of the API you call. Use Go or Rust's standard engines directly, ripgrep without `-P`, the `google-re2` bindings for Python, or the `re2` package for Node.js whenever the pattern runs against untrusted input. You give up the same features you give up for portability: backreferences and lookarounds.
 
-#### When to Use a Parser Instead of a Regex
+#### Parser Versus Regex Selection Criteria
 
 Some jobs look like pattern matching but need a parser. Nested structures (HTML, XML, JSON) cannot be matched by true regular expressions, because recognizing arbitrary nesting needs a stack, and a finite state machine has none. Backtracking engines can imitate it with recursion, but they still make poor parsers: the formats have rules (escaped quotes, CDATA sections, attribute quoting) that a pattern does not encode, and a malformed document can make a recursive pattern try exponentially many partial parses. Use the parser: `jq` or `json.loads()` for JSON, and an HTML or XML library for markup.
 
 Never make a security decision with a URL regex, such as an allowlist of redirect targets or a filter against server-side request forgery (SSRF, tricking a server into fetching a URL the attacker chose). Parsers and regexes disagree on inputs like `https://example.test@attacker.test/`, where the real host is `attacker.test`, and attackers use that disagreement. Parse the URL with your language's URL library and check the parsed host.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named for what you see. Most use the `app.log` fixture from [One-Liners by Tool](#one-liners-by-tool).
 
@@ -165907,9 +167314,9 @@ Each engine's own reference is authoritative over any summary, including this on
 
 This manual covers jq, the command-line JSON processor, and yq, its YAML counterpart: the filter language, raw and compact output, passing shell variables in safely, reading many inputs at once or in pieces, twenty expressions for `kubectl` output, and editing Kubernetes manifests in place without damaging the rest of the file. It is for an engineer who reads API responses and manifests in a terminal every day. You need a shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)); the `kubectl` examples assume [the Kubernetes manual](/docs/kubernetes/). The YAML language itself belongs to [the YAML manual](/docs/yaml/), and regular expressions to [the Regex manual](/docs/regex/).
 
-Every filter and flag was checked on 2026-12-09 against the jq 1.8 manual, the yq documentation and both projects' release notes. The manual covers **jq 1.8.2**, released 2026-06-20, and **yq v4.54.3**, the Go program by Mike Farah, released 2026-11-09. To pull fields out of `kubectl` output, start at [Twenty Expressions for kubectl Output](#twenty-expressions-for-kubectl-output). To change a manifest file, start at [Editing Multi-Document Manifests Safely](#editing-multi-document-manifests-safely). If a command fails now, go to [When It Breaks](#when-it-breaks).
+Every filter and flag was checked on 2026-12-09 against the jq 1.8 manual, the yq documentation and both projects' release notes. The manual covers **jq 1.8.2**, released 2026-06-20, and **yq v4.54.3**, the Go program by Mike Farah, released 2026-11-09. To pull fields out of `kubectl` output, start at [Twenty Expressions for kubectl Output](#twenty-expressions-for-kubectl-output). To change a manifest file, start at [Editing Multi-Document Manifests Safely](#editing-multi-document-manifests-safely). If a command fails now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-#### What jq and yq Are
+#### jq and yq Core Concepts
 
 Most platform tools speak JSON (JavaScript Object Notation), a text format built from objects (`{"name": "web"}`) and arrays (`[1, 2, 3]`). The Kubernetes API (application programming interface), cloud command-line tools, HTTP web services and structured logs all return it. Reading that JSON by eye, or slicing it with `grep` and `cut`, breaks as soon as the structure changes. jq parses the JSON and lets you ask for exactly the part you want.
 
@@ -166827,7 +168234,7 @@ Pipe YAML into jq when you need a jq-only feature, such as `--stream` or `--slur
 $ yq -o=json '.' deployment.yaml | jq '.spec.template.spec.containers[].name'
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### jq Says Cannot Index Object With Number
 
@@ -167057,11 +168464,11 @@ These are the commands from the body, jq first and yq second. `<condition>` and 
 
 #### About This Manual
 
-This manual covers day-to-day administration of a Linux host that runs systemd: reading system state, running services and timers, querying the journal, and working with processes, disks, users, packages, and performance counters. It is for an engineer who can use a shell and now has to keep a server healthy. Shell syntax and the text tools you pipe these commands into live in [the Shell and Coreutils manual](/docs/shell_coreutils/); locking a host down lives in [the Linux Hardening manual](/docs/linux_hardening/); network diagnosis beyond the basics lives in [the Networking manual](/docs/networking/). If a host is in trouble now, run [System State at a Glance](#system-state-at-a-glance) and then go to [When It Breaks](#when-it-breaks). To run your own program as a service, read [Write a Service Unit](#write-a-service-unit).
+This manual covers day-to-day administration of a Linux host that runs systemd: reading system state, running services and timers, querying the journal, and working with processes, disks, users, packages, and performance counters. It is for an engineer who can use a shell and now has to keep a server healthy. Shell syntax and the text tools you pipe these commands into live in [the Shell and Coreutils manual](/docs/shell_coreutils/); locking a host down lives in [the Linux Hardening manual](/docs/linux_hardening/); network diagnosis beyond the basics lives in [the Networking manual](/docs/networking/). If a host is in trouble now, run [Quick Host Health Checks](#quick-host-health-checks) and then go to [Failure Modes and Fixes](#failure-modes-and-fixes). To run your own program as a service, read [Write a Service Unit](#write-a-service-unit).
 
 It covers the two distribution families you meet in the field. **Debian and Ubuntu** (Debian 13, Ubuntu 24.04 LTS and 26.04 LTS, where LTS means a long-term support release) use the apt and dpkg package tools; **Red Hat Enterprise Linux (RHEL) and Fedora** (RHEL 9 and 10, current Fedora) use dnf and rpm. Those releases ship systemd 252 (RHEL 9), 255 (Ubuntu 24.04), 257 (Debian 13 and RHEL 10), and 259 (Ubuntu 26.04); the current upstream release line is systemd 262. Every command here works on systemd 252 and later. Commands and defaults were checked against the systemd manual pages, the util-linux and procps manual pages, and the distribution release notes on 2026-12-09. Placeholders sit in angle brackets, and commands that need root are shown with `sudo`.
 
-#### What It Is
+#### Purpose and Scope
 
 A Linux server is the kernel plus a user space: the programs, libraries, and configuration that a distribution packages around it. Every running program is a **process**, and the kernel gives each one a number, its process ID (PID). On every mainstream distribution, the first program the kernel starts (PID 1) is **systemd**. It brings the machine up, starts every service in dependency order, restarts the ones that crash, and stops them cleanly at shutdown.
 
@@ -167087,7 +168494,7 @@ Two more systemd components appear throughout. **journald** collects log output 
   <figcaption>You never start a service process yourself: systemctl asks systemd, systemd starts the process in its own control group, and the output lands in the journal you read with journalctl. Files under /etc override the packaged unit files.</figcaption>
 </figure>
 
-#### System State at a Glance
+#### Quick Host Health Checks
 
 These checks tell you within a minute whether the host is short of CPU, memory, or disk. Run them before you touch any service.
 
@@ -168521,7 +169928,7 @@ $ nstat -az TcpRetransSegs
 
 The reading order in an incident: `vmstat` tells you which resource is at its limit, `iostat` or `pidstat` tells you which device or process, and `dmesg` tells you whether the hardware or kernel is reporting errors at the same time. Turning these checks into dashboards and alerts is covered in [the Prometheus manual](/docs/prometheus/).
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named by what you see. Each gives the likely causes, the command that tells them apart, and the fix.
 
@@ -168894,11 +170301,11 @@ If they match, give each clone a new one as [Give a Cloned Machine Its Own Ident
 
 #### About This Manual
 
-Use this manual to read and compose Bash command lines, handle exit statuses and process text with GNU tools. The examples assume Bash and identify the macOS differences that matter. For a failing command, start with [When It Breaks](#when-it-breaks).
+Use this manual to read and compose Bash command lines, handle exit statuses and process text with GNU tools. The examples assume Bash and identify the macOS differences that matter. For a failing command, start with [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Commands were checked against the GNU manuals on 2026-12-09, and the behaviors described were run against GNU tools on Debian and against BSD tools on macOS. The reference releases are **Bash 5.3** (released 2025-07-05), **GNU coreutils 9.12** (2026-09-14), **GNU grep 3.12** (2025-04-10), **GNU sed 4.10** (2026-04-21), **gawk 5.4.2** (2026-11-16), and **GNU findutils 4.11.0** (2026-07-11). Every flag shown also works on the older GNU releases in current long-term-support distributions, and on Bash 4.0 and later unless a section says otherwise. Placeholders sit in angle brackets: `<file>` is a path, `<pattern>` is a regular expression, `<cmd>` is any command.
 
-#### What It Is
+#### Purpose and Scope
 
 A **shell** is the program that reads the commands you type, expands them, and runs them. Bash is the reference shell on Linux servers and in most scripts. It is not the only one: macOS uses zsh as its login shell and ships an old Bash 3.2, and `/bin/sh` on Debian and Ubuntu is dash, a smaller shell that runs POSIX scripts but rejects Bash features. POSIX is the standard that defines the common core of Unix shells and tools; a script that uses only POSIX features runs in any of them. The examples here assume Bash.
 
@@ -169548,7 +170955,7 @@ timeout=30
 ' app.ini
 ```
 
-The same rule applies to `i` (insert before) and `c` (change the line). When an edit needs this kind of logic on both systems, `perl -pe` behaves the same everywhere; [the Perl manual](/docs/perl/#do-text-surgery-with-one-liners) has insert, delete and multi-line recipes.
+The same rule applies to `i` (insert before) and `c` (change the line). When an edit needs this kind of logic on both systems, `perl -pe` behaves the same everywhere; [the Perl manual](/docs/perl/#edit-files-in-place-with-one-liners) has insert, delete and multi-line recipes.
 
 #### Work With Columns Using `awk`
 
@@ -170376,7 +171783,7 @@ To run a Linux script unchanged on a Mac, install the GNU tools with Homebrew an
 $ PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH" ./build.sh
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from the error or behavior you see, then gives the cause, the command that confirms it, and the fix.
 
@@ -170748,11 +172155,11 @@ $ COPYFILE_DISABLE=1 tar --no-xattrs -czf app-backup.tar.gz app/
 
 #### About This Manual
 
-This manual covers tmux, the terminal multiplexer: sessions, windows and panes, copy mode and the clipboard, keeping work alive over an unreliable SSH link, sharing a session, configuration, and driving tmux from a script. It is for an engineer who works on remote machines over SSH and has lost a long job to a dropped connection at least once. You need a shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)) and SSH access to a host ([the SSH manual](/docs/ssh/)). If your connection just dropped, go to [Reattach After a Dropped Connection](#reattach-after-a-dropped-connection). If you are new to tmux, read [What tmux Is](#what-tmux-is) and then [Start, Detach and Reattach Sessions](#start-detach-and-reattach-sessions). If something fails, go to [When It Breaks](#when-it-breaks).
+This manual covers tmux, the terminal multiplexer: sessions, windows and panes, copy mode and the clipboard, keeping work alive over an unreliable SSH link, sharing a session, configuration, and driving tmux from a script. It is for an engineer who works on remote machines over SSH and has lost a long job to a dropped connection at least once. You need a shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)) and SSH access to a host ([the SSH manual](/docs/ssh/)). If your connection just dropped, go to [Reattach After a Dropped Connection](#reattach-after-a-dropped-connection). If you are new to tmux, read [What tmux Is](#tmux-definition-and-session-model) and then [Start, Detach and Reattach Sessions](#start-detach-and-reattach-sessions). If something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **tmux 3.8a**, released 2026-12-09 as a bug-fix release of tmux 3.8 (2026-09-09). Distribution packages often lag by several releases, so behavior that changed in 3.x is flagged inline with the version that changed it. Every command, key binding and default was checked against the tmux 3.8a manual page, source and change log on 2026-12-09.
 
-#### What tmux Is
+#### tmux Definition and Session Model
 
 tmux is a **terminal multiplexer**: one program that runs many shells inside one terminal and keeps them running when the terminal goes away.
 
@@ -171116,7 +172523,7 @@ tmux waits after an `Escape` byte to see whether it begins a longer key sequence
 set -sg escape-time 10
 ```
 
-##### What tmux Does Not Protect
+##### tmux Persistence Limitations
 
 tmux keeps your work alive, but it does not keep the SSH connection alive and does not notice quickly when one is dead. Without help, a dead connection can leave your terminal frozen for a long time, because an idle network connection can stay open for hours after the other end is gone. Set `ServerAliveInterval` and `ServerAliveCountMax` on the SSH client as [the SSH manual](/docs/ssh/#save-connection-settings-in-the-client-config) describes, so that a dead link is detected in about 90 seconds and you can reconnect.
 
@@ -171202,7 +172609,7 @@ Capture the pane's whole scrollback history, not only the visible screen, by sta
 $ tmux capture-pane -p -S - -t work:main.1
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below is named by what you see. Each gives the likely causes, the command that tells them apart, and the fix.
 
@@ -171528,11 +172935,11 @@ Settings:
 
 #### About This Manual
 
-This manual shows you how to review pull requests on GitHub by checking every claim yourself, from the first pass over a backlog of dozens to a close read of one change. It covers the commands and the order to run them in; the team habits around review (how fast to respond, how to word a comment, when to pair instead) live in [the Software Teams manual](/docs/software_teams/), and setting up the repository's rules lives in [the Open Source Repos manual](/docs/open_source_repos/). You need everyday Git (see [the Git manual](/docs/git/)), the GitHub CLI signed in to an account that can read the repository, and `jq` (see [the jq and yq manual](/docs/jq_yq/)). To review one pull request now, start at [Review One Pull Request in Ten Minutes](#review-one-pull-request-in-ten-minutes). To clear a pile of open pull requests, start at [Triage a Backlog](#triage-a-backlog). To post your review, or to open a pull request of your own, see [Post the Review From the Command Line](#post-the-review-from-the-command-line) and [Open and Update Your Own Pull Requests](#open-and-update-your-own-pull-requests). When a command or a merge fails, go to [When It Breaks](#when-it-breaks).
+This manual shows you how to review pull requests on GitHub by checking every claim yourself, from the first pass over a backlog of dozens to a close read of one change. It covers the commands and the order to run them in; the team habits around review (how fast to respond, how to word a comment, when to pair instead) live in [the Software Teams manual](/docs/software_teams/), and setting up the repository's rules lives in [the Open Source Repos manual](/docs/open_source_repos/). You need everyday Git (see [the Git manual](/docs/git/)), the GitHub CLI signed in to an account that can read the repository, and `jq` (see [the jq and yq manual](/docs/jq_yq/)). To review one pull request now, start at [Review One Pull Request in Ten Minutes](#review-one-pull-request-in-ten-minutes). To clear a pile of open pull requests, start at [Triage a Backlog](#triage-a-backlog). To post your review, or to open a pull request of your own, see [Post the Review From the Command Line](#post-the-review-from-the-command-line) and [Open and Update Your Own Pull Requests](#open-and-update-your-own-pull-requests). When a command or a merge fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Commands were checked against **Git 2.56**, **GitHub CLI (`gh`) 2.106.1** (released 4 December 2026), **jq 1.8.2**, **gitleaks v8.30.1**, **Trivy v0.77.0** and **crane v0.22.1**, on 2026-12-09. Placeholders sit in angle brackets: `<owner>/<repo>` is a GitHub repository, `<n>` is a pull request number, `<sha>` is a commit ID, `<file>` is a path, `<base>` is the commit the pull request branched from.
 
-#### What a Review Is For
+#### Pull Request Review Purpose and Key Terms
 
 A pull request (PR) is a proposal to merge one branch (the **head**) into another (the **base**, usually `main`). GitHub shows the commits, the diff, the **checks**, and the **reviews**. Checks are the continuous integration (CI) jobs, the automated builds and tests that ran on some commit for the pull request; a green check passed and a red check failed. Which commit depends on the workflow: an ordinary `pull_request` workflow tests a merge of the head into the base as the base stood when the run started, while a `push` workflow or a step that checks out the head explicitly tests the branch alone. Each review is an approval, a request for changes, or a comment, tied to the commit the reviewer saw. The repository's rules decide which checks are **required** and whose approval counts; a `CODEOWNERS` file names the people who must approve changes to particular paths.
 
@@ -171887,7 +173294,7 @@ $ gh api --paginate repos/<owner>/<repo>/pulls/<n>/commits \
 
 This endpoint lists at most 250 commits. Compare the number of lines with the pull request's commit count, `git rev-list --count origin/main..refs/pr/<n>`; for a longer pull request, check the remaining commits through the repository's commits API and say which range you covered.
 
-`valid` is the only good answer. `unsigned`, `unknown_key` and `bad_email` each name what the author must fix; [When It Breaks](#a-signed-commit-shows-bad_email-or-unknown_key) covers the last two.
+`valid` is the only good answer. `unsigned`, `unknown_key` and `bad_email` each name what the author must fix; [Failure Modes and Fixes](#a-signed-commit-shows-bad_email-or-unknown_key) covers the last two.
 
 ##### List the Claims
 
@@ -173226,7 +174633,7 @@ echo "== 10. Is it abandoned?"
 jq -r '"  draft \(.isDraft), last activity \(.updatedAt[0:10])"' <<<"$pr_json"
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 These are the failures reviewers hit most often, named by what you see. Each entry gives the likely causes in order, the command that tells them apart, and the fix.
 
@@ -173546,7 +174953,7 @@ This manual shows how to turn a team's written rules (style guides, `CONTRIBUTIN
 
 The setup was written against **pre-commit 4.7.0**, **pre-commit-hooks 6.0.0**, **Gitleaks 8.30.1**, **actionlint 1.7.12**, **shellcheck-py 0.11.0.1**, **Conftest 0.71.1** (which embeds OPA 1.21.1), and the GitHub Actions `actions/checkout` 7.0.1 and `actions/setup-python` 7.1.0. The output in the deploy section comes from running these versions in a test repository. GitHub and GitLab feature names, plan limits and API fields were checked against their official documentation on 2026-12-12. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-#### What It Is
+#### Purpose and Scope
 
 An engineering standard is a rule a team agrees to follow, such as "never commit secrets" or "every CI job sets a timeout". An executable standard is the same rule with a program attached that checks it and stops a change that breaks it. This section explains why the difference matters and defines the words the rest of the manual uses.
 
@@ -173662,7 +175069,7 @@ Some rules cannot be checked by a program that only matches patterns: "error mes
 
 A semantic check that blocks good changes trains people to ignore or bypass it, and that habit spreads to the deterministic checks too.
 
-#### Where Each Check Runs
+#### Check Enforcement Layers and Guarantees
 
 A check has to run somewhere, and each place gives a different guarantee. Local hooks are fast but optional. CI is the gate. The repository host makes the gate unavoidable. The platform enforces rules that code in the repository cannot. The figure after the table follows one change through all four.
 
@@ -174499,7 +175906,7 @@ Coding agents produce changes faster than people can read them, so the checks ca
 - **Never let an agent approve or merge its own work.** Require approval from someone other than the last person to push (the ruleset's `require_last_push_approval`), and give the agent a token that cannot merge. [The LLMs and Agents manual](/docs/llms_agents/#least-privilege-is-the-control-that-holds) explains why a written request does not hold against a confused or manipulated agent, and [the Harnesses manual](/docs/agent_harnesses/) and [the MCP manual](/docs/mcp_agents/) cover tool permissions.
 - **Read the test diff first.** When an agent's pull request touches tests, review those changes before the code. A test whose expected values changed in the same commit as the code it tests needs a stated reason.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### An Agent Deleted or Weakened a Failing Test
 
@@ -174701,11 +176108,11 @@ $ git show "${BASE}:scripts/check_tests_kept.py"
 
 #### About This Manual
 
-This manual covers testing for platform engineers who write Go, Python, shell or infrastructure code: unit, integration and end-to-end tests, test doubles, property-based and mutation testing, coverage, infrastructure and container image tests, static analysis, ordering checks in CI, and flaky tests. It leaves out load testing, security testing and front-end browser testing. You should be comfortable with [Git](/docs/git/) and know what a [CI pipeline](/docs/pipelines/) is. To plan a new suite, start at [What Makes a Good Test](#what-makes-a-good-test). If a test fails and then passes on a rerun, go to [Flaky Test Triage](#flaky-test-triage). To prove a change that has no suite in front of it, such as a new service release, a configuration edit or a migration, go to [Prove a Change by Hand Before You Trust It](#prove-a-change-by-hand-before-you-trust-it).
+This manual covers testing for platform engineers who write Go, Python, shell or infrastructure code: unit, integration and end-to-end tests, test doubles, property-based and mutation testing, coverage, infrastructure and container image tests, static analysis, ordering checks in CI, and flaky tests. It leaves out load testing, security testing and front-end browser testing. You should be comfortable with [Git](/docs/git/) and know what a [CI pipeline](/docs/pipelines/) is. To plan a new suite, start at [Properties of a Good Test](#properties-of-a-good-test). If a test fails and then passes on a rerun, go to [Flaky Test Triage](#flaky-test-triage). To prove a change that has no suite in front of it, such as a new service release, a configuration edit or a migration, go to [Prove a Change by Hand Before You Trust It](#prove-a-change-by-hand-before-you-trust-it).
 
 Versions and commands were checked on 2026-12-09 against each project's official documentation and release pages, for Go 1.27, pytest 9.2, Hypothesis 6.170, rapid 1.3.0, mutmut 3.10, Gremlins 0.8, bats-core 1.14.0, ShellCheck 0.12, hadolint 2.16, yamllint 1.38, Terraform 1.17, OpenTofu 1.13, Molecule 26.12 and container-structure-test 1.22. Go ships a major release every six months, in February and August; Go 1.27.0 shipped on 2026-08-19.
 
-#### What Testing Is
+#### Test Definitions and Terminology
 
 A test is a small program that runs your code with a known input and checks the result against what you expect. The check is called an assertion. A test runner (`go test`, `pytest`, `bats`) finds your tests, runs them, and reports which passed and which failed. Your test suite is the full collection of tests for a project. Continuous integration (CI) runs that suite on every change before the change can merge.
 
@@ -174715,15 +176122,15 @@ Tests let you change software and learn within minutes whether you broke somethi
 
 ##### A Green Build Proves Only What Could Have Failed
 
-A passing build is evidence only if its checks could have failed. A test you have never seen fail may assert nothing, test the wrong file, or not run at all; [What Makes a Good Test](#what-makes-a-good-test) shows how to check. The same holds outside code: a disaster recovery plan you have never run is a document, not a working recovery.
+A passing build is evidence only if its checks could have failed. A test you have never seen fail may assert nothing, test the wrong file, or not run at all; [Properties of a Good Test](#properties-of-a-good-test) shows how to check. The same holds outside code: a disaster recovery plan you have never run is a document, not a working recovery.
 
 Proof costs different amounts at different levels. A unit test costs milliseconds and proves a narrow claim. A chaos experiment (a planned test that breaks part of a running system on purpose) costs an afternoon and proves a broad one. The rest of this manual shows you how to spend that effort where your real risks are.
 
-#### How Many Tests to Write at Each Level
+#### Test Count Distribution by Level
 
 The test pyramid is the most common picture of how many tests to write at each level: many fast tests at the bottom, few slow ones at the top. Before the picture, look at what a defect costs depending on when you find it, because that cost is the reason for the shape.
 
-##### What a Defect Costs, by Where You Catch It
+##### Defect Cost by Detection Stage
 
 | Stage Found | What It Costs |
 | --- | --- |
@@ -174753,7 +176160,7 @@ Google's testing practice separates two properties of a test. **Scope** is how m
 
 Speed and determinism come from size, not scope. A test of a whole HTTP service that runs in one process against an in-memory fake is broad in scope and small in size. A "unit test" that opens a socket to a shared database is narrow in scope and large in size, and it will be flaky (it will pass and fail on the same code).
 
-##### What Makes a Good Test
+##### Properties of a Good Test
 
 A good test, at any level, has five properties.
 
@@ -175925,7 +177332,7 @@ $ grep -c 'ERROR' <app>.log
 
 ##### Make the Check Fail on Purpose
 
-Your check passes, and you need to know it would have failed if the change were wrong. The rule from [What Makes a Good Test](#what-makes-a-good-test) applies to every check you run by hand: break the thing on purpose, confirm the check fails with the error you expect, then restore it.
+Your check passes, and you need to know it would have failed if the change were wrong. The rule from [Properties of a Good Test](#properties-of-a-good-test) applies to every check you run by hand: break the thing on purpose, confirm the check fails with the error you expect, then restore it.
 
 Read the exit status of a command right after it runs. Zero means success and anything else is a failure. The `archive.sh` script from the [bats example](#shell-scripts-with-shellcheck-and-bats) must exit 2 when you give it no host name:
 
@@ -176033,7 +177440,7 @@ Remove the work directory. This deletes everything in it, including the data cop
 $ rm -rf -- "$work"
 ```
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry below starts from what you see, gives the likely causes, the command that tells them apart, and the fix.
 
@@ -176086,7 +177493,7 @@ List the tests pytest collects, without running them:
 $ pytest --collect-only -q
 ```
 
-Rename the file or function, or fix the filter. Then confirm the test can fail, as [What Makes a Good Test](#what-makes-a-good-test) describes.
+Rename the file or function, or fix the filter. Then confirm the test can fail, as [Properties of a Good Test](#properties-of-a-good-test) describes.
 
 ##### A Go Test Hangs, Then Panics With a Timeout
 
@@ -176188,7 +177595,7 @@ If it is your own leftover, stop it by that PID, and add the cleanup from [Start
 
 Symptom: you shipped a fix, your check passed, and users still see the bug.
 
-The check reached something other than the new version. The likely causes: the process never restarted and still runs the old binary, the container still runs the old image, `go test` printed `(cached)` and reran nothing, or the name you tested resolves to an old server. Rerun Go tests with `-count=1` as shown in [Test on Every Target and Run It Twice](#test-on-every-target-and-run-it-twice). For a running service, compare the start time and image of what is running with what you deployed, using the checks in [Find What Is Really Running and Listening](/docs/platform_triage/#find-what-is-really-running-and-listening) in the Platform Triage manual. Then test the exact address with `curl --resolve`, as in [Ask the Service With curl Instead of Assuming](#ask-the-service-with-curl-instead-of-assuming).
+The check reached something other than the new version. The likely causes: the process never restarted and still runs the old binary, the container still runs the old image, `go test` printed `(cached)` and reran nothing, or the name you tested resolves to an old server. Rerun Go tests with `-count=1` as shown in [Test on Every Target and Run It Twice](#test-on-every-target-and-run-it-twice). For a running service, compare the start time and image of what is running with what you deployed, using the checks in [Identify the Process Listening on Each Port](/docs/platform_triage/#identify-the-process-listening-on-each-port) in the Platform Triage manual. Then test the exact address with `curl --resolve`, as in [Ask the Service With curl Instead of Assuming](#ask-the-service-with-curl-instead-of-assuming).
 
 #### Quick Reference
 
@@ -176306,7 +177713,7 @@ This manual covers how a software team works day to day: what the Agile Manifest
 
 If you are new to a team, start with [Read a New Team in Its First Two Weeks](#read-a-new-team-in-its-first-two-weeks). There is no software version to pin. The foundation texts and research figures were checked against their published sources on 2026-12-09: the Agile Manifesto, the November 2020 Scrum Guide, the May 2025 Kanban Guide (v2025.5), DORA's current metrics guide and 2025 report, and the second edition of *Team Topologies* (September 2025).
 
-#### What Agile Is and What the Manifesto Says
+#### Agile Manifesto Origins and Core Values
 
 Agile is a family of ways to build software in short cycles, with frequent feedback from working software. Most team practices you meet today (Sprints, standups, boards, retrospectives) claim to come from it. Before you choose practices, know what the original text says, so you can tell the text apart from later additions.
 
@@ -176349,7 +177756,7 @@ After more than twenty years, four ideas from that period still hold wherever te
 * **Trust and autonomy, with clear shared goals.** Teams that own an outcome do better than teams that only complete assigned tickets.
 * **Technical excellence first.** The ninth principle says "continuous attention to technical excellence and good design enhances agility." Teams that adopted the meetings without the engineering practices built up technical debt faster (technical debt is the cost of shortcuts in the code, paid later as slower and riskier changes). That is why the XP practices come next.
 
-What fails is equally clear: meetings that produce no feedback, metrics that measure nothing useful, roles held by people without the skills behind them, and the claim "we finished our agile transformation", which contradicts itself because it names an end point for a practice of continuous improvement. [When It Breaks](#when-it-breaks) lists the specific forms and their fixes.
+What fails is equally clear: meetings that produce no feedback, metrics that measure nothing useful, roles held by people without the skills behind them, and the claim "we finished our agile transformation", which contradicts itself because it names an end point for a practice of continuous improvement. [Failure Modes and Fixes](#failure-modes-and-fixes) lists the specific forms and their fixes.
 
 #### XP Practices and What Each One Buys
 
@@ -176376,7 +177783,7 @@ The table lists each XP practice, what it is, and what you get for the cost.
 
 TDD and pairing are still the two most debated practices, and AI coding assistants change the debate. When a model writes the implementation, the tests you wrote first become the specification and the check on what the model produced. Review a generated test more carefully than generated code: a wrong test makes a wrong behavior permanent.
 
-##### How to Pair Day to Day
+##### Daily Pair Programming Practices
 
 Pairing works only with clear roles and regular switching. Without them, one person types and the other stops paying attention. These habits keep pairing productive over a full week:
 
@@ -176439,7 +177846,7 @@ If your team must fit into an organization that uses Scrum terms, a practical de
 * Replace velocity with throughput and cycle time.
 * Reduce estimation to one question: "Does this item fit inside our service level expectation? If not, split it."
 
-##### Why WIP Limits Shorten Cycle Time
+##### Effect of WIP Limits on Cycle Time
 
 WIP limits work because of Little's law, a result from queueing theory: `average cycle time = average WIP / average throughput`. It relates long-run averages, so measure all three over a representative period and with the same start and finish points on the workflow.
 
@@ -176638,7 +178045,7 @@ The sections so far describe practices as they should work. When you join a team
 
 Look at several recent meetings, and talk with the team about what you see, before you decide what to fix. One meeting can mislead. Do not criticize the meetings in your first week. Be the most useful participant in the room until the team trusts your judgment, then help fix them. The next section lists the problems you are most likely to find.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Team practices fail in recognizable ways. Each entry names the symptom the way you would notice it, then gives the likely cause, how to check it, and the fix.
 
@@ -176654,7 +178061,7 @@ Team practices fail in recognizable ways. Each entry names the symptom the way y
 
 **Cause:** too much work in progress. Each person has several items open, so every item waits while people switch between them.
 
-**Check:** average the items in progress and the items finished per week over the last several weeks, then apply Little's law from [Why WIP Limits Shorten Cycle Time](#why-wip-limits-shorten-cycle-time) to estimate average cycle time. To see how much of it is waiting, compare the time items spend in wait states (queued for review, blocked) with the time someone works on them.
+**Check:** average the items in progress and the items finished per week over the last several weeks, then apply Little's law from [Effect of WIP Limits on Cycle Time](#effect-of-wip-limits-on-cycle-time) to estimate average cycle time. To see how much of it is waiting, compare the time items spend in wait states (queued for review, blocked) with the time someone works on them.
 
 **Fix:** as a starting experiment, set a WIP limit per board column, below the current WIP. Finish or drop items before starting new ones. When someone is blocked, have them help finish another item instead of starting a new one. After a few weeks, review the effect on throughput and cycle time and adjust the limits.
 
@@ -176822,11 +178229,11 @@ Run this checklist in a team's first month, and again whenever the team feels st
 
 #### About This Manual
 
-This manual covers how to run a public repository: the license you pick, the proof that a contribution and a release are what they claim to be, how you receive a vulnerability report without leaking it, the rules that guard `main`, and the governance that lets a project continue after its founders leave. It is for a maintainer who opens a repository to the public for the first time, or who takes over one that grew without rules. You need working Git (see [the Git manual](/docs/git/)) and a GitHub account with admin rights on the repository. Reviewing one pull request is a separate skill, covered in [the PR Review manual](/docs/pr_review/). To make a repository public this week, start at the checklist in [Before You Make a Repository Public](#before-you-make-a-repository-public). If a vulnerability report has arrived, go to [SECURITY.md and Coordinated Disclosure](#securitymd-and-coordinated-disclosure). When something has already gone wrong, go to [When It Breaks](#when-it-breaks).
+This manual covers how to run a public repository: the license you pick, the proof that a contribution and a release are what they claim to be, how you receive a vulnerability report without leaking it, the rules that guard `main`, and the governance that lets a project continue after its founders leave. It is for a maintainer who opens a repository to the public for the first time, or who takes over one that grew without rules. You need working Git (see [the Git manual](/docs/git/)) and a GitHub account with admin rights on the repository. Reviewing one pull request is a separate skill, covered in [the PR Review manual](/docs/pr_review/). To make a repository public this week, start at the checklist in [Before You Make a Repository Public](#before-you-make-a-repository-public). If a vulnerability report has arrived, go to [SECURITY.md and Coordinated Disclosure](#securitymd-and-coordinated-disclosure). When something has already gone wrong, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 The ideas apply to any language ecosystem. The commands use Git, the GitHub CLI (`gh`, GitHub's command-line client), cosign (the Sigstore project's signing tool) and OpenSSF Scorecard (a tool that checks a repository's security practices). They were checked against **Git 2.56**, **GitHub CLI 2.106.1** (released 4 December 2026), **cosign v3.1.6** (25 November 2026) and **Scorecard v5.7.0** (19 November 2026), and the GitHub features against GitHub's documentation, on 2026-12-09. Placeholders sit in angle brackets: `<owner>/<repo>` is a GitHub repository, `<tag>` is a release tag, `<org>` is a GitHub organization.
 
-#### What It Is: A Repository Strangers Can Use
+#### Purpose and Scope: A Repository Strangers Can Use
 
 A public repository is more than code anyone can read. It is the source and its full history, an issue tracker, a stream of pull requests from people you have never met, and the releases other people install. Running one well means a stranger can do three things without talking to you.
 
@@ -177793,7 +179200,7 @@ Decide in the open. Under lazy consensus, a proposal posted publicly with a stat
 
 Some contributions will not fit, and leaving them open with no answer is worse than declining them. When you decline, thank the person, and say why it does not fit, with a link to the scope or roadmap it misses. Suggest another path if one exists (a plugin, or a smaller change you would accept), then close it. Every feature you accept is one you maintain for years.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Public repositories fail in a few repeatable ways: the backlog grows with no answers, a check blocks honest contributors, a vulnerability report goes public, a license turns out to be wrong, or a secret ships in history. Each entry gives the symptom, the likely causes, the command that tells them apart and the fix.
 
@@ -177919,7 +179326,7 @@ Find every commit that added or removed the value, across all branches:
 $ git log --all --oneline -S '<leaked-value>'
 ```
 
-Fix: revoke and rotate the secret first. Rewriting history does not remove a value that clones and mirrors already fetched. [The Secrets manual](/docs/secrets/#rotate-a-credential-without-an-outage) covers rotation. Then clean the history if you must ([the Git manual](/docs/git/#i-committed-a-secret) shows how), and turn on secret scanning and push protection so GitHub refuses the next push that contains a secret.
+Fix: revoke and rotate the secret first. Rewriting history does not remove a value that clones and mirrors already fetched. [The Secrets manual](/docs/secrets/#rotate-a-credential-without-an-outage) covers rotation. Then clean the history if you must ([the Git manual](/docs/git/#remove-a-secret-from-a-commit) shows how), and turn on secret scanning and push protection so GitHub refuses the next push that contains a secret.
 
 ##### Release Signature Verification Fails
 
@@ -177959,7 +179366,7 @@ List the commits you are trying to push, to find the one the message names:
 $ git log --oneline @{upstream}..HEAD
 ```
 
-Fix: remove the secret from that commit before you push again; amending a later commit does not help, because the earlier commit still holds it. [I Committed a Secret](/docs/git/#i-committed-a-secret) in the Git manual shows how for a local-only commit. If the value is real, rotate it anyway: it has been on your disk and possibly in other clones. Use the bypass link in the message only for a confirmed false positive or test value, because it records your reason with your name.
+Fix: remove the secret from that commit before you push again; amending a later commit does not help, because the earlier commit still holds it. [Remove a Secret From a Commit](/docs/git/#remove-a-secret-from-a-commit) in the Git manual shows how for a local-only commit. If the value is real, rotate it anyway: it has been on your disk and possibly in other clones. Use the bypass link in the message only for a confirmed false positive or test value, because it records your reason with your name.
 
 ##### A Ruleset Change Locks Maintainers Out
 
@@ -177981,7 +179388,7 @@ To test a ruleset change before you enforce it, set `"enforcement": "evaluate"` 
 
 ##### Other Failures Covered Elsewhere
 
-A signed commit that shows `unknown_key` or `bad_email` and a merge blocked by required checks on an out-of-date branch are review problems; [the PR Review manual's When It Breaks section](/docs/pr_review/#when-it-breaks) owns their fixes. To judge a dependency bot's major version bump, see [Size a Major Version Bump](/docs/pr_review/#size-a-major-version-bump) in the same manual.
+A signed commit that shows `unknown_key` or `bad_email` and a merge blocked by required checks on an out-of-date branch are review problems; [the PR Review manual's Failure Modes and Fixes section](/docs/pr_review/#failure-modes-and-fixes) owns their fixes. To judge a dependency bot's major version bump, see [Size a Major Version Bump](/docs/pr_review/#size-a-major-version-bump) in the same manual.
 
 #### Quick Reference
 
@@ -178116,9 +179523,9 @@ Checked and current as of 9 December 2026.
 
 This manual covers the open source projects that the Cloud Native Computing Foundation (CNCF) hosts: every graduated project and every incubating project, grouped by the job each one does. For each project it says what the project is, when to adopt it, what it replaces, and an operational risk to assess before adoption (the gotcha). It does not cover sandbox projects or the commercial products on the landscape map, and it does not teach any project in depth. Where the library has a manual for a project, such as [the Kubernetes manual](/docs/kubernetes/) or [the Cilium manual](/docs/cilium/), this manual links to it. [The Platform Engineering manual](/docs/platform_engineering/#build-buy-or-adopt) covers whether to adopt open source at all.
 
-It is for engineers who choose or review a cloud native stack. To pick a default for one area, start at [Fast Picks](#fast-picks-a-default-for-each-area). To check a project before you adopt it, go to [Checking a Project Before You Adopt It](#checking-a-project-before-you-adopt-it). When an adopted project causes trouble, go to [When It Breaks](#when-it-breaks). Project levels change several times a year, so every level here is a dated snapshot: they were checked against the CNCF project roster and the CNCF landscape data on 2026-12-09, which listed 41 graduated and 38 incubating projects.
+It is for engineers who choose or review a cloud native stack. To pick a default for one area, start at [Fast Picks](#fast-picks-a-default-for-each-area). To check a project before you adopt it, go to [Checking a Project Before You Adopt It](#checking-a-project-before-you-adopt-it). When an adopted project causes trouble, go to [Failure Modes and Fixes](#failure-modes-and-fixes). Project levels change several times a year, so every level here is a dated snapshot: they were checked against the CNCF project roster and the CNCF landscape data on 2026-12-09, which listed 41 graduated and 38 incubating projects.
 
-#### What the CNCF Is
+#### CNCF Governance and Scope
 
 The CNCF is a foundation inside the Linux Foundation. It provides neutral hosting and governance arrangements for open source projects such as Kubernetes, [Prometheus](/docs/prometheus/) and [Envoy](/docs/envoy/), and holds their trademarks. It does not own their code: contributors keep the copyright in what they write and license it under the project's open source license. When you assess how much a project depends on one vendor, review its governance, license and trademark arrangements separately. A committee of elected engineers, the Technical Oversight Committee (TOC), decides which projects join and how mature each one is.
 
@@ -178148,12 +179555,12 @@ The figure shows the ladder as a path: two TOC votes move a project up, and the 
   <figcaption>Only a TOC vote moves a project up the ladder, and a logo on the landscape map is not on the ladder at all. Archived projects keep their code but lose foundation support.</figcaption>
 </figure>
 
-##### How to Read the Project Tables
+##### Project Table Column Reference
 
 Each area section below opens with a short explanation. Where two projects compete directly, a comparison table follows. Then a project table gives one row per project:
 
 * **Project**: the name and level. A month after the level, such as "(Graduated, Nov 2026)", means the project changed level recently.
-* **What It Is**: what the project does, in one or two sentences.
+* **Purpose and Scope**: what the project does, in one or two sentences.
 * **Reach For It When**: the situation in which the project is worth its cost.
 * **Replaces or Extends**: the tool or practice it replaces, or the project it builds on.
 * **Gotcha**: an operational risk to assess before adoption. Read this column before you adopt.
@@ -178217,7 +179624,7 @@ If you need one answer for each area, start here. Each pick is a starting defaul
 
 Orchestration means deciding where workloads run and keeping them running. Kubernetes is the only orchestrator in the CNCF, and every other project in this area extends it. So the decision is not which orchestrator to use, but whether you need an extension at all. Each extension adds a control plane, custom resources and an upgrade dependency to every cluster that runs it.
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Kubernetes** (Graduated) | A declarative store of desired state, backed by etcd, with controllers that keep changing the actual state to match it. | You run many services with independent lifecycles and need self-healing, declarative operations. | The base that every other project in this manual assumes. | Day 2 work never ends: etcd maintenance, certificate rotation and upgrades within the support window (the three newest minor releases) are ongoing work, not a one-time project. |
 | **Karmada** (Graduated) | One control plane that sends ordinary Kubernetes manifests to many member clusters, with placement and override policies. | The number of clusters, not the number of workloads, is the daily operational problem. | Extends the Kubernetes API across clusters; competes with running GitOps separately in each cluster. | It holds placement and RBAC authority over every member cluster; do not adopt it for two clusters. |
@@ -178230,7 +179637,7 @@ Orchestration means deciding where workloads run and keeping them running. Kuber
 
 This area covers what runs on each node: the container runtime, the tools that build and distribute images, and the host operating system. A typical host stack uses one runtime under the kubelet, builds images with a tool the teams can maintain, stores images in a registry with access and retention policy, and runs on a host OS that nobody changes by hand. The last two rows are long-term bets, not defaults: Confidential Containers changes what the runtime protects, and wasmCloud changes the unit you deploy.
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **containerd** (Graduated) | The default container runtime daemon: it pulls images, manages snapshots (the layered file systems that containers run on), and supervises containers through runc or crun, behind the CRI. | You need a runtime and have no reason to choose another; most distributions already use it. | The runtime under Docker, K3s, RKE2 and most managed clusters. | It is infrastructure, not a tool for people. The `config.toml` schema changes between major versions and breaks fleets that generate the file from a template. |
 | **CRI-O** (Graduated) | A runtime built for one client, the kubelet; each CRI-O minor release matches a Kubernetes minor release. | The host runs only Kubernetes, and you want a minimal, SELinux-friendly runtime that matches your Kubernetes version. | An alternative to containerd in the same role; the runtime under OpenShift. | It has no standalone container workflow; hosts that also run containers by hand need a second tool. |
@@ -178254,7 +179661,7 @@ The edge choice became urgent in March 2026, when the Kubernetes project retired
 | Emissary-Ingress | Envoy | Mapping CRDs, self-service gateway | Many features, but few maintainers since the company that founded it stepped back |
 | Cilium Gateway API | Envoy built into Cilium | Gateway API | One fewer component if Cilium is already your CNI plugin |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Container Network Interface** (Incubating) | A specification and reference plugins, not a network: the ADD, DEL and CHECK operations that every pod network implements. | You are debugging a pod stuck in `ContainerCreating`; the kubelet log names the plugin and the error. | The contract under every pod network (Cilium, Calico, flannel). | Deliberately narrow: no Services, no policy and no choice of encapsulation; its configuration lives in files on each node. |
 | **Cilium** (Graduated) | eBPF-based networking, security and observability; it can replace the CNI plugin, kube-proxy (the node component that routes Service traffic), NetworkPolicy enforcement and separate flow-observability tools at once. | You are building a new production cluster and want L7 and DNS-aware network policy, with Hubble (Cilium's flow observability tool) for flow debugging. | kube-proxy's iptables path for Services, plus separate policy and observability tools. | Features depend on the kernel version, and a Cilium bug or a bad upgrade affects the whole cluster. |
@@ -178274,7 +179681,7 @@ A service mesh puts a proxy beside or under every workload, so you get mTLS, ret
 | Istio | Envoy sidecars, or ztunnel plus waypoint proxies (ambient mode) | Full-featured, built around Kubernetes, supports VMs | The most features and the most complexity; ambient mode reduces the complexity |
 | Linkerd | Small sidecar proxies written in Rust for this one purpose | Deliberately minimal | The easiest mesh to run; since 2.15 (February 2024), stable releases come from vendors, mainly Buoyant, not from the open source project |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Istio** (Graduated) | The mesh with the most features: SPIFFE-compatible mTLS, detailed L7 traffic management and fine-grained authorization, in sidecar or ambient mode. In ambient mode a per-node proxy, ztunnel, handles mTLS, and optional waypoint proxies handle L7. | You need Istio's particular traffic management, authorization or VM integration. Compare the exact features and deployment mode with Linkerd, which also supports multicluster communication and authorization policy. | An alternative to Linkerd. Start new deployments in ambient mode and add waypoints only where you need L7 features. | With two data-plane modes, every existing install must decide whether to migrate, and the mesh stays complex even in ambient mode. |
 | **Linkerd** (Graduated) | The minimal mesh: automatic mTLS, retries, load balancing and golden metrics (request volume, success rate and latency) from a small Rust proxy. | You need mTLS, reliability features and metrics, and simple operations matter more to you than features. | An alternative to Istio for the common case of a small platform team. | Since 2.15 the open source project publishes only edge releases, about every ten days. Versioned stable builds with CVE fixes backported come from Buoyant Enterprise for Linkerd, which is free only for small organizations. |
@@ -178289,7 +179696,7 @@ Observability tools collect metrics, logs and traces so you can see what a syste
 | Thanos | Extends running Prometheus servers with a global query view and object storage | Sidecars or receivers, store gateway, compactor | Adds to what you already run; Prometheus stays in each cluster |
 | Cortex | A central, multi-tenant service; each Prometheus sends its data there with remote write | Horizontally scaled microservices over object storage | Capable, but the vendor that founded it forked it into Grafana Mimir in 2022 |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Prometheus** (Graduated) | Pull-based metrics: it scrapes targets, stores time series locally, evaluates alerting rules and answers PromQL (its query language) queries. Alertmanager routes the alerts that fire. | You need a metrics system; the rest of the ecosystem assumes Prometheus. | Nothing; every other metrics project in this area extends it. | One server keeps data only locally and has no view across clusters, by design. One high-cardinality label (a label with very many distinct values, such as a user ID) can make it run out of memory. |
 | **Thanos** (Incubating) | Extends running Prometheus servers with a sidecar that uploads data blocks to object storage, plus a global query layer that removes duplicate series. | You already run Prometheus in each cluster and need one query view and long retention. | Nothing; it is the simplest path to Prometheus across many clusters. | Sidecars, queriers, store gateways and the compactor each fail in their own way. Overlapping blocks can halt compaction; monitor the compactor and understand the recovery procedure. |
@@ -178311,7 +179718,7 @@ Security in this area is at least six separate problems, and each has its own pr
 | Kyverno | YAML plus CEL | Kubernetes first | A common choice for platform teams: validate, mutate and generate, with no new language |
 | ValidatingAdmissionPolicy (built into Kubernetes) | CEL | Kubernetes admission validation only | No webhook to run; right for simple rules, not for a large policy set |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Falco** (Graduated) | Runtime threat detection: it watches kernel system calls through eBPF, plus events from plugin sources, and matches them against a maintained rule set ([the Falco manual](/docs/falco/)). | You need to know what workloads do at runtime, for example in regulated or multi-tenant clusters. | Nothing; once prevention fails, only detection tells you. | Detection only. Untuned Falco on a busy cluster produces many false alerts until you add exceptions, and alerts that nobody reads are worse than no detector. |
 | **Open Policy Agent** (Graduated) | A general-purpose policy engine with the Rego language. You embed it in an application or run it as a sidecar, and it gates admission, CI and API authorization with one language ([the OPA manual](/docs/opa/)). | Policy covers more than Kubernetes, or your rules depend on data too much for YAML. | Separate policy logic in each system (CI gates, admission webhooks, API authorization). | Rego takes time to learn, and policy written to be clever becomes as hard to maintain as clever code. |
@@ -178337,7 +179744,7 @@ One related tool is not a CNCF project: Sigstore, with its `cosign` command-line
 | Notary Project | The individual artifact: the publisher's identity on an image or file | A signature stored in the registry, with an X.509 certificate chain | `notation verify`, Kyverno, Ratify |
 | cosign (OpenSSF, for comparison) | The individual artifact: keyless or key-based identity, plus a public transparency log | A signature stored in the registry, or a Sigstore bundle | `cosign verify`, policy-controller, Kyverno |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **in-toto** (Graduated) | Records how an artifact was built: a signed layout names the allowed steps, and signed link metadata records what each step consumed and produced. | A regulator or an incident responder will ask how an artifact was made. | Trusting a build pipeline on reputation alone; it is the basis of SLSA provenance and GitHub Artifact Attestations. | Producing provenance alone does not enforce a layout; define and run the verification policy you require. |
 | **The Update Framework** (Graduated) | Protects distribution with four signed metadata roles (root, targets, snapshot, timestamp), so a compromised mirror cannot serve stale or substituted files. | You run a distribution channel that crosses infrastructure you do not fully control, including one-way transfers into airgapped networks. | Plain registry signing, once a mirror or a manual transfer sits between the publisher and the consumer. | There is no TUF product to install; setting up a repository is real integration work. If timestamp re-signing breaks, clients stop accepting updates when the timestamp expires. |
@@ -178354,7 +179761,7 @@ This area moves software onto clusters. Helm packages it. Flux and Argo CD apply
 | Helm handling | Real Helm releases through HelmRelease objects, with remediation | Renders charts to manifests; keeps no Helm release state |
 | Pick when | GitOps is platform infrastructure: many Helm releases, airgapped sites, engineers comfortable with controllers | GitOps is a product for people: adoption led by the UI, teams with mixed skills |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Helm** (Graduated) | The package manager for Kubernetes: it bundles manifests into versioned charts and manages installed releases with upgrade, rollback and history. | You package anything that is installed more than once or handed to another team. | Nothing; it is the common packaging format that almost every other project here uses. | It does not reconcile, so drift after an install stays invisible until the next upgrade. GitOps tools fill that gap. |
 | **Flux** (Graduated) | A GitOps toolkit of small controllers (source, kustomize, helm, notification) that keeps cluster state matching Git, OCI artifacts, Helm repositories or S3. | GitOps is infrastructure for you: many Helm releases, airgapped delivery from a registry, platforms with many clusters. | Manual `helm upgrade` runs in CI; an alternative to Argo CD. | The project ships no UI; you observe it through kubectl, the `flux` CLI and your own monitoring. |
@@ -178375,7 +179782,7 @@ These projects run beside your application code. Dapr gives application code a s
 | Code impact | Applications call the Dapr HTTP or gRPC API | None required; a standard HTTP container | None; you declare scaling beside the workload |
 | Scales to zero | Not its job | Yes, on request traffic | Yes, on event-source metrics |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Dapr** (Graduated) | A sidecar with one API for common distributed-systems building blocks (state, publish and subscribe, service invocation, actors, durable workflows), over backend components you can swap. | You build many services that need the same distributed-systems features, and portability across environments is a real requirement. | Linking a broker or database SDK directly into every service. | A sidecar in every pod costs memory and adds one network hop of latency. It overlaps a service mesh only on mTLS and retries, and running both doubles the sidecar cost. |
 | **Knative** (Graduated) | Runs HTTP workloads as serverless services on Kubernetes: a URL, automatic revisions, traffic splitting and scale to zero based on requests. | Many request-driven services sit idle part of the time, and you want the experience of a functions platform on your own clusters. | Plain Deployments plus an HPA, for services whose traffic has real idle time. | Cold starts (the delay while the first replica starts) cannot be removed. Latency-sensitive services that are always busy gain nothing from scale to zero and should set a minimum replica count. |
@@ -178395,7 +179802,7 @@ Stateful systems are where mistakes on Kubernetes cost the most: losing a replic
 | Best-fit scale | Tens to hundreds of nodes, petabytes | Small to medium clusters, including edge | Data center scale; proven at hundreds of petabytes |
 | Operational weight | Heavy: you need Ceph expertise when problems occur | Light: a clear UI and a model that is easy to learn | Heavy: usually run as a separate storage system |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **etcd** (Graduated) | A strongly consistent key-value store that replicates with the Raft consensus protocol and provides ordered watch streams; the standard upstream Kubernetes backing store, used by many distributions. | You rarely choose it; you operate it well, with dedicated disks and practiced snapshot and restore drills. Check your distribution's actual datastore before applying etcd procedures; K3s, for example, defaults to SQLite and also supports external SQL databases. | Nothing; where your distribution uses it, it already runs under the cluster. | It is a coordination store, not a general database. Its practical data size limit is below 10 GB, and losing quorum (a majority of members) stops the cluster. |
 | **Rook** (Graduated) | Runs Ceph (block, POSIX file system and S3-compatible object storage) on Kubernetes through an operator and CRDs. | A platform team offers several kinds of storage as a service on substantial hardware, with plans to reach petabytes. | A SAN, a NAS and an S3 service, replaced by software you control. | When Ceph has a problem, you debug it in Ceph terms; Rook does not remove the need to learn Ceph. |
@@ -178411,7 +179818,7 @@ Stateful systems are where mistakes on Kubernetes cost the most: losing a replic
 
 Three graduated or incubating CNCF projects focus on machine learning (ML), and they work together rather than compete. (Volcano and Fluid, covered earlier, also serve ML jobs.) Kubeflow is the broad platform for the ML lifecycle: data preparation, training, tuning and serving. KServe serves models. HAMi sits below both and splits physical GPUs, so the cluster does not waste its most expensive hardware. [The GenAI on Kubernetes manual](/docs/genai_kubernetes/) covers running these workloads.
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Kubeflow** (Graduated) | The ML lifecycle platform on Kubernetes: Pipelines for DAG workflows, Trainer for distributed training, Katib for tuning, Notebooks and Model Registry. | An organization runs ML as a discipline on its own Kubernetes: several teams, shared GPUs, audit requirements. | Ad hoc training scripts, with a scientist's terminal history as the only record of what ran. | The full platform is heavy; many teams run only Pipelines or only Trainer on its own, which is a valid choice. |
 | **KServe** (Incubating) | Model inference as a platform, for predictive and generative models: you declare an InferenceService and get a runtime, autoscaling and canary traffic splitting. | You treat models as products: many models, many versions, canary releases, autoscaling on shared clusters. | A hand-built Flask app in front of a pickled model. | Scale to zero and cold starts work poorly with large models; loading tens of gigabytes on the first request needs deliberate design. |
@@ -178427,7 +179834,7 @@ Edge computing runs workloads at many remote sites, often over slow or unreliabl
 | IoT devices | Built in: device CRDs, protocol mappers | Not in the core; integrates EdgeX Foundry separately |
 | Risk of falling behind upstream Kubernetes | The custom edge agent follows upstream Kubernetes one release at a time | Low; unmodified Kubernetes underneath |
 
-| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| Project | Purpose and Scope | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **KubeEdge** (Graduated) | Extends a Kubernetes control plane to edge nodes over a dedicated cloud-to-edge channel, with device CRDs and protocol mappers for Internet of Things (IoT) devices. | Edge sites are constrained or often disconnected, and you must model and manage physical devices. | OpenYurt, when devices and long disconnections, not only distance, are the main problem. | EdgeCore is not a kubelet; some agents and CNI plugins that assume a kubelet need edge-specific handling. |
 | **OpenYurt** (Incubating) | Turns a standard cluster into an edge cluster without forked components: a caching proxy runs beside the stock kubelet, and node pools group nodes by site. | Edge sites are small servers across many locations, and you want to stay close to upstream Kubernetes. | KubeEdge, when your edges run ordinary workloads rather than managing physical devices. | Site autonomy depends on the cache: a node can replay only what it has already seen, so during very long disconnections KubeEdge's local store handles more cases. |
@@ -178495,7 +179902,7 @@ $ curl -s https://api.github.com/repos/<owner>/<repo>/releases/latest | jq '{tag
 
 If either command prints `null` values, see [The Repository Check Prints `null`](#the-repository-check-prints-null).
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Adopting a CNCF project fails in a few common ways, and the checks in the previous section can fail in two ways. Each entry gives the symptom, the usual cause, how to confirm it and the fix.
 
@@ -178625,7 +180032,7 @@ $ gh api repos/<owner>/<repo> --jq '{archived, pushed_at}'
 
 #### Quick Reference
 
-##### Levels at a Glance
+##### Project Counts by Maturity Level
 
 | Level | Count on 9 December 2026 | Meaning |
 | --- | --- | --- |
@@ -178733,7 +180140,7 @@ Use this manual to understand how large language models (LLMs) work, choose and 
 
 Provider documentation, the MCP specification and the OWASP list were checked on 2026-12-09. Model names, prices and limits change every few months, so this manual teaches the mechanics and points you to the page to check for the current names. It describes MCP specification revision 2026-07-28, which runs over JSON-RPC 2.0, and the OWASP Top 10 for LLM Applications 2026 (published 2026-08-04). The Deploy a Local Model Server section pins the [`otwld/ollama` chart](https://artifacthub.io/packages/helm/ollama-helm/ollama) version 1.97.0 (Ollama 0.40.22) and the [`vllm-production-stack/vllm-stack` chart](https://artifacthub.io/packages/helm/vllm-production-stack/vllm-stack) version 0.1.14 with the official `vllm/vllm-openai:v0.35.0` image, checked against those charts and the Ollama and vLLM release pages on 2026-12-12.
 
-#### What an LLM Is
+#### LLM Definition and Behavior
 
 A large language model is a function that takes a sequence of tokens and returns a probability distribution over which token comes next. A token is a chunk of text, usually a word fragment with a leading space attached, produced by a fixed vocabulary lookup. The model processes integer token IDs, not a character array. The context window is the hard cap on how many tokens, input and output combined, fit into one call. Sampling is the step that picks one actual token from the model's probability distribution. The model repeats that step until the answer is done.
 
@@ -178763,7 +180170,7 @@ Model selection often gets argued from leaderboards, release-day benchmarks and 
 
 Model names change every few months. The tier structure has stayed stable.
 
-| Tier | What It Is | Typical Use |
+| Tier | Purpose and Scope | Typical Use |
 | --- | --- | --- |
 | Frontier reasoning | The top of a vendor's line, usually with extended multi-step reasoning ("thinking") | Hardest multi-step work; highest price and latency |
 | Mid-tier workhorse | Near-frontier quality at a fraction of the price | Most production work |
@@ -178772,7 +180179,7 @@ Model names change every few months. The tier structure has stayed stable.
 
 Check hard constraints before any quality comparison starts: context window size, modality (does the task need to read an image or audio), and data boundary (can this data leave the building). They remove candidates before quality is considered.
 
-##### Why Public Benchmarks Mislead
+##### Limitations of Public Benchmarks
 
 Benchmark scores are real numbers that do not mean what the marketing implies. Training data includes text about the benchmarks themselves, so part of a score can be recall rather than capability. Every lab also tunes toward the public suites, because releases are judged on them, so a high score says less about other tasks over time. A competition-math score tells you nothing about whether a model follows your output format or holds up over a two-hour agent session. Benchmarks are still useful for coarse tier placement, for showing that a model can do something at all, and for watching a model family change over time. Use them to make a shortlist, never to accept a model.
 
@@ -178810,7 +180217,7 @@ The Local tier in the table above means running an open-weight model on hardware
 
 Treat specific tool versions and model names as a lookup, because this layer changes every few months. Check the runtime's own release page and the model publisher's page before you pull anything. Read the license too, because "open weights" covers everything from permissive licenses to restrictive custom ones.
 
-Local inference is also the best place to test the ideas in [What an LLM Is](#what-an-llm-is), because it is the only place you control every variable: one machine, one process, a fixed seed, and a setting for everything a hosted API hides behind defaults.
+Local inference is also the best place to test the ideas in [LLM Definition and Behavior](#llm-definition-and-behavior), because it is the only place you control every variable: one machine, one process, a fixed seed, and a setting for everything a hosted API hides behind defaults.
 
 ##### Size a Model Before You Pull It
 
@@ -179103,7 +180510,7 @@ A few common mistakes fail for mechanical reasons, not bad luck:
 
 Treat a prompt like code: it is versioned text with behavior, it has consumers, and it regresses when its dependency (the model) changes. "It worked when I tried it" is a demo, not a test, and sampling randomness makes one try even less representative. [Evaluating Agent Output](#evaluating-agent-output) is the test harness for prompts.
 
-#### How Tool Use and Agents Work
+#### Tool Use and the Agent Loop
 
 A prompt shapes what a model says; tool use lets it act. Tool use, also called function calling, is the mechanism that lets a model read a file, query an API or run a command. The most important fact about it: **the model never executes anything.** It only emits text describing a call it wants made. Everything that happens, happens in code you control. The loop is:
 
@@ -179270,7 +180677,7 @@ Run every graded item several times (three is a workable minimum) at the setting
 
 Include at least one adversarial item in every golden set: an input containing instruction-shaped text, as a standing canary for prompt injection. The `canary-01` item above is one. If a prompt change ever makes that item obey the embedded instruction, you have measured an injection succeeding before a real attacker found it.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 LLM systems fail in a few recognizable ways. Each entry starts from what you see. The first four apply to any model, hosted or local; the last three apply to the local servers from [Deploy a Local Model Server](#deploy-a-local-model-server).
 
@@ -179410,7 +180817,7 @@ Return here before you adopt a model, give an agent new access, or install an MC
 | See why a pod is `Pending` | `kubectl -n <namespace> describe pod <pod-name>` |
 | See why vLLM exits under Compose | `docker compose logs vllm` |
 
-##### MCP at a Glance
+##### MCP Protocol Summary
 
 | Item | Value |
 | --- | --- |
@@ -179454,7 +180861,7 @@ This manual builds and operates a Kubernetes platform for GPU model serving. It 
 
 Everything here was checked against official documentation and release pages on 2026-12-12, against Kubernetes 1.37, the **NVIDIA GPU Operator v26.7.3** (2026-11-17, bundling device plugin v0.20.2 and DCGM Exporter 4.9.0), **vLLM v0.35.0** (2026-12-08), **KServe v0.21.0**, **llm-d v1.1.0**, the **Gateway API Inference Extension v1.6.2**, **KEDA 2.21.1**, **Kueue 0.21.1**, **Kubeflow Trainer 2.4.0**, **KubeRay 1.8.0**, **pgvector 1.0.0** on **CloudNativePG 1.31.0**, **Qdrant 1.20.3** and Sigstore **`model-signing` 1.1.1**. On the Cloud Native Computing Foundation (CNCF) maturity ladder (sandbox, incubating, graduated), checked on cncf.io the same day, KServe is **incubating** (since 2025-09-29), llm-d is **sandbox** (since 2026-03-12), and Kubeflow and KEDA are **graduated**. The `$` is the shell prompt; do not type it.
 
-#### What It Is
+#### Purpose and Scope
 
 A generative AI platform is the set of cluster services that turns "a team wants a model" into an endpoint with an owner, a quota, a dashboard and an upgrade path. A model's **weights** are its learned numbers, stored as files of many gigabytes. **Inference** is running the model on a request to produce an answer, and a **model server** is the program that loads the weights onto a GPU and answers inference requests over HTTP. Without a platform, each team rents a GPU machine, downloads weights from the internet and hands out an address. That works until the second team arrives, the machine reboots, or the network has no internet.
 
@@ -179942,7 +181349,7 @@ These steps are a lab starting point. For production, run replicas on more than 
 
 With a stack running, the next job is controlling which workloads land on which GPUs and how many share one.
 
-##### How a Pod Gets a GPU
+##### GPU Allocation to a Pod
 
 Kubernetes does not know what a GPU is. A **device plugin**, a node agent from the hardware vendor, tells the kubelet how many devices of type `nvidia.com/gpu` the node has, and the kubelet publishes that count as an **extended resource**. A pod requesting `nvidia.com/gpu: 1` schedules only where one is unallocated. Extended resources are whole integers: no half GPUs, no overcommit.
 
@@ -180191,7 +181598,7 @@ $ sudo nvidia-smi -pl <watts>
 
 Watch `DCGM_FI_DEV_GPU_TEMP_CELSIUS` and `DCGM_FI_DEV_BOARD_POWER_WATTS` (see [GPU Metrics From DCGM Exporter](#gpu-metrics-from-dcgm-exporter)). A GPU that gets too hot or reaches its power cap lowers its own clock speed, and the symptom is slower answers with no error anywhere. [Answers Get Slower With No Error](#answers-get-slower-with-no-error) shows how to confirm it.
 
-##### When a Cluster Is More Than You Need
+##### Single-Host Versus Cluster Deployment Decision
 
 Everything else in this manual assumes Kubernetes. For one machine you own, a cluster often adds more work than it saves. One host running one or two models for one team is a good fit for the Docker Compose setup in [With Docker Compose](#with-docker-compose), or a local runtime from [the LLMs and Agents manual](/docs/llms_agents/#run-models-locally).
 
@@ -180761,7 +182168,7 @@ Each layer has its own release schedule, and each upgrade can break something di
 - **KServe and llm-d.** Upgrade CRD charts first and watch for API version changes.
 - **Models.** A new version is a new digest and signature; canary it and keep the old one deployable.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Each entry starts from what you see, lists the likely causes with the most common first, gives the command that tells the causes apart, and ends with the fix. The examples use the names from the deploy section: the `llm` namespace and `qwen` Deployment for vLLM, and the `models` namespace for KServe. Change them to match yours.
 
@@ -181110,17 +182517,17 @@ The commands and settings from this manual that you return to.
 
 #### About This Manual
 
-This manual covers the Model Context Protocol (MCP) from the platform side: how the protocol works, how to build, test, deploy and authorize an MCP server, how to review servers other people wrote, and the security controls that still work when the model is fooled. It is for a platform engineer who builds, runs or approves MCP servers. It does not teach how language models work, how to choose or prompt one, or the general theory of prompt injection. The [LLMs and Agents Field Manual](/docs/llms_agents/) covers those, so read it first. You should know Python, HTTP, containers and [Kubernetes](/docs/kubernetes/), and how your team handles [secrets](/docs/secrets/). Where to go first: to write a server, start at [Build a Small Server in Python](#build-a-small-server-in-python); to run one for a team, go to [Deploy an MCP Server](#deploy-an-mcp-server); to approve a server someone else wrote, go to [Evaluate a Third-Party Server](#evaluate-a-third-party-server); when something fails, go to [When It Breaks](#when-it-breaks).
+This manual covers the Model Context Protocol (MCP) from the platform side: how the protocol works, how to build, test, deploy and authorize an MCP server, how to review servers other people wrote, and the security controls that still work when the model is fooled. It is for a platform engineer who builds, runs or approves MCP servers. It does not teach how language models work, how to choose or prompt one, or the general theory of prompt injection. The [LLMs and Agents Field Manual](/docs/llms_agents/) covers those, so read it first. You should know Python, HTTP, containers and [Kubernetes](/docs/kubernetes/), and how your team handles [secrets](/docs/secrets/). Where to go first: to write a server, start at [Build a Small Server in Python](#build-a-small-server-in-python); to run one for a team, go to [Deploy an MCP Server](#deploy-an-mcp-server); to approve a server someone else wrote, go to [Evaluate a Third-Party Server](#evaluate-a-third-party-server); when something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every command, field and default was checked on 2026-12-12 against the MCP specification, the SDK and Inspector documentation, and the project release pages. It was written against **MCP specification revision 2026-07-28** (the current revision), the **MCP Python SDK 2.3.0** (released 2026-10-02), the **MCP Inspector 2.19.0** (released 2026-12-11), and the **ToolHive operator chart 0.79.1** (released 2026-12-11). The container image builds on `python:3.13.18-slim-trixie`. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-#### What It Is
+#### Purpose and Scope
 
 An agent is a model in a loop that can call tools: read a file, query a ticket system, restart a service. Before MCP, every AI application connected each tool in its own way. MCP is an open protocol that standardizes that connection: you write a tool server once, and any application that supports MCP can list its tools and call them. Messages are JSON-RPC 2.0: small JSON documents with a method name, parameters and an ID that pairs a response with its request.
 
 MCP has three roles. Every diagnosis starts with knowing which one you are looking at:
 
-| Role | What It Is | Example |
+| Role | Purpose and Scope | Example |
 | --- | --- | --- |
 | Host | The AI application the user works in. It owns the conversation, talks to the model, shows approval prompts and enforces permissions. | An assistant in an integrated development environment (IDE), a chat desktop app, a coding command-line tool, your own agent service |
 | Client | A connector inside the host. The host creates one client per server, so a server never sees the conversation or the other servers. | The MCP client library inside the host |
@@ -182066,7 +183473,7 @@ Revisions arrive every six months and SDKs follow on their own schedules, so you
 
 The Python SDK 1.x line receives security fixes only. If you move from 1.x, note that its `FastMCP` class is `MCPServer` in 2.x. The SDK's migration guide lists every breaking change.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Work from the outside in: does the process start, does the transport connect, do the two sides agree on a revision, does authorization pass, does the tool run. Run the failing call through the Inspector CLI first. Its exit code tells you which layer failed and where to look:
 
@@ -182266,11 +183673,11 @@ Return here before you write, deploy or approve an MCP server.
 
 #### About This Manual
 
-This manual covers the code that runs an agent: the loop that calls a model and its tools until a stop condition fires, the harness around that loop, graph orchestration, the common multi-step patterns and what they cost, durable execution for long runs, evaluation and tracing, and deploying an agent as a container service with a kill switch. How a model works, prompting, prompt injection and choosing a model belong to [the LLMs and Agents manual](/docs/llms_agents/); read it first. The Model Context Protocol (MCP) and tool security belong to [the MCP Agents manual](/docs/mcp_agents/). This manual is for platform engineers who must decide which of these tools fits a job and then operate it. You need to read Python and run containers with [Docker](/docs/docker/); the Kubernetes parts assume [the Kubernetes manual](/docs/kubernetes/) and [the Helm manual](/docs/helm/). If an agent is spending too much or will not stop, use [Stop Every Run Now](#stop-every-run-now) and then [When It Breaks](#when-it-breaks). To ship an agent, start at [Deploy an Agent Service](#deploy-an-agent-service). To pick a tool, read [Choosing a Loop, a Harness, a Graph, or a Durable Workflow](#choosing-a-loop-a-harness-a-graph-or-a-durable-workflow).
+This manual covers the code that runs an agent: the loop that calls a model and its tools until a stop condition fires, the harness around that loop, graph orchestration, the common multi-step patterns and what they cost, durable execution for long runs, evaluation and tracing, and deploying an agent as a container service with a kill switch. How a model works, prompting, prompt injection and choosing a model belong to [the LLMs and Agents manual](/docs/llms_agents/); read it first. The Model Context Protocol (MCP) and tool security belong to [the MCP Agents manual](/docs/mcp_agents/). This manual is for platform engineers who must decide which of these tools fits a job and then operate it. You need to read Python and run containers with [Docker](/docs/docker/); the Kubernetes parts assume [the Kubernetes manual](/docs/kubernetes/) and [the Helm manual](/docs/helm/). If an agent is spending too much or will not stop, use [Stop Every Run Now](#stop-every-run-now) and then [Failure Modes and Fixes](#failure-modes-and-fixes). To ship an agent, start at [Deploy an Agent Service](#deploy-an-agent-service). To pick a tool, read [Choosing a Loop, a Harness, a Graph, or a Durable Workflow](#choosing-a-loop-a-harness-a-graph-or-a-durable-workflow).
 
 Every version, default and command here was checked against the projects' official documentation, repositories and release pages on 2026-12-12. The examples pin LangGraph 1.3.3 with `langgraph-checkpoint-sqlite` 3.2.0, the Temporal Python SDK 1.38.0, Temporal Server 1.32.3 through the official [`temporalio/temporal` chart](https://artifacthub.io/packages/helm/temporalio/temporal) version 1.9.0, the Temporal CLI 1.10.2 image for a development server, the `python:3.14.11-slim` base image, and the OpenTelemetry Python SDK 1.46.1. The harness software development kits (SDKs) named for orientation are the OpenAI Agents SDK 0.27.0, the Claude Agent SDK 0.2.193 for Python, Google's Agent Development Kit (ADK) 2.16.1 for Python and Microsoft Agent Framework 1.27.0 for Python. These projects release often, so check the release page before you pin. The `$` is the shell prompt; do not type it.
 
-#### What It Is
+#### Purpose and Scope
 
 A model call, one request to a large language model (LLM), is stateless: text goes in, text comes out, and nothing happens in the world. To act, the model emits a structured request naming a tool and its arguments, and your code decides whether to run it. A **tool** is a function your code offers to the model, such as `get_pod_logs`. The **transcript** is the list of every message so far in a run: instructions, the task, the model's replies and tool results. Four terms describe the code that sits around those calls. Vendors use them loosely, so this manual fixes their meaning:
 
@@ -182460,7 +183867,7 @@ The loop checks the token and time budgets before it accepts a final answer, so 
 
 Choose every limit from evidence. Run your evaluation set (a fixed list of tasks with known good results, built in [Regression Tests for Prompts and Tools](#regression-tests-for-prompts-and-tools)), and set each cap a margin above the most expensive successful run. A cap that fires on good runs is a bug. A cap ten times higher than every good run protects nothing.
 
-##### Why a Loop Does Not Stop
+##### Runaway Loop Causes and Controls
 
 A **runaway loop** keeps calling the model and tools long after it should stop, and spends tokens the whole time. Loops run away for mechanical reasons, and each reason has a matching control:
 
@@ -182470,7 +183877,7 @@ A **runaway loop** keeps calling the model and tools long after it should stop, 
 - **Retries multiply.** A retry of a model call that timed out after doing the work is billed twice. Keep retries in one capped layer, as [Cap Retries and Make Tools Safe to Repeat](#cap-retries-and-make-tools-safe-to-repeat) shows.
 - **Usage goes unreported.** If a server omits token usage and the loop counts zero, the token budget never fires. `call_model` falls back to an estimate for that reason.
 
-#### What a Harness Adds
+#### Harness Responsibilities Beyond the Loop
 
 The loop above is about a hundred lines and runs. A harness is everything else a team needs before it trusts that loop with real tools. The table lists the responsibilities; your loop already has crude versions of the first two.
 
@@ -182645,11 +184052,11 @@ GraphRecursionError Recursion limit of 20 reached without hitting a stop conditi
 
 Set the limit from your evaluation data, and add a token count to the state (as `tokens` above) so a routing function can send an expensive run to `END`.
 
-##### What Is Open Source and What LangChain Sells
+##### LangGraph Open Source and Commercial Licensing
 
 LangChain, the company behind LangGraph, sells hosting for LangGraph applications. The product was named LangGraph Platform, was later renamed LangSmith Deployment, and the current documentation calls the server "LangSmith Agent Server". Self-hosting it requires a LangSmith license key (the `LANGGRAPH_CLOUD_LICENSE_KEY` variable), PostgreSQL, Redis, and egress to LangChain's license endpoint unless you run its air-gapped mode. The LangGraph library and its checkpointers are MIT-licensed open source; Agent Server is a commercial product. Everything in this manual runs on the open source library alone.
 
-##### When to Use a Graph and When to Use a Loop
+##### Graph and Loop Selection Criteria
 
 OpenTelemetry's agent conventions draw the same line this section does: they label a run `invoke_agent` "when an LLM drives the control flow through tool calls" and `invoke_workflow` "when the application defines the control flow". Choose by who should own the control flow: the model or your code.
 
@@ -183444,7 +184851,7 @@ With the service deployed and measured, five practices keep it running:
 - **Back up state that resumes runs.** The Temporal database and any PostgreSQL checkpointer hold runs in progress.
 - **Plan for disconnection.** Point `MODEL_URL` at a local Ollama or vLLM server from [the LLMs and Agents manual](/docs/llms_agents/) and mirror images and packages locally; LangGraph, Temporal and the minimal loop then need no outside service.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 Agent failures look like ordinary service failures from the outside. Each entry starts from what you see, gives the likely causes with the most likely first, the check that tells them apart, and the fix. If spend is climbing while you diagnose, stop every run first with [Stop Every Run Now](#stop-every-run-now).
 
@@ -183659,7 +185066,7 @@ It assumes continuous integration and pull-request gates ([CI/CD Pipelines Field
 
 The one idea to carry out of here: agent quality is a property of the gates around the agent, not of the words inside it. Everything below builds a gate.
 
-#### What It Is
+#### Purpose and Scope
 
 A coding agent left to its own judgment produces work you cannot check. "The agent was careful" is not a claim you can test. A coding agent team turns that unverifiable care into artifacts and gates that anyone, human or tool, can inspect. The pattern comes from open designs that wrap a general coding agent in a staged pipeline; the version here keeps their spine and hardens the parts that fail under real use.
 
@@ -183714,7 +185121,7 @@ It is tempting to add reviewer personas until the plan passes a design critic, a
 
 The last gate is cultural. An agent team enforces discipline on the humans around it: the pipeline is the only path, a red gate stops new work, batches stay small, commits are signed and reviewed. The team must obey the same rules it imposes. An agent that bypasses its own review gate to "just fix one thing," or deploys outside the pipeline because the automation was slow, is the first place the discipline rots, and it rots fastest because it looks productive. If a human may not do it, the agent may not do it, and the gate should refuse both the same way.
 
-#### When It Breaks
+#### Failure Modes and Fixes
 
 ##### Every change passes review, and defects still ship.
 

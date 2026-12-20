@@ -10,11 +10,11 @@ Download the [STIGs in Practice PDF](/field-manuals/stigs.pdf) for offline use, 
 
 ## About This Manual
 
-This manual covers the hands-on STIG work a platform engineer does each week: scanning hosts, images and Kubernetes nodes, turning results into checklists, applying fixes, writing exceptions and keeping systems compliant between assessments. It is for the engineer who opens it the week before an assessment, or the morning a scan shows 140 open findings. To scan a host or image today, start at [Deploy the STIG Tooling](#deploy-the-stig-tooling). To fill in a checklist from scan results, go to [Turn Results Into a Checklist](#turn-results-into-a-checklist). If a fix broke a working system, go to [What Breaks When You Apply a STIG](#what-breaks-when-you-apply-a-stig). Read [the Compliance manual](/docs/compliance/) first, at least its section [STIGs: From a Rule to a Control Finding](/docs/compliance/#stigs-from-a-rule-to-a-control-finding); it owns the controls and the authorization decision that STIG results feed.
+This manual covers the hands-on STIG work a platform engineer does each week: scanning hosts, images and Kubernetes nodes, turning results into checklists, applying fixes, writing exceptions and keeping systems compliant between assessments. It is for the engineer who opens it the week before an assessment, or the morning a scan shows 140 open findings. To scan a host or image today, start at [Deploy the STIG Tooling](#deploy-the-stig-tooling). To fill in a checklist from scan results, go to [Turn Results Into a Checklist](#turn-results-into-a-checklist). If a fix broke a working system, go to [STIG Settings That Break Systems](#stig-settings-that-break-systems). Read [the Compliance manual](/docs/compliance/) first, at least its section [STIGs: From a Rule to a Control Finding](/docs/compliance/#stigs-from-a-rule-to-a-control-finding); it owns the controls and the authorization decision that STIG results feed.
 
 Every version, file name, flag and command was checked against DISA, NIST and project sources on 2026-12-12. The manual is written against the DISA **RHEL 9 STIG V2R10** (benchmark date 30 Sep 2026; 445 rules), **Ubuntu 24.04 LTS STIG V1R7** (30 Sep 2026), **Kubernetes STIG V2R6** (01 Apr 2026), **Container Platform SRG V2R5** (30 Sep 2026), **STIG Viewer 3.8.0** with its user guide V1R8 (13 Aug 2026), and DISA's SCAP Compliance Checker, **SCC 5.15**. The tooling is **ComplianceAsCode content 0.1.83** (released 2026-11-27) and its Ansible Galaxy role **RedHatOfficial.rhel9_stig 0.1.83**, **OpenSCAP 1.3.16** as packaged in Red Hat Universal Base Image (UBI) 9.9 (upstream also released 1.4.6 on 2026-10-22) and **OpenSCAP 1.3.9** as packaged in Ubuntu 24.04, **STIG Manager 1.6.21** (2026-12-11) and the **Compliance Operator 1.8.2**. None of these tools is a CNCF project. The `$` is the shell prompt; do not type it.
 
-## What It Is
+## Purpose and Scope
 
 A STIG (Security Technical Implementation Guide) is a configuration rulebook for one product, published by DISA (the Defense Information Systems Agency). Each rule says what must be true, how to check it and how to fix it. The RHEL 9 STIG, for example, has a rule that locks an account after three failed logons, with the exact line to look for in `/etc/security/faillock.conf` and the line to add when it is missing. Department of Defense (DoD) systems must meet the STIGs for every product they run. The checklist that records each rule's status is the core evidence behind a DoD authorization. DISA publishes each STIG as an XML file in XCCDF (Extensible Configuration Checklist Description Format), a standard format for lists of rules, so that tools can read it.
 
@@ -326,7 +326,7 @@ Read the summary it printed:
 $ kubectl -n stig-scan logs job/stig-scan-node-1
 ```
 
-The ARF (Asset Reporting Format) results file lands in `/var/lib/stig-scans/` on the node. Create one Job per node from your pipeline. Check the counts, not only the Job status. On a kind (Kubernetes in Docker) test cluster, whose nodes run Debian 12, this Job completes with `477 Result notapplicable` and exit code `0`, because the RHEL content finds no RHEL to check. [When It Breaks](#the-scan-passes-but-every-rule-is-not-applicable) covers that case.
+The ARF (Asset Reporting Format) results file lands in `/var/lib/stig-scans/` on the node. Create one Job per node from your pipeline. Check the counts, not only the Job status. On a kind (Kubernetes in Docker) test cluster, whose nodes run Debian 12, this Job completes with `477 Result notapplicable` and exit code `0`, because the RHEL content finds no RHEL to check. [Failure Modes and Fixes](#the-scan-passes-but-every-rule-is-not-applicable) covers that case.
 
 ### With Docker Compose: Run the STIG Manager Tracker
 
@@ -528,7 +528,7 @@ The scanner's own vocabulary maps onto checklist statuses like this:
 | `notapplicable` | Not Applicable, with a reason in Comments |
 | `notchecked`, `error`, `unknown`, or no result | Not Reviewed |
 
-A scanner `notapplicable` on an image means the content excluded that platform, not that the rule's condition is absent. Give each one a reason, such as "host control; see the node checklist". Older scanners can also write an empty `--stig-viewer` file; [When It Breaks](#the---stig-viewer-file-has-no-rule-results) covers it.
+A scanner `notapplicable` on an image means the content excluded that platform, not that the rule's condition is absent. Give each one a reason, such as "host control; see the node checklist". Older scanners can also write an empty `--stig-viewer` file; [Failure Modes and Fixes](#the---stig-viewer-file-has-no-rule-results) covers it.
 
 ### Convert Results to a STIG Viewer CSV With a Script
 
@@ -630,7 +630,7 @@ Two government tools do the same job as OpenSCAP and the script, and you meet th
 
 ## Apply the STIG
 
-Scanning tells you what is wrong; remediation changes the system. Make the change in the image or template where you can, so hosts start compliant, and on running hosts through configuration management where you cannot. [The Node and VM Hardening manual](/docs/node_hardening/#build-golden-images-with-packer) builds such golden images. Read [What Breaks When You Apply a STIG](#what-breaks-when-you-apply-a-stig) before you apply anything to a running host.
+Scanning tells you what is wrong; remediation changes the system. Make the change in the image or template where you can, so hosts start compliant, and on running hosts through configuration management where you cannot. [The Node and VM Hardening manual](/docs/node_hardening/#build-golden-images-with-packer) builds such golden images. Read [STIG Settings That Break Systems](#stig-settings-that-break-systems) before you apply anything to a running host.
 
 ### Generate a Fix From Your Own Results
 
@@ -640,7 +640,7 @@ OpenSCAP can write remediation for only the rules that failed in one scan, a sma
 $ oscap xccdf generate fix --fix-type ansible --result-id xccdf_org.open-scap_testresult_xccdf_org.ssgproject.content_profile_stig --output failed-fix.yml arf.xml
 ```
 
-In OpenSCAP 1.3.16, `--fix-type` also accepts `bash`, `puppet`, `anaconda`, `ignition`, `kubernetes`, `blueprint` and `bootc`. Read the playbook's `vars:` block before you run it. The one generated above sets `var_system_crypto_policy: FIPS` and `var_accounts_user_umask: 077`, both of which change behavior, as [What Breaks When You Apply a STIG](#what-breaks-when-you-apply-a-stig) explains. The playbook needs the `community.general` and `ansible.posix` collections.
+In OpenSCAP 1.3.16, `--fix-type` also accepts `bash`, `puppet`, `anaconda`, `ignition`, `kubernetes`, `blueprint` and `bootc`. Read the playbook's `vars:` block before you run it. The one generated above sets `var_system_crypto_policy: FIPS` and `var_accounts_user_umask: 077`, both of which change behavior, as [STIG Settings That Break Systems](#stig-settings-that-break-systems) explains. The playbook needs the `community.general` and `ansible.posix` collections.
 
 ### Remediate in Place, Then Rescan
 
@@ -665,7 +665,7 @@ The rule that never passes is the one the tailoring file removes. That is the cy
 
 For running fleets, apply STIG settings through Ansible so each change is reviewed and repeatable; [the Ansible manual](/docs/ansible/) covers running playbooks. Three sources exist:
 
-| Source | What It Is | License |
+| Source | Purpose and Scope | License |
 | --- | --- | --- |
 | `RedHatOfficial.rhel9_stig` on Ansible Galaxy | A role generated from ComplianceAsCode for each content release (0.1.83 targets V2R10); requires Ansible 2.16 or later | BSD-3-Clause |
 | DISA STIG Ansible zips | `U_RHEL_9_V2R10_STIG_Ansible.zip` in the STIG library: a `rhel9STIG` role, `site.yml` and `enforce.sh` | No license file; DISA publishes it as a resource, with no mandate to use it |
@@ -704,7 +704,7 @@ $ ansible-playbook -i "localhost," -c local failed-fix.yml | awk '/^TASK/{t=$0} 
 
 Fix or exclude that task, report it to the ComplianceAsCode project, and keep the double run in CI.
 
-## What Breaks When You Apply a STIG
+## STIG Settings That Break Systems
 
 Some STIG settings break working systems. Apply the profile in a test environment first, and learn the settings in this table before you apply it to a running host.
 
@@ -848,7 +848,7 @@ Fail the job when that prints anything, or when `comm -13 baseline-unreviewed.tx
 
 Many systems that must meet STIGs have no internet access, and this whole workflow runs there. Carry in the STIG zips, the ComplianceAsCode release with its `.sha512` file, the scanner image pinned by digest, the Ansible content with its collections, the STIG Viewer package, and the STIG Manager, Keycloak and MySQL images if you run the tracker. Verify each checksum after the transfer, as [Build the Scanner Image](#build-the-scanner-image) shows for the ComplianceAsCode release. [The Zarf manual](/docs/zarf/) packages images and files for transfer.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### The Scan Passes but Every Rule Is Not Applicable
 

@@ -12,9 +12,9 @@ Download the [Observability PDF](/field-manuals/observability.pdf) for offline u
 
 This manual chooses what to measure, defines service level objectives and turns failures into alerts that page only for real user pain. It also covers outside probes, log queries, telemetry cost and checks that the monitoring pipeline still works. It deploys Loki and blackbox_exporter, which no other manual owns; the [Prometheus](/docs/prometheus/) (metrics, the PromQL query language, rules and Alertmanager), [Grafana](/docs/grafana/) (dashboards) and [OpenTelemetry](/docs/opentelemetry/) (instrumentation, traces and the Collector) manuals cover their own tools. It is for engineers who run services and are on call, or soon will be.
 
-The practices come from Google's Site Reliability Engineering (SRE) book and workbook. Examples were checked on 2026-12-09 against the official documentation for **Prometheus 3.16.0**, **Alertmanager 0.35.1**, **Loki 3.7.11**, **node_exporter 1.13.1** and **blackbox_exporter 0.30.0**, the current stable releases that day. The deploy steps pin the [`grafana-community/loki` Helm chart](https://artifacthub.io/packages/helm/grafana-community/loki) version 22.0.1 (app version 3.7.11) and the [`prometheus-community/prometheus-blackbox-exporter` chart](https://artifacthub.io/packages/helm/prometheus-community/prometheus-blackbox-exporter) version 12.1.1 (app version v0.30.0), checked against those charts on 2026-12-12. The rules also run unchanged on the Prometheus 3.13 long-term support line. You need a running Prometheus to try the rules; [the Prometheus manual](/docs/prometheus/) sets one up and helps you choose between the two lines, and [the Grafana manual](/docs/grafana/) deploys Grafana. Example addresses use the documentation range 192.0.2.0/24 and names under `example.org`. If you are on call now, go to [When It Breaks](#when-it-breaks); to add alerting to a service, read [Define SLIs and SLOs](#define-slis-and-slos).
+The practices come from Google's Site Reliability Engineering (SRE) book and workbook. Examples were checked on 2026-12-09 against the official documentation for **Prometheus 3.16.0**, **Alertmanager 0.35.1**, **Loki 3.7.11**, **node_exporter 1.13.1** and **blackbox_exporter 0.30.0**, the current stable releases that day. The deploy steps pin the [`grafana-community/loki` Helm chart](https://artifacthub.io/packages/helm/grafana-community/loki) version 22.0.1 (app version 3.7.11) and the [`prometheus-community/prometheus-blackbox-exporter` chart](https://artifacthub.io/packages/helm/prometheus-community/prometheus-blackbox-exporter) version 12.1.1 (app version v0.30.0), checked against those charts on 2026-12-12. The rules also run unchanged on the Prometheus 3.13 long-term support line. You need a running Prometheus to try the rules; [the Prometheus manual](/docs/prometheus/) sets one up and helps you choose between the two lines, and [the Grafana manual](/docs/grafana/) deploys Grafana. Example addresses use the documentation range 192.0.2.0/24 and names under `example.org`. If you are on call now, go to [Failure Modes and Fixes](#failure-modes-and-fixes); to add alerting to a service, read [Define SLIs and SLOs](#define-slis-and-slos).
 
-## What Observability Is
+## Observability Definition and Telemetry Signals
 
 Monitoring answers questions you thought of in advance: is the disk above 90 percent, is the service up. **Observability** is the property of a system that lets you answer questions you did not think of in advance, from the telemetry it already emits, without shipping new code. **Telemetry** is the data a system reports about itself. You need both monitoring and observability. Monitoring tells you something is wrong; observability lets you find out why.
 
@@ -22,7 +22,7 @@ Here is an example. The slowest one percent of requests to a checkout service ju
 
 Telemetry comes in four signals:
 
-| Signal | What It Is | Answers | Cost Driver | Tool in This Series |
+| Signal | Purpose and Scope | Answers | Cost Driver | Tool in This Series |
 | --- | --- | --- | --- | --- |
 | Metrics | Numbers sampled over time, each series identified by a name and labels | How much, how often, how fast, trending which way | Number of distinct label combinations | [Prometheus](/docs/prometheus/) |
 | Logs | Timestamped text or structured records of events | What exactly happened, with what message | Volume of bytes | Loki, in this manual; shipped by [Fluent Bit](/docs/fluent_bit/) |
@@ -614,7 +614,7 @@ $ logcli series '{job="nginx"}'
 
 ## Control Metrics Cost and Label Cardinality
 
-Every signal in this manual costs memory, disk and query time, and the cost grows without anyone deciding it should. For metrics the cost driver is cardinality, defined in [What Observability Is](#what-observability-is): the number of distinct label combinations. For logs it is bytes, and for traces it is the number of traces kept. This section shows how to count the cost before you add it, how to find what costs the most today, and how to cut it at the point where data enters each store. [The Capacity Math manual](/docs/capacity_math/#estimate-log-and-metrics-volume) turns these counts into disk sizes.
+Every signal in this manual costs memory, disk and query time, and the cost grows without anyone deciding it should. For metrics the cost driver is cardinality, defined in [Observability Definition and Telemetry Signals](#observability-definition-and-telemetry-signals): the number of distinct label combinations. For logs it is bytes, and for traces it is the number of traces kept. This section shows how to count the cost before you add it, how to find what costs the most today, and how to cut it at the point where data enters each store. [The Capacity Math manual](/docs/capacity_math/#estimate-log-and-metrics-volume) turns these counts into disk sizes.
 
 ### Count the Series Before You Add a Label
 
@@ -802,7 +802,7 @@ The command prints the receiver name. [The Prometheus manual](/docs/prometheus/#
 $ amtool alert add alertname=PipelineTest severity=page --annotation=summary='Scheduled test page, no action needed' --alertmanager.url=http://192.0.2.30:9093
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below starts from what you see. The first three are about alerts, the next four about metrics and probes, then two about Loki and one about traces.
 

@@ -10,11 +10,11 @@ Download the [Trivy PDF](/field-manuals/trivy.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual covers Trivy, a scanner that finds vulnerabilities, misconfigurations, secrets and license problems in container images, source trees, infrastructure code, SBOMs and running clusters, and how to turn its findings into pipeline gates. It is for engineers who own a build pipeline or the security of a cluster. You need a shell and, for image scans, a container engine or registry access; [the Pipelines manual](/docs/pipelines/) covers the CI systems the gate examples plug into. Start at [Install and Verify](#install-and-verify), or go to [When It Breaks](#when-it-breaks) when a scan fails.
+This manual covers Trivy, a scanner that finds vulnerabilities, misconfigurations, secrets and license problems in container images, source trees, infrastructure code, SBOMs and running clusters, and how to turn its findings into pipeline gates. It is for engineers who own a build pipeline or the security of a cluster. You need a shell and, for image scans, a container engine or registry access; [the Pipelines manual](/docs/pipelines/) covers the CI systems the gate examples plug into. Start at [Install and Verify](#install-and-verify), or go to [Failure Modes and Fixes](#failure-modes-and-fixes) when a scan fails.
 
 It was checked against the official documentation on 2026-12-12 and written against **Trivy v0.77.0** (released 2026-12-01), the Trivy Operator 0.37.0 with its Helm chart 0.39.0 (2026-12-07), and `trivy-action` v0.36.0 (2026-04-22). Trivy is pre-1.0 and flags marked experimental change between releases, so recheck them with `trivy <command> --help` after an upgrade.
 
-## What It Is
+## Purpose and Scope
 
 Trivy is an open source security scanner from Aqua Security, a security software company. You point it at something you are about to ship, and it reports the known problems inside. For example, it finds an OS package with a published CVE (a Common Vulnerabilities and Exposures entry, the public ID for a known flaw), a Terraform bucket without encryption, an AWS key committed to a repository, or a dependency under a license your company does not allow.
 
@@ -1315,7 +1315,7 @@ Or let the chart run the server for you by setting `operator.builtInTrivyServer=
 
 The Operator and server setups in this section are a starting point for a lab. Run the Operator with more than one replica only where its leader election is configured, run the Compose server behind the TLS proxy named above before it crosses any network you do not control, and see the [Secrets manual](/docs/secrets/) for keeping the server token and any registry credentials out of git.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry is named for what you see. It lists the likely causes, the command that tells them apart, and the fix. The entries run from the failures readers hit most often to the rarer ones.
 

@@ -10,11 +10,11 @@ Download the [YAML PDF](/field-manuals/yaml.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers YAML as a platform engineer meets it: the structure of mappings and sequences, how a plain value becomes a string, number or boolean, the quoting rules, multi-line strings, anchors, aliases and merge keys, several documents in one file, comments, the differences between YAML 1.1 and 1.2 and which tools follow which, tags, indentation errors, linting with yamllint, and validating files against a schema. It ends by reading a Kubernetes manifest, a Helm values file and a Compose file line by line. Querying and editing YAML from the command line with `yq` is in [the jq and yq manual](/docs/jq_yq/); this manual covers the language those tools read. If a file fails to parse, go first to [Fix Indentation Errors](#fix-indentation-errors) and [When It Breaks](#when-it-breaks). If a value arrives as the wrong type, read [Know What Type a Scalar Becomes](#know-what-type-a-scalar-becomes).
+This manual covers YAML as a platform engineer meets it: the structure of mappings and sequences, how a plain value becomes a string, number or boolean, the quoting rules, multi-line strings, anchors, aliases and merge keys, several documents in one file, comments, the differences between YAML 1.1 and 1.2 and which tools follow which, tags, indentation errors, linting with yamllint, and validating files against a schema. It ends by reading a Kubernetes manifest, a Helm values file and a Compose file line by line. Querying and editing YAML from the command line with `yq` is in [the jq and yq manual](/docs/jq_yq/); this manual covers the language those tools read. If a file fails to parse, go first to [Fix Indentation Errors](#fix-indentation-errors) and [Failure Modes and Fixes](#failure-modes-and-fixes). If a value arrives as the wrong type, read [Know What Type a Scalar Becomes](#know-what-type-a-scalar-becomes).
 
 Everything was checked on 2026-12-12 against the specification and the projects' official documentation. The manual follows the **YAML 1.2.2** specification, revised 2021-10-01, and notes where tools still follow YAML 1.1. Tool behavior was checked with **yamllint 1.38.0** (released 2026-01-13), **PyYAML 6.0.3** (6.0.4, released 2026-11-20, is the current release), `kubectl` against a test cluster, Helm, and **Docker Compose 5.8.1**. You need a text editor and, for the validation steps, the tools from [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/) and [the Docker manual](/docs/docker/).
 
-## What YAML Is
+## YAML Format Overview and Node Types
 
 YAML (the name stands for "YAML Ain't Markup Language") is a text format for structured data. It describes the same things JSON (JavaScript Object Notation) does: maps of keys to values, ordered lists, strings, numbers, booleans and null. It uses less punctuation: indentation shows nesting, and most strings need no quotes. People find it easier to read and write than JSON, which is why Kubernetes manifests, Helm values, Compose files, [Ansible](/docs/ansible/) playbooks and most continuous integration (CI) pipelines use it.
 
@@ -677,7 +677,7 @@ $ docker compose config
 
 `docker compose config --quiet` prints nothing and only sets the exit status, which suits CI.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### kubectl Says the Field Is Unknown
 

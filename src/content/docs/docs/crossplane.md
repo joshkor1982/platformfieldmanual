@@ -10,11 +10,11 @@ Download the [Crossplane PDF](/field-manuals/crossplane.pdf) for offline use, th
 
 ## About This Manual
 
-This manual covers Crossplane 2.x on Kubernetes: installing it, installing providers, managing single cloud resources, building your own API with composite resources and composition functions, offering that API to other teams, upgrading, and running on a disconnected network. It leaves out writing a provider or a function in Go, Upbound's commercial products, and a step-by-step migration from Crossplane 1.x. You need a disposable Kubernetes cluster and cluster administrator access. [The Kubernetes manual](/docs/kubernetes/) covers `kubectl` and custom resources, [the Helm manual](/docs/helm/) covers chart repositories and values files, and [the AWS manual](/docs/aws/) explains the account and IAM terms used in the S3 examples. For a first install, start at [Deploy Crossplane](#deploy-crossplane). If something is failing, go to [When It Breaks](#when-it-breaks).
+This manual covers Crossplane 2.x on Kubernetes: installing it, installing providers, managing single cloud resources, building your own API with composite resources and composition functions, offering that API to other teams, upgrading, and running on a disconnected network. It leaves out writing a provider or a function in Go, Upbound's commercial products, and a step-by-step migration from Crossplane 1.x. You need a disposable Kubernetes cluster and cluster administrator access. [The Kubernetes manual](/docs/kubernetes/) covers `kubectl` and custom resources, [the Helm manual](/docs/helm/) covers chart repositories and values files, and [the AWS manual](/docs/aws/) explains the account and IAM terms used in the S3 examples. For a first install, start at [Deploy Crossplane](#deploy-crossplane). If something is failing, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every version, API group and command was checked on 2026-12-12 against the official Crossplane documentation, the Helm chart, the project source and the GitHub releases. The manual was written against **Crossplane 2.5.0** (released 2026-11-24) and its Helm chart 2.5.0, the **Crossplane CLI 2.5.0** (released separately, 2026-08-21), **provider-kubernetes 1.4.1** (released 2026-10-08), **provider-aws-s3 2.10.0** (released 2026-11-20) and **function-patch-and-transform 0.11.3** (released 2026-11-24). Crossplane is a Graduated project of the Cloud Native Computing Foundation (CNCF), the foundation that also hosts Kubernetes. It reached Graduated, the highest CNCF maturity level, on 2025-10-28.
 
-## What It Is
+## Purpose and Scope
 
 Kubernetes already works one way: you declare an object, and a controller (a program that runs in a loop) keeps changing the real world until it matches the object. That loop is called reconciliation. Crossplane extends reconciliation to systems outside the cluster, most often a cloud provider. It adds custom resource definitions (CRDs, the Kubernetes feature that adds new object kinds) and controllers that call the AWS, Azure, Google Cloud or other APIs. The cluster becomes a control plane: one API that manages resources in many places.
 
@@ -33,7 +33,7 @@ Here is a concrete example. A platform team wants application teams to request "
   <figcaption>Follow the red arrows from the XR you create to the real S3 bucket. The provider is the only part that talks to the cloud, and it keeps checking, which is how drift gets corrected.</figcaption>
 </figure>
 
-### How Crossplane Differs From Terraform
+### Crossplane Compared to Terraform
 
 Crossplane and [Terraform](/docs/terraform/) both create cloud resources from a declared state, but they run differently:
 
@@ -43,7 +43,7 @@ Crossplane and [Terraform](/docs/terraform/) both create cloud resources from a 
 
 [Choosing Crossplane](#choosing-crossplane) compares the two for real decisions, after you have used the pieces.
 
-### What Changed in Crossplane 2
+### Crossplane 2 Model Changes
 
 Crossplane 2.x changed the model that older guides and blog posts teach. Know these changes before you read older material:
 
@@ -404,7 +404,7 @@ $ kubectl get buckets.s3.aws.m.upbound.io example-bucket-pfm -n default -o jsonp
 
 When both `SYNCED` and `READY` show `True`, the bucket exists in AWS.
 
-### How Drift Correction Works
+### Drift Correction and Management Policies
 
 `spec.forProvider` is the desired state. If someone changes the bucket in the AWS console or CLI, that change is drift. On the provider's next check, Crossplane changes the bucket back to match `spec.forProvider`. A Deployment behaves the same way when someone edits its pods by hand.
 
@@ -446,7 +446,7 @@ Managed resources work, but asking every application team to write a correct `Bu
 
 ## Define an API With a CompositeResourceDefinition
 
-An XRD defines a new Kubernetes API: the kind, its schema, and its scope. This example defines the `XDatabase` kind from [What It Is](#what-it-is). It is a teaching API: it keeps the name `XDatabase`, but the lab creates only an S3 bucket to demonstrate composition. The Composition patches `region`; the required `size` field is accepted but unused. The example provisions no database and no connection credentials. The XRD name must be `<plural>.<group>`:
+An XRD defines a new Kubernetes API: the kind, its schema, and its scope. This example defines the `XDatabase` kind from [Purpose and Scope](#purpose-and-scope). It is a teaching API: it keeps the name `XDatabase`, but the lab creates only an S3 bucket to demonstrate composition. The Composition patches `region`; the required `size` field is accepted but unused. The example provisions no database and no connection credentials. The XRD name must be `<plural>.<group>`:
 
 ```yaml
 # xdatabase-xrd.yaml
@@ -755,7 +755,7 @@ Do not use the `--registry` flag for this. Crossplane 2.x removed it, and the co
 
 Pin every package by digest, because nobody at a disconnected site will see a tag move. A successful install with a warm local cache does not prove the mirror serves every image. Rebuild from an empty cache before you trust the procedure.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start with `kubectl get` on the object that is failing, then read its conditions and events with `kubectl describe`. For anything created by a Composition, `crossplane resource trace` shows every object in the tree and which one is failing.
 

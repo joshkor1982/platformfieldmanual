@@ -44,14 +44,14 @@ in between are named for what they teach.
    the reader needs first (with links to the manuals that cover it), the version or
    versions it was written against, and the date it was checked against official
    documentation. Two short paragraphs, no more.
-2. **An opening concept section**, usually "What It Is": what the tool is, the problem
+2. **An opening concept section**, usually "Purpose and Scope": what the tool is, the problem
    it solves, where it sits in a platform, and the few ideas the rest of the manual
    depends on. Start from zero. A concrete example beats an abstract definition.
 3. **Body sections in the order a reader learns and operates the tool**: install or a
    minimal working setup, then the core tasks, then operations (upgrades, backup and
    restore, security, running disconnected). Each section opens with a sentence of
    context that says why the reader is here.
-4. **"When It Breaks"**: one `###` per symptom, named the way the reader would describe
+4. **"Failure Modes and Fixes"**: one `###` per symptom, named the way the reader would describe
    it ("Pods Stay Pending", not "Scheduler Issues"). Each gives the symptom, the likely
    causes in order of likelihood, the command that tells them apart, and the fix.
 5. **"Quick Reference"**: the commands and settings the reader comes back for, in
@@ -83,6 +83,11 @@ Reference when the decision is a real one for the reader.
 
 - Google developer style: active voice, present tense, second person, short sentences,
   one idea per sentence.
+- A heading names the subject of its section as a statement, as it would appear in the
+  contents of an engineering report: "Token Storage Locations", not "Where Tokens Live".
+  No heading is a question, with or without the mark, and none starts with What, Why,
+  How, When, Where, Who or Which. A procedure may start with a verb: "Restore a Database
+  From Backup". Write the heading last, from the text under it.
 - Title Case for headings; sentence case for prose. Tool and command names keep their
   real casing (`kubectl`, `etcd`, `systemd`).
 - No em dashes or en dashes anywhere, including code comments. Use a comma, a colon,
@@ -130,7 +135,7 @@ A manual is done when:
 - [ ] A reader reading top to bottom never meets an undefined term.
 - [ ] Every section opens with context and connects to the one before.
 - [ ] Related manuals are linked at first mention.
-- [ ] "When It Breaks" covers the failures readers hit most, by symptom.
+- [ ] "Failure Modes and Fixes" covers the failures readers hit most, by symptom.
 - [ ] "Sources" lists at least five primary sources with what each supports.
 - [ ] No dashes, no filler words, no author process, nothing from "What Never Appears".
 - [ ] `npm run build` succeeds.

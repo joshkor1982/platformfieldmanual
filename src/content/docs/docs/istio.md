@@ -10,11 +10,11 @@ Download the [Istio PDF](/field-manuals/istio.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual covers running an Istio service mesh from a shell, in sidecar or ambient mode; it leaves out multicluster topologies, virtual machine workloads and Envoy filter authoring. You need a Kubernetes cluster you administer, the `istioctl` client and the [Kubernetes Field Manual](/docs/kubernetes/). To install, start at [Deploy Istio](#deploy-istio); when requests fail, go to [When It Breaks](#when-it-breaks); before an upgrade, read [Upgrade With a Canary Revision](#upgrade-with-a-canary-revision).
+This manual covers running an Istio service mesh from a shell, in sidecar or ambient mode; it leaves out multicluster topologies, virtual machine workloads and Envoy filter authoring. You need a Kubernetes cluster you administer, the `istioctl` client and the [Kubernetes Field Manual](/docs/kubernetes/). To install, start at [Deploy Istio](#deploy-istio); when requests fail, go to [Failure Modes and Fixes](#failure-modes-and-fixes); before an upgrade, read [Upgrade With a Canary Revision](#upgrade-with-a-canary-revision).
 
 It was written against **Istio 1.32** (1.32.1, released 2026-12-02), with `istioctl` 1.32. On that date Istio supports the 1.30, 1.31 and 1.32 lines; 1.32 is supported on Kubernetes 1.33 through 1.37, and 1.30 is expected to reach end of life on 2026-12-16. Commands, fields and labels match the official Istio documentation as checked on 2026-12-12. Commands that apply to one mode only are marked; the rest work in both. Placeholders: `<pod>` is a pod name, `<ns>` a namespace, and `<revision>` a control plane revision label such as `1-32-1`.
 
-## What It Is
+## Purpose and Scope
 
 A service mesh moves the networking concerns every service shares (encryption, identity, retries, timeouts, routing and access control) out of application code and into proxies the platform runs. Istio is a service mesh for Kubernetes. Without it, a team that wants encrypted, authenticated calls between twenty services changes twenty code bases. With it, enrolled workloads get mutual TLS (mTLS: both ends of the connection prove their identity with a certificate) without application changes, and a policy decides which caller may reach which service. Enrolling a namespace starts encryption between enrolled workloads, but it does not reject plaintext; a `STRICT` authentication policy does that, as [Require and Prove Mutual TLS](#require-and-prove-mutual-tls) shows.
 
@@ -860,7 +860,7 @@ $ helm delete istiod -n istio-system
 
 ## Read What a Proxy Holds
 
-When a request fails, the first question is what configuration the proxy really holds, which can differ from what you applied. These commands read it. `proxy-config` reads Envoy proxies (sidecars, gateways and waypoints); `ztunnel-config` reads ztunnel. [When It Breaks](#when-it-breaks) uses them by symptom.
+When a request fails, the first question is what configuration the proxy really holds, which can differ from what you applied. These commands read it. `proxy-config` reads Envoy proxies (sidecars, gateways and waypoints); `ztunnel-config` reads ztunnel. [Failure Modes and Fixes](#failure-modes-and-fixes) uses them by symptom.
 
 Show every Envoy proxy, its sync status with istiod, and its version:
 
@@ -936,7 +936,7 @@ Collect a support archive (cluster state, proxy configuration, istiod logs) when
 $ istioctl bug-report
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from what you see, gives the likely causes, the command that tells them apart, and the fix.
 

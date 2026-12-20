@@ -14,7 +14,7 @@ This manual introduces OAuth 2.0 and OpenID Connect, then shows how to deploy an
 
 Every command, option and endpoint was checked against the official Keycloak documentation and the OAuth and OIDC specifications on 2026-12-12, for **Keycloak 26.8.2** (released 2026-11-05), the Quarkus-based distribution driven by `kc.sh`. The Keycloak Operator and its official Helm chart ship on the same release schedule and version number as the server. Where a Helm chart for the application itself is used instead of the Operator, this manual names **codecentric/keycloakx 7.4.0** (app version 26.8.2), the actively maintained community chart. The community project publishes no long-term support line: patch releases go to the current minor version, so plan to follow minor releases. Examples use a server at `https://auth.example.org`, a realm named `demo` and an application at `https://app.example.org`. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders; `<client-uuid>` and `<user-id>` are internal ids, not human names.
 
-## What It Is
+## Purpose and Scope
 
 Keycloak is an open source identity provider (IdP): a server that signs people and machines in and hands applications signed proof of who they are. Instead of every application storing passwords and building its own login page, each one sends the user to Keycloak, and Keycloak sends the user back with tokens the application can check. Keycloak is an incubating project of the Cloud Native Computing Foundation (CNCF).
 
@@ -22,7 +22,7 @@ For example, an internal dashboard at `https://app.example.org` sends an unauthe
 
 Keycloak organizes everything into a few objects:
 
-| Object | What It Is |
+| Object | Purpose and Scope |
 | --- | --- |
 | Realm | An isolated tenant with its own users, clients, roles, login settings and signing keys. The `master` realm administers the server; put applications in their own realms. |
 | Client | An application or service registered with a realm, identified by a client ID. |
@@ -34,7 +34,7 @@ Keycloak organizes everything into a few objects:
 
 The next section explains the login standards these objects implement. The rest of the manual then creates each object in the order you need them: a realm, then clients, then users, groups and roles.
 
-## How OAuth 2.0 and OpenID Connect Work
+## OAuth 2.0 and OIDC Core Concepts
 
 Keycloak implements two related standards, and every manual in this series that deals with login, such as the [Ory Field Manual](/docs/ory/) and the [oauth2-proxy Field Manual](/docs/oauth2_proxy/), uses the terms defined here. OAuth 2.0 ([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749)) lets an application get limited access to an API on a user's behalf without seeing the user's password. OpenID Connect (OIDC) adds a standard way to learn who the user is on top of OAuth 2.0.
 
@@ -55,7 +55,7 @@ A scope is a name the client puts in its request to say what it wants. The `open
 
 The issuer returns up to three tokens:
 
-| Token | Who Reads It | What It Is For |
+| Token | Who Reads It | Purpose and Scope For |
 | --- | --- | --- |
 | Access token | The resource server | Proof that the bearer may call the API. Short-lived, typically minutes. Keycloak issues it as a signed JWT (JSON Web Token). |
 | ID token | The client only | Proof of who signed in, with `aud` (audience) set to the client ID. Never send it to an API as an access token. |
@@ -785,7 +785,7 @@ $ bin/kc.sh bootstrap-admin user --db-url=jdbc:postgresql://db.example.org/keycl
 
 The command prompts for a password; `--username <name>` and `--password:env <VARIABLE>` make it scriptable, and the username defaults to `temp-admin`. `bootstrap-admin service` creates a temporary service account instead, for API-only recovery. Start the server, sign in, repair the real admin, and delete the temporary account. Until you delete it, anyone who learns its password has full admin access.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from what you see, names the likely causes, gives the command that tells them apart, and gives the fix. For a failed login, read the event log first: `kcadm.sh get events -r demo -q type=LOGIN_ERROR` shows the error reason Keycloak recorded. The log holds only events stored after you turned storage on, as [Record and Read Audit Events](#record-and-read-audit-events) shows.
 

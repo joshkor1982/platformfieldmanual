@@ -14,7 +14,7 @@ This manual covers Flux 2 from the `flux` CLI: bootstrapping a cluster from Git,
 
 It was checked against the official Flux documentation on 2026-12-12 and written against **Flux 2.10**. Version 2.10.0 shipped on 2026-10-26, and the newest patch on the check date was 2.10.2 (2026-12-10). Flux 2.10 supports Kubernetes 1.35 (1.35.2 or later), 1.36 (1.36.1 or later) and 1.37; the project supports only the three newest Kubernetes minors. Upgrade warnings for 2.9 and 2.10 are in [Upgrade Flux Safely](#upgrade-flux-safely). [Deploy Flux](#deploy-flux) covers installing the controllers with plain manifests, the official path, or with the community Helm chart `fluxcd-community/flux2` **2.20.0** (controller `appVersion` 2.10.0).
 
-## What Flux Is
+## Flux Purpose and Scope
 
 Flux is a GitOps toolkit for Kubernetes. GitOps is a way of running systems in which the desired state lives as declarative files in a version-controlled source such as Git. A software agent running beside the system pulls that state and continuously reconciles the live system toward it. The OpenGitOps project states this as four principles: declarative, versioned and immutable, pulled automatically, and continuously reconciled. A change to production is a commit; undoing it is a revert.
 
@@ -654,7 +654,7 @@ $ flux get kustomizations -A --watch
 
 ## Trace Why an Object Is Not Ready
 
-When something is not ready, check each step in order: source fetched, artifact built, applied, healthy. Each command below answers one step. `flux events`, `flux logs` and `flux trace` are marked preview upstream, so their output format can change between minor releases. [When It Breaks](#when-it-breaks) maps common symptoms to fixes.
+When something is not ready, check each step in order: source fetched, artifact built, applied, healthy. Each command below answers one step. `flux events`, `flux logs` and `flux trace` are marked preview upstream, so their output format can change between minor releases. [Failure Modes and Fixes](#failure-modes-and-fixes) maps common symptoms to fixes.
 
 Show Kubernetes events from all Flux objects:
 
@@ -773,7 +773,7 @@ Remove Flux from a cluster:
 $ flux uninstall --namespace=flux-system
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start with `flux get all -A --status-selector ready=false`. It lists every object that is not ready, and the `MESSAGE` column usually names the entry below that applies. Fix the first broken step in the chain (source, then Kustomization, then workload) before the ones that depend on it.
 

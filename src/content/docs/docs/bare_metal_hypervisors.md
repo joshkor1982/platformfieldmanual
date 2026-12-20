@@ -10,7 +10,7 @@ Download the [Bare Metal and Hypervisors PDF](/field-manuals/bare_metal_hypervis
 
 ## About This Manual
 
-This manual helps you choose the layer beneath Kubernetes on hardware you own: Kubernetes directly on the servers, in virtual machines on a hypervisor, or on a hyperconverged platform. It compares the options, the node operating systems and the Kubernetes distributions that go with them, then shows how to describe clusters with Cluster API and OpenTofu and maintain the hosts beneath them. It is for platform engineers who must stand up clusters on hardware they own; read [the Networking manual](/docs/networking/) and [the Kubernetes manual](/docs/kubernetes/) first. To choose a design, start at [Choose How Kubernetes Runs on Your Hardware](#choose-how-kubernetes-runs-on-your-hardware). To build clusters from files in Git, go to [Deploy Cluster API](#deploy-cluster-api). When a node will not boot, join or move, go to [When It Breaks](#when-it-breaks). Neighboring topics have their own manuals:
+This manual helps you choose the layer beneath Kubernetes on hardware you own: Kubernetes directly on the servers, in virtual machines on a hypervisor, or on a hyperconverged platform. It compares the options, the node operating systems and the Kubernetes distributions that go with them, then shows how to describe clusters with Cluster API and OpenTofu and maintain the hosts beneath them. It is for platform engineers who must stand up clusters on hardware they own; read [the Networking manual](/docs/networking/) and [the Kubernetes manual](/docs/kubernetes/) first. To choose a design, start at [Choose How Kubernetes Runs on Your Hardware](#choose-how-kubernetes-runs-on-your-hardware). To build clusters from files in Git, go to [Deploy Cluster API](#deploy-cluster-api). When a node will not boot, join or move, go to [Failure Modes and Fixes](#failure-modes-and-fixes). Neighboring topics have their own manuals:
 
 - BMCs, PXE boot and bare-metal provisioning: [the Servers and Out-of-Band Management manual](/docs/servers_oob/)
 - Small devices at remote sites: [the Edge Hardware manual](/docs/edge_hardware/)
@@ -19,7 +19,7 @@ This manual helps you choose the layer beneath Kubernetes on hardware you own: K
 
 Every version, license, price and status here was checked against official project and vendor sources on 2026-12-12, and each product's version on that date appears beside it in the sections that follow. CNCF (Cloud Native Computing Foundation) maturity levels on cncf.io that day: KubeVirt, Rook and Cilium are graduated; Metal3, Flatcar and Longhorn are incubating; Kairos, k3s, k0s, Tinkerbell, MetalLB and OpenTofu are sandbox. Talos, Proxmox VE, LXD, Incus and Harvester are not CNCF projects, and Cluster API is a Kubernetes subproject. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-## What It Is
+## Purpose and Scope
 
 Kubernetes schedules containers onto nodes, but it does not create the nodes. On a public cloud, the provider creates a node when you ask for one. On hardware you own, you build that layer yourself. It has three parts, and you choose each one:
 
@@ -149,7 +149,7 @@ A **general-purpose distribution** (Ubuntu, RHEL, Debian) plus a distribution su
 
 An **immutable, API-managed OS** ships the whole system as one read-only image. You change it by applying a new configuration or a new image, and every node with the same configuration is identical. An A/B upgrade writes the new image to an inactive partition and reboots into it; if the boot fails, the node boots the previous image. You give up the package manager and often SSH.
 
-| OS | What It Is | Configuration | Upgrade | License and Status |
+| OS | Purpose and Scope | Configuration | Upgrade | License and Status |
 | --- | --- | --- | --- | --- |
 | Talos Linux v1.14.8 | An OS that exists only to run Kubernetes. No shell, no SSH; managed through an API with `talosctl`. | Machine configuration YAML | `talosctl upgrade`, A/B images | MPL-2.0; not CNCF |
 | Kairos v4.9.1 | A meta-distribution: it turns an existing distribution (Ubuntu, Fedora, Alpine and others) into an immutable image, delivered as a container image. | `#cloud-config` YAML | `kairos-agent upgrade`, A/B with a recovery partition | Apache 2.0; CNCF sandbox since 2024-04-13 |
@@ -169,7 +169,7 @@ Choose Talos for nodes that run only Kubernetes and that you want identical and 
 
 The distribution packages the control plane and the node agent. All of them run upstream Kubernetes components, so workloads move between them. The differences are in how you install, upgrade and back them up.
 
-| Distribution | What It Is | Fits | Version on 2026-12-12 |
+| Distribution | Purpose and Scope | Fits | Version on 2026-12-12 |
 | --- | --- | --- | --- |
 | kubeadm | The upstream tool that builds a cluster from packages you install. | General-purpose nodes; the default for Cluster API | Follows Kubernetes, v1.37.4 |
 | k3s | One binary, small footprint; SQLite or embedded etcd. CNCF sandbox. | Edge, small clusters, Kairos | v1.37.3+k3s1 |
@@ -669,7 +669,7 @@ A cloud gives you volumes and load balancers. On owned hardware you choose where
 
 Three choices cover most sites:
 
-| Option | What It Is | Fits | Failure Behavior |
+| Option | Purpose and Scope | Fits | Failure Behavior |
 | --- | --- | --- | --- |
 | Local disks | Each volume lives on one node's disk (local path or local PV). | Databases that replicate themselves, caches, CI | Data is gone or unreachable while that node is down |
 | Ceph | Replicated block, file and object storage across nodes. On a hypervisor, Ceph usually holds the VM disks; inside Kubernetes, [Rook](/docs/rook/) runs it. | VM disks, shared file systems, S3 | Survives node loss while a majority of monitors and `min_size` replicas remain |
@@ -1123,7 +1123,7 @@ Every layer downloads something, so an air-gapped site must mirror each one:
 
 Test the air gap by building a cluster on a network with no route out. A build on a connected network proves nothing about offline use.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from what you see. Work from the bottom layer up: hardware, hypervisor, VM, node OS, Kubernetes.
 

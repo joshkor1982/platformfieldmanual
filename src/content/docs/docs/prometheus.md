@@ -10,11 +10,11 @@ Download the [Prometheus PDF](/field-manuals/prometheus.pdf) for offline use, th
 
 ## About This Manual
 
-Use this manual to deploy Prometheus, query its metrics, configure recording and alerting rules and route alerts, and to keep the server healthy through cardinality control, remote write and upgrades. Other manuals in this library point here for PromQL and alerting rules. You need a shell, `curl` and `jq` ([the jq and yq manual](/docs/jq_yq/)); the Kubernetes examples assume a working cluster and `kubectl` ([the Kubernetes manual](/docs/kubernetes/)). Start with [Run a Minimal Server](#run-a-minimal-server), or jump to [When It Breaks](#when-it-breaks) during an incident.
+Use this manual to deploy Prometheus, query its metrics, configure recording and alerting rules and route alerts, and to keep the server healthy through cardinality control, remote write and upgrades. Other manuals in this library point here for PromQL and alerting rules. You need a shell, `curl` and `jq` ([the jq and yq manual](/docs/jq_yq/)); the Kubernetes examples assume a working cluster and `kubectl` ([the Kubernetes manual](/docs/kubernetes/)). Start with [Run a Minimal Server](#run-a-minimal-server), or jump to [Failure Modes and Fixes](#failure-modes-and-fixes) during an incident.
 
 It was written against **Prometheus 3.16.0** (released 2026-11-05) and the **Prometheus 3.13 long-term support (LTS) line** (3.13.7, released 2026-12-09, supported until 2027-07-31), with **Alertmanager 0.35.1** (released 2026-11-24). Prometheus 3.17.0 became the current stable release on 2026-12-10. The Helm chart and the Compose example in Deploy Prometheus install 3.17.0; the Helm section shows how to pin 3.16.0 instead. Every version, flag, default and command was checked against the official Prometheus documentation, the [`kube-prometheus-stack` chart](https://artifacthub.io/packages/helm/prometheus-community/kube-prometheus-stack) (version 96.2.1) and GitHub releases on 2026-12-12. Examples use documentation addresses (192.0.2.0/24) and `example.org` names; placeholders sit in angle brackets.
 
-## What Prometheus Is
+## Prometheus Architecture and Core Concepts
 
 Prometheus is a monitoring server. It collects numeric measurements from your systems, stores them on local disk as time series, and lets you query them and alert on them. It is a Cloud Native Computing Foundation (CNCF) graduated project and the default metrics system in most Kubernetes platforms.
 
@@ -423,7 +423,7 @@ Functions that take a range (`rate`, `increase`, `avg_over_time`) return an inst
 
 The rule that matters most is **rate before aggregate**. `sum(rate(x[5m]))` is correct. `rate(sum(x)[5m:])`, a **subquery** that sums first and then takes the rate, hides counter resets inside the sum and gives wrong answers. Apply `rate()` or `increase()` first, then `sum`, `avg` or another aggregation on top.
 
-You can run every expression in this section in the web UI at `http://<host>:9090`, or through the HTTP API as shown in [When It Breaks](#when-it-breaks).
+You can run every expression in this section in the web UI at `http://<host>:9090`, or through the HTTP API as shown in [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 ### Rates From Counters With `rate()` and `increase()`
 
@@ -994,7 +994,7 @@ Take a snapshot. The response names a new directory under `<data-dir>/snapshots/
 $ curl -s -X POST http://192.0.2.10:9090/api/v1/admin/tsdb/snapshot
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start every investigation with three checks, in this order, before you change anything. On Kubernetes, start the port-forward from [Deploy Prometheus](#deploy-prometheus) and replace `192.0.2.10` with `localhost`.
 

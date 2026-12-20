@@ -146,7 +146,7 @@ def shelves_of(data):
 
 def conventions():
     return [
-        "## What Each Entry Gives You",
+        "## Entry Contents",
         "",
         "The book runs shelf, then tool, then topic. Shelves follow the library's order. Inside "
         "each tool the commands sit under topics, such as Contexts and Namespaces or "
@@ -470,7 +470,7 @@ def tail_checks(data):
     for _, _, cmds in BREAKS:
         for slug, label, cmd in cmds:
             if not found_in(cmd, command_lines((DOCS / f"{slug}.md").read_text())):
-                errors.append(f"When It Breaks: '{label}' is not in {slug}: {cmd}")
+                errors.append(f"Failure Modes and Fixes: '{label}' is not in {slug}: {cmd}")
     for slug, label, cmd in QUICK:
         c = quick_cmd(data, slug, label, cmd)
         if not found_in(c, command_lines((DOCS / f"{slug}.md").read_text())):
@@ -479,7 +479,7 @@ def tail_checks(data):
 
 
 def render_tail(data, where, source):
-    out = ["## When It Breaks", "",
+    out = ["## Failure Modes and Fixes", "",
            "When something fails, start with these commands, chosen by symptom. Each one also "
            f"appears {where}, and its manual explains how to read the result.", ""]
     for symptom, intro, cmds in BREAKS:

@@ -14,7 +14,7 @@ This manual covers how a software team works day to day: what the Agile Manifest
 
 If you are new to a team, start with [Read a New Team in Its First Two Weeks](#read-a-new-team-in-its-first-two-weeks). There is no software version to pin. The foundation texts and research figures were checked against their published sources on 2026-12-09: the Agile Manifesto, the November 2020 Scrum Guide, the May 2025 Kanban Guide (v2025.5), DORA's current metrics guide and 2025 report, and the second edition of *Team Topologies* (September 2025).
 
-## What Agile Is and What the Manifesto Says
+## Agile Manifesto Origins and Core Values
 
 Agile is a family of ways to build software in short cycles, with frequent feedback from working software. Most team practices you meet today (Sprints, standups, boards, retrospectives) claim to come from it. Before you choose practices, know what the original text says, so you can tell the text apart from later additions.
 
@@ -57,7 +57,7 @@ After more than twenty years, four ideas from that period still hold wherever te
 * **Trust and autonomy, with clear shared goals.** Teams that own an outcome do better than teams that only complete assigned tickets.
 * **Technical excellence first.** The ninth principle says "continuous attention to technical excellence and good design enhances agility." Teams that adopted the meetings without the engineering practices built up technical debt faster (technical debt is the cost of shortcuts in the code, paid later as slower and riskier changes). That is why the XP practices come next.
 
-What fails is equally clear: meetings that produce no feedback, metrics that measure nothing useful, roles held by people without the skills behind them, and the claim "we finished our agile transformation", which contradicts itself because it names an end point for a practice of continuous improvement. [When It Breaks](#when-it-breaks) lists the specific forms and their fixes.
+What fails is equally clear: meetings that produce no feedback, metrics that measure nothing useful, roles held by people without the skills behind them, and the claim "we finished our agile transformation", which contradicts itself because it names an end point for a practice of continuous improvement. [Failure Modes and Fixes](#failure-modes-and-fixes) lists the specific forms and their fixes.
 
 ## XP Practices and What Each One Buys
 
@@ -84,7 +84,7 @@ The table lists each XP practice, what it is, and what you get for the cost.
 
 TDD and pairing are still the two most debated practices, and AI coding assistants change the debate. When a model writes the implementation, the tests you wrote first become the specification and the check on what the model produced. Review a generated test more carefully than generated code: a wrong test makes a wrong behavior permanent.
 
-### How to Pair Day to Day
+### Daily Pair Programming Practices
 
 Pairing works only with clear roles and regular switching. Without them, one person types and the other stops paying attention. These habits keep pairing productive over a full week:
 
@@ -147,7 +147,7 @@ If your team must fit into an organization that uses Scrum terms, a practical de
 * Replace velocity with throughput and cycle time.
 * Reduce estimation to one question: "Does this item fit inside our service level expectation? If not, split it."
 
-### Why WIP Limits Shorten Cycle Time
+### Effect of WIP Limits on Cycle Time
 
 WIP limits work because of Little's law, a result from queueing theory: `average cycle time = average WIP / average throughput`. It relates long-run averages, so measure all three over a representative period and with the same start and finish points on the workflow.
 
@@ -346,7 +346,7 @@ The sections so far describe practices as they should work. When you join a team
 
 Look at several recent meetings, and talk with the team about what you see, before you decide what to fix. One meeting can mislead. Do not criticize the meetings in your first week. Be the most useful participant in the room until the team trusts your judgment, then help fix them. The next section lists the problems you are most likely to find.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Team practices fail in recognizable ways. Each entry names the symptom the way you would notice it, then gives the likely cause, how to check it, and the fix.
 
@@ -362,7 +362,7 @@ Team practices fail in recognizable ways. Each entry names the symptom the way y
 
 **Cause:** too much work in progress. Each person has several items open, so every item waits while people switch between them.
 
-**Check:** average the items in progress and the items finished per week over the last several weeks, then apply Little's law from [Why WIP Limits Shorten Cycle Time](#why-wip-limits-shorten-cycle-time) to estimate average cycle time. To see how much of it is waiting, compare the time items spend in wait states (queued for review, blocked) with the time someone works on them.
+**Check:** average the items in progress and the items finished per week over the last several weeks, then apply Little's law from [Effect of WIP Limits on Cycle Time](#effect-of-wip-limits-on-cycle-time) to estimate average cycle time. To see how much of it is waiting, compare the time items spend in wait states (queued for review, blocked) with the time someone works on them.
 
 **Fix:** as a starting experiment, set a WIP limit per board column, below the current WIP. Finish or drop items before starting new ones. When someone is blocked, have them help finish another item instead of starting a new one. After a few weeks, review the effect on throughput and cycle time and adjust the limits.
 

@@ -10,11 +10,11 @@ Download the [Kubernetes Multi-Tenancy PDF](/field-manuals/multi_tenancy.pdf) fo
 
 ## About This Manual
 
-This manual covers sharing one Kubernetes cluster safely between teams or customers: the isolation each Kubernetes building block gives, a tenant baseline you apply and then try to break, the tools that go further (Capsule, vCluster, Kamaji), onboarding through GitOps, cost by tenant, and how to choose a model. It is for platform engineers who run a shared cluster. It does not re-teach the objects it builds on: [the Kubernetes Security manual](/docs/kubernetes_security/) owns RBAC, Pod Security, NetworkPolicy and quota syntax, [the Kyverno manual](/docs/kyverno/) owns policy writing, and [the Cilium manual](/docs/cilium/) owns policy enforcement in the CNI (Container Network Interface) plugin. It leaves out multi-cluster networking, service mesh tenancy and cloud account separation. Read [the Kubernetes manual](/docs/kubernetes/) first if `kubectl` is new to you. Where to go first: to plan, read [What Multi-Tenancy Is](#what-multi-tenancy-is) and [Choosing a Tenancy Model](#choosing-a-tenancy-model); to set up tenants today, start at [Set Up a Lab Cluster](#set-up-a-lab-cluster); when one tenant is hurting another, go to [When It Breaks](#when-it-breaks).
+This manual covers sharing one Kubernetes cluster safely between teams or customers: the isolation each Kubernetes building block gives, a tenant baseline you apply and then try to break, the tools that go further (Capsule, vCluster, Kamaji), onboarding through GitOps, cost by tenant, and how to choose a model. It is for platform engineers who run a shared cluster. It does not re-teach the objects it builds on: [the Kubernetes Security manual](/docs/kubernetes_security/) owns RBAC, Pod Security, NetworkPolicy and quota syntax, [the Kyverno manual](/docs/kyverno/) owns policy writing, and [the Cilium manual](/docs/cilium/) owns policy enforcement in the CNI (Container Network Interface) plugin. It leaves out multi-cluster networking, service mesh tenancy and cloud account separation. Read [the Kubernetes manual](/docs/kubernetes/) first if `kubectl` is new to you. Where to go first: to plan, read [Multi-Tenancy Definition and Shared Risk](#multi-tenancy-definition-and-shared-risk) and [Choosing a Tenancy Model](#choosing-a-tenancy-model); to set up tenants today, start at [Set Up a Lab Cluster](#set-up-a-lab-cluster); when one tenant is hurting another, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **Kubernetes v1.37**, with the lab run on **kind v0.33.0** (released 2026-08-26) and its default node image `kindest/node:v1.37.0`. The tools are **Capsule v0.15.2** (released 2026-10-26, Helm chart 0.15.2), a CNCF (Cloud Native Computing Foundation) Sandbox project since 2022-12-13; **vCluster v0.38.0** (released 2026-11-17, Helm chart 0.38.0), an Apache 2.0 project of the company vCluster Labs that is not a CNCF project; **Kyverno v1.20.0** with Helm chart 3.10.0; and **Kamaji**, whose open source project publishes only edge releases, the newest being `26.12.2-edge` (2026-12-07). Kamaji is not a CNCF project. The Hierarchical Namespace Controller is archived; its last release is v1.1.0 from June 2023. Every command, field, chart value and status above was checked against official documentation, release pages and cncf.io, and the deploy and test steps were run in a kind cluster, on 2026-12-12. The `$` is the shell prompt; do not type it.
 
-## What Multi-Tenancy Is
+## Multi-Tenancy Definition and Shared Risk
 
 A **tenant** is a group that uses part of a cluster and is responsible for what it runs there: a product team, a department, or one customer of a service you sell. **Multi-tenancy** means several tenants share one cluster. You share to save money and effort: one control plane to upgrade, one set of nodes to fill, one place to enforce policy. The cost is risk. Every tenant now depends on the others behaving.
 
@@ -41,7 +41,7 @@ The Kubernetes documentation describes a spectrum between two ends:
 
 The Kubernetes documentation splits isolation into two layers. **Control plane isolation** stops tenants from reading or changing each other's API objects. **Data plane isolation** stops them from affecting each other's running containers, network traffic, storage and nodes. A soft design isolates the control plane well and the data plane partly. A hard design isolates both.
 
-### What a Namespace Isolates and What It Does Not
+### Namespace Isolation Boundaries and Gaps
 
 A namespace is a name scope for API objects. RBAC can grant a user rights in one namespace, and quotas and policies attach to one namespace. That makes the namespace the basic unit of tenancy. But many objects are **cluster-scoped**: they belong to no namespace, so every tenant shares them. List them:
 
@@ -919,7 +919,7 @@ The shared cap appears as a `GlobalResourceQuota`, named `<tenant>-<quota-name>`
 $ kubectl get globalresourcequotas
 ```
 
-### What Capsule Changes and What It Does Not
+### Capsule Isolation Scope and Limits
 
 Capsule changes who may create namespaces and adds rules across a tenant's namespaces. It does not give a tenant its own CRDs or API server: tenants still share every cluster-scoped object. Three more points:
 
@@ -1237,7 +1237,7 @@ Remove the tenant's group from your identity provider and its directory from the
 
 Tenancy itself needs no outside network: RBAC, quotas, NetworkPolicy and admission all run inside the cluster. The tools need their images. Mirror the Capsule controller image, the vCluster image you chose (`vcluster-oss` or `vcluster-pro`), the Kubernetes image that runs inside each virtual cluster (`ghcr.io/loft-sh/kubernetes`), and the CoreDNS image it starts. Each vCluster release publishes an `images.txt` list and a `download-images.sh` script for this. Set `controlPlane.advanced.defaultImageRegistry` in `vcluster.yaml` to your registry. A licensed vCluster needs to reach the vCluster Platform for its license check, so confirm how your tier works offline before you rely on it. [The Zarf manual](/docs/zarf/) covers packaging images for disconnected sites.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from what you or a tenant sees. Before you change anything, find which tenant is affected and which boundary failed: see, change or starve.
 

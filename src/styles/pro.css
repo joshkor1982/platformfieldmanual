@@ -372,12 +372,14 @@ body.pfm {
 }
 .pfm .vol p { margin: 0; color: var(--fg-muted); font-size: 13px; line-height: 1.5; }
 .pfm .vol-meta { color: var(--fg-muted); font-size: 12.5px; margin-top: 4px; font-family: var(--font-mono); }
-.pfm .vol-actions { margin-top: auto; padding-top: var(--space-2); display: flex; gap: var(--space-2); align-items: center; }
+.pfm .vol-actions { margin-top: auto; padding-top: var(--space-2); display: flex; gap: var(--space-4); align-items: baseline; }
+/* Read, PDF and EPUB under a book: small underlined words, so a page of books stays quiet. */
 .pfm .vol-actions a {
-  font-size: 12.5px; font-weight: 600; text-decoration: none;
-  display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0;
-  transition: background var(--speed), transform var(--speed), box-shadow var(--speed);
+  font-size: 12.5px; font-weight: 600; letter-spacing: 0.04em; text-decoration: none; color: var(--fg-muted);
+  padding: 4px 0 1px; border-bottom: 1.5px solid var(--accent);
+  transition: color var(--speed);
 }
+.pfm .vol-actions a:hover { color: var(--fg-strong); }
 
 /* The complete-edition card at the head of the manuals shelf */
 .pfm .editions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--space-5); }
@@ -634,32 +636,31 @@ main .content-panel h1#_top + p.sl-flex svg > * { display: none; }
    is how far the shadow sits down and right. Hover lifts a control and a press lands it
    on its shadow. Buttons are pills. Cards have three round corners and one tight
    one. */
-:is(.pfm :is(.tile, .pick, .complete, .btn, .vol-actions a, .az-jump a, .d-copy), :root .pagination-links a, :root starlight-menu-button button, :root .expressive-code .copy button) {
-  --off: 3px; --r: 999px; --bw: 2px; --face: var(--bg-page);
+:is(.pfm :is(.tile, .pick, .complete, .btn, .az-jump a, .d-copy), :root .pagination-links a, :root starlight-menu-button button, :root .expressive-code .copy button) {
+  --off: 3px; --r: 7px 7px 7px 2px; --bw: 2px; --face: var(--bg-page);
   --fg-strong: var(--key-ink); --fg-muted: var(--key-text);
   color: var(--key-ink); background: none; border: 0; border-radius: var(--r); isolation: isolate;
   transition: translate var(--speed);
 }
-:is(.pfm :is(.tile, .pick, .complete, .btn, .vol-actions a, .az-jump a), :root .pagination-links a) { position: relative; }
-:is(.pfm :is(.tile, .pick, .complete, .btn, .vol-actions a, .az-jump a, .d-copy), :root .pagination-links a)::before {
+:is(.pfm :is(.tile, .pick, .complete, .btn, .az-jump a), :root .pagination-links a) { position: relative; }
+:is(.pfm :is(.tile, .pick, .complete, .btn, .az-jump a, .d-copy), :root .pagination-links a)::before {
   content: ''; position: absolute; pointer-events: none;
   inset: 0; z-index: -1; border-radius: var(--r);
   background: var(--face); border: var(--bw) solid var(--key-ink);
   box-shadow: var(--off) var(--off) 0 var(--accent); transition: box-shadow var(--speed);
 }
-:is(.pfm :is(.tile, .pick, .btn, .vol-actions a, .az-jump a, .d-copy), :root .pagination-links a, :root starlight-menu-button button, :root .expressive-code .copy button):hover { --off: 5px; color: var(--key-ink); translate: -1px -1px; }
-:is(.pfm :is(.tile, .pick, .btn, .vol-actions a, .az-jump a, .d-copy), :root .pagination-links a, :root starlight-menu-button button, :root .expressive-code .copy button):active { --off: 0px; translate: 3px 3px; }
+:is(.pfm :is(.tile, .pick, .btn, .az-jump a, .d-copy), :root .pagination-links a, :root starlight-menu-button button, :root .expressive-code .copy button):hover { --off: 5px; color: var(--key-ink); translate: -1px -1px; }
+:is(.pfm :is(.tile, .pick, .btn, .az-jump a, .d-copy), :root .pagination-links a, :root starlight-menu-button button, :root .expressive-code .copy button):active { --off: 0px; translate: 3px 3px; }
 
 /* Sizes. :root:root lifts these above the shared rule, whose selector list counts as its
    most specific entry. */
 :root:root .pfm :is(.tile, .pick, .complete) { --off: 4px; --r: 16px 16px 16px 4px; --face: var(--bg-raised); }
 /* Small controls: the same thick outline as the large ones, with a shorter shadow. */
-:root:root .pfm :is(.vol-actions a, .az-jump a, .d-copy) { --off: 2px; }
-.pfm .vol-icon { width: 17px; height: 17px; fill: none; stroke: var(--accent); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+:root:root .pfm :is(.az-jump a, .d-copy) { --off: 2px; }
 :root:root .pfm :is(.tile, .pick):hover { --off: 6px; }
 :root:root .pfm :is(.tile, .pick):active { --off: 0px; translate: 4px 4px; }
-:root:root .pfm :is(.vol-actions a, .az-jump a, .d-copy):hover { --off: 3px; }
-:root:root .pfm :is(.vol-actions a, .az-jump a, .d-copy):active { --off: 0px; translate: 2px 2px; }
+:root:root .pfm :is(.az-jump a, .d-copy):hover { --off: 3px; }
+:root:root .pfm :is(.az-jump a, .d-copy):active { --off: 0px; translate: 2px 2px; }
 
 /* Backlight: the icon on a key glows steadily, and brightens under the pointer. */
 .pfm :is(.tile, .pick) .tile-icon { color: var(--lit); }
@@ -753,3 +754,13 @@ main .content-panel h1#_top + p.sl-flex svg > * { display: none; }
    helps small text. Headings are large enough to stay as drawn, and code keeps its grid. */
 body { letter-spacing: .012em; }
 body :is(h1, h2, h3, h4, pre, code, kbd, samp) { letter-spacing: 0; }
+
+/* ---------- Page openers ----------
+   The start page opens with the mark and the CLI page with its demo. Every other
+   page opens with its own list. */
+.pfm .hero-home { padding-bottom: var(--space-8); }
+.pfm .hero-home h1 { font-size: clamp(19px, 2.6vw, 25px); }
+
+/* A heading kept for screen readers and search, where the picture says it to the eye. */
+.pfm .unseen { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
