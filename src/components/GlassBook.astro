@@ -4,8 +4,9 @@
 // src/scripts/glass_book.js and loads after the page does. Until then, without
 // scripting or WebGL, and for readers who ask for reduced motion, the still
 // poster shows the same book in its opening pose.
+const { still = false } = Astro.props;
 ---
-<div class="glassbook" role="img" aria-label="PFM: Platform Field Manual">
+<div class:list={['glassbook', { still }]} data-still={still ? '' : undefined} role="img" aria-label="PFM: Platform Field Manual">
   <img class="pfm-l" src="/hero-book-light.webp" alt="" width="880" height="840" loading="lazy" />
   <img class="pfm-d" src="/hero-book-dark.webp" alt="" width="880" height="840" loading="lazy" />
   <canvas aria-hidden="true"></canvas>
@@ -28,6 +29,9 @@
     const { createGlassBook } = await import('../scripts/glass_book.js');
     const book = await createGlassBook(canvas);
     const theme = () => book.setTheme(document.documentElement.dataset.theme ?? 'light');
+    // A still book shows its cover and spine from one good angle and never turns.
+    const fixed = root.hasAttribute('data-still');
+    const place = () => (fixed ? book.stand(0.72, 0.22, 0.13) : book.pose(t));
     let onScreen = true, frame = 0, last = 0, t = 0;
 
     const tick = (now: number) => {
@@ -39,15 +43,15 @@
       frame = requestAnimationFrame(tick);
     };
     const update = () => {
-      const run = onScreen && !document.hidden && !still.matches;
-      root.classList.toggle('live', !still.matches);
+      const run = !fixed && onScreen && !document.hidden && !still.matches;
+      root.classList.toggle('live', fixed || !still.matches);
       if (run && !frame) { last = 0; frame = requestAnimationFrame(tick); }
       if (!run && frame) { cancelAnimationFrame(frame); frame = 0; }
     };
 
     theme();
     book.resize();
-    book.pose(0);
+    place();
     book.render();
     new MutationObserver(() => { theme(); book.render(); }).observe(document.documentElement, { attributeFilter: ['data-theme'] });
     new ResizeObserver(() => { book.resize(); book.render(); }).observe(canvas);
@@ -61,7 +65,7 @@
   if (root) {
     let started = false;
     const begin = () => {
-      if (started || still.matches) return;
+      if (started || (still.matches && !root.hasAttribute('data-still'))) return;
       started = true;
       start(root).catch(() => root.classList.remove('live')); // no WebGL: the poster stays
     };

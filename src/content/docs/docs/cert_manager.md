@@ -10,11 +10,11 @@ Download the [cert-manager PDF](/field-manuals/cert_manager.pdf) for offline use
 
 ## About This Manual
 
-This manual covers running cert-manager on Kubernetes: installing and upgrading it, issuing certificates from a private CA and from Let's Encrypt, requesting certificates from Ingress and Gateway resources, distributing trust with trust-manager, making applications pick up renewed certificates, rotating a CA issuer, monitoring, backup, running disconnected, and tracing a failed issuance. It assumes you can read a certificate with `openssl`, as taught in the [TLS and Certificates Field Manual](/docs/tls_certificates/), and that you know [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/). CA hierarchy design and client certificates belong to the [mTLS and X.509 Field Manual](/docs/mtls_x509/); workload identity at scale belongs to the [SPIRE Field Manual](/docs/spire/). For a first install, start at [Deploy cert-manager](#deploy-cert-manager). For a certificate that will not become Ready, go straight to [When It Breaks](#when-it-breaks).
+This manual covers running cert-manager on Kubernetes: installing and upgrading it, issuing certificates from a private CA and from Let's Encrypt, requesting certificates from Ingress and Gateway resources, distributing trust with trust-manager, making applications pick up renewed certificates, rotating a CA issuer, monitoring, backup, running disconnected, and tracing a failed issuance. It assumes you can read a certificate with `openssl`, as taught in the [TLS and Certificates Field Manual](/docs/tls_certificates/), and that you know [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/). CA hierarchy design and client certificates belong to the [mTLS and X.509 Field Manual](/docs/mtls_x509/); workload identity at scale belongs to the [SPIRE Field Manual](/docs/spire/). For a first install, start at [Deploy cert-manager](#deploy-cert-manager). For a certificate that will not become Ready, go straight to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **cert-manager 1.21.3**, released 2026-10-23. The 1.21 series (first released 2026-07-08) supports Kubernetes 1.33 to 1.36; the 1.20 series (1.20.5, released 2026-10-28) remains supported for Kubernetes 1.32 to 1.35 until 1.22 ships. It also uses **cmctl 2.6.2** (released 2026-10-27) and **trust-manager 0.26.0** (released 2026-10-27). Every command, field and Helm value was checked against the cert-manager documentation and release notes on 2026-12-12. The private CA examples are a lab starting point; a production CA needs the design work in the mTLS manual. The `$` is the shell prompt; do not type it.
 
-## What It Is
+## Purpose and Scope
 
 cert-manager is a Kubernetes controller that obtains certificates and keeps them renewed. A controller is a program that runs in the cluster, watches objects you declare, and changes the cluster to match them. You declare the certificate you want as a Kubernetes object. cert-manager generates a private key, gets the certificate signed by an issuer, and writes both into a Secret (the Kubernetes object that holds keys and passwords) that your ingress controller, gateway or pod mounts. Before the certificate expires, it repeats the process.
 
@@ -28,7 +28,7 @@ A few terms appear on every page of this manual:
 
 Five resource types carry the work, and a failure always sits in one of them:
 
-| Resource | What It Is |
+| Resource | Purpose and Scope |
 | --- | --- |
 | Issuer | How to get certificates signed, scoped to one namespace: a private CA, an ACME server such as Let's Encrypt (ACME is the protocol public CAs use to issue certificates automatically), HashiCorp Vault, or an external issuer plugin. |
 | ClusterIssuer | The same, usable from every namespace. Its Secrets live in the cluster resource namespace, `cert-manager` by default. |
@@ -485,7 +485,7 @@ Mount the ConfigMap into clients and point them at the file. A source with `useD
 
 A renewed Secret helps only if the application reads it. Kubernetes updates a Secret mounted as a volume after a delay. A Secret mounted with `subPath` is never updated, and a Secret exposed as environment variables never changes inside a running process. Many servers also read their certificate once at startup.
 
-Write down how each consumer reloads. There are four cases: it watches the file, it reloads on a signal, it needs a rolling restart, or its controller reloads it (most ingress controllers and gateways watch their Secrets). For consumers that need a restart, run a controller that restarts workloads when a referenced Secret changes; [Why Running Pods Keep the Old Value](/docs/secrets/#why-running-pods-keep-the-old-value) in the Secrets manual covers Reloader, one such controller.
+Write down how each consumer reloads. There are four cases: it watches the file, it reloads on a signal, it needs a rolling restart, or its controller reloads it (most ingress controllers and gateways watch their Secrets). For consumers that need a restart, run a controller that restarts workloads when a referenced Secret changes; [Secret Propagation Delay to Running Pods](/docs/secrets/#secret-propagation-delay-to-running-pods) in the Secrets manual covers Reloader, one such controller.
 
 Run a renewal drill on each consumer. Force a renewal:
 
@@ -577,7 +577,7 @@ Carry these into the disconnected environment: the cert-manager chart and its im
 
 Set the renewal margin from the longest planned disconnection, plus recovery time and clock error. Certificates do not gain lifetime when the issuer is unreachable, and setting clocks back is not a renewal strategy. Test the margin: keep the application serving, block only the issuer, watch renewal attempts fail with clear events, then restore the path before expiry and measure recovery.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named by what you see. Start with [Certificate Stays Not Ready](#certificate-stays-not-ready) when you do not know where the problem is; it walks the whole chain.
 

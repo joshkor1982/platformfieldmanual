@@ -15,11 +15,11 @@ This manual is for platform engineers who own rack servers end to end. It covers
 - To reach or restart a hung host: [Talk to a BMC With IPMI and Redfish](#talk-to-a-bmc-with-ipmi-and-redfish).
 - To install a new server: [Provision Bare Metal](#provision-bare-metal).
 - To get alerts on hardware faults: [Deploy Hardware Monitoring](#deploy-hardware-monitoring).
-- When something has already failed: [When It Breaks](#when-it-breaks).
+- When something has already failed: [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against the DMTF Redfish schema bundle **2026.2** (DSP8010), ipmitool **1.8.19**, smartmontools **7.5**, nvme-cli **3.3**, iPXE **2.0.0**, MAAS **3.8**, Tinkerbell **0.26.0**, Metal3 Bare Metal Operator **0.14.3**, and the Prometheus IPMI exporter **1.10.1** with its community Helm chart **0.8.2**, and checked against the DMTF schemas and each project's documentation and release pages on 2026-12-12. Metal3 is a CNCF incubating project and Tinkerbell a CNCF sandbox project, as listed on cncf.io that day. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-## What It Is
+## Purpose and Scope
 
 A rack server is two computers in one chassis. The host is the one you bought: CPUs, memory, disks and network cards that run your operating system. The BMC (baseboard management controller) is a small, separate computer on the motherboard with its own processor, firmware and network port. It runs whenever the chassis has power, even when the host is off, crashed, or has no operating system. Out-of-band management means reaching the server through the BMC instead of through the host.
 
@@ -1080,7 +1080,7 @@ Record before and after versions for every server in each wave, so a fault a wee
 
 Every task above fetched something: firmware, boot files, installer images, container images. Without internet access, serve everything locally: firmware bundles from an internal HTTPS server for `SimpleUpdate`, and iPXE binaries and installer images from the provisioning server. Mirror the exporter image and chart into your internal registry; the [Zarf Field Manual](/docs/zarf/) covers packaging both. Keep a laptop with ipmitool, curl and jq that can join the management network directly, for when the network's own services are down.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from what you see, lists the likely causes with the most common first, gives the command that tells them apart, and then the fix.
 

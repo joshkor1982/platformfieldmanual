@@ -6,7 +6,7 @@
 | `/` | Filter the list on screen, or find words in the manual you are reading |
 | `:` | Go somewhere by name. Press `tab` to complete |
 | `1` `2` `3` | All manuals, all commands, all shelves |
-| `4` | Problems: every "When It Breaks" entry. Press `/` and type what you see |
+| `4` | Problems: every "Failure Modes and Fixes" entry. Press `/` and type what you see |
 | `5` | Tools worth having. `r` installs one, with the command that fits this computer |
 | `0` | The start screen |
 

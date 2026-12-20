@@ -19,12 +19,12 @@ It is for an engineer, a consultant or a lead who has been asked to scope and bu
 If this is your first platform, use the manual in this order:
 
 1. Read [Terms](#terms), then [The Map](#the-map).
-2. Take [Questions to Ask](#questions-to-ask) to the first meetings, get [Decisions to Make First](#decisions-to-make-first) made, then write the proposal from [What the Proposal Contains](#what-the-proposal-contains).
+2. Take [Questions to Ask](#questions-to-ask) to the first meetings, get [Decisions to Make First](#decisions-to-make-first) made, then write the proposal from [Platform Proposal Contents](#platform-proposal-contents).
 3. Do not build until every line of [Ready to Build](#ready-to-build) is true.
 4. Make the first lap of the map: build the rows marked **First**, for one service, with the tools in [A Starter Set](#a-starter-set). Follow each row's manual to install the part, and pass each stop's test before you move on.
 5. Make the second lap: add every row marked **Before production**. Only then let real users depend on it.
 
-## What You Need, on One Page
+## Platform Component Groups Overview
 
 A platform has twelve groups of parts. The first group is everything you settle before you build, and the rest are things you run. The table lists the groups by subject. [The Map](#the-map) gives the order to build them in.
 
@@ -45,7 +45,7 @@ A platform has twelve groups of parts. The first group is everything you settle 
 
 A thirteenth group, [Running the Platform Itself](#running-the-platform-itself), lists what the platform team needs to keep the parts working.
 
-### How to Read the Tables
+### Checklist Table Column Guide
 
 Each table has the same five columns. **You need** names the part. **Why** gives the reason in one line. **Common choices** names tools in common use. **Manual** links the field manual that covers it; a dash means this library has no manual for it yet. **When** says how soon you need it:
 
@@ -55,7 +55,7 @@ Each table has the same five columns. **You need** names the part. **Why** gives
 | Before production | A demo works without it. Real users must not depend on a platform that lacks it |
 | Later | Add it when the problem it solves shows up, and not before |
 
-You do not need every part to start. [What to Leave Out at First](#what-to-leave-out-at-first) lists the parts teams most often add too early.
+You do not need every part to start. [Components to Defer Until Needed](#components-to-defer-until-needed) lists the parts teams most often add too early.
 
 ## Terms
 
@@ -143,7 +143,7 @@ This section takes you from an idea to the first commit in five steps. None of i
 | --- | --- | --- |
 | 1. Ask | Work through [Questions to Ask](#questions-to-ask) with the people who know, and ask how long each slow item takes | Answers in writing, waiting times, and a list of what nobody could answer |
 | 2. Settle | Confirm [A Reason, an Owner and Money](#a-reason-an-owner-and-money) and get [Decisions to Make First](#decisions-to-make-first) made | A decision log |
-| 3. Propose | Write the proposal from [What the Proposal Contains](#what-the-proposal-contains) | An approved scope, cost and schedule |
+| 3. Propose | Write the proposal from [Platform Proposal Contents](#platform-proposal-contents) | An approved scope, cost and schedule |
 | 4. Prepare | Place the orders for the slow items, and gather what is [Needed Wherever It Runs](#needed-wherever-it-runs) | Hardware on order or accounts open, names and addresses assigned |
 | 5. Check | Go down [Ready to Build](#ready-to-build) | Every line true |
 
@@ -163,7 +163,7 @@ Ask these before you design anything. The right column says what each answer cha
 | What has been tried before, and why did it stop? | The risks you write down first |
 | What is the deadline, and what is driving it? | Which stops are in the first phase |
 
-#### What Exists Today
+#### Current-State Discovery Questions
 
 | Ask | The answer changes |
 | --- | --- |
@@ -217,7 +217,7 @@ Ask these before you design anything. The right column says what each answer cha
 
 | You need | Why | What it looks like | Manual |
 | --- | --- | --- | --- |
-| A problem stated in numbers | "We want a platform" is not a reason, and you cannot show progress against it | How long a new service takes to reach production today, and the hours lost to hand-built environments | [platform_engineering](/docs/platform_engineering/#how-to-measure-a-platform) |
+| A problem stated in numbers | "We want a platform" is not a reason, and you cannot show progress against it | How long a new service takes to reach production today, and the hours lost to hand-built environments | [platform_engineering](/docs/platform_engineering/#platform-effectiveness-metrics) |
 | A sponsor | Someone with authority over the budget must defend the work while it is slow | A named leader who agreed to the scope and the cost | - |
 | A first user team and one real service | Real requirements come from a real service, not from guesses | One willing product team and the service it will move | [platform_engineering](/docs/platform_engineering/#start-with-the-thinnest-viable-platform) |
 | A named owner and a platform team | Shared services with no owner stop being maintained | At least two engineers and a lead. A team that size covers office hours only; cover at night needs a larger rotation | [software_teams](/docs/software_teams/) |
@@ -297,7 +297,7 @@ On a public cloud, the wait is for agreements, accounts and limits. The machines
 | An estimate of data transfer cost | Traffic that leaves a cloud is billed by volume | A monthly estimate of data leaving each region | - |
 | An exit note for each rented service | A managed service is easy to start and hard to leave | One paragraph for each service on what leaving would take | [platform_engineering](/docs/platform_engineering/#exit-cost-and-the-maintenance-tail) |
 
-### What the Proposal Contains
+### Platform Proposal Contents
 
 The proposal turns the answers into a document a sponsor can approve and you can build from. Each row is a section.
 
@@ -362,7 +362,7 @@ On premises means machines you own, in a room you control. Off premises means ma
 
 Choose on premises when the data must stay on a site, when the site can lose its internet link, or when the load is steady and you already have the room and the staff. Choose off premises when speed matters most, when the load swings, or when the team is too small to run hardware. If you run both, both lists in [Before You Start](#before-you-start) apply, and you add two parts: the link between the sites and one identity that works on each. A small site at the edge is the on-premises list at a smaller size; [the Edge Hardware manual](/docs/edge_hardware/) and [the Unreliable Networks manual](/docs/unreliable_networks/) cover what changes there.
 
-### What You Build and What You Can Rent
+### Build Versus Rent by Component Group
 
 | Group | On premises you build | Off premises you can rent |
 | --- | --- | --- |
@@ -408,7 +408,7 @@ How far apart the environments sit is a separate choice:
 
 Give production its own cluster, and its own account or network where you can. Development and test can share one.
 
-### What Moves, and How
+### Promotion Paths for Applications and Platforms
 
 Promotion is moving one tested thing from one environment to the next without rebuilding it. A platform has two promotion paths.
 
@@ -664,7 +664,7 @@ Once the parts are live, the platform team needs its own working practices. None
 | Runbooks | The person on call is not always the person who built it | One page for each known failure | [platform_engineering](/docs/platform_engineering/#runbooks-that-work-under-pressure) | Before production |
 | A triage method | Under pressure, people need an order in which to look | A fixed first five minutes | [platform_triage](/docs/platform_triage/) | Before production |
 | Capacity tracking | Running out of disk, addresses or quota is predictable | Headroom targets and a monthly review | [capacity_math](/docs/capacity_math/) | Before production |
-| A measure of whether it works | You need a number to show the sponsor that the platform helps | Time to a first deploy, adoption, delivery metrics | [platform_engineering](/docs/platform_engineering/#how-to-measure-a-platform) | Before production |
+| A measure of whether it works | You need a number to show the sponsor that the platform helps | Time to a first deploy, adoption, delivery metrics | [platform_engineering](/docs/platform_engineering/#platform-effectiveness-metrics) | Before production |
 | A change log and a deprecation rule | Users depend on what you promised, and need warning when it changes | A published change log and a notice period | [platform_engineering](/docs/platform_engineering/) | Before production |
 
 ## A Starter Set
@@ -697,7 +697,7 @@ Use this table for any part where the organization has no tool and no rule that 
 
 On the second lap, add these first, in this order: backups with Velero to object storage and a timed restore, Trivy scanning in the pipeline, image signing with Cosign, then admission policy with Kyverno.
 
-## What to Leave Out at First
+## Components to Defer Until Needed
 
 Every part is something to upgrade, secure and be paged about. Leave these out until you have the problem in the right column.
 
@@ -713,7 +713,7 @@ Every part is something to upgrade, secure and be paged about. Leave these out u
 | Messaging | A real service needs to send work that the receiver handles later |
 | A platform API or CLI | The same pull request is being written by hand many times a week |
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry is a symptom of a missing part. Find the symptom, then add the part.
 

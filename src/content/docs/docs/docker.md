@@ -14,7 +14,7 @@ Build, run and diagnose containers with Docker Engine and Compose. This manual i
 
 It was written against **Docker Engine 29.10.2** (released 2026-12-10) and **Docker Compose 5.8.1** (released 2026-11-27), the `docker compose` plugin. Engine 29.0 changed several defaults, and those changes are flagged inline. Commands were checked against docs.docker.com and the Engine release notes on 2026-12-12. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets, and example registries use `registry.example.test`.
 
-## What It Is
+## Purpose and Scope
 
 A **container** is an ordinary Linux process that the kernel isolates: it gets its own view of the filesystem, process list, network and hostname (through kernel **namespaces**), and limits on CPU and memory (through **cgroups**, the kernel's control groups). It is not a virtual machine. It shares the host's kernel, starts in milliseconds and costs little more than the process itself.
 
@@ -1773,7 +1773,7 @@ $ docker info
 
 Rootless mode has limits. Ports below 1024 need the `net.ipv4.ip_unprivileged_port_start` sysctl lowered, as described in the [Podman Field Manual](/docs/podman/#ports-below-1024), and container traffic passes through a user-mode network stack instead of a kernel bridge. Since Engine 29.5 the default rootless network driver is `gvisor-tap-vsock`; slirp4netns is no longer installed by Docker's packages.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named for the error or symptom you see. Each gives the likely causes, the command that tells them apart, and the fix.
 

@@ -14,7 +14,7 @@ This manual covers running Grafana as a platform operator: a first server, deplo
 
 It was written against **Grafana 13.4.0** (released 2026-12-08), the current stable release; the same day brought patch releases for the 13.3, 13.2, 13.1, 13.0 and 12.4 lines. The Deploy Grafana section pins the [`grafana-community/grafana` Helm chart](https://artifacthub.io/packages/helm/grafana-community/grafana) version 15.0.0, which installs that same 13.4.0 app version. Every setting, endpoint and command was checked against the official Grafana documentation, that chart and GitHub releases on 2026-12-12. Examples use documentation addresses (192.0.2.0/24) and the name `grafana.example.org`; placeholders sit in angle brackets.
 
-## What Grafana Is
+## Grafana Purpose and Scope
 
 Grafana is a web application that queries other systems and draws the answers as dashboards. It stores none of your metrics, logs or traces. Instead, each **data source** (a configured connection to Prometheus, Loki, PostgreSQL, CloudWatch and many more) answers queries, and Grafana renders the results as **panels**: a graph, a single number, a table. A **dashboard** is a page of panels saved as one JSON document. Grafana can also evaluate **alert rules** against any data source and send notifications.
 
@@ -691,7 +691,7 @@ $ pg_restore -h 192.0.2.40 -U grafana -d grafana --clean grafana-<yyyy-mm-dd>.du
 
 Whichever database you run, also back up `grafana.ini`, the provisioning directory, and the data directory (`/var/lib/grafana` by default), which holds installed plugins and rendered image and report files. Keep the `secret_key` setting from the `[security]` section with the backup. Grafana encrypts data source passwords and other secrets with it, and a restored database without the matching key cannot decrypt them.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start with three checks, in order, before you change anything.
 

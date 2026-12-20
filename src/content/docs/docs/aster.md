@@ -14,7 +14,7 @@ Aster is an evaluation-stage data mesh for applications that must write while di
 
 The manual was written against the `main` branch of [`defenseunicorns/aster`](https://github.com/defenseunicorns/aster) at commit `4e5be6c` (2026-12-11), workspace version **0.1.0-alpha.1**, licensed under **Apache-2.0**. Defense Unicorns publishes the repository. Every command, flag, default and status statement was checked against the project's README, documentation, changelog and source on 2026-12-12; anything the project lists as open or planned is marked that way here. For the lab you need a Linux or macOS workstation with Git, a Rust toolchain installed through `rustup`, Python 3 and OpenSSL; you need Docker only for the Compose model. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-## What It Is
+## Purpose and Scope
 
 Some networks cannot be trusted to stay up: a vehicle drives out of radio range, a satellite link drops for hours, a laptop sleeps between check-ins. Engineers call these **DIL** networks: disconnected, intermittent and limited. Most data systems assume a reachable server, so on a DIL network the application stops working when the network does.
 
@@ -43,7 +43,7 @@ The rest of the manual depends on a few terms, all from the project's [core conc
 
 Aster's README says it is not a message broker, database, VPN, radio manager or media transport. It also says that if every client can reliably reach one service, a conventional database or broker is simpler. [NATS](/docs/nats/), [MQTT](/docs/mqtt/) and [Zenoh](/docs/zenoh/) solve neighboring problems; [Choosing Aster](#choosing-aster) compares them.
 
-## What Aster Guarantees About Your Data
+## Data Write and Consistency Guarantees
 
 Before you run anything, understand what a successful write means, because Aster's answer differs from a broker's. These guarantees come from the project's concepts and architecture documents.
 
@@ -72,7 +72,7 @@ Before you run anything, understand what a successful write means, because Aster
 
 The classes are not equally complete. Event has a live Rust API, the local agent API and the `asterctl` command line. The agent API is the interface a local program calls, over the Connect, gRPC or gRPC-Web remote procedure call protocols. State and Record have live Rust APIs and network reconciliation, but the agent does not serve them yet. Blob publish and read work through the Rust API, the agent and `asterctl` on Linux. The README's "Current implementation boundary" table is the authority on what is done and what is open.
 
-## How Nodes Prove Who They Are
+## Node Identity and Authorization Model
 
 A node never trusts a peer because it can reach it. Aster keeps separate identities, and each proves something different.
 
@@ -92,7 +92,7 @@ One more credential protects the local application interface. The **application 
 
 Provisioning is the largest open item: the project does not yet provide production authority-side issuance. The bundles you create in a lab with `aster playground-init` are **unprotected reference** bundles. They hold plaintext key material, protected only by owner-only file permissions, and they are for evaluation only.
 
-## How Items Are Protected at the Source
+## Item Encryption and Authentication at the Source
 
 Many systems encrypt the link and store plaintext at each hop. Aster protects each item when it is created, and that protection stays with the item across every store and hop.
 
@@ -114,7 +114,7 @@ The project's security document also states the limits:
 
 A second profile, `0x0002` (classical P-256 over the QUIC transport's protection), is evaluation-only, limited to Event and control objects, and not selected by the stock commands.
 
-## Where a Node Stores Its Data
+## Node Storage Layout and Local State
 
 Offline-first works only if the local store survives crashes, so each node keeps everything in its state directory.
 
@@ -129,7 +129,7 @@ The protocol store never holds application payload plaintext. On the client side
 
 One rule about restores matters more than any other: publisher counters must never roll backward. The concepts document states that a node that loses its complete store must be reprovisioned with a new identity. If you restore an older copy of `mesh.redb` under the same identity, you risk that rollback. [Back Up and Recover](#back-up-and-recover) explains what the project supports today.
 
-## What Happens When Two Nodes Meet
+## Node Contact and Synchronization Sequence
 
 Everything so far happens on one node. When two nodes meet, they work in this order, from the [architecture document](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docs/architecture.md):
 
@@ -276,7 +276,7 @@ The agent prints a `READY` line with `mission_auth=hybrid-pq` and `provisioning=
 $ ./target/debug/asterctl --token-file ~/aster-lab/mission/node-0/client.token --port 18181 status
 ```
 
-Status shows `Sync: Awaiting authenticated contact` and zero contacts. Numbered publishing needs a publication journal (see [Where a Node Stores Its Data](#where-a-node-stores-its-data)). Create it once and keep it:
+Status shows `Sync: Awaiting authenticated contact` and zero contacts. Numbered publishing needs a publication journal (see [Node Storage Layout and Local State](#node-storage-layout-and-local-state)). Create it once and keep it:
 
 ```console
 $ ./target/debug/asterctl publication-init --journal ~/aster-lab/a-events.redb --client-id lab-a-events
@@ -463,7 +463,7 @@ Nodes negotiate the highest protocol version both support on each contact, so Ev
 
 The project does not yet supply a tested method to back up and restore a node's application state. Its Compose procedure says not to claim recovery from copied state until one exists. It documents only backup of a Compose credential generation: stop the agent, copy, checksum and encrypt the generation directory, and test the restore.
 
-Never copy `mesh.redb` while the agent runs. Restoring an old store under the same identity can roll back publisher counters (see [Where a Node Stores Its Data](#where-a-node-stores-its-data)), so you reprovision a node that loses its store. After you reprovision it and recreate the grants and subscriptions it needs, the node may recover eligible items that peers still retain. That recovery depends on contact, authorization, retention and capacity. It does not restore the lost node's complete operational state, and it does not replace a tested backup procedure. [The Backup and Recovery manual](/docs/backup_recovery/) covers restore testing in general.
+Never copy `mesh.redb` while the agent runs. Restoring an old store under the same identity can roll back publisher counters (see [Node Storage Layout and Local State](#node-storage-layout-and-local-state)), so you reprovision a node that loses its store. After you reprovision it and recreate the grants and subscriptions it needs, the node may recover eligible items that peers still retain. That recovery depends on contact, authorization, retention and capacity. It does not restore the lost node's complete operational state, and it does not replace a tested backup procedure. [The Backup and Recovery manual](/docs/backup_recovery/) covers restore testing in general.
 
 ### Check the Security Boundaries
 
@@ -485,7 +485,7 @@ $ sha256sum --check SHA256SUMS
 
 A checksum proves the files arrived intact. It does not prove who built them; a checksum is not a signature.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry names the symptom you see, the likely causes in order, the check that tells them apart, and the fix. In the commands, `<token-file>` and `<port>` are the token file and API port of the node you are checking.
 

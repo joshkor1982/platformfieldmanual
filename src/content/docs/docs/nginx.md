@@ -12,9 +12,9 @@ Download the [nginx PDF](/field-manuals/nginx.pdf) for offline use, the [EPUB](/
 
 This manual covers open source nginx on Linux as a web server and reverse proxy: how a request finds its configuration, serving files, proxying to applications, TLS toward clients and backends, streaming, caching, rate limits, trusted client addresses, logs, safe reloads, running it in containers and the failures you meet most. It leaves out certificate basics (see [the TLS and Certificates manual](/docs/tls_certificates/)), client certificate design (see [the mTLS and X.509 manual](/docs/mtls_x509/)), login in front of an application (see [the oauth2-proxy manual](/docs/oauth2_proxy/)) and the commercial NGINX Plus product. You need a Linux host where you can use `sudo`, `curl` and `openssl`, and a basic grasp of [networking](/docs/networking/) and [systemd](/docs/linux_systemd/).
 
-Directives, defaults and commands were checked against the nginx.org documentation and change logs on 2026-12-12. The manual is written against the **nginx 1.30 stable** series (1.30.9, released 2026-12-09), with notes where the **1.31 mainline** series (1.31.11, released the same day) or older builds behave differently. If nginx is new to you, read [What It Is](#what-it-is) and build the [local lab](#run-a-local-lab) first. If a site is failing now, go to [When It Breaks](#when-it-breaks). To run nginx in a container or on Kubernetes, go to [Deploy nginx](#deploy-nginx). The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
+Directives, defaults and commands were checked against the nginx.org documentation and change logs on 2026-12-12. The manual is written against the **nginx 1.30 stable** series (1.30.9, released 2026-12-09), with notes where the **1.31 mainline** series (1.31.11, released the same day) or older builds behave differently. If nginx is new to you, read [Purpose and Scope](#purpose-and-scope) and build the [local lab](#run-a-local-lab) first. If a site is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes). To run nginx in a container or on Kubernetes, go to [Deploy nginx](#deploy-nginx). The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
 
-## What It Is
+## Purpose and Scope
 
 nginx (pronounced "engine x") is a web server that is most often used as a **reverse proxy**: a server that accepts client connections and forwards each request to one of your applications, called **upstreams** or backends. Clients only ever talk to nginx. That position lets it terminate TLS (Transport Layer Security, the encryption behind HTTPS), pick a backend, add or remove headers, cache responses, limit request rates and serve static files without the application seeing any of it.
 
@@ -685,7 +685,7 @@ On a site without internet access, everything nginx needs at startup must alread
 
 Remove dependencies on public DNS. nginx resolves ordinary upstream host names when it loads the configuration, and a name that does not resolve stops it from starting. A `resolver` directive alone does not change this. Dynamic upstream DNS needs a shared-memory `zone` in the `upstream` block, the `resolve` parameter on its `server` lines, and a reachable `resolver`; a `proxy_pass` with variables resolves names through a different path. Test the exact mode your disconnected deployment uses. Certificates need a local renewal path, such as an internal CA, and expiry monitoring that alerts inside the site. Test a cold start (a full stop and start, not a reload) while disconnected. An instance that is already running can hide a startup dependency.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start with the error log and with which `server` and `location` handled the request. An HTTP status tells you the symptom, not always which component produced it: a proxy or load balancer in front of nginx can return the same codes.
 

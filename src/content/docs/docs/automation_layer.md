@@ -10,11 +10,11 @@ Download the [Choosing Your Automation Layer PDF](/field-manuals/automation_laye
 
 ## About This Manual
 
-Choose one owner for each platform resource, then define how its outputs reach the next layer. This manual compares the tools that can own a layer (Terraform and OpenTofu, Pulumi, Ansible, Crossplane, Helm with a GitOps controller, Cluster API, cloud-init and image builders such as Packer), works through a small site, and shows how to change owners without deleting live resources. It does not teach any one tool: each has its own manual, linked at first mention, and this manual sends you there for commands. It is for platform engineers who are building a platform or untangling one that grew without a plan. Read [the Platform Engineering manual](/docs/platform_engineering/) first if layers and reconciliation are new to you. To pick tools now, go to [Pick a Tool for Each Layer](#pick-a-tool-for-each-layer). If two tools are already fighting, go to [When It Breaks](#when-it-breaks).
+Choose one owner for each platform resource, then define how its outputs reach the next layer. This manual compares the tools that can own a layer (Terraform and OpenTofu, Pulumi, Ansible, Crossplane, Helm with a GitOps controller, Cluster API, cloud-init and image builders such as Packer), works through a small site, and shows how to change owners without deleting live resources. It does not teach any one tool: each has its own manual, linked at first mention, and this manual sends you there for commands. It is for platform engineers who are building a platform or untangling one that grew without a plan. Read [the Platform Engineering manual](/docs/platform_engineering/) first if layers and reconciliation are new to you. To pick tools now, go to [Pick a Tool for Each Layer](#pick-a-tool-for-each-layer). If two tools are already fighting, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked against official documentation, release pages and license files on 2026-12-12, for these versions: **Terraform 1.17.3** (released 2026-12-02), **OpenTofu 1.13.11** (2026-11-30), **Pulumi CLI 3.280.0** (2026-12-09), **ansible-core 2.22.1** (2026-11-30), **Crossplane 2.5.0** (2026-11-24), **Helm 4.3.3** (2026-12-06), **Argo CD 3.6.6** (2026-12-10), **Flux 2.10.2** (2026-12-10), **Cluster API 1.15.0** (2026-12-08), **Packer 1.16.3** (2026-11-25) and **cloud-init 26.2.1** (2026-12-10). CNCF (Cloud Native Computing Foundation) levels on cncf.io that day: Helm, Argo, Flux and Crossplane are graduated, and OpenTofu is sandbox. Cluster API is a Kubernetes subproject. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-## What It Is
+## Purpose and Scope
 
 A platform is built in layers, and every layer needs automation. No single tool does every layer well: a tool that creates cloud networks does not keep applications running, and neither one installs firmware. So every real platform uses several tools. The choice that matters is which tool owns which layer, and how each tool hands its results to the next one.
 
@@ -39,9 +39,9 @@ The last row is not a set of objects. It is how often each layer above it is che
 
 Two questions place any automation tool. Answer them before you compare features.
 
-**Does it run steps, or reach a desired state?** An **imperative** tool runs the steps you write, in order: "install package A, then copy file B, then restart service C." A **declarative** tool takes a description of the end state ("package A is installed, file B has this content") and works out the steps itself. Declarative tools are safer to run again, because they compare first and change only what differs. Ansible sits between the two: a playbook is an ordered list of tasks, but most modules check the target before they act, so a second run changes nothing.
+**Imperative Versus Declarative Tools.** An **imperative** tool runs the steps you write, in order: "install package A, then copy file B, then restart service C." A **declarative** tool takes a description of the end state ("package A is installed, file B has this content") and works out the steps itself. Declarative tools are safer to run again, because they compare first and change only what differs. Ansible sits between the two: a playbook is an ordered list of tasks, but most modules check the target before they act, so a second run changes nothing.
 
-**Does it run once, or all the time?** A **one-shot** tool acts only when someone or something runs it, such as `tofu apply` or `ansible-playbook`. Between runs, nothing watches the result. A **continuous** tool is a controller, a program that runs in a loop, compares the declaration with the real system on a timer or on each event, and corrects any difference. Kubernetes controllers, Crossplane, Cluster API, Argo CD and Flux work this way.
+**One-Shot Versus Continuous Tools.** A **one-shot** tool acts only when someone or something runs it, such as `tofu apply` or `ansible-playbook`. Between runs, nothing watches the result. A **continuous** tool is a controller, a program that runs in a loop, compares the declaration with the real system on a timer or on each event, and corrects any difference. Kubernetes controllers, Crossplane, Cluster API, Argo CD and Flux work this way.
 
 | | One-Shot | Continuous |
 | --- | --- | --- |
@@ -180,7 +180,7 @@ This example puts the table to work on one realistic platform, so you can see ea
 
 The OpenTofu and Ansible runs are one-shot, so the site also runs scheduled drift checks: `tofu plan -detailed-exitcode` every night and `ansible-playbook --check --diff` every week, with an alert on any change. Cluster API and Flux reconcile continuously.
 
-### Where the Tools Hand Off
+### Data Formats for Each Hand-Off
 
 Each arrow in the platform is a hand-off of data, and you can name the format of each one. If you cannot name the format, two tools are probably sharing a resource instead. The figure shows the six hand-offs of this site, and the table after it names the format of each one.
 
@@ -356,7 +356,7 @@ Apply it:
 $ ansible-playbook -i inventory.json site.yml
 ```
 
-This is a lab starting point. In production, generate `inventory.json` in the same pipeline job that runs Ansible, from the shared state backend, so the inventory is never older than the state. Never put a secret in an output that feeds inventory. For a cloud, a dynamic inventory plugin that asks the cloud API is often simpler than an output; [Where It Sits](/docs/ansible/#where-it-sits-terraform-provisions-ansible-configures) in the Ansible manual shows one. The `cloud.terraform` collection also ships inventory plugins that read a state file directly.
+This is a lab starting point. In production, generate `inventory.json` in the same pipeline job that runs Ansible, from the shared state backend, so the inventory is never older than the state. Never put a secret in an output that feeds inventory. For a cloud, a dynamic inventory plugin that asks the cloud API is often simpler than an output; [Where It Sits](/docs/ansible/#terraform-and-ansible-division-of-labor) in the Ansible manual shows one. The `cloud.terraform` collection also ships inventory plugins that read a state file directly.
 
 ## Avoid These Anti-Patterns
 
@@ -509,7 +509,7 @@ $ ansible-playbook -i <inventory> site.yml --check --diff
 
 **Run every layer disconnected.** For a site with no internet link, list for each tool what it downloads on a normal run and carry it in: providers and plugins (OpenTofu, Pulumi, Packer), collections (Ansible), packages and images (Crossplane, Cluster API, Helm charts). Rebuild one environment from an empty cache inside the network before you trust the list.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Most failures between layers look like a tool misbehaving. Usually two tools disagree, or a hand-off is stale. Each entry gives the symptom, the likely causes, the command that tells them apart, and the fix.
 

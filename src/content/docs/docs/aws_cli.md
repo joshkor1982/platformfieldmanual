@@ -10,11 +10,11 @@ Download the [AWS CLI PDF](/field-manuals/aws_cli.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers the AWS Command Line Interface (AWS CLI) version 2 as a tool: installing and pinning it, signing in as a person, a workload or a pipeline, keeping accounts apart, finding commands, shaping output for scripts, everyday jobs and its errors. It does not teach the AWS services; [the AWS manual](/docs/aws/) explains accounts, Regions, IAM and the service catalog. It leaves out the SDKs, AWS CloudShell and AWS Tools for PowerShell. You need a shell ([the Bash manual](/docs/bash/)) and, for the pipeline examples, `jq` ([the jq and yq manual](/docs/jq_yq/)). If a command is failing now, go to [When It Breaks](#when-it-breaks).
+This manual covers the AWS Command Line Interface (AWS CLI) version 2 as a tool: installing and pinning it, signing in as a person, a workload or a pipeline, keeping accounts apart, finding commands, shaping output for scripts, everyday jobs and its errors. It does not teach the AWS services; [the AWS manual](/docs/aws/) explains accounts, Regions, IAM and the service catalog. It leaves out the SDKs, AWS CloudShell and AWS Tools for PowerShell. You need a shell ([the Bash manual](/docs/bash/)) and, for the pipeline examples, `jq` ([the jq and yq manual](/docs/jq_yq/)). If a command is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked against docs.aws.amazon.com and the `aws/aws-cli` version 2 changelog on 2026-12-17, and written against **AWS CLI 2.44.2**, released 2026-12-16, the newest release on that date. Version 1 entered maintenance mode on 2026-07-15 and reaches end of support on 2027-07-15. The offline examples (help pages, `aws configure list`, and the error text for a missing profile, Region or credentials) were run against release 2.36.47 on macOS with an empty configuration.
 
-## What It Is
+## Purpose and Scope
 
 The AWS CLI is one program, `aws`, that turns a command line into a signed HTTPS request to an AWS service API and prints the response.
 
@@ -28,7 +28,7 @@ The rest of this manual uses these terms:
 - **STS** (AWS Security Token Service) hands out temporary credentials when you assume an IAM role.
 - A **partition** is a group of Regions with its own accounts and endpoints: commercial AWS (`aws`), AWS GovCloud (US) (`aws-us-gov`), China (`aws-cn`). An account belongs to one partition.
 
-### How One Command Becomes an API Call
+### Request Path From Command to API Call
 
 The figure follows `aws ec2 describe-instances --profile dev` from your keyboard to the EC2 endpoint and back.
 
@@ -40,7 +40,7 @@ The figure follows `aws ec2 describe-instances --profile dev` from your keyboard
 
 The signature (Signature Version 4, or SigV4) is a hash of the request made with your secret key and the current time. AWS recomputes it and rejects the call if the key or your clock is wrong; the secret key never leaves your machine.
 
-## How the CLI Chooses Settings and Credentials
+## Credential and Setting Resolution Order
 
 Most surprises come from the CLI using a setting or credential you did not expect. It looks in several places and stops at the first that answers. The official order is:
 
@@ -271,7 +271,7 @@ Long-term keys still work through `aws configure`, which writes them to `~/.aws/
 
 ### Workloads Running on AWS
 
-Code on AWS should use the role of what it runs on, with no profile and no key. The CLI finds these by itself, at the end of the [order above](#how-the-cli-chooses-settings-and-credentials):
+Code on AWS should use the role of what it runs on, with no profile and no key. The CLI finds these by itself, at the end of the [order above](#credential-and-setting-resolution-order):
 
 - **EC2 instance:** the instance profile role, from the instance metadata service (IMDS) at `169.254.169.254`. `AWS_EC2_METADATA_DISABLED=true` stops the CLI asking.
 - **ECS task:** the task role. ECS sets `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` in the container.
@@ -398,7 +398,7 @@ $ aws-vault login dev
 
 On macOS, aws-vault keeps its own keychain named `aws-vault`, which the `--keychain` flag or `AWS_VAULT_KEYCHAIN_NAME` changes. Prefer IAM Identity Center or `aws login` where you can; aws-vault makes long-term keys safer to hold, not short-lived.
 
-### Where Credentials Live on Disk
+### Credential File Locations on Disk
 
 Every method leaves something in your home directory. Treat these paths as secrets and never commit them:
 
@@ -687,7 +687,7 @@ Keep aliases out of shared scripts; the file is personal.
 
 These are the commands people run most, by job. [The AWS manual](/docs/aws/) explains each service.
 
-### Who Am I
+### Current Identity Check
 
 Print only the account number:
 
@@ -1034,7 +1034,7 @@ Version 1 prints `aws-cli/1.`. The changes that most often break version 1 scrip
 
 Version 1.44.0 and later have an upgrade debug mode that flags commands that will behave differently, and AWS publishes a tool that lints Bash scripts and rewrites most findings. The migration guide lists all 16 breaking changes.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start with `aws sts get-caller-identity` (who you are) and `aws configure list` (where each setting came from). Most failures below come down to one of them differing from what you assumed.
 

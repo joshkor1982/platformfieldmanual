@@ -2,9 +2,9 @@
 
 <a href="https://platformfieldmanual.com"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/header-dark.svg"/><img src=".github/readme/header-light.svg" width="100%" alt="Platform Field Manual. Built first for platform engineers at the edge."/></picture></a>
 
-<a href="https://platformfieldmanual.com/library/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-library-dark.svg"/><img src=".github/readme/button-library-light.svg" alt="Open the Library"/></picture></a>
+<a href="https://platformfieldmanual.com/category/start/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-start-dark.svg"/><img src=".github/readme/button-start-light.svg" alt="Start Here"/></picture></a>
 &nbsp;
-<a href="https://platformfieldmanual.com/docs/complete/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-complete-dark.svg"/><img src=".github/readme/button-complete-light.svg" alt="Read the Complete Edition"/></picture></a>
+<a href="https://platformfieldmanual.com/library/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-library-dark.svg"/><img src=".github/readme/button-library-light.svg" alt="Open the Library"/></picture></a>
 &nbsp;
 <a href="https://platformfieldmanual.com/cli/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-cli-dark.svg"/><img src=".github/readme/button-cli-light.svg" alt="Download the CLI"/></picture></a>
 

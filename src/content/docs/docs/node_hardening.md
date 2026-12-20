@@ -14,7 +14,7 @@ This manual applies a security baseline across Kubernetes nodes and virtual mach
 
 Every version, flag, default and command was checked against official documentation, release pages and source on 2026-12-12. Versions: **Packer 1.16.3** (released 2026-11-25) with the QEMU plugin 1.1.8 and Ansible plugin 1.1.6, **kube-bench 0.17.0**, **kured 1.23.0** with Helm chart 6.1.0, **ComplianceAsCode 0.1.83**, **OpenSCAP 1.4.6**, the Ansible Lockdown **UBUNTU24-CIS 1.9.0** role, **Clevis 25**, **Tang 16**, **fapolicyd 2.0.2**, **Kubernetes v1.37**, and **RKE2** and **k3s v1.37.3**. Node operating systems: **RHEL 9.9 and 10.3**, **Ubuntu 24.04 and 26.04 LTS**, **Debian 13.8**, **Talos Linux 1.14.8**, **Flatcar** Stable 4757.2.4 and LTS 4081.3.12, and **Bottlerocket 1.71.0**. kured is a CNCF Sandbox project and Flatcar a CNCF Incubating project; kube-bench and Packer are not CNCF projects. The `$` is the shell prompt; do not type it.
 
-## What It Is
+## Purpose and Scope
 
 Hardening one host is a checklist you run by hand. Hardening a fleet is a system that keeps hundreds of hosts at one known state without anyone logging in. The controls are the same; four things change.
 
@@ -869,7 +869,7 @@ Know the limit. The initramfs and Dropbear's host key sit on the unencrypted boo
 
 **Secure Boot** enforces: firmware refuses a boot loader or kernel not signed by a trusted key. **Measured boot** records: each stage hashes the next into TPM PCRs (PCR 7 holds the Secure Boot state; by systemd convention PCR 11 holds the measured UKI) and blocks nothing. The record is used two ways: a TPM-sealed disk key is released only if measurements match, and a remote verifier can check a signed quote of the PCRs before trusting the node. Keylime, a CNCF Sandbox project, does this remote attestation for fleets. Talos combines all three when you install it from its Secure Boot image and turn on TPM disk encryption in the machine configuration: a signed UKI under Secure Boot, and disk keys bound by default to PCR 7 plus a signed PCR 11 policy, so signed upgrades keep decrypting.
 
-### What Each Control Defends Against
+### Boot and Disk Control Threat Coverage
 
 | Control | Defends Against | Does Not Defend Against |
 | --- | --- | --- |
@@ -906,7 +906,7 @@ $ sudo fapolicyd --permissive --debug-deny
 
 When the list is clean, set `permissive = 0` and restart. `fapolicyd-cli --check-status` reports daemon health.
 
-### What fapolicyd Blocks on Kubernetes Nodes
+### fapolicyd Trust Gaps on Kubernetes Nodes
 
 fapolicyd trusts what the package manager installed, and a Kubernetes node runs many programs it did not install: Kubernetes binaries from tarballs (a downloaded `kubelet`, RKE2's tarball install in `/usr/local/bin`, the single `k3s` binary), CNI plugins that a DaemonSet copies into `/opt/cni/bin`, statically built agents, and automation (Ansible copies Python module files to a temporary directory on the node, which the default rules treat as untrusted). Prefer RPM installs, which RKE2 and most runtimes publish. For the rest, add files to a named trust file under `/etc/fapolicyd/trust.d/`:
 
@@ -994,7 +994,7 @@ Nodes nobody can touch are often on networks nobody can reach. Everything above 
 - **Time.** TPM quotes, certificates and scan evidence assume correct clocks; run local NTS (Network Time Security, authenticated NTP) sources as the [Linux Hardening Field Manual](/docs/linux_hardening/#time-sync-as-a-security-control) describes.
 - **Results.** Queue scan output locally and forward it when the link returns, so evidence has no gaps.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from what you see, then gives the likely causes, the command that tells them apart, and the fix.
 

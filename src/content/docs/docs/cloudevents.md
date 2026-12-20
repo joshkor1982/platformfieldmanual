@@ -14,7 +14,7 @@ This manual explains the CloudEvents attributes, how HTTP, Kafka, NATS and MQTT 
 
 This manual was checked on **2026-12-12** against **CloudEvents specification v1.0.2** (Git tag `ce@v1.0.2`, published 2022-02-06), the newest release on that date. The project's `main` branch holds a `1.0.3-wip` draft, a patch-level revision. No 1.1 or 2.0 draft exists; the repository keeps only a list of ideas for a possible version 2, with no date. Where this manual describes draft-only behavior, it says so. CloudEvents is a graduated project of the Cloud Native Computing Foundation (CNCF), since 2024-01-25.
 
-## What It Is
+## Purpose and Scope
 
 Every event-driven system needs an **envelope**: the metadata around "something happened", separate from the details of what happened. Without a standard, each team picks its own field names. One service calls the unique identifier `id`, another calls it `eventId`. One puts the timestamp in `time`, another in `occurred_at`. A router, logging pipeline or audit tool then has to learn every service's format, and nobody can write such a tool once and reuse it.
 
@@ -79,7 +79,7 @@ HTTP is the most common transport for CloudEvents, and its binding defines three
 
 ### Binary Mode
 
-In **binary mode**, the HTTP body is `data` exactly as it is. The `datacontenttype` attribute becomes the normal `Content-Type` header. Every other attribute, required, optional or extension, becomes its own header named `ce-<attribute>`. Here is the order event from [What It Is](#what-it-is) as a binary-mode request:
+In **binary mode**, the HTTP body is `data` exactly as it is. The `datacontenttype` attribute becomes the normal `Content-Type` header. Every other attribute, required, optional or extension, becomes its own header named `ce-<attribute>`. Here is the order event from [Purpose and Scope](#purpose-and-scope) as a binary-mode request:
 
 ```text
 POST / HTTP/1.1
@@ -97,7 +97,7 @@ HTTP header values can hold only printable ASCII. So when an attribute value con
 
 ### Structured Mode
 
-In **structured mode**, the whole event, attributes and `data` together, is encoded by one **event format** into the body. Every implementation that supports structured mode must support the JSON event format. The `Content-Type` header then names the event format, `application/cloudevents+json`, not the payload type. The JSON document in [What It Is](#what-it-is) is a structured-mode body.
+In **structured mode**, the whole event, attributes and `data` together, is encoded by one **event format** into the body. Every implementation that supports structured mode must support the JSON event format. The `Content-Type` header then names the event format, `application/cloudevents+json`, not the payload type. The JSON document in [Purpose and Scope](#purpose-and-scope) is a structured-mode body.
 
 When `data` is binary, such as an image or a Protobuf message, the JSON event format cannot hold it as `data`. The format stores it Base64-encoded in a member named `data_base64` instead, and an event has either `data` or `data_base64`, never both.
 
@@ -105,7 +105,7 @@ When `data` is binary, such as an image or a Protobuf message, the JSON event fo
 
 In **batched mode**, one body carries several events, encoded as a JSON array with `Content-Type: application/cloudevents-batch+json`. A sender must not use batched mode unless the receiver asked for it.
 
-### How a Receiver Tells the Modes Apart
+### Mode Detection From the Content-Type Header
 
 A receiver reads the `Content-Type` header and applies one rule:
 
@@ -383,7 +383,7 @@ Build against structured mode for NATS. Binary mode over NATS is draft behavior,
 
 ## The MQTT Protocol Binding
 
-MQTT is a publish/subscribe protocol for small devices and unreliable networks. Its binding depends on the MQTT protocol version that the broker and clients speak, as [the MQTT manual](/docs/mqtt/#what-it-is) explains.
+MQTT is a publish/subscribe protocol for small devices and unreliable networks. Its binding depends on the MQTT protocol version that the broker and clients speak, as [the MQTT manual](/docs/mqtt/#purpose-and-scope) explains.
 
 - **MQTT 3.1.1** cannot carry custom metadata beside a message. The binding allows **structured mode only**: the payload is always the JSON event format.
 - **MQTT 5** added **User Properties**, name-value pairs on each message, and the binding uses them for binary mode. `data` is the PUBLISH payload as-is, and `datacontenttype` maps to the MQTT 5 `Content Type` property. Every other attribute becomes a User Property with its name unchanged: `id`, not `ce-id` or `ce_id`.
@@ -423,7 +423,7 @@ For `dataschema`:
 
 When routers or consumers need a value without parsing `data`, put it in an extension attribute. Keep the HTTP header size warning from [Required and Optional Attributes](#required-and-optional-attributes) in mind for events sent in HTTP binary mode.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Most CloudEvents failures have one cause: the producer and the consumer disagree about where an attribute travels or how it is encoded. Each entry below starts with what you see.
 

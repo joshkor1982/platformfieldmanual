@@ -10,11 +10,11 @@ Download the [Azure CLI PDF](/field-manuals/azure_cli.pdf) for offline use, the 
 
 ## About This Manual
 
-This manual teaches the Azure command-line interface, `az`, as a tool: install and pin it, sign in as a person, a workload or a pipeline, keep tenants and subscriptions apart, find commands from the built-in help, shape output for scripts, and read its failures. It does not teach the Azure services. For tenants, subscriptions, resource groups, role-based access control (RBAC) and locks, read [the Azure manual](/docs/azure/) first. You need a shell and basic JSON. If something is failing now, go to [When It Breaks](#when-it-breaks). The companion manuals cover [the AWS CLI](/docs/aws_cli/) and [the Google Cloud CLI](/docs/gcloud_cli/).
+This manual teaches the Azure command-line interface, `az`, as a tool: install and pin it, sign in as a person, a workload or a pipeline, keep tenants and subscriptions apart, find commands from the built-in help, shape output for scripts, and read its failures. It does not teach the Azure services. For tenants, subscriptions, resource groups, role-based access control (RBAC) and locks, read [the Azure manual](/docs/azure/) first. You need a shell and basic JSON. If something is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes). The companion manuals cover [the AWS CLI](/docs/aws_cli/) and [the Google Cloud CLI](/docs/gcloud_cli/).
 
 It was checked against Microsoft Learn's Azure CLI documentation, the command reference and the `Azure/azure-cli` GitHub releases on 2026-12-17, and written against **Azure CLI 2.94.1**, the newest release on that date, published on GitHub on 2026-12-07. A new minor version ships about once a month, so compare `az version` with the release notes before you rely on a flag this manual marks as new.
 
-## What It Is
+## Purpose and Scope
 
 The Azure CLI is a Python program that turns a command such as `az vm list` into authenticated HTTPS calls to Azure's APIs and prints the JSON that comes back. It runs on Linux, macOS and Windows. Most commands call **Azure Resource Manager**, the control-plane API at `management.azure.com` that creates, changes and deletes resources. Some call a service's **data plane** instead, such as a storage account's blob endpoint, and the `az ad` commands call **Microsoft Graph**, the API for Microsoft Entra ID.
 
@@ -34,7 +34,7 @@ The figure follows one command from your shell to Azure and back.
   <figcaption>Everything that decides which identity, subscription and cloud a command uses lives in one folder on your disk. Point AZURE_CONFIG_DIR at another folder and you get a separate, signed-out CLI.</figcaption>
 </figure>
 
-### How a Setting Is Chosen
+### Configuration Setting Precedence Order
 
 A setting such as the output format or a default resource group can come from several places. The CLI takes the first it finds:
 
@@ -210,7 +210,7 @@ With thousands of subscriptions, skip discovery (since 2.86.0; needs `--tenant` 
 $ az login --tenant <tenant-id> --skip-subscription-discovery --subscription <subscription-id>
 ```
 
-### What Mandatory MFA Broke
+### Mandatory MFA Breaks Automated Sign-In
 
 Starting in September 2025, Microsoft requires multifactor authentication (MFA) for Microsoft Entra **user** accounts that use the Azure CLI and other command-line tools. Service principals and managed identities are not affected.
 
@@ -290,7 +290,7 @@ $ az login --service-principal --username <client-id> --password="$AZURE_CLIENT_
 
 `--password` no longer accepts a certificate file; use `--certificate`.
 
-### Where Tokens Live
+### Token Storage Locations
 
 A sign-in writes files to the configuration folder, so treat the folder as a credential:
 
@@ -383,7 +383,7 @@ The first command finds no account and tells you to run `az login`, so you sign 
 
 Separate folders also prevent a concurrency problem. Microsoft warns that commands running at the same time on one machine can conflict when they write the same MSAL token cache, and recommends one `AZURE_CONFIG_DIR` per concurrent script. On a shared build agent, give each job a temporary folder and delete it afterward.
 
-Three more habits help. Keep the subscription selector on for people, and set `core.login_experience_v2=off` only in an automation tool's own folder. Give people Reader in production by default, with change rights through a time-limited elevation. Put `CanNotDelete` locks on shared resource groups, as [the Azure manual](/docs/azure/#how-azure-is-organized) explains.
+Three more habits help. Keep the subscription selector on for people, and set `core.login_experience_v2=off` only in an automation tool's own folder. Give people Reader in production by default, with change rights through a time-limited elevation. Put `CanNotDelete` locks on shared resource groups, as [the Azure manual](/docs/azure/#azure-resource-hierarchy-and-governance) explains.
 
 ## Configure the CLI
 
@@ -1472,7 +1472,7 @@ Microsoft ships two command-line tools over the same APIs. The Azure CLI is one 
 
 Choose the CLI when your team works in POSIX shells, when one script must run on Linux agents and laptops alike, or when you process JSON with `jq`. Choose Azure PowerShell when your team lives in PowerShell and wants typed objects. Each keeps its own sign-in state. For many resources, declare them in Bicep or Terraform and keep the CLI for inspection and glue; [the Pipelines manual](/docs/pipelines/) covers where that automation runs.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start with `az account show` and `az version`. A wrong account, subscription, cloud or CLI version explains more failures than anything below.
 

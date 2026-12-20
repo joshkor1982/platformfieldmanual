@@ -10,11 +10,11 @@ Download the [Cosign PDF](/field-manuals/cosign.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual covers cosign, the Sigstore command-line tool, for signing container images, attestations and files, and for verifying them on a laptop, in a pipeline and at cluster admission. It also covers signing without the public Sigstore services, for private and disconnected networks. It assumes you know registries and image digests (see the [Docker Field Manual](/docs/docker/)) and can read an X.509 certificate (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)). Admission policy gets one section here; the [Kyverno Field Manual](/docs/kyverno/) owns it in depth. Storing and rotating the signing key itself belongs to the [Secrets Management Field Manual](/docs/secrets/). To sign your first image, read [What It Is](#what-it-is), then [Sign With a Key Pair](#sign-with-a-key-pair) or [Sign in CI](#sign-in-ci). To run the whole keyless flow by hand, from an empty folder to a verified identity, work through [Lab: Keyless Sign and Verify in CI](#lab-keyless-sign-and-verify-in-ci). If a verification fails now, go to [When It Breaks](#when-it-breaks).
+This manual covers cosign, the Sigstore command-line tool, for signing container images, attestations and files, and for verifying them on a laptop, in a pipeline and at cluster admission. It also covers signing without the public Sigstore services, for private and disconnected networks. It assumes you know registries and image digests (see the [Docker Field Manual](/docs/docker/)) and can read an X.509 certificate (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)). Admission policy gets one section here; the [Kyverno Field Manual](/docs/kyverno/) owns it in depth. Storing and rotating the signing key itself belongs to the [Secrets Management Field Manual](/docs/secrets/). To sign your first image, read [Purpose and Scope](#purpose-and-scope), then [Sign With a Key Pair](#sign-with-a-key-pair) or [Sign in CI](#sign-in-ci). To run the whole keyless flow by hand, from an empty folder to a verified identity, work through [Lab: Keyless Sign and Verify in CI](#lab-keyless-sign-and-verify-in-ci). If a verification fails now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **cosign v3.1.6**, released 2026-11-25, a security release that fixes four verification advisories; run at least this version. The project also supports the last v2 release, **v2.6.6** (2026-12-03). Commands and flags were checked against the generated CLI reference at the v3.1.6 tag and the Sigstore documentation on 2026-12-12. Policy-controller, the cluster-side piece this manual deploys, was checked against its chart, version 0.10.8 (app version 0.13.1), on the same date. The `$` is the shell prompt; do not type it.
 
-## What It Is
+## Purpose and Scope
 
 Cosign signs software artifacts and checks those signatures. After a build you sign the image *digest* (the `sha256:...` hash that names one exact image manifest). Before a deploy, a cluster, a pipeline or a person verifies the signature. Verification rejects an image whose digest or signature does not satisfy the trust policy you configured, so an image swapped in the registry or rebuilt by an identity the policy does not accept does not run. A compromised identity that the policy still accepts can create a valid signature, so protect signing access and watch for unauthorized use.
 
@@ -89,7 +89,7 @@ Pull the current Sigstore trust root into the local TUF cache at `$HOME/.sigstor
 $ cosign initialize
 ```
 
-## What a Signature Covers and Where It Is Stored
+## Signature Binding and Storage Location
 
 With cosign installed, look at what it produces before you sign anything. Cosign v3.1.6 normally signs an in-toto statement (a small JSON document that names the artifact it describes) whose subject identifies the image digest, and stores it in a Sigstore bundle. The legacy *simple signing* payload instead names the digest in `critical.image.docker-manifest-digest`, with the type `cosign container image signature` and any annotations you added. Both bind one manifest digest, not a tag. If you sign a tag, you sign whatever the tag pointed at when you ran the command. If someone later moves the tag, the signature is still valid, but it no longer describes the image the tag serves.
 
@@ -236,7 +236,7 @@ $ cosign import-key-pair --key openssl.key
 Cosign uploads key-based signatures to the Rekor transparency log by default, the same as keyless ones. The log entry lets a verifier prove the signature existed at a point in time without trusting your clock. [Sign Without a Transparency Log](#sign-without-a-transparency-log) covers the alternative.
 :::
 
-### Where to Keep the Private Key
+### Private Key Storage Options
 
 A key file on a build agent is the weakest option, because anyone who can read the agent's disk can sign. Cosign accepts a key reference URI anywhere it accepts a path, so the private key can live in a key management service (KMS) that signs on request and never exports the key. The same URI works for `generate-key-pair --kms`, `sign --key`, `verify --key` and `public-key --key`. Running Vault or OpenBao, including the transit engine that backs `hashivault://`, is covered in the [Secrets Management Field Manual](/docs/secrets/).
 
@@ -332,13 +332,13 @@ Use the device-code flow on a machine without a browser. Cosign prints a URL and
 $ cosign sign --fulcio-auth-flow device registry.example.test/app@sha256:<digest>
 ```
 
-### What the Transparency Log Proves
+### Rekor Transparency Log Guarantees and Limits
 
 Rekor is a Merkle tree log: each entry's hash feeds a tree of hashes whose root the log signs, so removing or changing any entry changes the root and is detectable. When cosign records a signature, Rekor returns a signed timestamp and an *inclusion proof* (the hashes that show the entry is in the tree). A verifier checks that the signature was logged while the Fulcio certificate was valid. That check is why a 10-minute certificate still verifies years later.
 
 The log proves that a given identity signed a given digest at a given time, publicly. It does not prove that the identity should have signed, that the account was not compromised during the token's lifetime, or that the artifact is safe. Sigstore's threat model says so: compromised OIDC accounts are out of scope, and detecting misuse depends on someone watching the log for their identity. If you sign with a human or workflow identity, run a monitor for it, or accept that you will not notice misuse. `sigstore/rekor-monitor` is the reference tool and runs as a scheduled workflow.
 
-Since 2025 the public instance also runs a tile-based Rekor v2 log, `log2025-1.rekor.sigstore.dev`, listed in the trust root beside the original. Signatures recorded there need a current verifier; [When It Breaks](#when-it-breaks) covers the symptoms an old one shows.
+Since 2025 the public instance also runs a tile-based Rekor v2 log, `log2025-1.rekor.sigstore.dev`, listed in the trust root beside the original. Signatures recorded there need a current verifier; [Failure Modes and Fixes](#failure-modes-and-fixes) covers the symptoms an old one shows.
 
 ## Verify a Keyless Signature by Identity
 
@@ -1121,7 +1121,7 @@ $ rekor-cli search --public-key cosign.pub --pki-format x509
 
 Keyless identities have no key to rotate. To revoke, you change the identity your verifiers accept. A renamed workflow file, a new branch or a new repository changes the certificate identity, and the regular expression in your policy decides whether old signatures still pass. For a compromised account, remove the identity from policy, review the log for signatures by that identity, and re-sign from a clean identity. Each Fulcio certificate is short-lived, but an attacker who keeps access to the identity provider can obtain new certificates, so certificate expiry alone does not end the compromise. Revoke that access and update verifier policy. Every signature the attacker made through the public instance leaves a permanent record in the log.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts with what you see. Run the command in the entry to find which cause applies, then apply the fix for that cause.
 

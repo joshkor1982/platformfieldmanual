@@ -14,7 +14,7 @@ This manual is for an operator who builds Zarf packages on a connected network a
 
 On 2026-12-12 its commands and flags were checked against the official documentation at [docs.zarf.dev](https://docs.zarf.dev) and the CLI reference at the v1.1.0 tag. It was written against **Zarf v1.1.0** (released 2026-12-03) and the **v1beta1** package schema that became the default in v1.0.0 (released 2026-11-10). The proxy registry mode and default NodePort details were updated 2026-12-14 against the v1.1.0 source.
 
-## What It Is
+## Purpose and Scope
 
 Zarf is an open source package manager for delivering Kubernetes software into an air gap: a network with no route to the internet. A normal cluster pulls images from Docker Hub, charts from a Helm repository, and code from GitHub at the moment it needs them. A disconnected cluster cannot, so every one of those pulls fails.
 
@@ -774,7 +774,7 @@ The agent rewrites only at creation. Pods that already exist keep their old imag
 
 The default mutation policy, `all`, mutates everything. To exclude a resource or a whole namespace, label it `zarf.dev/agent: ignore`. To make mutation opt-in instead, initialize with `--agent-mutation-policy labeled`. Then the agent rewrites only resources or namespaces labeled `zarf.dev/agent: mutate`. A label on a resource always wins over a label on its namespace.
 
-`zarf init` labels every namespace that already exists with `zarf.dev/agent: ignore`, because Zarf cannot know that those namespaces' images are in its registry. Deploy packages into namespaces the package creates, or relabel an existing namespace as shown in [When It Breaks](#pods-stuck-in-imagepullbackoff-after-a-deploy).
+`zarf init` labels every namespace that already exists with `zarf.dev/agent: ignore`, because Zarf cannot know that those namespaces' images are in its registry. Deploy packages into namespaces the package creates, or relabel an existing namespace as shown in [Failure Modes and Fixes](#pods-stuck-in-imagepullbackoff-after-a-deploy).
 
 Open a tunnel to the in-cluster registry. The command prints the local address and keeps running:
 
@@ -1506,7 +1506,7 @@ $ zarf tools kubectl get pods -n zarf
 
 Keep the old binary and old init package until the new pair has deployed one real package end to end.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts with what you see, then gives the likely causes, the command that tells them apart, and the fix.
 

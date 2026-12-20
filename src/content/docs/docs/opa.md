@@ -10,11 +10,11 @@ Download the [Open Policy Agent PDF](/field-manuals/opa.pdf) for offline use, th
 
 ## About This Manual
 
-This manual is for engineers who need policy decisions in their platform. It follows two tracks on one engine, Open Policy Agent (OPA): writing and testing Rego policy and running OPA as a standalone decision service, and enforcing policy on Kubernetes with Gatekeeper. It leaves out OPA as an Envoy or Istio authorization plugin, partial evaluation and commercial products built around OPA. You need Docker and Docker Compose for the standalone track and a disposable Kubernetes cluster for Gatekeeper. To write your first policy, start at [What It Is](#what-it-is); if something fails, go to [When It Breaks](#when-it-breaks).
+This manual is for engineers who need policy decisions in their platform. It follows two tracks on one engine, Open Policy Agent (OPA): writing and testing Rego policy and running OPA as a standalone decision service, and enforcing policy on Kubernetes with Gatekeeper. It leaves out OPA as an Envoy or Istio authorization plugin, partial evaluation and commercial products built around OPA. You need Docker and Docker Compose for the standalone track and a disposable Kubernetes cluster for Gatekeeper. To write your first policy, start at [Purpose and Scope](#purpose-and-scope); if something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Commands, flags and defaults were checked against the official OPA and Gatekeeper documentation on 2026-12-12, for **OPA 1.23.2** and **Gatekeeper 3.24.0** with its Helm chart, also 3.24.0. Both releases came out on 2026-12-09. The Rego examples and their output were run against OPA 1.23.2 in a container. OPA is a Graduated project of the Cloud Native Computing Foundation (CNCF), the foundation that also hosts Kubernetes. Graduated is the CNCF's highest maturity level, and OPA reached it on 2021-01-29. Gatekeeper lives in the same `open-policy-agent` GitHub organization and community, but the CNCF does not list it as a separate project.
 
-## What It Is
+## Purpose and Scope
 
 A policy engine answers one narrow question: given this input, what does the rule say? OPA takes an input document in JSON, evaluates a policy written in **Rego**, OPA's own query language, and returns a decision, also in JSON. Nothing about OPA is specific to Kubernetes. The same engine can decide whether an API request is authorized, whether a Terraform plan is safe to apply, or whether a CI pipeline configuration follows a rule. You change only the input you send and the Rego you load.
 
@@ -615,7 +615,7 @@ Choose Kyverno when policy only ever needs to reason about Kubernetes objects, a
 
 Some platforms run both: Kyverno for Kubernetes-only rules (labels, resource quotas, Pod Security) and standalone OPA for policy that spans more than one system. Consider that split when distinct policy owners or integration needs justify it, and weigh the cost: two policy languages, two release cycles and two systems to debug in an incident.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### `opa test` Reports FAIL on a Rule That Looks Correct
 

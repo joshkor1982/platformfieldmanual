@@ -10,11 +10,11 @@ Download the [Kafka PDF](/field-manuals/kafka.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual covers running and operating Apache Kafka from a shell: a minimal single-node broker, topic and partition design, producing and consuming, consumer group health, access control, quotas, moving partitions between brokers, and the failures you hit most. It is for an engineer who has to set up or keep running a Kafka cluster and needs the exact commands. It does not cover Kafka Streams, Kafka Connect or client application code. You need a Linux shell, Java 17 or later, and a basic understanding of TCP ports and DNS; [the Networking manual](/docs/networking/) and [the Linux and systemd manual](/docs/linux_systemd/) cover both. To learn Kafka, start at [What It Is](#what-it-is) and run the [quick start](#quick-start-single-node-kraft-broker). To check whether consumers keep up, go to [Consumer Groups and Lag](#consumer-groups-and-lag). When something fails, go to [When It Breaks](#when-it-breaks).
+This manual covers running and operating Apache Kafka from a shell: a minimal single-node broker, topic and partition design, producing and consuming, consumer group health, access control, quotas, moving partitions between brokers, and the failures you hit most. It is for an engineer who has to set up or keep running a Kafka cluster and needs the exact commands. It does not cover Kafka Streams, Kafka Connect or client application code. You need a Linux shell, Java 17 or later, and a basic understanding of TCP ports and DNS; [the Networking manual](/docs/networking/) and [the Linux and systemd manual](/docs/linux_systemd/) cover both. To learn Kafka, start at [Purpose and Scope](#purpose-and-scope) and run the [quick start](#quick-start-single-node-kraft-broker). To check whether consumers keep up, go to [Consumer Groups and Lag](#consumer-groups-and-lag). When something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 The manual was checked against the official Kafka documentation on 2026-12-12. It was written against **Apache Kafka 4.4.0**, released 2026-10-22. Since Kafka 4.0, every cluster runs in KRaft mode only: ZooKeeper support was removed, so a cluster still on ZooKeeper must migrate to KRaft on a 3.x release before it can upgrade to 4.x. The Kubernetes deployment path uses the Strimzi Kafka Operator, whose current release supports Kafka 4.3.2 rather than 4.4.0; [Deploy Kafka](#deploy-kafka) explains the gap.
 
-## What It Is
+## Purpose and Scope
 
 Kafka is a distributed, partitioned, replicated log. A **log** here means an append-only list of records on disk, each record numbered by its position, called its **offset**. Producers append records to the end; consumers read from any offset they choose and record how far they got. Reading does not delete anything, so a consumer can rewind to an earlier offset and replay.
 
@@ -321,7 +321,7 @@ Check that the broker answers. The image holds the same CLI scripts as the tarba
 $ docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
 ```
 
-These steps are a lab starting point, not a production design. For production on Strimzi, scale the `KafkaNodePool` to three or more replicas and add a TLS listener with SASL or mutual TLS authentication. Then carry the three-copy design from [What It Is](#what-it-is) into the configuration: in `spec.kafka.config`, set `default.replication.factor: 3`, `min.insync.replicas: 2`, `offsets.topic.replication.factor: 3`, `transaction.state.log.replication.factor: 3` and `transaction.state.log.min.isr: 2`. Those settings are defaults for topics created afterward. Topics that already exist, including Kafka's internal offsets and transaction topics, keep one copy per partition until you reassign each partition to three brokers with a plan that lists three replicas, as in [Move Partitions Between Brokers](#move-partitions-between-brokers), and set `min.insync.replicas=2` on each topic. More brokers alone do not add copies. Keep the entity operator's topic and user operators on, so that Strimzi manages topics and access rules ([Access Control](#access-control) explains them) from files in Git instead of by hand; [the TLS Certificates manual](/docs/tls_certificates/) and [the Secrets manual](/docs/secrets/) cover the certificate and credential side. The Compose file above has no authentication at all, so keep it off any network you do not control.
+These steps are a lab starting point, not a production design. For production on Strimzi, scale the `KafkaNodePool` to three or more replicas and add a TLS listener with SASL or mutual TLS authentication. Then carry the three-copy design from [Purpose and Scope](#purpose-and-scope) into the configuration: in `spec.kafka.config`, set `default.replication.factor: 3`, `min.insync.replicas: 2`, `offsets.topic.replication.factor: 3`, `transaction.state.log.replication.factor: 3` and `transaction.state.log.min.isr: 2`. Those settings are defaults for topics created afterward. Topics that already exist, including Kafka's internal offsets and transaction topics, keep one copy per partition until you reassign each partition to three brokers with a plan that lists three replicas, as in [Move Partitions Between Brokers](#move-partitions-between-brokers), and set `min.insync.replicas=2` on each topic. More brokers alone do not add copies. Keep the entity operator's topic and user operators on, so that Strimzi manages topics and access rules ([Access Control](#access-control) explains them) from files in Git instead of by hand; [the TLS Certificates manual](/docs/tls_certificates/) and [the Secrets manual](/docs/secrets/) cover the certificate and credential side. The Compose file above has no authentication at all, so keep it off any network you do not control.
 
 ## Topics and Partitions
 
@@ -439,7 +439,7 @@ Apply the reset. This rewinds the group, so it reprocesses every retained record
 $ bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --group archive --topic site-a.readings --reset-offsets --to-earliest --execute
 ```
 
-To rewind by a time period instead, as in the archiver example in [What It Is](#what-it-is), use `--by-duration` with an ISO 8601 duration. `P1D` means one day before now. Preview first, then repeat with `--execute`:
+To rewind by a time period instead, as in the archiver example in [Purpose and Scope](#purpose-and-scope), use `--by-duration` with an ISO 8601 duration. `P1D` means one day before now. Preview first, then repeat with `--execute`:
 
 ```console
 $ bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --group archive --topic site-a.readings --reset-offsets --by-duration P1D --dry-run
@@ -561,7 +561,7 @@ Exactly-once processing (each record affects the result one time, even after ret
 
 Producers and consumers both expect a stable path to the brokers. Across a link that drops for minutes at a time, do not point a producer at a remote cluster directly. Put a local buffer on the producer's side (a local broker, a file spool, an outbox table) and forward to the remote cluster when the link is up. [Choosing Kafka](#choosing-kafka) covers when a lighter transport at the site, bridged into Kafka at the central site, fits better.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below starts with what you see, then the likely cause, the command that confirms it and the fix.
 

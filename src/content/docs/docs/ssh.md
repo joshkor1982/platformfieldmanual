@@ -10,7 +10,7 @@ Download the [SSH PDF](/field-manuals/ssh.pdf) for offline use, the [EPUB](/fiel
 
 ## About This Manual
 
-This manual covers OpenSSH: the client tools (`ssh`, `ssh-keygen`, `ssh-agent`, `ssh-add`, `scp`, `sftp`) and the server (`sshd` and its configuration file, `sshd_config`). It goes from a first connection, through keys, client configuration, jump hosts and tunnels, to the server settings and certificates that control access for many machines. [The Moving Data manual](/docs/moving_data/) owns file transfer, [the Linux Hardening manual](/docs/linux_hardening/) owns host hardening beyond the SSH essentials, and [the Networking manual](/docs/networking/) covers the addresses, ports and firewalls underneath. You need a shell on a Linux or macOS machine and, for the server sections, `sudo` on a Linux host. To set up key login, start at [Create and Install Your Keys](#create-and-install-your-keys). To reach hosts behind a bastion, go to [Reach Internal Hosts Through a Jump Host](#reach-internal-hosts-through-a-jump-host). When a connection fails, go to [When It Breaks](#when-it-breaks).
+This manual covers OpenSSH: the client tools (`ssh`, `ssh-keygen`, `ssh-agent`, `ssh-add`, `scp`, `sftp`) and the server (`sshd` and its configuration file, `sshd_config`). It goes from a first connection, through keys, client configuration, jump hosts and tunnels, to the server settings and certificates that control access for many machines. [The Moving Data manual](/docs/moving_data/) owns file transfer, [the Linux Hardening manual](/docs/linux_hardening/) owns host hardening beyond the SSH essentials, and [the Networking manual](/docs/networking/) covers the addresses, ports and firewalls underneath. You need a shell on a Linux or macOS machine and, for the server sections, `sudo` on a Linux host. To set up key login, start at [Create and Install Your Keys](#create-and-install-your-keys). To reach hosts behind a bastion, go to [Reach Internal Hosts Through a Jump Host](#reach-internal-hosts-through-a-jump-host). When a connection fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every command and option was checked against the OpenSSH manual pages and release notes on 2026-12-09. The manual was written against **OpenSSH 10.6p2**, released 2026-11-05 and current on the check date. Distributions ship older versions (Ubuntu 26.04 LTS ships 10.2; RHEL 10 ships 9.9), and most of this manual works unchanged back to OpenSSH 8.x. Where a feature needs a newer release, the text names the version. Placeholders sit in angle brackets: `<host>` is a hostname or an alias from `~/.ssh/config`, `<user>` is a remote username.
 
@@ -20,7 +20,7 @@ Check your installed version before you rely on a newer option:
 $ ssh -V
 ```
 
-## What SSH Is
+## SSH Protocol Overview and Key Roles
 
 SSH (Secure Shell) gives you an encrypted, authenticated connection to another machine. Over that one connection you run a shell, run single commands, copy files and forward network ports. OpenSSH is the implementation that almost every Linux distribution, macOS and the BSDs ship. Its server, `sshd`, listens on TCP port 22 by default.
 
@@ -992,7 +992,7 @@ If the `RevokedKeys` file is missing or unreadable, `sshd` refuses public key lo
 
 ## Debug a Failing Connection
 
-When a connection fails, the client's verbose output names the step that failed. Each `-v` adds a level of detail, up to three. The [When It Breaks](#when-it-breaks) entries below use these commands.
+When a connection fails, the client's verbose output names the step that failed. Each `-v` adds a level of detail, up to three. The [Failure Modes and Fixes](#failure-modes-and-fixes) entries below use these commands.
 
 Show the algorithm negotiation and each authentication attempt:
 
@@ -1040,9 +1040,9 @@ $ sudo /usr/sbin/sshd -d -p 2222
 
 Then connect to it from another terminal with `ssh -p 2222 <host>`. Allow the port through the firewall if needed.
 
-## When It Breaks
+## Failure Modes and Fixes
 
-Each entry starts from what you see, then gives the causes, the command that tells them apart, and the fix. For the network layers under SSH, see [the Networking manual's When It Breaks section](/docs/networking/#when-it-breaks).
+Each entry starts from what you see, then gives the causes, the command that tells them apart, and the fix. For the network layers under SSH, see [the Networking manual's Failure Modes and Fixes section](/docs/networking/#failure-modes-and-fixes).
 
 ### Permission Denied (`publickey`)
 

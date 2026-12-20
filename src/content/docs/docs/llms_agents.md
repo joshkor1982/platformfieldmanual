@@ -14,7 +14,7 @@ Use this manual to understand how large language models (LLMs) work, choose and 
 
 Provider documentation, the MCP specification and the OWASP list were checked on 2026-12-09. Model names, prices and limits change every few months, so this manual teaches the mechanics and points you to the page to check for the current names. It describes MCP specification revision 2026-07-28, which runs over JSON-RPC 2.0, and the OWASP Top 10 for LLM Applications 2026 (published 2026-08-04). The Deploy a Local Model Server section pins the [`otwld/ollama` chart](https://artifacthub.io/packages/helm/ollama-helm/ollama) version 1.97.0 (Ollama 0.40.22) and the [`vllm-production-stack/vllm-stack` chart](https://artifacthub.io/packages/helm/vllm-production-stack/vllm-stack) version 0.1.14 with the official `vllm/vllm-openai:v0.35.0` image, checked against those charts and the Ollama and vLLM release pages on 2026-12-12.
 
-## What an LLM Is
+## LLM Definition and Behavior
 
 A large language model is a function that takes a sequence of tokens and returns a probability distribution over which token comes next. A token is a chunk of text, usually a word fragment with a leading space attached, produced by a fixed vocabulary lookup. The model processes integer token IDs, not a character array. The context window is the hard cap on how many tokens, input and output combined, fit into one call. Sampling is the step that picks one actual token from the model's probability distribution. The model repeats that step until the answer is done.
 
@@ -44,7 +44,7 @@ Model selection often gets argued from leaderboards, release-day benchmarks and 
 
 Model names change every few months. The tier structure has stayed stable.
 
-| Tier | What It Is | Typical Use |
+| Tier | Purpose and Scope | Typical Use |
 | --- | --- | --- |
 | Frontier reasoning | The top of a vendor's line, usually with extended multi-step reasoning ("thinking") | Hardest multi-step work; highest price and latency |
 | Mid-tier workhorse | Near-frontier quality at a fraction of the price | Most production work |
@@ -53,7 +53,7 @@ Model names change every few months. The tier structure has stayed stable.
 
 Check hard constraints before any quality comparison starts: context window size, modality (does the task need to read an image or audio), and data boundary (can this data leave the building). They remove candidates before quality is considered.
 
-### Why Public Benchmarks Mislead
+### Limitations of Public Benchmarks
 
 Benchmark scores are real numbers that do not mean what the marketing implies. Training data includes text about the benchmarks themselves, so part of a score can be recall rather than capability. Every lab also tunes toward the public suites, because releases are judged on them, so a high score says less about other tasks over time. A competition-math score tells you nothing about whether a model follows your output format or holds up over a two-hour agent session. Benchmarks are still useful for coarse tier placement, for showing that a model can do something at all, and for watching a model family change over time. Use them to make a shortlist, never to accept a model.
 
@@ -91,7 +91,7 @@ The Local tier in the table above means running an open-weight model on hardware
 
 Treat specific tool versions and model names as a lookup, because this layer changes every few months. Check the runtime's own release page and the model publisher's page before you pull anything. Read the license too, because "open weights" covers everything from permissive licenses to restrictive custom ones.
 
-Local inference is also the best place to test the ideas in [What an LLM Is](#what-an-llm-is), because it is the only place you control every variable: one machine, one process, a fixed seed, and a setting for everything a hosted API hides behind defaults.
+Local inference is also the best place to test the ideas in [LLM Definition and Behavior](#llm-definition-and-behavior), because it is the only place you control every variable: one machine, one process, a fixed seed, and a setting for everything a hosted API hides behind defaults.
 
 ### Size a Model Before You Pull It
 
@@ -384,7 +384,7 @@ A few common mistakes fail for mechanical reasons, not bad luck:
 
 Treat a prompt like code: it is versioned text with behavior, it has consumers, and it regresses when its dependency (the model) changes. "It worked when I tried it" is a demo, not a test, and sampling randomness makes one try even less representative. [Evaluating Agent Output](#evaluating-agent-output) is the test harness for prompts.
 
-## How Tool Use and Agents Work
+## Tool Use and the Agent Loop
 
 A prompt shapes what a model says; tool use lets it act. Tool use, also called function calling, is the mechanism that lets a model read a file, query an API or run a command. The most important fact about it: **the model never executes anything.** It only emits text describing a call it wants made. Everything that happens, happens in code you control. The loop is:
 
@@ -551,7 +551,7 @@ Run every graded item several times (three is a workable minimum) at the setting
 
 Include at least one adversarial item in every golden set: an input containing instruction-shaped text, as a standing canary for prompt injection. The `canary-01` item above is one. If a prompt change ever makes that item obey the embedded instruction, you have measured an injection succeeding before a real attacker found it.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 LLM systems fail in a few recognizable ways. Each entry starts from what you see. The first four apply to any model, hosted or local; the last three apply to the local servers from [Deploy a Local Model Server](#deploy-a-local-model-server).
 
@@ -691,7 +691,7 @@ Return here before you adopt a model, give an agent new access, or install an MC
 | See why a pod is `Pending` | `kubectl -n <namespace> describe pod <pod-name>` |
 | See why vLLM exits under Compose | `docker compose logs vllm` |
 
-### MCP at a Glance
+### MCP Protocol Summary
 
 | Item | Value |
 | --- | --- |

@@ -156,7 +156,7 @@ def tools():
         if pick["name"] in names or not any(s["cmd"].strip() for s in pick["install"] + pick["quickstart"]):
             continue
         names.add(pick["name"])
-        md, every = f"## What It Is\n\n{pick['what']}\n\n{pick['why']}\n", []
+        md, every = f"## Purpose and Scope\n\n{pick['what']}\n\n{pick['why']}\n", []
         for section, steps in (("Install", pick["install"]), ("First Commands", pick["quickstart"])):
             if steps:
                 md += f"\n## {section}\n"

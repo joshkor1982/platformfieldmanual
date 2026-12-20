@@ -10,11 +10,11 @@ Download the [Capacity Math PDF](/field-manuals/capacity_math.pdf) for offline u
 
 ## About This Manual
 
-This manual is the sizing arithmetic a platform engineer needs in a planning meeting or in the middle of an incident: units, disk and retention, usable capacity under RAID, ZFS, Ceph and Longhorn, IOPS and latency, memory and CPU on a Kubernetes node, node and pod counts, network transfer time, GPU memory, power and heat, and growth. Each topic gives the question, the formula, a worked example, the common mistake and a guideline for planning. The tools themselves belong to their manuals: [Kubernetes](/docs/kubernetes/) for objects and `kubectl`, [Prometheus](/docs/prometheus/) for metrics, [Rook](/docs/rook/) and [Longhorn](/docs/longhorn/) for replicated storage, [Networking](/docs/networking/) for how packets travel, and [Backup and Recovery](/docs/backup_recovery/) for backup policy. You need basic shell use and a rough idea of what a pod and a node are. This manual has no deployable software, so it has no deploy section. When you need a number fast, start at [Fast Answers](#fast-answers); when something is already failing, start at [When It Breaks](#when-it-breaks); every formula is collected in [Quick Reference](#quick-reference).
+This manual is the sizing arithmetic a platform engineer needs in a planning meeting or in the middle of an incident: units, disk and retention, usable capacity under RAID, ZFS, Ceph and Longhorn, IOPS and latency, memory and CPU on a Kubernetes node, node and pod counts, network transfer time, GPU memory, power and heat, and growth. Each topic gives the question, the formula, a worked example, the common mistake and a guideline for planning. The tools themselves belong to their manuals: [Kubernetes](/docs/kubernetes/) for objects and `kubectl`, [Prometheus](/docs/prometheus/) for metrics, [Rook](/docs/rook/) and [Longhorn](/docs/longhorn/) for replicated storage, [Networking](/docs/networking/) for how packets travel, and [Backup and Recovery](/docs/backup_recovery/) for backup policy. You need basic shell use and a rough idea of what a pod and a node are. This manual has no deployable software, so it has no deploy section. When you need a number fast, start at [Fast Answers](#fast-answers); when something is already failing, start at [Failure Modes and Fixes](#failure-modes-and-fixes); every formula is collected in [Quick Reference](#quick-reference).
 
 Kubernetes defaults (eviction thresholds, allocatable, maximum pods, CPU quota period, resource units) were checked against the **Kubernetes v1.37** documentation, whose newest patch is v1.37.4, on 2026-12-12. Linux behavior was checked against the kernel documentation and man7.org pages, Ceph defaults against the current Ceph documentation, and ZFS against the OpenZFS documentation (current release **OpenZFS 2.4.5**) on the same date; the shell examples were run with GNU coreutils 9.12 and Python 3. Figures labeled rough are orders of magnitude for planning; replace them with your own measurements before you buy.
 
-## What It Is
+## Purpose and Scope
 
 Capacity math answers four questions: will it fit, how long will it last, how much hardware to order, and how long a transfer or rebuild will take. Every answer has the same shape: a demand (bytes per day, pods, requests per second), a capacity (disk, memory, link speed), and the headroom you keep between them so that one bad day does not become an outage.
 
@@ -47,8 +47,8 @@ These are the numbers you need most often. The linked section derives each one.
 | Usable space of a three-replica store? | Raw divided by 3, then times the fill limit ([Redundancy](#storage-redundancy)) |
 | How full can a disk get? | Plan to 75 to 80 percent ([Disk](#size-a-volume-from-a-write-rate)) |
 | Disk at 92 percent: how long is left? | Free space to the stop point divided by net daily growth ([Time Until Full](#time-until-full)) |
-| Will this pod fit on a node? | Its requests must fit in allocatable minus what is already requested ([Memory](#what-a-node-has-to-hold)) |
-| How many nodes? | The largest of CPU, memory and pod-count need, plus one, then check that the pods really place ([Nodes](#how-many-nodes)) |
+| Will this pod fit on a node? | Its requests must fit in allocatable minus what is already requested ([Memory](#node-allocatable-memory-calculation)) |
+| How many nodes? | The largest of CPU, memory and pod-count need, plus one, then check that the pods really place ([Nodes](#node-count-estimation-from-resource-demand)) |
 | Heat from a rack? | Watts times 3.412 equals BTU per hour ([Power](#power-and-heat)) |
 | How much can one circuit carry? | Plan to 80 percent of volts times breaker amps for continuous load, then confirm local rules ([Power](#power-and-heat)) |
 
@@ -266,7 +266,7 @@ Common mistake: buying on IOPS and throughput without checking p99 latency, the 
 
 Storage questions repeat for every node, but the most urgent alerts usually concern memory. Memory pressure can stall processes while the kernel reclaims memory, or throttle allocations where a cgroup v2 `memory.high` boundary is configured. If memory still cannot be reclaimed under a hard limit, the kernel may kill a process. Plan for both latency degradation and OOM failures, and do not assume your nodes set `memory.high`; check the container's cgroup.
 
-### What a Node Has to Hold
+### Node Allocatable Memory Calculation
 
 ```text
 host memory = OS and system daemons + Kubernetes daemons + eviction threshold + sum of pod requests + headroom
@@ -359,7 +359,7 @@ Guideline: overcommit CPU limits for workloads whose peaks do not line up; keep 
 
 Memory and CPU per node lead to the cluster question: how many nodes a workload needs, and whether it still fits when one fails.
 
-### How Many Nodes
+### Node Count Estimation From Resource Demand
 
 Compute the node count for each dimension (CPU, memory and pod count) against a target fill (0.8 is common), take the largest, round up, and add one node for failure headroom. Max pods per node is 110 by default, as [Max Pods and Pod Addresses](#max-pods-and-pod-addresses) explains.
 
@@ -367,7 +367,7 @@ Compute the node count for each dimension (CPU, memory and pod count) against a 
 nodes = max(CPU requests / (CPU per node x fill), memory requests / (memory per node x fill), pods / (max pods per node x fill)), rounded up, + 1
 ```
 
-Worked example: 180 pods, each requesting `250m` CPU and `768Mi` memory, on the node from [What a Node Has to Hold](#what-a-node-has-to-hold) with 15 CPUs and 58 GiB left for applications:
+Worked example: 180 pods, each requesting `250m` CPU and `768Mi` memory, on the node from [Node Allocatable Memory Calculation](#node-allocatable-memory-calculation) with 15 CPUs and 58 GiB left for applications:
 
 | Dimension | Demand | Per Node at 80 Percent | Nodes |
 | --- | --- | --- | --- |
@@ -520,7 +520,7 @@ Order when time until the ceiling equals purchase lead time plus installation pl
 
 Guideline: recompute growth monthly from measured data, because an old forecast gives a wrong order date.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts with what you see, then the likely causes, the command that tells them apart, and the fix.
 

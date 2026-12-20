@@ -20,7 +20,7 @@ Print your installed version before anything else. The first word must be `OpenS
 $ openssl version
 ```
 
-## What It Is
+## Purpose and Scope
 
 Cryptography is a set of mathematical tools that turn a security question into a check a computer can run. A platform depends on it everywhere: every TLS connection, SSH login, VPN tunnel, signed container image, encrypted disk and stored password uses a few building blocks. You rarely implement one, but you choose them, configure them and debug them. The most expensive mistakes come from using the right tool for the wrong job. The [SSH Field Manual](/docs/ssh/) and the [WireGuard Field Manual](/docs/wireguard/) cover those protocols; this manual covers the building blocks under them.
 
@@ -38,7 +38,7 @@ A hash with no key proves integrity only if the hash reaches you over a channel 
 
 A fourth operation sits between hashing and signing. A **MAC** (message authentication code) proves a message came from someone who holds a shared secret key, with no public and private split. HMAC-SHA256 is the one you meet most, in webhook signatures, API request signing and session cookies. [Prove a Message With a Shared Key (HMAC)](#prove-a-message-with-a-shared-key-hmac) shows how to compute and check one.
 
-## What Cryptography Does Not Promise
+## Limits of Cryptographic Protection
 
 The gaps matter as much as the promises. "It is encrypted" often ends a design review too early, so check each of these separately.
 
@@ -536,7 +536,7 @@ What to do now:
 2. Treat any backup or archive encrypted to a long-lived classical public key as a harvest-now target. Re-encrypt it to post-quantum recipients, such as age 1.4 keys.
 3. Inventory where RSA and elliptic curve keys sign things you must trust after 2030, the date after which NIST IR 8547 deprecates them.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### An Algorithm Is Not Found or a Command Is Invalid
 

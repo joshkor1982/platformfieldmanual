@@ -10,11 +10,11 @@ Download the [Helm PDF](/field-manuals/helm.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers the `helm` command line: installing charts, upgrading and rolling back releases, rendering and checking charts before they reach a cluster, and moving charts across an airgap. It does not teach chart authoring beyond what you need to debug a chart and validate its values. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/). If a release is failing now, go to [When It Breaks](#when-it-breaks).
+This manual covers the `helm` command line: installing charts, upgrading and rolling back releases, rendering and checking charts before they reach a cluster, and moving charts across an airgap. It does not teach chart authoring beyond what you need to debug a chart and validate its values. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/). If a release is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked against the official Helm documentation, most recently on 2026-12-12, and written against **Helm 4.3**. The newest patch on that date was 4.3.3, a security release published 2026-12-06, so install that patch or later. Helm 4.0.0 shipped on 2025-11-12. Helm 3 is in maintenance: its final feature release, 3.22.0, shipped in September 2026, and security fixes end on 2027-02-10. Where a Helm 3 flag was renamed, the manual says so inline.
 
-## What Helm Is
+## Helm Purpose and Scope
 
 Helm is the package manager for Kubernetes. A Kubernetes application is usually a dozen YAML objects (a Deployment, a Service, a ConfigMap, a Secret, RBAC rules). Helm bundles those objects as templates, fills them in from a set of settings, applies the result to the cluster, and records what it applied so you can upgrade or undo it later.
 
@@ -176,7 +176,7 @@ $ helm status podinfo -n pfm-demo
 
 This install has two replicas, small resource limits and no persistence, which suits a lab. Before you run any chart in production, read its full default values for TLS, persistence and resource limits with `helm show values`. Keep real credentials out of values files committed to Git; [the Secrets manual](/docs/secrets/) covers where they belong instead. [Uninstall a Release](#uninstall-a-release) covers removing the release cleanly when you are done with it.
 
-## What Changed from Helm 3 to Helm 4
+## Breaking Changes From Helm 3 to Helm 4
 
 You will meet Helm 3 commands in older runbooks and CI jobs, so learn the renamed flags before the rest of the manual. Helm 4 still accepts `--atomic` and `--force`, but prints a deprecation warning. Helm 4 manages releases that Helm 3 created, with no migration step.
 
@@ -732,7 +732,7 @@ Rendering catches a template that breaks. It does not catch a value that renders
 
 A values schema is a file named `values.schema.json` in the chart's root directory, beside `values.yaml`. It uses JSON Schema, a standard format for describing what a JSON document may contain: which keys are required, what type each value has, which values are allowed. Helm converts the values to JSON and checks them against the schema. If they do not match, Helm stops and prints every mismatch.
 
-### When Helm Checks the Schema
+### Schema Validation Timing by Command
 
 Helm checks the final values, after it merges the chart defaults, every `-f` file and every `--set` flag. So a bad `--set` fails the same way as a bad values file.
 
@@ -1285,7 +1285,7 @@ Decode one revision and print its status and description. The field is base64-en
 $ kubectl get secret sh.helm.release.v1.<release>.v<revision> -n <namespace> -o jsonpath='{.data.release}' | base64 -d | base64 -d | gzip -d | jq '.info'
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named by the error or symptom you see. Find yours, run the command that tells the causes apart, then apply the fix.
 

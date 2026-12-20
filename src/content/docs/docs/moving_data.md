@@ -10,11 +10,11 @@ Download the [Moving Data PDF](/field-manuals/moving_data.pdf) for offline use, 
 
 ## About This Manual
 
-This manual covers how to get bytes from one system to another reliably: resume a transfer that died halfway, prove the copy matches the original, move data over a link that drops or is slow, cross an air gap (a break with no network, which you cross by carrying media), and handle files too large for one piece of media. It owns file transfer and integrity checking for the series. SSH keys, configuration and jump hosts belong to [the SSH manual](/docs/ssh/), the S3 object model to [the Object Storage manual](/docs/object_storage/), and backup policy to [the Backup and Recovery manual](/docs/backup_recovery/). You need a Linux or macOS shell and SSH access to the far side. To copy a directory now, go to [Copy a Directory Tree](#copy-a-directory-tree). On a link that keeps dropping, go to [Moving Data Over Bad Links](#moving-data-over-bad-links). To prove a copy is intact, go to [Checksumming End to End](#checksumming-end-to-end). When a transfer fails, go to [When It Breaks](#when-it-breaks).
+This manual covers how to get bytes from one system to another reliably: resume a transfer that died halfway, prove the copy matches the original, move data over a link that drops or is slow, cross an air gap (a break with no network, which you cross by carrying media), and handle files too large for one piece of media. It owns file transfer and integrity checking for the series. SSH keys, configuration and jump hosts belong to [the SSH manual](/docs/ssh/), the S3 object model to [the Object Storage manual](/docs/object_storage/), and backup policy to [the Backup and Recovery manual](/docs/backup_recovery/). You need a Linux or macOS shell and SSH access to the far side. To copy a directory now, go to [Copy a Directory Tree](#copy-a-directory-tree). On a link that keeps dropping, go to [Moving Data Over Bad Links](#moving-data-over-bad-links). To prove a copy is intact, go to [Checksumming End to End](#checksumming-end-to-end). When a transfer fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every command was checked against the tool's own manual page or documentation on 2026-12-09. The manual was written against **rsync 3.5.2** (released 2026-11-04), **OpenSSH 10.6** for `scp` and `sftp`, **zstd 1.6.0** (released 2026-11-23), **b3sum 1.8.9** (released 2026-12-01), **rclone 1.76.1** (released 2026-12-09) and **s5cmd 2.3.0**. Placeholders sit in angle brackets. Examples use the documentation hosts `src.example.org` and `dst.example.org`.
 
-## What It Is
+## Purpose and Scope
 
 Copying a file is one command. It stops being that simple when the transfer is large, the link (the network path between the two systems) is poor, or the data matters. Three problems come up again and again:
 
@@ -52,7 +52,7 @@ On recent macOS releases, `/usr/bin/rsync` is `openrsync`, a separate implementa
 
 rsync is the default tool for moving a directory tree between two systems. It does three things a plain copy does not: it sends only the parts of a file that changed, it resumes a broken transfer instead of restarting it, and it can confirm afterward that source and destination match. rsync 3.5.0 (August 2026) fixed 33 security issues in path handling and the daemon protocol, so run 3.5.0 or later on both ends.
 
-### How rsync Sends Only What Changed
+### rsync Delta Transfer Algorithm
 
 Over a network, rsync does not resend a changed file whole. It uses the **delta transfer** algorithm instead. The receiver splits its existing copy into blocks and sends a checksum of each block. The sender slides a rolling checksum (one that is cheap to update one byte at a time) through the new version to find which of those blocks it already contains. Only the data the receiver does not have crosses the link. The figure shows the order of those steps for a file with one changed block.
 
@@ -165,7 +165,7 @@ When neither argument has a `host:` part, the copy is local. rsync then skips th
 
 rsync is not always installed on the far side, and sometimes you need one file now. `scp` and `sftp` use SSH directly, so anything that authenticates your `ssh` command also works for them, with no separate setup.
 
-Since OpenSSH 9.0, `scp` uses the SFTP protocol underneath instead of the legacy SCP protocol. This removed a class of path-handling problems. You do not notice the change in ordinary use. For a destination too old to support SFTP (a legacy appliance or an old NAS), [When It Breaks](#scp-fails-against-an-old-device-with-a-protocol-error) shows the fallback.
+Since OpenSSH 9.0, `scp` uses the SFTP protocol underneath instead of the legacy SCP protocol. This removed a class of path-handling problems. You do not notice the change in ordinary use. For a destination too old to support SFTP (a legacy appliance or an old NAS), [Failure Modes and Fixes](#scp-fails-against-an-old-device-with-a-protocol-error) shows the fallback.
 
 Copy a file, preserving modification time and permissions:
 
@@ -517,7 +517,7 @@ Decompress it with the same window:
 $ zstd -d --long=30 largefile.img.zst -o largefile.img
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named by what you see. Each gives the likely causes, a command that tells them apart, and the fix.
 

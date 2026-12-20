@@ -10,11 +10,11 @@ Download the [Platform Triage PDF](/field-manuals/platform_triage.pdf) for offli
 
 ## About This Manual
 
-This manual is a method for the first hour of a platform failure: decide what is failing, find the layer where it fails, keep the evidence, change one thing, and prove the fix. It follows one request through hosts, the cluster, name resolution, identity, registries, databases, the entry proxy, storage, and time, and gives the one check at each layer that separates one cause from another. It does not teach each tool in depth; each layer links to the manual that owns it. It is for the on-call engineer who has authorized read access to the affected environment and a working knowledge of [Linux and systemd](/docs/linux_systemd/) and [Kubernetes](/docs/kubernetes/). If something is failing now, start with [Spend the First Five Minutes in This Order](#spend-the-first-five-minutes-in-this-order), then use the layer table in [What Triage Is](#what-triage-is) to jump to the layer that fails. The [Quick Reference](#quick-reference) holds the checklist and the first command for each question.
+This manual is a method for the first hour of a platform failure: decide what is failing, find the layer where it fails, keep the evidence, change one thing, and prove the fix. It follows one request through hosts, the cluster, name resolution, identity, registries, databases, the entry proxy, storage, and time, and gives the one check at each layer that separates one cause from another. It does not teach each tool in depth; each layer links to the manual that owns it. It is for the on-call engineer who has authorized read access to the affected environment and a working knowledge of [Linux and systemd](/docs/linux_systemd/) and [Kubernetes](/docs/kubernetes/). If something is failing now, start with [Spend the First Five Minutes in This Order](#spend-the-first-five-minutes-in-this-order), then use the layer table in [Triage Methodology and Failure-Layer Model](#triage-methodology-and-failure-layer-model) to jump to the layer that fails. The [Quick Reference](#quick-reference) holds the checklist and the first command for each question.
 
 Commands were checked on 2026-12-09 against the Kubernetes 1.37 documentation, the systemd 262 manual pages, the chrony 4.9 documentation, and the PostgreSQL 19 documentation (the views used here are unchanged since PostgreSQL 10). HTTP status meanings follow RFC 9110. Replace `<namespace>`, `<pod>`, `<container>`, `<deployment>`, `<service>`, `<claim>`, and `<node>` with your own objects. Example names and addresses are placeholders.
 
-## What Triage Is
+## Triage Methodology and Failure-Layer Model
 
 **Triage** is deciding where to look, and in what order, before you change anything. During an outage you feel pressure to act: restart the pod, roll back the release, scale up. Each of those actions changes the system you are trying to understand, and some destroy the evidence that would show the cause.
 
@@ -39,7 +39,7 @@ Each layer of a typical platform has one first check, a section in this manual, 
 | Layer | First Check | Owning Manual |
 | --- | --- | --- |
 | [Host](#check-the-host) | Load, memory, disk, inodes, failed units | [Linux and systemd](/docs/linux_systemd/) |
-| [Processes and ports](#find-what-is-really-running-and-listening) | Which process listens, since when, on which binary or image | [Linux and systemd](/docs/linux_systemd/), [Docker](/docs/docker/) |
+| [Processes and ports](#identify-the-process-listening-on-each-port) | Which process listens, since when, on which binary or image | [Linux and systemd](/docs/linux_systemd/), [Docker](/docs/docker/) |
 | [Cluster](#check-cluster-readiness) | Node conditions, API readiness | [Kubernetes](/docs/kubernetes/) |
 | [Workload](#tell-pending-pods-from-crashing-pods) | Pod status, events, previous logs | [Kubernetes](/docs/kubernetes/) |
 | [Service routing](#follow-a-service-to-its-endpoints) | EndpointSlices behind the Service | [Kubernetes](/docs/kubernetes/) |
@@ -105,7 +105,7 @@ Escalate to the system's owner before any of these actions:
 
 ## Check the Host
 
-Host pressure (a shortage of CPU, memory, disk space, or disk throughput) produces errors in unrelated services at nearly the same time. Check it before you assume an application changed. [The Linux and systemd manual](/docs/linux_systemd/#system-state-at-a-glance) explains each of these commands and what to do about each result.
+Host pressure (a shortage of CPU, memory, disk space, or disk throughput) produces errors in unrelated services at nearly the same time. Check it before you assume an application changed. [The Linux and systemd manual](/docs/linux_systemd/#quick-host-health-checks) explains each of these commands and what to do about each result.
 
 Read load and uptime:
 
@@ -151,7 +151,7 @@ $ systemctl --failed --no-pager
 
 Do not delete logs to recover space until you know what is consuming it and have kept the evidence you need. Database write-ahead logs, container layers, and application data each need their own retention procedure.
 
-## Find What Is Really Running and Listening
+## Identify the Process Listening on Each Port
 
 Host pressure tells you whether the machine is struggling. The next question is whether the machine runs what you think it runs. A deploy can report success while the old process keeps serving: the binary was replaced on disk but the process never restarted, the container still runs the previous image, a service listens only on the loopback address (`127.0.0.1`, reachable from the host itself and nowhere else), or a forgotten test copy holds the port. Ask the operating system which process owns the port, what it is, and when it started. These checks are read-only, so they are safe during an incident.
 
@@ -609,7 +609,7 @@ The incident note is what the next on-call engineer reads, so keep it factual an
 
 Do not describe a dependency outage as an application fix, a restart as a root cause, or a merged change as a verified deployment. Those distinctions keep the next incident from starting with a misleading history.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 The first entry covers losing your main diagnostic tool during an outage. The rest describe common ways an incident response goes wrong: each gives the symptom, the cause, a check that confirms it, and the habit that fixes it.
 

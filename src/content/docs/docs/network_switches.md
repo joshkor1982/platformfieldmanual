@@ -10,11 +10,11 @@ Download the [Network Switches PDF](/field-manuals/network_switches.pdf) for off
 
 ## About This Manual
 
-Use this manual to bring up and run the Ethernet switches under your own hardware: reach a new switch, carve VLANs, bundle links, stop loops, set MTU, protect access ports and build a top-of-rack pair for a small Kubernetes cluster. An optional part shows how to keep switch configuration in NetBox and push it with Ansible. You need console or management access to a lab switch you are allowed to break, and the [Networking Field Manual](/docs/networking/), which owns addressing, routing, BGP and DNS; read it first. Wireless, campus design and EVPN-VXLAN fabrics are out of scope. If something is failing now, go to [When It Breaks](#when-it-breaks).
+Use this manual to bring up and run the Ethernet switches under your own hardware: reach a new switch, carve VLANs, bundle links, stop loops, set MTU, protect access ports and build a top-of-rack pair for a small Kubernetes cluster. An optional part shows how to keep switch configuration in NetBox and push it with Ansible. You need console or management access to a lab switch you are allowed to break, and the [Networking Field Manual](/docs/networking/), which owns addressing, routing, BGP and DNS; read it first. Wireless, campus design and EVPN-VXLAN fabrics are out of scope. If something is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Everything here was checked against the IEEE standards pages, vendor documentation and project releases on 2026-12-12. The behavior described follows **IEEE 802.1Q-2022** (bridges and VLANs, which also carries RSTP and MSTP), **IEEE 802.1AX-2020** (link aggregation and LACP) and **IEEE 802.1AB-2026** (LLDP). Vendor examples use Arista EOS syntax, checked against Arista Validated Designs (AVD 6.5.0, Arista's own configuration generator) and Arista's ANTA test framework, and community SONiC syntax from the **SONiC 202605** release and its command reference. The deploy section pins **NetBox 4.7.7** (released 2026-12-08), the **`netbox/netbox` Helm chart 8.4.7**, **netbox-docker 5.1.2** with the image `netboxcommunity/netbox:v4.7.7-5.1.2`, and the Ansible collections **netbox.netbox 3.24.0**, **ansible.netcommon 8.8.0**, **arista.eos 12.3.0** and **dellemc.enterprise_sonic 4.1.0**. NAPALM is **5.2.0**. None of these is a CNCF project: SONiC is hosted by the Linux Foundation, and NetBox is maintained by its community and NetBox Labs. The `$` is the shell prompt; do not type it.
 
-## What a Switch Does
+## Switch Forwarding and Control Planes
 
 A switch connects the machines in a rack to each other and to the rest of the network. Every server, storage box and baseboard management controller (BMC, the small out-of-band computer that powers and consoles a server) plugs into one. When a switch is wrong, everything above it looks broken.
 
@@ -1018,7 +1018,7 @@ Read the release notes for changed defaults and supported upgrade paths, and upg
 
 For a disconnected site, keep everything offline: OS images with checksums, the Ansible collections (`ansible-galaxy collection download` makes tarballs), the NetBox images in a local registry, and configuration backups. Keep the exact SONiC image for your hardware platform. The [Zarf Field Manual](/docs/zarf/) covers the Kubernetes side.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Switch problems usually show up as host problems: a pod cannot pull an image, a node drops out of the cluster. Each entry below is named by what you see, lists the likely causes in order, and gives the switch counter or state that tells them apart.
 

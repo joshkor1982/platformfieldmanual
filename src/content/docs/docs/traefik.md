@@ -12,13 +12,13 @@ Download the [Traefik PDF](/field-manuals/traefik.pdf) for offline use, the [EPU
 
 This manual covers Traefik Proxy, the open source edition, as an HTTP reverse proxy, from first route to production operation; TCP and UDP routing, plugins and the commercial products are out of scope. You need a Linux host with `curl`, a test HTTP backend, and for the provider sections a working [Docker](/docs/docker/) or [Kubernetes](/docs/kubernetes/) setup.
 
-- New to Traefik: read [What It Is](#what-it-is) and run the [file-provider lab](#start-with-a-file-provider-lab).
+- New to Traefik: read [Purpose and Scope](#purpose-and-scope) and run the [file-provider lab](#start-with-a-file-provider-lab).
 - Installing it: go to [Deploy Traefik](#deploy-traefik).
-- A request fails: go to [When It Breaks](#when-it-breaks).
+- A request fails: go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Options, defaults and migration notes were checked on 2026-12-12 against the v3.8 documentation, the Helm chart source and the GitHub releases. The manual is written against **Traefik Proxy v3.8** (3.8.1, released 2026-12-07). [Deploy Traefik](#deploy-traefik) pins the same `traefik:v3.8.1` image in its manifest and Compose examples, and uses the official `traefik/traefik` chart at version 43.2.0, which installs v3.8.1 by default, for the Helm option. The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
 
-## What It Is
+## Purpose and Scope
 
 Traefik is a reverse proxy: it accepts requests from clients and forwards each one to the backend server that should answer it. Traefik builds its routes from the systems your services already run on. Instead of editing a proxy file each time a service appears, you attach labels to a container or create a Kubernetes resource, and Traefik reads them through a **provider**, a connector that watches one source of routing information (a directory of files, the Docker API, the Kubernetes API). When the source changes, Traefik updates its routes without a restart.
 
@@ -785,7 +785,7 @@ An upgrade changes the binary, and often the configuration and CRDs it expects. 
 
 Keep the previous binary or image, install configuration, routing configuration, ACME storage file and CRD versions together as one rollback set. Upgrade one instance first and run normal requests plus refused ones. File-provider changes apply live; install-configuration changes need a restart, so plan the restart and the spare capacity to cover it.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Decide which object failed from what you observe, then fix that object. The access log record names the router and service, or shows that none matched. If the API is turned on, its `/api/http/routers` endpoint lists every loaded router with its status and any error. With `api.insecure: true`, the API listens on port 8080:
 

@@ -10,11 +10,11 @@ Download the [TLS and Certificates PDF](/field-manuals/tls_certificates.pdf) for
 
 ## About This Manual
 
-Use this manual to inspect, issue and troubleshoot server TLS certificates on hosts you run: read a certificate and its chain, make keys, requests and a small private certificate authority with `openssl`, make hosts trust it, probe a live server and watch for expiry. If a connection is failing now, go straight to [When It Breaks](#when-it-breaks). To issue a certificate for an internal service, start at [Creating Keys and Certificate Requests](#creating-keys-and-certificate-requests). Client certificates and CA hierarchies ([the mTLS and X.509 Field Manual](/docs/mtls_x509/)), certificates inside Kubernetes ([the cert-manager Field Manual](/docs/cert_manager/)), SSH certificates ([the SSH Field Manual](/docs/ssh/)) and image signing ([the Cosign Field Manual](/docs/cosign/)) have their own manuals.
+Use this manual to inspect, issue and troubleshoot server TLS certificates on hosts you run: read a certificate and its chain, make keys, requests and a small private certificate authority with `openssl`, make hosts trust it, probe a live server and watch for expiry. If a connection is failing now, go straight to [Failure Modes and Fixes](#failure-modes-and-fixes). To issue a certificate for an internal service, start at [Creating Keys and Certificate Requests](#creating-keys-and-certificate-requests). Client certificates and CA hierarchies ([the mTLS and X.509 Field Manual](/docs/mtls_x509/)), certificates inside Kubernetes ([the cert-manager Field Manual](/docs/cert_manager/)), SSH certificates ([the SSH Field Manual](/docs/ssh/)) and image signing ([the Cosign Field Manual](/docs/cosign/)) have their own manuals.
 
 It was written against **OpenSSL 3.5 LTS** (3.5.10, released 2026-12-01 and supported until 2030-04-08), the series most current Linux distributions ship. Every command also runs unchanged on the 4.1 feature series (4.1.1, released 2026-12-01). The protocol reference is TLS 1.3 as specified in RFC 9846 (July 2026), which replaced RFC 8446. Commands, flags and certificate rules were checked against the OpenSSL manual pages, the RFCs, the CA/Browser Forum Baseline Requirements and Let's Encrypt announcements on 2026-12-09. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Example names use `example.test` and addresses come from the documentation range `192.0.2.0/24`.
 
-## What It Is
+## Purpose and Scope
 
 TLS (Transport Layer Security) is the protocol under HTTPS and most other encrypted connections. It does two jobs. It encrypts the traffic, and it lets the client confirm that it reached the server it meant to reach. Certificates do the second job, and the second job is the one that breaks.
 
@@ -28,7 +28,7 @@ Here is what happens when you open `https://portal.example.test`:
 4. The client walks the chain from the server's certificate (the **leaf**) up to a **root** CA certificate in its **trust store**, the local list of roots it trusts. It checks every signature. It checks that today falls inside each certificate's validity dates. It checks that `portal.example.test` appears in the leaf's **Subject Alternative Name (SAN)** list.
 5. If every check passes, both sides derive session keys and the encrypted conversation begins.
 
-Most failures in this manual are one of those checks failing: a missing intermediate, a root the client does not trust, a name not in the SAN list, a date outside the window, or a key that does not match. Protocol negotiation and loading local files (an encrypted key, an unsupported PKCS#12 format) can fail before those checks run, and [When It Breaks](#when-it-breaks) covers those too. The figure shows where each certificate check sits.
+Most failures in this manual are one of those checks failing: a missing intermediate, a root the client does not trust, a name not in the SAN list, a date outside the window, or a key that does not match. Protocol negotiation and loading local files (an encrypted key, an unsupported PKCS#12 format) can fail before those checks run, and [Failure Modes and Fixes](#failure-modes-and-fixes) covers those too. The figure shows where each certificate check sits.
 
 <figure class="pfm-fig">
   <img class="fig-l" src="/diagrams/tls_certificates-light.svg" alt="How a client decides to trust a server certificate. 1: the client hello names the host it wants, portal.example.test, through SNI, and the server picks the leaf certificate for that name. The server sends the leaf and the intermediate CA certificate; it keeps the private key, which never leaves the server and must match the public key in the leaf. 2: the client checks that the name is in the leaf's SAN list and that today is inside its validity dates, then follows the leaf's issuer to the intermediate and checks its signature. 3: it follows the intermediate's issuer to a root CA certificate that is already in the client's trust store. If any link is missing, untrusted, expired or for the wrong name, the connection fails." width="760" height="376" loading="lazy" />
@@ -399,7 +399,7 @@ Probe a mail server that upgrades a plain connection to TLS with STARTTLS:
 $ openssl s_client -connect mail.example.test:25 -starttls smtp -brief </dev/null
 ```
 
-## How Long Public Certificates Live
+## Public Certificate Validity Period Schedule
 
 Public certificates now expire after a short time, and the maximum lifetime keeps falling on a fixed schedule. That schedule is why renewal must be automated. Publicly trusted CAs follow the CA/Browser Forum Baseline Requirements, the rules that CAs and browser makers agree on together. Ballot SC-081, a vote of the Forum in April 2025, set this schedule:
 
@@ -498,7 +498,7 @@ Run it against a directory with your threshold. A file that holds only a key is 
 $ sh check_cert_expiry.sh /etc/ssl/local 1209600
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from what you see, then gives the likely causes, the command that tells them apart, and the fix. The verify codes come from the table in [Probing a Live Server](#probing-a-live-server).
 

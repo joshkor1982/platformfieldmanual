@@ -10,11 +10,11 @@ Download the [Multus and SR-IOV PDF](/field-manuals/multus_sriov.pdf) for offlin
 
 ## About This Manual
 
-This manual shows how to give a Kubernetes pod more than one network interface with Multus, and how to give a pod its own hardware slice of a network card with SR-IOV, then how to secure, upgrade and troubleshoot both. It leaves out the primary cluster network, which [the Cilium manual](/docs/cilium/) covers; switch configuration, which [the Network Switches manual](/docs/network_switches/) covers; and firmware settings, which [the Servers and Out-of-Band Management manual](/docs/servers_oob/) covers. Read [the Networking manual](/docs/networking/) and [the Kubernetes manual](/docs/kubernetes/) first. Start with [Decide Whether a Pod Needs a Second Interface](#decide-whether-a-pod-needs-a-second-interface), install with [Deploy Multus and SR-IOV](#deploy-multus-and-sr-iov), or go to [When It Breaks](#when-it-breaks) if a pod is stuck or an interface is missing.
+This manual shows how to give a Kubernetes pod more than one network interface with Multus, and how to give a pod its own hardware slice of a network card with SR-IOV, then how to secure, upgrade and troubleshoot both. It leaves out the primary cluster network, which [the Cilium manual](/docs/cilium/) covers; switch configuration, which [the Network Switches manual](/docs/network_switches/) covers; and firmware settings, which [the Servers and Out-of-Band Management manual](/docs/servers_oob/) covers. Read [the Networking manual](/docs/networking/) and [the Kubernetes manual](/docs/kubernetes/) first. Start with [Decide Whether a Pod Needs a Second Interface](#decide-whether-a-pod-needs-a-second-interface), install with [Deploy Multus and SR-IOV](#deploy-multus-and-sr-iov), or go to [Failure Modes and Fixes](#failure-modes-and-fixes) if a pod is stuck or an interface is missing.
 
 It was written against **Multus CNI 4.3.2** (released 2026-11-05), the **CNI reference plugins 1.10.0** (2026-11-09), **Whereabouts 0.9.4** (2026-06-03) and the **SR-IOV Network Operator 1.7.0** (2026-11-26), which installs the SR-IOV device plugin 3.11.0 and SR-IOV CNI 2.10.0. The RKE2 parts use **RKE2 v1.37.3+rke2r1** (2026-12-02), which ships the `rke2-multus` chart 4.3.208; the K3s example uses `rke2-multus` and `rke2-multus-crd` 4.3.214 (2026-12-10). The CNI specification is at version 1.1.0. CNI is a CNCF incubating project; Multus, Whereabouts and the SR-IOV components come from the Kubernetes Network Plumbing Working Group (NPWG) and are not CNCF projects. Every version, flag, chart value and command was checked against the official documentation and release pages on 2026-12-12. The `$` is the shell prompt; do not type it.
 
-## What It Is
+## Purpose and Scope
 
 By default, every Kubernetes pod has exactly one network interface, `eth0`, plus loopback. The cluster's network plugin creates it and connects it to the cluster network, the network that carries pod-to-pod traffic and Services. That plugin follows the CNI (Container Network Interface) specification: a contract in which the container runtime runs a plugin program and passes it a JSON configuration from `/etc/cni/net.d/` on the node. The plugin that creates `eth0` is the primary CNI, for example Cilium, Calico, Canal or Flannel.
 
@@ -46,7 +46,7 @@ Multus itself runs as a DaemonSet on every node. It writes its own configuration
   <figcaption>Multus builds no network itself. It calls the primary CNI for eth0 exactly as before, then calls one more plugin per NAD the pod asks for, so a missing net1 points at the NAD or that second plugin.</figcaption>
 </figure>
 
-### What SR-IOV Adds
+### SR-IOV Versus Software-Based Network Sharing
 
 macvlan and the other kernel plugins share one physical port in software, so every packet still passes through the host kernel. SR-IOV (Single Root I/O Virtualization) shares the port in hardware instead. A network card that supports SR-IOV presents its physical port as a physical function (PF), and can create many virtual functions (VFs): lightweight PCI devices with their own MAC address and queues. You hand one VF to one pod. The pod's packets then go from the card to the pod without the host's software switch, which gives near line-rate throughput and lower, steadier latency. [Configure SR-IOV Virtual Functions](#configure-sr-iov-virtual-functions) covers the details.
 
@@ -931,7 +931,7 @@ Multus sits in the path of every new pod on the node. While its DaemonSet pod re
 
 For a site without internet access, mirror every image to a local registry and point the manifests and values at it. The thick plugin uses one image, `ghcr.io/k8snetworkplumbingwg/multus-cni:v4.3.2-thick`; Whereabouts uses `ghcr.io/k8snetworkplumbingwg/whereabouts:v0.9.4`; the SR-IOV operator chart 1.7.0 lists its images under `images:` in its values, including the operator, config daemon, SR-IOV CNI, device plugin and webhook images. RKE2 publishes a `rke2-images-multus` archive with each release for air-gapped installs. Copy the CNI reference plugin archive and its checksum along with the images. [The Zarf manual](/docs/zarf/) and [the Harbor manual](/docs/harbor/) cover packaging and local registries.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start with the pod's events and its network-status annotation. Events show CNI errors; the annotation shows which interfaces Multus created.
 

@@ -12,9 +12,9 @@ Download the [Fluent Bit PDF](/field-manuals/fluent_bit.pdf) for offline use, th
 
 This manual covers Fluent Bit, an agent that collects, processes and forwards logs. It shows you how to deploy Fluent Bit as a Kubernetes DaemonSet (a workload that runs one pod on every node) or as a standalone host agent, build a pipeline that reads, parses, enriches and ships logs, and keep delivery going when a backend is slow or down. It does not cover writing custom plugins in C or Go, running the backends that receive the logs, or every setting of every plugin. Read [the Observability manual](/docs/observability/) first for why you ship logs and how to query them in Loki. [The OpenTelemetry manual](/docs/opentelemetry/) covers the OpenTelemetry Collector, and [the Kafka manual](/docs/kafka/) covers running Kafka brokers. You need a disposable Kubernetes cluster with [Helm](/docs/helm/), or a Linux host with Docker.
 
-Commands, configuration keys and defaults were checked on 2026-12-12 against the official Fluent Bit documentation, its GitHub releases and the Helm chart source. The manual was written against **Fluent Bit 5.2.1** (released 2026-11-24) and the official **fluent-bit-collector** Helm chart **1.2.0** (app version 5.2.1). To install on Kubernetes, start at [On Kubernetes With Helm](#on-kubernetes-with-helm). If logs stop arriving or arrive wrong, go to [When It Breaks](#when-it-breaks). For commands and defaults, go to [Quick Reference](#quick-reference).
+Commands, configuration keys and defaults were checked on 2026-12-12 against the official Fluent Bit documentation, its GitHub releases and the Helm chart source. The manual was written against **Fluent Bit 5.2.1** (released 2026-11-24) and the official **fluent-bit-collector** Helm chart **1.2.0** (app version 5.2.1). To install on Kubernetes, start at [On Kubernetes With Helm](#on-kubernetes-with-helm). If logs stop arriving or arrive wrong, go to [Failure Modes and Fixes](#failure-modes-and-fixes). For commands and defaults, go to [Quick Reference](#quick-reference).
 
-## What It Is
+## Purpose and Scope
 
 Every running program writes logs: lines of text that record what happened. On a server, those lines sit in files. Local log files have limited retention: they disappear when files rotate, pods are evicted or nodes are replaced. Kubernetes normally keeps the logs of one previous container instance, but that is not a durable, searchable archive, and you do not want to log in to each node to read them. Fluent Bit solves this problem. It reads log data where programs write it, processes it, and sends it to a central store where you can search it. Fluent Bit is one compiled program written in C, so it starts fast and uses little memory.
 
@@ -130,7 +130,7 @@ Read the log of one Fluent Bit pod to confirm it is sending, not failing. Look f
 $ kubectl logs -n logging daemonset/fluent-bit-collector --tail=20
 ```
 
-This command reads one pod that the DaemonSet selects. To read the pod on a specific node, see the start of [When It Breaks](#when-it-breaks).
+This command reads one pod that the DaemonSet selects. To read the pod on a specific node, see the start of [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 ### On Kubernetes With Manifests
 
@@ -441,7 +441,7 @@ With records parsed, the next stage changes them. A filter changes a record that
 
 The filter you meet on nearly every Kubernetes deployment is `kubernetes`. It attaches the metadata that makes a log line useful once it leaves the node: which pod, which namespace, which labels.
 
-### How the Kubernetes Filter Finds Pod Metadata
+### Pod Metadata Lookup in the Kubernetes Filter
 
 The filter first works out which pod wrote the record, using only the record's tag. With `tag: kube.*` on the `tail` input, Fluent Bit replaces the `*` with the file's full path and changes each `/` to `.`. Kubernetes names each container log file `<pod>_<namespace>_<container>-<container-id>.log`. A line from `/var/log/containers/checkout-7f9d8-abcde_shop_app-<container-id>.log` therefore gets this tag:
 
@@ -699,7 +699,7 @@ $ kubectl get clusterrole fluent-bit-collector -o yaml
 
 Do not bind other workloads to this service account or its ClusterRole. A workload that needs different permissions gets its own service account.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start each diagnosis on the node where the problem shows. List the Fluent Bit pods with the node each one runs on:
 

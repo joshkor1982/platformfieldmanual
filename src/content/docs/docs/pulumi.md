@@ -12,13 +12,13 @@ Download the [Pulumi PDF](/field-manuals/pulumi.pdf) for offline use, the [EPUB]
 
 Use this manual to provision and change infrastructure with the Pulumi command line, from installing it and choosing where state lives to deploying, importing, testing and enforcing policy. Examples use **TypeScript**, with notes where Python differs; you need a shell, Node.js, an account on the platform you provision (the [AWS manual](/docs/aws/) explains the most common one) and your program in version control (see [the Git manual](/docs/git/)). The manual leaves out writing a Pulumi provider, Pulumi ESC (Environments, Secrets and Configuration, a separate Pulumi service) beyond a mention, and the Automation API (a library for running Pulumi from inside another program); if infrastructure as code is new to you, [the Terraform manual](/docs/terraform/) is optional background on providers, resources and the plan-then-apply cycle.
 
-If you need to start a new setup, read [Install the CLI](#install-the-cli) and then [Choose a State Backend](#choose-a-state-backend). If a command fails, go straight to [When It Breaks](#when-it-breaks). The commands you use every day are in [Quick Reference](#quick-reference). The manual was checked against the official Pulumi documentation and release notes on 2026-12-12, for **Pulumi CLI 3.280.0** (released 2026-12-09) and the **Pulumi Kubernetes provider 4.35.2** (released 2026-12-09). Pulumi is not a Cloud Native Computing Foundation (CNCF) project; Pulumi Corporation, a company, makes it and publishes it under a mixed open source and commercial model that [Licensing](#licensing-what-is-open-source-and-what-is-not) explains.
+If you need to start a new setup, read [Install the CLI](#install-the-cli) and then [Choose a State Backend](#choose-a-state-backend). If a command fails, go straight to [Failure Modes and Fixes](#failure-modes-and-fixes). The commands you use every day are in [Quick Reference](#quick-reference). The manual was checked against the official Pulumi documentation and release notes on 2026-12-12, for **Pulumi CLI 3.280.0** (released 2026-12-09) and the **Pulumi Kubernetes provider 4.35.2** (released 2026-12-09). Pulumi is not a Cloud Native Computing Foundation (CNCF) project; Pulumi Corporation, a company, makes it and publishes it under a mixed open source and commercial model that [Licensing](#licensing-what-is-open-source-and-what-is-not) explains.
 
-## What It Is
+## Purpose and Scope
 
 Pulumi is an infrastructure as code tool. You describe the infrastructure you want in a program, and Pulumi calls the target platform's API to make the real infrastructure match. [Terraform](/docs/terraform/) does the same job. The difference is the language. Terraform uses HCL (HashiCorp Configuration Language), a language built only for this purpose. A Pulumi program uses a general-purpose language: TypeScript, JavaScript, Python, Go, C#, Java, or YAML for programs with no logic. Because of that, you get the language's own tools: a type checker, editor autocomplete against the provider's API, loops and functions, and your team's existing test framework.
 
-Here is a small example in TypeScript. This file asks for one storage bucket, the same resource [the Terraform manual](/docs/terraform/#what-it-is) creates with HCL:
+Here is a small example in TypeScript. This file asks for one storage bucket, the same resource [the Terraform manual](/docs/terraform/#purpose-and-scope) creates with HCL:
 
 ```typescript
 import * as aws from "@pulumi/aws";
@@ -509,7 +509,7 @@ Before you depend on Pulumi, know which parts are open source and which are a co
 
 A bridged provider's generated Pulumi code is Apache 2.0, but it wraps the upstream Terraform provider's schema and logic, which keep that provider's own license. [The Terraform manual](/docs/terraform/#terraform-and-opentofu) covers HashiCorp's 2023 move of the Terraform CLI to the Business Source License. That change did not affect the major Terraform providers, which stayed under the Mozilla Public License (MPL) 2.0, so a bridged Pulumi provider for AWS or Google Cloud wraps MPL 2.0 code.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below starts with what you see, then gives the likely causes, the command that tells them apart, and the fix.
 

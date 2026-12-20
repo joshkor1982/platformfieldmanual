@@ -27,7 +27,7 @@ This manual teaches the systems engineering practices that pay off on a platform
 
 Systems engineering is a practice, not one tool. Terms and processes follow the **INCOSE Systems Engineering Handbook, 5th edition** (2023) from the International Council on Systems Engineering, **ISO/IEC/IEEE 15288:2023**, the **NASA Systems Engineering Handbook** (NASA/SP-2016-6105 Rev2), the Systems Engineering Body of Knowledge (**SEBoK v2.15**), the US Department of Defense **Systems Engineering Guidebook** (2022) and **IEC 60812:2018** for FMEA, all checked on 2026-12-13. The scripts use only the Python standard library and were run with **Python 3.14.7**; every number in a worked example comes from running them.
 
-## What Systems Engineering Is
+## Systems Engineering Purpose and Scope
 
 Systems engineering is the discipline of making a whole system work, across its whole life, when many parts and many people build it. A component engineer asks "does my service work?" A systems engineer asks "do all the services, teams, networks and procedures together do the job, and will they still do it in three years?"
 
@@ -53,7 +53,7 @@ Read it across: system requirements are checked by system verification, and inte
 
 The V does not mean one long pass with testing at the end. Iterative and agile teams run a small V for every change. A user story with acceptance criteria is a requirement with its verification attached, and the pipeline that builds, tests and deploys the change climbs the right side of the V in minutes. The large V remains for what changes slowly: interfaces between teams, quality attributes such as availability, and decisions that are expensive to reverse.
 
-### Why Platforms Need It
+### Systems Engineering for Platform Teams
 
 A platform is the kind of system this discipline was made for. Many teams build on it, so it has many interfaces. It lives for years, so the reasons for its design must survive the people who made them. It carries other teams' availability and security, so a failure in one part spreads. A team building one service can skip most of this manual. A platform team serving twenty teams across several sites cannot.
 
@@ -312,7 +312,7 @@ Verification and validation are the right side of the V. They ask different ques
 
 **Verification** proves the system meets each stated requirement. The NASA and Department of Defense handbooks name four methods:
 
-| Method | What It Is | Platform Example |
+| Method | Purpose and Scope | Platform Example |
 | --- | --- | --- |
 | Test | Run the system under set conditions and measure the result | A test stops a node and checks that writes continue (REQ-002) |
 | Analysis | Prove it by calculation, model or simulation | Disk sizing for 7 days of messages (REQ-006); see [Capacity Math](/docs/capacity_math/) |
@@ -413,7 +413,7 @@ A **risk** is something that has not happened yet and would hurt the project or 
 
 Scores are L x I: 4 x 4 = 16, 3 x 5 = 15, 3 x 4 = 12, 2 x 3 = 6. Keep ten risks or fewer, review them every planning cycle, and close the ones that no longer apply. A register that only grows is not in use.
 
-## Where It Pays Off and Where It Becomes Paperwork
+## Practice Value Versus Overuse Risk
 
 Every practice here costs time. Use this table to decide what to adopt, and to notice when a practice has turned into documents nobody uses.
 
@@ -875,7 +875,7 @@ $ python3 scripts/check_trace.py systems/requirements.csv systems/test_inventory
 
 pytest ends the inventory with a summary line; the check ignores every line without `::`. [Executable Standards](/docs/executable_standards/#run-the-same-checks-as-a-required-ci-gate) shows how to make the check a required gate. Rerun the trade study and FMEA scripts when their inputs change, and commit the output with the ADR or design doc that uses it. As the platform grows, add a column for the component each requirement is assigned to.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry names the symptom, the likely causes, how to tell them apart, and the fix.
 

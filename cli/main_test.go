@@ -26,7 +26,7 @@ func TestPrinting(t *testing.T) {
 		{[]string{"search", "force", "delete", "pod"}, "Caution:"},
 		{[]string{"commands", "helm", "rollback"}, "$ helm rollback"},
 		{[]string{"show", "AWS", "CLI"}, "AWS CLI Field Manual"},
-		{[]string{"contents", "helm"}, "When It Breaks"},
+		{[]string{"contents", "helm"}, "Failure Modes and Fixes"},
 		{[]string{"show", "k8s", "--section", "pod stuck terminating"}, "--grace-period=0 --force"},
 		{[]string{"problems", "image", "will", "not", "pull"}, "Image Will Not Pull"},
 		{[]string{"tools", "kubectx"}, "$ brew install kubectx"},
@@ -154,7 +154,7 @@ func TestInterleavedOptions(t *testing.T) {
 		section     string
 	}{
 		{[]string{"show", "--section=--force", "helm"}, []string{"show", "helm"}, "--force"},
-		{[]string{"show", "helm", "--section", "When It Breaks"}, []string{"show", "helm"}, "When It Breaks"},
+		{[]string{"show", "helm", "--section", "Failure Modes and Fixes"}, []string{"show", "helm"}, "Failure Modes and Fixes"},
 		{[]string{"commands", "get", "--watch", "--all=false"}, []string{"commands", "get", "--watch", "--all=false"}, ""},
 		{[]string{"--help", "--lang=en", "--version"}, []string{"version"}, ""},
 		{[]string{"--version", "--help"}, []string{"help"}, ""},

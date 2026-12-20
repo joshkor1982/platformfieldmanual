@@ -10,11 +10,11 @@ Download the [Rook PDF](/field-manuals/rook.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-Use this manual to run Ceph storage on Kubernetes with the Rook operator: install it, give workloads block, shared-filesystem and S3-compatible storage, keep it healthy, upgrade it and recover it. Ceph internals beyond daily operation and Ceph clusters without Kubernetes are out of scope. Before you install, you need a Kubernetes cluster at v1.32 to v1.37 (the versions Rook v1.21 supports) with at least three nodes, each with a raw, unformatted disk that Rook may use, and working knowledge from [the Kubernetes manual](/docs/kubernetes/) and [the Helm manual](/docs/helm/). For a new install, start at [Check Nodes and Disks First](#check-nodes-and-disks-first); if something is failing, go to [When It Breaks](#when-it-breaks).
+Use this manual to run Ceph storage on Kubernetes with the Rook operator: install it, give workloads block, shared-filesystem and S3-compatible storage, keep it healthy, upgrade it and recover it. Ceph internals beyond daily operation and Ceph clusters without Kubernetes are out of scope. Before you install, you need a Kubernetes cluster at v1.32 to v1.37 (the versions Rook v1.21 supports) with at least three nodes, each with a raw, unformatted disk that Rook may use, and working knowledge from [the Kubernetes manual](/docs/kubernetes/) and [the Helm manual](/docs/helm/). For a new install, start at [Check Nodes and Disks First](#check-nodes-and-disks-first); if something is failing, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **Rook v1.21.4**, released 2026-12-09. That release runs **Ceph v20.2.4** (the Tentacle release line) by default. Ceph's release index also lists the Tentacle patch v20.2.5 and a newer line, Umbrella v21.2.0. A cluster runs the Ceph version that its CephCluster image tag names, so check that tag instead of assuming the default. Rook is a **graduated** project of the Cloud Native Computing Foundation (CNCF) since 2020-10-07, as listed on the CNCF project page. Every command, Helm value and custom resource field was checked against the official Rook documentation on 2026-12-12.
 
-## What It Is
+## Purpose and Scope
 
 Ceph is a distributed storage system. It joins the disks on many machines into one pool and serves that pool in three ways: as a block device, as a shared filesystem, and as an S3-compatible object store. It keeps several copies of every piece of data on separate machines, so the loss of one disk or one machine does not lose data. Running Ceph by hand means you operate several kinds of long-running daemon, replace failed disks, and upgrade each daemon type in the right order.
 
@@ -327,7 +327,7 @@ $ kubectl -n rook-ceph get cephblockpool,cephfilesystem,cephobjectstore
 Two delete commands look like cleanup but put a running cluster at risk. `kubectl delete -f crds.yaml` deletes the CRDs. Kubernetes then tries to delete every CephCluster, pool, filesystem and object store, and those resources stay stuck in a deleting state while the data still exists. Recovery follows [Ceph Resources Are Stuck Deleting](#ceph-resources-are-stuck-deleting), not a plain reinstall. `kubectl delete -f common.yaml` deletes the `rook-ceph` namespace and everything in it; Rook's disaster recovery guide has a separate procedure for a deleted namespace.
 :::
 
-Before you rely on either path in production, size the mon count and pool replication from your real failure domains, protect the dashboard and object store credentials as [the Secrets manual](/docs/secrets/) describes, and practice the recovery steps in [When It Breaks](#when-it-breaks).
+Before you rely on either path in production, size the mon count and pool replication from your real failure domains, protect the dashboard and object store credentials as [the Secrets manual](/docs/secrets/) describes, and practice the recovery steps in [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 ## Run Ceph Commands From the Toolbox
 
@@ -401,7 +401,7 @@ $ kubectl -n rook-ceph delete deploy/rook-ceph-tools
 
 ### Use the kubectl Plugin Instead
 
-Rook also ships a kubectl plugin, `kubectl rook-ceph`. It runs `ceph` commands without the toolbox, and the recovery procedures in [When It Breaks](#when-it-breaks) use it. Install it with [krew](https://krew.sigs.k8s.io/), the kubectl plugin manager:
+Rook also ships a kubectl plugin, `kubectl rook-ceph`. It runs `ceph` commands without the toolbox, and the recovery procedures in [Failure Modes and Fixes](#failure-modes-and-fixes) use it. Install it with [krew](https://krew.sigs.k8s.io/), the kubectl plugin manager:
 
 ```console
 $ kubectl krew install rook-ceph
@@ -688,7 +688,7 @@ On the manifest path, once the cleanup jobs finish, remove the CSI operator reso
 
 If you did not set the cleanup policy before deleting the cluster, delete everything under `/var/lib/rook` (the default `dataDirHostPath`) on every node and wipe each disk as [Check Nodes and Disks First](#check-nodes-and-disks-first) shows. A new cluster that finds old data in that directory fails, as [Mons Crash After You Reinstall the Cluster](#mons-crash-after-you-reinstall-the-cluster) describes.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts with the symptom you see. Run the `ceph` commands from the toolbox or through the kubectl plugin.
 

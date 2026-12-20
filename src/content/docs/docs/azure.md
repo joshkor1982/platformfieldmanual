@@ -10,11 +10,11 @@ Download the [Azure PDF](/field-manuals/azure.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual is for an engineer who knows one cloud, or none, and has to work on Microsoft Azure today. It teaches the vocabulary and the shape of the platform so you can read an architecture diagram, a Terraform file or a colleague's sentence and know what each name means. It is not a step-by-step build guide for any one service. You need basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell. To sign in and pick the right subscription, start at [Getting Started With the Azure CLI](#getting-started-with-the-azure-cli). For an error message, go to [When It Breaks](#when-it-breaks). To translate a name from AWS or Google Cloud, go to [The Same Service on Each Cloud](#the-same-service-on-each-cloud).
+This manual is for an engineer who knows one cloud, or none, and has to work on Microsoft Azure today. It teaches the vocabulary and the shape of the platform so you can read an architecture diagram, a Terraform file or a colleague's sentence and know what each name means. It is not a step-by-step build guide for any one service. You need basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell. To sign in and pick the right subscription, start at [Getting Started With the Azure CLI](#getting-started-with-the-azure-cli). For an error message, go to [Failure Modes and Fixes](#failure-modes-and-fixes). To translate a name from AWS or Google Cloud, go to [The Same Service on Each Cloud](#the-same-service-on-each-cloud).
 
 It was checked against Microsoft Learn documentation, Azure Updates and the Azure products page on 2026-12-09, and the commands match Azure CLI 2.94.1, released 2026-12-07. Azure announces retirements years ahead, and several are in progress: Azure Active Directory became Microsoft Entra ID in 2023, Basic Load Balancer retired on 2025-09-30, Azure Cache for Redis is retiring in favor of Azure Managed Redis, and Microsoft Sentinel leaves the Azure portal for the Microsoft Defender portal by 2027-03-31. This manual uses current names. When a document or colleague uses an old name, it means the same service or its direct replacement.
 
-## What It Is
+## Purpose and Scope
 
 Azure is Microsoft's public cloud: you rent computing, storage, databases and networking from Microsoft through an API, pay for what you use, and never touch the hardware. Every resource-management action becomes an authenticated call to **Azure Resource Manager (ARM)**, the control-plane API (the API that creates, changes and deletes resources) at `management.azure.com`. A click in the Azure portal, an `az` command and a Terraform apply that creates a resource all end up as the same kind of call. Data operations, such as reading a blob or querying a database, go to the service's own data-plane endpoint instead and pass that service's authorization checks.
 
@@ -28,7 +28,7 @@ Three ideas carry the rest of this manual. A **subscription** is the container t
 
 If you know AWS or Google Cloud, the subscription plays the role of an AWS account or a Google Cloud project. The [AWS manual](/docs/aws/) and the [Google Cloud manual](/docs/gcp/) cover those platforms, and the service map near the end of this manual lines up all three.
 
-## How Azure Is Organized
+## Azure Resource Hierarchy and Governance
 
 Azure has more layers than the other two clouds. Each layer answers a different question: who are you, which rules apply, who pays, and which resources belong together.
 
@@ -51,7 +51,7 @@ A typical structure looks like this:
 
 **Resource locks** are a third control. A lock on a subscription, resource group or resource applies to everyone, whatever their role. `CanNotDelete` blocks deletion but allows changes. `ReadOnly` blocks changes as well. Locks cover only control-plane operations: a lock on a storage account stops someone deleting the account, not deleting the blobs inside it. Teams put locks on shared networking and production resources to prevent accidents, and protect the data itself with the service's own authorization and data-protection features (such as soft delete and versioning).
 
-**Resource providers.** Every resource type belongs to a **resource provider** namespace, such as `Microsoft.Compute` for VMs or `Microsoft.ContainerService` for AKS. A subscription must be registered for a provider before it can create that provider's resources. Many providers register automatically on first use. The rest produce an error that [When It Breaks](#subscription-not-registered-for-a-resource-provider) covers.
+**Resource providers.** Every resource type belongs to a **resource provider** namespace, such as `Microsoft.Compute` for VMs or `Microsoft.ContainerService` for AKS. A subscription must be registered for a provider before it can create that provider's resources. Many providers register automatically on first use. The rest produce an error that [Failure Modes and Fixes](#subscription-not-registered-for-a-resource-provider) covers.
 
 **Resource IDs.** Every resource has a **resource ID**, a path that names its subscription, resource group, provider, type and name:
 
@@ -278,7 +278,7 @@ A managed jump host (a server you connect through to reach private machines) for
 
 ## Identity and Secrets
 
-[How Azure Is Organized](#how-azure-is-organized) explains the tenant and RBAC. The services here cover identities for people and workloads, keys and secrets. [The Secrets manual](/docs/secrets/) covers secret handling across tools.
+[Azure Resource Hierarchy and Governance](#azure-resource-hierarchy-and-governance) explains the tenant and RBAC. The services here cover identities for people and workloads, keys and secrets. [The Secrets manual](/docs/secrets/) covers secret handling across tools.
 
 **Microsoft Entra ID**
 The directory of users, groups and applications behind every tenant, and the service that signs people and workloads in. It was named Azure Active Directory until 2023. The rename changed the name, not the service.
@@ -415,7 +415,7 @@ This table maps each Azure service to its closest AWS and Google Cloud counterpa
 | Azure DDoS Protection | AWS Shield | Cloud Armor | Absorbs denial-of-service traffic |
 | Azure Government | AWS GovCloud (US) | Assured Workloads | Controlled environment for regulated US public-sector work |
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Most Azure failures return an error code. Find yours below. Before anything else, run `az account show`: a wrong account or a wrong active subscription causes many of these errors.
 
@@ -453,7 +453,7 @@ $ az policy state list --resource <resource-id>
 
 Symptom: `ScopeLocked` on a delete or update that should otherwise work.
 
-A resource lock (described in [How Azure Is Organized](#how-azure-is-organized)) on the resource or on a scope above it blocks the change, whatever your role. List the locks on a resource group:
+A resource lock (described in [Azure Resource Hierarchy and Governance](#azure-resource-hierarchy-and-governance)) on the resource or on a scope above it blocks the change, whatever your role. List the locks on a resource group:
 
 ```console
 $ az lock list --resource-group <resource-group> --output table

@@ -12,9 +12,9 @@ Download the [mTLS and X.509 PDF](/field-manuals/mtls_x509.pdf) for offline use,
 
 This manual covers mutual TLS (mTLS): Transport Layer Security where both ends of a connection present a certificate. It also covers the X.509 design decisions behind mTLS. You learn how to lay out a private certificate authority (CA) hierarchy, give servers and clients separate identities, require client certificates at a proxy and in application code, issue certificates through step-ca (Smallstep's open source online CA) and cert-manager, and rotate a CA without cutting anyone off. Read the [TLS and Certificates Field Manual](/docs/tls_certificates/) first; it covers reading certificates, chains, file formats, trust stores and server-side failures, and this manual builds on it. You need OpenSSL, curl and a scratch directory. The Python, Go and step-ca sections also need Python 3, Go or the `step` CLI. The lab CA in this manual is for learning and design. It is not a production PKI (public key infrastructure: the keys, CAs and processes that issue certificates).
 
-It was written against **OpenSSL 3.5 LTS** (3.5.10, released 2026-12-01), and every OpenSSL command also runs on the 4.1 feature series. The step-ca commands match the **step CLI 0.31.0** (released 2026-09-25) and the step-ca documentation; the cert-manager example matches **cert-manager 1.21.3** (released 2026-10-23). Every command, directive and API was checked against official documentation on 2026-12-09. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders. To design a new setup, start at [What It Is](#what-it-is) and [Designing the CA Hierarchy](#designing-the-ca-hierarchy). To turn on client certificates in a proxy, go to [Requiring Client Certificates at a Proxy](#requiring-client-certificates-at-a-proxy). To replace a CA, go to [Rotating Trust Without an Outage](#rotating-trust-without-an-outage). For a failing handshake, go to [When It Breaks](#when-it-breaks).
+It was written against **OpenSSL 3.5 LTS** (3.5.10, released 2026-12-01), and every OpenSSL command also runs on the 4.1 feature series. The step-ca commands match the **step CLI 0.31.0** (released 2026-09-25) and the step-ca documentation; the cert-manager example matches **cert-manager 1.21.3** (released 2026-10-23). Every command, directive and API was checked against official documentation on 2026-12-09. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders. To design a new setup, start at [Purpose and Scope](#purpose-and-scope) and [Designing the CA Hierarchy](#designing-the-ca-hierarchy). To turn on client certificates in a proxy, go to [Requiring Client Certificates at a Proxy](#requiring-client-certificates-at-a-proxy). To replace a CA, go to [Rotating Trust Without an Outage](#rotating-trust-without-an-outage). For a failing handshake, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-## What It Is
+## Purpose and Scope
 
 In ordinary TLS, only the server proves who it is. In mutual TLS, the server also asks the client for a certificate, and the client proves it holds the matching private key. Both sides then know which identity is on the other end before any application data moves.
 
@@ -510,7 +510,7 @@ In a second terminal in the same directory, call it with the client identity. `-
 $ curl --resolve api.example.internal:8443:127.0.0.1 --fail --show-error --cacert root.pem --cert client-chain.pem --key client.key https://api.example.internal:8443/healthz
 ```
 
-curl prints `ok`. With TLS 1.3, a client without a certificate fails the handshake with the `certificate required` alert, and the server logs `tls: client didn't provide a certificate`. The identity check and the authorization rule sit in the same handler, which is where [What It Is](#what-it-is) says they belong.
+curl prints `ok`. With TLS 1.3, a client without a certificate fails the handshake with the `certificate required` alert, and the server logs `tls: client didn't provide a certificate`. The identity check and the authorization rule sit in the same handler, which is where [Purpose and Scope](#purpose-and-scope) says they belong.
 
 ## Issuing Through step-ca
 
@@ -641,7 +641,7 @@ Plan renewal lead time, how long before expiry renewal starts, from four delays:
 
 A compromised CA is not a scheduled rotation. While the overlap stays open, the attacker's certificates also stay valid. Decide the trade-off between containment and availability with the service owners, and write it down.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from the error you see. Run the commands from the directory that holds the certificate files, and replace `api.example.internal` with your server's name.
 
