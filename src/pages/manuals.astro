@@ -1,6 +1,7 @@
 ---
 // Every manual in the library, A to Z, each readable online or as a PDF.
 import '../styles/fonts.css';
+import VolIcon from '../components/VolIcon.astro';
 import '../styles/pro.css';
 import SiteNav from '../components/SiteNav.astro';
 import SiteFooter from '../components/SiteFooter.astro';
@@ -46,7 +47,7 @@ const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
     <title>{tr('All Manuals')} | Platform Field Manual</title>
     <meta name="description" content={tr('Every field manual in the library, A to Z.')} />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#101827" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body class="pfm">
@@ -79,11 +80,11 @@ const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
                     <a class="vol-cover" href={link(b.url)} aria-label={tr('Read the {name} Field Manual').replace('{name}', b.short)}>
                       <Cover slug={b.cover} loading={n++ < 12 ? 'eager' : 'lazy'} />
                     </a>
-                    <h3>{b.short}</h3>
+                    <h3>{b.short.replace(/ Volume (\d+)$/, ' Vol $1')}</h3>
                     <div class="vol-actions">
-                      <a href={link(b.url)} aria-label={tr('Read the {name} Field Manual').replace('{name}', b.short)}>{tr('Read')}</a>
-                      {b.pdf && <a href={b.pdf} download aria-label={tr('Download the {name} Field Manual PDF').replace('{name}', b.short)}>PDF</a>}
-                      {b.epub && <a href={b.epub} download aria-label={tr('Download the {name} Field Manual EPUB').replace('{name}', b.short)}>EPUB</a>}
+                      <a href={link(b.url)} aria-label={tr('Read the {name} Field Manual').replace('{name}', b.short)} title={tr('Read')}><VolIcon name="read" /></a>
+                      {b.pdf && <a href={b.pdf} download aria-label={tr('Download the {name} Field Manual PDF').replace('{name}', b.short)} title="PDF"><VolIcon name="pdf" /></a>}
+                      {b.epub && <a href={b.epub} download aria-label={tr('Download the {name} Field Manual EPUB').replace('{name}', b.short)} title="EPUB"><VolIcon name="epub" /></a>}
                     </div>
                   </article>
                 ))}

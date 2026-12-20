@@ -127,6 +127,30 @@ Print the client version, and the server version when a cluster is reachable:
 $ kubectl version
 ```
 
+Print only the client version, which needs no cluster, when you want to confirm which binary is on your path:
+
+```console
+$ kubectl version --client
+```
+
+Tab completion fills in subcommands, flags and live object names such as pod names, which saves typing and avoids typos in long names. Load it into the current Zsh session. To keep it, add the same line to `~/.zshrc`; if Zsh then reports `command not found: compdef`, put `autoload -Uz compinit && compinit` above it:
+
+```console
+$ source <(kubectl completion zsh)
+```
+
+In Bash, install your distribution's `bash-completion` package, then load the Bash version:
+
+```console
+$ source <(kubectl completion bash)
+```
+
+Many engineers shorten `kubectl` to `k` because they type it hundreds of times a day. Zsh completes the alias with no extra setup; Bash needs the extra `complete` line from the [kubectl install guide](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/). This manual spells out `kubectl` in every command:
+
+```console
+$ alias k=kubectl
+```
+
 ## Choose the Cluster and Namespace
 
 Before `kubectl` can do anything, it needs to know which cluster to talk to, as whom, and in which namespace. `kubectl` reads these connection details from a kubeconfig file, `~/.kube/config` by default or the files named in the `KUBECONFIG` variable. A kubeconfig holds clusters (the API server address and the certificate authority (CA) certificate that proves the server is genuine), users (credentials) and contexts. A context binds one cluster, one user and a default namespace under one name, for example `staging-admin`. Check the active context before every destructive command, because the same command against the wrong context changes the wrong cluster. If you do not have a usable file yet, start with [Set Up a Missing Kubeconfig](#set-up-a-missing-kubeconfig).
@@ -171,6 +195,48 @@ Use another kubeconfig for one command:
 
 ```console
 $ kubectl --kubeconfig <path> get nodes
+```
+
+Run one command against another context without switching, so your shell does not stay pointed at a cluster you only meant to look at:
+
+```console
+$ kubectl --context <context> get pods -n <namespace>
+```
+
+Print the namespace the active context defaults to. An empty result means `default`:
+
+```console
+$ kubectl config view --minify -o jsonpath='{..namespace}'
+```
+
+List the cluster entries in the kubeconfig, when a context points at a cluster name you cannot find:
+
+```console
+$ kubectl config get-clusters
+```
+
+List the user entries, the credentials a context can use:
+
+```console
+$ kubectl config get-users
+```
+
+Give a context a name you can tell apart at a glance, such as `staging-admin`. Cloud login tools often generate long names that differ only near the end:
+
+```console
+$ kubectl config rename-context <old-name> <new-name>
+```
+
+Remove a context you no longer use, so nobody selects a stale entry by mistake. This deletes only the local context entry; remove the matching cluster and user entries with `config delete-cluster` and `config delete-user`:
+
+```console
+$ kubectl config delete-context <context>
+```
+
+Write the merged view of every file in `KUBECONFIG` to one self-contained file, with certificates and tokens embedded, when a tool needs a single file. The output holds live credentials, so set its mode to `600` and keep it out of Git:
+
+```console
+$ kubectl config view --flatten > merged-kubeconfig.yaml
 ```
 
 Most commands in this manual also take `-n <namespace>` to work in another namespace for one command, and `-A` (all namespaces) to list across every namespace. Without `-n`, a command uses the context's default namespace, which is `default` unless you set another.
@@ -244,6 +310,46 @@ Use your actual context and namespace. `yes` from the authorization check means 
 For future interactive shells, put the chosen export in `~/.zshrc` for Zsh or the appropriate Bash startup file (`~/.bashrc` for an interactive non-login shell). Edit the existing setting rather than appending duplicates. Remove it and run `unset KUBECONFIG` to return to the default `~/.kube/config` selection.
 
 To read both an existing default file and the separate file on Linux or macOS, use `export KUBECONFIG="$HOME/.kube/config:$HOME/.kube/staging.yaml"`. Windows uses a semicolon separator. The first file's value wins when names collide, including the selected context, so use distinct entry names and an explicit `--context` when needed. Continue using `--kubeconfig` for edits so the destination is unambiguous. The [kubeconfig loading rules](https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/) explain merging and write destinations.
+
+### List and Create Namespaces
+
+A namespace separates one team's or one app's objects from another's, and many clusters give each namespace its own quota and access rules. Find the right namespace before you point a command at it.
+
+List every namespace and its status:
+
+```console
+$ kubectl get namespaces
+```
+
+Create a namespace for a new app or team:
+
+```console
+$ kubectl create namespace <namespace>
+```
+
+Read a namespace's status, labels, quotas and limit ranges in one view:
+
+```console
+$ kubectl describe namespace <namespace>
+```
+
+A ResourceQuota caps the total CPU, memory and object count a namespace may request, so one team cannot take a shared cluster's capacity. Once a quota covers CPU or memory, the API server rejects any new pod in that namespace that does not set requests for them, unless a LimitRange supplies defaults. Create a quota:
+
+```console
+$ kubectl create quota <name> --hard=cpu=4,memory=8Gi,pods=20 -n <namespace>
+```
+
+Show how much of each quota is used against its hard limit, when new pods fail with `exceeded quota`:
+
+```console
+$ kubectl describe resourcequota -n <namespace>
+```
+
+A LimitRange sets default and maximum requests and limits for each container in a namespace. Read it when containers get resource values that nobody wrote in the manifest:
+
+```console
+$ kubectl describe limitrange -n <namespace>
+```
 
 ## Deploy a Workload
 
@@ -389,6 +495,24 @@ List the API versions the server serves:
 $ kubectl api-versions
 ```
 
+Add the verbs each type supports, when you need to know whether a resource can be listed, watched or patched before you write a role for it:
+
+```console
+$ kubectl api-resources -o wide
+```
+
+List the types in one API group, here `apps`:
+
+```console
+$ kubectl api-resources --api-group=apps
+```
+
+List the custom resource definitions that add-ons installed, to see which extra kinds the cluster accepts:
+
+```console
+$ kubectl get crd
+```
+
 Print the documentation for one field:
 
 ```console
@@ -413,6 +537,30 @@ List pods matching a label selector:
 $ kubectl get pods -l app=web -n <namespace>
 ```
 
+Match a set of label values, here every pod whose `environment` label is `production` or `staging`. Quote the selector so the shell does not read the parentheses:
+
+```console
+$ kubectl get pods -l 'environment in (production,staging)' -n <namespace>
+```
+
+List the common workload objects in a namespace in one table. `all` covers pods, Services, Deployments, ReplicaSets, StatefulSets, DaemonSets, Jobs, CronJobs and HorizontalPodAutoscalers; it leaves out ConfigMaps, Secrets, Ingresses, claims and custom resources:
+
+```console
+$ kubectl get all -n <namespace>
+```
+
+Name the kinds you want instead, comma-separated, when `all` shows too much or too little:
+
+```console
+$ kubectl get deployments,services,ingresses -n <namespace>
+```
+
+List every object of every namespaced type in a namespace, including the ones `get all` misses. Use it before you delete a namespace, or when a namespace will not finish deleting:
+
+```console
+$ kubectl api-resources --verbs=list --namespaced -o name | xargs -n 1 kubectl get --show-kind --ignore-not-found -n <namespace>
+```
+
 List pods by a field selector, here every pod not in the `Running` phase:
 
 ```console
@@ -429,6 +577,18 @@ Show labels alongside the listing:
 
 ```console
 $ kubectl get pods --show-labels
+```
+
+Show chosen labels as their own columns, which reads better than `--show-labels` when pods carry many labels:
+
+```console
+$ kubectl get pods -L app,version -n <namespace>
+```
+
+Print only `kind/name` for each object, the form other commands and scripts take as input:
+
+```console
+$ kubectl get pods -o name -n <namespace>
 ```
 
 Watch a listing update live:
@@ -455,6 +615,24 @@ $ kubectl get deployment <name> -n <namespace> -o yaml
 
 Since v1.37, `-o kyaml` prints the same object in KYAML, a stricter subset of YAML that quotes values so they cannot be misread (for example, `no` read as `false`); every KYAML file is also valid YAML.
 
+Print JSON instead when you pipe the output to a tool such as `jq`:
+
+```console
+$ kubectl get pods -n <namespace> -o json
+```
+
+Save the live object to a file before you change it by hand, so you can apply the old version back if the change goes wrong:
+
+```console
+$ kubectl get deployment <name> -n <namespace> -o yaml > backup.yaml
+```
+
+`get -o yaml` hides `metadata.managedFields`, the record of which client last set each field. Show it when server-side apply reports a conflict and you need to know which tool owns a field:
+
+```console
+$ kubectl get deployment <name> -n <namespace> -o yaml --show-managed-fields
+```
+
 Extract one field with JSONPath, here the first container image:
 
 ```console
@@ -465,6 +643,24 @@ Build your own table with custom columns:
 
 ```console
 $ kubectl get pods -o 'custom-columns=NAME:.metadata.name,NODE:.spec.nodeName,IMAGE:.spec.containers[0].image'
+```
+
+Print one line per object with JSONPath `range`, which loops over a list. `{"\t"}` and `{"\n"}` add a tab and a line break:
+
+```console
+$ kubectl get pods -n <namespace> -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.phase}{"\n"}{end}'
+```
+
+Find the controller that owns a pod, such as a ReplicaSet or a Job, before you delete or change the pod; a pod with an owner comes back when you delete it:
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.metadata.ownerReferences[0].kind}/{.metadata.ownerReferences[0].name}'
+```
+
+Print a pod's quality of service class. Under memory pressure the kubelet evicts `BestEffort` pods (no requests or limits) first and `Guaranteed` pods (requests equal limits) last:
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.status.qosClass}'
 ```
 
 Events are short records that controllers and the kubelet write when something happens to an object: scheduled, pulled, failed, killed. They are kept for one hour by default, so read them early.
@@ -487,9 +683,55 @@ Follow the events for one object as they happen:
 $ kubectl events --for pod/<pod> --watch
 ```
 
+List the events for a Deployment, which show its scaling decisions; pod-level failures appear on the pods and their ReplicaSet:
+
+```console
+$ kubectl events --for deployment/<name> -n <namespace>
+```
+
 :::note
 `kubectl events` replaces `kubectl get events` for triage: it sorts events by time and filters with `--for` and `--types`.
 :::
+
+## Query Many Objects at Once
+
+Some questions cover the whole cluster: which images run, how pods spread across nodes, which pods restart. JSONPath and custom columns answer them in one command, and standard shell tools count the results. Run them before an upgrade, during an audit, or when you inherit a cluster you do not know.
+
+List every container image running in the cluster, with a count of pods for each. Old tags and `latest` stand out here:
+
+```console
+$ kubectl get pods -A -o jsonpath='{.items[*].spec.containers[*].image}' | tr -s '[[:space:]]' '\n' | sort | uniq -c
+```
+
+Count pods per node, to spot a node that carries far more than the rest. Pods not yet scheduled count under an empty node name:
+
+```console
+$ kubectl get pods -A -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort | uniq -c
+```
+
+List pods by restart count, with the most restarts last. It sorts by the first container in each pod:
+
+```console
+$ kubectl get pods -A --sort-by='.status.containerStatuses[0].restartCount'
+```
+
+Show the restart count of every container, for pods that run sidecars:
+
+```console
+$ kubectl get pods -A -o 'custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,RESTARTS:.status.containerStatuses[*].restartCount'
+```
+
+List every pod whose `Ready` condition is `False`. A `Running` pod can still be unready, and an unready pod gets no Service traffic:
+
+```console
+$ kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}{"/"}{.metadata.name}{"\t"}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' | grep -w False
+```
+
+Show each pod's memory limits. `<none>` marks a container with no limit, which can use all of its node's memory:
+
+```console
+$ kubectl get pods -A -o 'custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,MEMORY_LIMIT:.spec.containers[*].resources.limits.memory'
+```
 
 ## Create and Change Objects
 
@@ -513,10 +755,58 @@ Show what an apply would change, without changing it:
 $ kubectl diff -f <file.yaml>
 ```
 
+Send the change through the API server's validation and admission checks without saving it. A server dry run catches errors that `diff` and client checks miss, such as a policy webhook rejecting the object:
+
+```console
+$ kubectl apply -f <file.yaml> --dry-run=server
+```
+
+Apply with server-side apply, where the API server merges the change and records which manager owns each field. It reports a conflict instead of silently overwriting a field that another tool, such as an autoscaler or a GitOps controller, set:
+
+```console
+$ kubectl apply --server-side -f <file.yaml>
+```
+
+Take ownership of the conflicting fields when you are sure your file should win:
+
+```console
+$ kubectl apply --server-side --force-conflicts -f <file.yaml>
+```
+
+Show the configuration the last client-side `kubectl apply` recorded on the object, which is what the next apply compares against:
+
+```console
+$ kubectl apply view-last-applied deployment/<name> -n <namespace>
+```
+
+Create the objects in a manifest and fail if any already exists, when you must not overwrite something that is there:
+
+```console
+$ kubectl create -f <file.yaml>
+```
+
+Replace an object with the file's version. Unlike `apply`, `replace` sends the whole object, so any field missing from the file is removed:
+
+```console
+$ kubectl replace -f <file.yaml>
+```
+
+Some fields are immutable, such as a Deployment's selector or a Job's pod template, and the API server rejects changes to them. Delete and recreate the object from the file in one step:
+
+```console
+$ kubectl replace --force -f <file.yaml>
+```
+
 Edit a live object in your editor:
 
 ```console
 $ kubectl edit deployment/<name>
+```
+
+Choose the editor for one edit. `kubectl edit` uses `KUBE_EDITOR`, then `EDITOR`, then `vi`:
+
+```console
+$ KUBE_EDITOR=nano kubectl edit deployment/<name>
 ```
 
 Patch one field with a merge patch, a partial object that the API server merges into the live one:
@@ -530,6 +820,56 @@ Patch a list element with a JSON patch, a list of operations on field paths. Use
 ```console
 $ kubectl patch deployment <name> --type json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/image","value":"<image>"}]'
 ```
+
+### Change Labels, Annotations and Settings
+
+Labels decide which pods a Service and a ReplicaSet select, so changing one can move a pod in or out of traffic. Annotations carry notes and tool settings and change nothing about selection.
+
+Add a label to an object:
+
+```console
+$ kubectl label pod <pod> <key>=<value> -n <namespace>
+```
+
+Pull a misbehaving pod out of its Service and its ReplicaSet without deleting it, by overwriting the label they select on. The ReplicaSet starts a replacement, and the old pod stays running for you to inspect; delete it when you finish:
+
+```console
+$ kubectl label pod <pod> app=debug --overwrite -n <namespace>
+```
+
+Remove a label (note the trailing hyphen):
+
+```console
+$ kubectl label pod <pod> <key>- -n <namespace>
+```
+
+Set an environment variable on a workload, which starts a rollout:
+
+```console
+$ kubectl set env deployment/<name> LOG_LEVEL=debug -n <namespace>
+```
+
+List the environment variables a workload's containers get, including ones that come from ConfigMaps and Secrets:
+
+```console
+$ kubectl set env deployment/<name> --list -n <namespace>
+```
+
+Remove an environment variable (note the trailing hyphen):
+
+```console
+$ kubectl set env deployment/<name> LOG_LEVEL- -n <namespace>
+```
+
+Set a container's requests and limits, which starts a rollout. Base the values on measured use from `kubectl top`, not guesses:
+
+```console
+$ kubectl set resources deployment <name> -c <container> --requests=cpu=100m,memory=128Mi --limits=memory=256Mi -n <namespace>
+```
+
+### Generate Manifests With Dry Run
+
+Writing a manifest from memory is slow and error-prone. `--dry-run=client -o yaml` makes `kubectl create`, `run` and `expose` print the object they would create instead of creating it; redirect the output to a file, edit it, and apply it. This is the fastest way to start a manifest and a standard technique in the Kubernetes certification exams.
 
 Generate a Deployment manifest without touching the cluster:
 
@@ -549,11 +889,39 @@ Generate a ConfigMap manifest from a file:
 $ kubectl create configmap <name> --from-file=<path> --dry-run=client -o yaml
 ```
 
-Run a CronJob now as a one-off Job:
+Generate a single-pod manifest with a port and labels. `kubectl run` asks the API server which kinds it serves, so it needs a working context even in a dry run:
 
 ```console
-$ kubectl create job <job-name> --from=cronjob/<cronjob-name>
+$ kubectl run web --image=<image> --port=8080 --labels=app=web --dry-run=client -o yaml > pod.yaml
 ```
+
+Generate a pod that runs a command of your choice in place of the image's entrypoint, useful for a utility pod that stays up while you work in it. Flags go before `--`; everything after it is the command:
+
+```console
+$ kubectl run tools --image=busybox:1.37 --restart=Never --dry-run=client -o yaml --command -- sleep 3600
+```
+
+Generate a ClusterIP Service. It selects pods labeled `app=<service>`, so edit the selector if your pods use another label:
+
+```console
+$ kubectl create service clusterip <service> --tcp=80:8080 --dry-run=client -o yaml
+```
+
+Generate a NodePort Service for a Deployment, which opens the same port on every node for access from outside the cluster:
+
+```console
+$ kubectl expose deployment <name> --type=NodePort --port=80 --target-port=8080 --dry-run=client -o yaml
+```
+
+Generate a Namespace manifest to keep with the app's other files:
+
+```console
+$ kubectl create namespace <namespace> --dry-run=client -o yaml > namespace.yaml
+```
+
+The same flags work for every generator in this manual: Jobs and CronJobs in [Run Jobs and CronJobs](#run-jobs-and-cronjobs), ConfigMaps and Secrets in [Manage ConfigMaps and Secrets](#manage-configmaps-and-secrets), roles and bindings in [Grant Access With Roles and Bindings](#grant-access-with-roles-and-bindings), and Ingresses in [Check Services and Network Paths](#check-services-and-network-paths).
+
+### Delete Objects
 
 :::caution
 `kubectl delete` removes the object and, for a Deployment, every pod under it. Confirm the context and namespace first.
@@ -563,6 +931,136 @@ Delete the objects a manifest describes:
 
 ```console
 $ kubectl delete -f <file.yaml>
+```
+
+Delete a Deployment and, with it, its ReplicaSets and pods:
+
+```console
+$ kubectl delete deployment <name> -n <namespace>
+```
+
+Delete every pod that matches a label. Pods that a controller owns come back as new pods, so this restarts them all at once rather than one at a time:
+
+```console
+$ kubectl delete pods -l app=web -n <namespace>
+```
+
+Ask for confirmation before the delete runs, a guard for selectors and `--all` that may match more than you expect:
+
+```console
+$ kubectl delete pods -l app=web -n <namespace> --interactive
+```
+
+Delete a Deployment but leave its ReplicaSet and pods running without an owner. Use it when you must recreate a Deployment, for example to change an immutable field, without taking the app down. A new Deployment whose selector matches the orphaned ReplicaSet's labels adopts it, then rolls out any template change:
+
+```console
+$ kubectl delete deployment <name> -n <namespace> --cascade=orphan
+```
+
+## Manage ConfigMaps and Secrets
+
+Apps read settings and credentials that change more often than the image. A ConfigMap holds plain settings and a Secret holds credentials; pods read either as environment variables or as files in a mounted volume. Environment variables are read once, when the container starts, so a pod sees a changed value only after a restart. Mounted files update in place after a short delay, except files mounted with `subPath`. [The Secrets manual](/docs/secrets/) covers encryption at rest and external secret stores.
+
+Create a ConfigMap from literal key-value pairs:
+
+```console
+$ kubectl create configmap <name> --from-literal=LOG_LEVEL=info --from-literal=MODE=production -n <namespace>
+```
+
+Create a ConfigMap from an env file, one `KEY=value` per line, which keeps the values in a file you can review:
+
+```console
+$ kubectl create configmap <name> --from-env-file=<file.env> -n <namespace>
+```
+
+`kubectl create` fails when the object already exists. Update a ConfigMap from a file in place by generating it and piping it to `apply`; `-f -` reads the manifest from standard input:
+
+```console
+$ kubectl create configmap <name> --from-file=<path> --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Print a ConfigMap's keys and values:
+
+```console
+$ kubectl get configmap <name> -n <namespace> -o yaml
+```
+
+Load every key of a ConfigMap into a workload as environment variables, which starts a rollout:
+
+```console
+$ kubectl set env deployment/<name> --from=configmap/<configmap> -n <namespace>
+```
+
+Create a Secret from a file. Prefer files to `--from-literal` for real credentials, because a literal value stays in your shell history:
+
+```console
+$ kubectl create secret generic <secret> --from-file=<key>=<path> -n <namespace>
+```
+
+Create a Secret from a literal value, for test values only:
+
+```console
+$ kubectl create secret generic <secret> --from-literal=<key>=<value> -n <namespace>
+```
+
+Create a TLS Secret from a certificate and its private key, the form Ingress controllers read:
+
+```console
+$ kubectl create secret tls <secret> --cert=<cert-file> --key=<key-file> -n <namespace>
+```
+
+List a Secret's keys and the size of each value without printing the values:
+
+```console
+$ kubectl describe secret <secret> -n <namespace>
+```
+
+Secret values are stored base64-encoded, which is an encoding, not encryption. Decode one value to check it. The value then appears on your screen, so clear the terminal afterwards. For a key with dots, escape them, as in `{.data.tls\.crt}`:
+
+```console
+$ kubectl get secret <secret> -n <namespace> -o jsonpath='{.data.<key>}' | base64 --decode
+```
+
+## Build Manifests With Kustomize
+
+The same app usually runs in several environments that differ in a few values: the namespace, the replica count, the image tag. Kustomize, built into `kubectl`, keeps one base set of manifests and a small overlay per environment that patches the base, with no templating language. `kubectl version --client` prints the bundled Kustomize version, which can lag the standalone `kustomize` release.
+
+A directory becomes a Kustomize target when it holds a `kustomization.yaml`. This overlay, saved as `overlays/staging/kustomization.yaml`, reuses the base in `base/`, moves everything into the `staging` namespace, pins the image tag and sets three replicas:
+
+```yaml
+resources:
+- ../../base
+namespace: staging
+images:
+- name: nginx
+  newTag: "1.29.8"
+replicas:
+- name: web
+  count: 3
+```
+
+Render the overlay to standard output, to read exactly what would be applied:
+
+```console
+$ kubectl kustomize <dir>
+```
+
+Compare the rendered overlay with the live cluster:
+
+```console
+$ kubectl diff -k <dir>
+```
+
+Apply the rendered overlay:
+
+```console
+$ kubectl apply -k <dir>
+```
+
+Delete every object the overlay renders:
+
+```console
+$ kubectl delete -k <dir>
 ```
 
 ## Roll Out and Roll Back a Change
@@ -579,6 +1077,24 @@ Watch a rollout until it completes or fails:
 
 ```console
 $ kubectl rollout status deployment/<name>
+```
+
+Wait at most five minutes and exit nonzero if the rollout has not finished, the form to use in a pipeline so a stuck rollout fails the job:
+
+```console
+$ kubectl rollout status deployment/<name> -n <namespace> --timeout=5m
+```
+
+Record why you made a change. The `CHANGE-CAUSE` column of the history shows this annotation for the revision it was set on:
+
+```console
+$ kubectl annotate deployment/<name> kubernetes.io/change-cause="<reason>" -n <namespace>
+```
+
+List the ReplicaSets behind a Deployment, one per revision, with how many pods each runs. During a rollout the new one grows as the old one shrinks:
+
+```console
+$ kubectl get rs -l <label>=<value> -n <namespace>
 ```
 
 List the revision history:
@@ -615,6 +1131,30 @@ Restart every pod in a workload with a fresh rolling update:
 $ kubectl rollout restart deployment/<name>
 ```
 
+Pause a Deployment so several changes, such as an image and its resources, go out as one rollout instead of one each. Changes made while paused do not start pods:
+
+```console
+$ kubectl rollout pause deployment/<name> -n <namespace>
+```
+
+Resume the Deployment, which starts one rollout with every change made while it was paused:
+
+```console
+$ kubectl rollout resume deployment/<name> -n <namespace>
+```
+
+StatefulSets and DaemonSets roll out too, one pod at a time by default. Watch a StatefulSet replace its pods in order, highest ordinal first:
+
+```console
+$ kubectl rollout status statefulset/<name> -n <namespace>
+```
+
+Restart every pod of a DaemonSet, one node at a time, for example after you change the ConfigMap a node agent reads:
+
+```console
+$ kubectl rollout restart daemonset/<name> -n <namespace>
+```
+
 ## Scaling
 
 Once a workload runs the right version, the next question is how many copies of it run. Scaling changes how many pods a workload runs, either by hand or automatically with a HorizontalPodAutoscaler (HPA), which adjusts the replica count from observed load.
@@ -635,6 +1175,18 @@ Stop a workload without deleting it:
 $ kubectl scale deployment/<name> --replicas=0
 ```
 
+Scale only if the workload still has the replica count you expect, so you do not overwrite a change someone else or an autoscaler just made:
+
+```console
+$ kubectl scale deployment/<name> --current-replicas=2 --replicas=3
+```
+
+Scale a StatefulSet. It removes pods from the highest ordinal down, one at a time, and keeps their PersistentVolumeClaims, so scaling back up reattaches the same data:
+
+```console
+$ kubectl scale statefulset/<name> --replicas=3 -n <namespace>
+```
+
 Create an HPA that targets 80 percent of requested CPU:
 
 ```console
@@ -647,6 +1199,110 @@ Check what the autoscaler is doing. The `TARGETS` column shows current use again
 
 ```console
 $ kubectl get hpa -n <namespace>
+```
+
+Read an autoscaler's conditions and recent scaling events. `ScalingLimited` means it wants more or fewer pods than `--min` and `--max` allow:
+
+```console
+$ kubectl describe hpa <name> -n <namespace>
+```
+
+## Run Jobs and CronJobs
+
+A Job runs pods until a set number of them finish successfully, for work that ends: a migration, a report, a backup. A CronJob creates a Job on a schedule. Finished Jobs and their pods stay until you delete them or the Job's `ttlSecondsAfterFinished` runs out, which keeps their logs available.
+
+Run a one-off Job:
+
+```console
+$ kubectl create job <job-name> --image=busybox:1.37 -- date
+```
+
+Generate a CronJob manifest that runs at 02:00 every day. The schedule uses standard cron syntax and the controller's time zone unless the manifest sets `spec.timeZone`:
+
+```console
+$ kubectl create cronjob <cronjob-name> --image=busybox:1.37 --schedule="0 2 * * *" --dry-run=client -o yaml -- date
+```
+
+List CronJobs with their schedule and last run, and Jobs with their completions:
+
+```console
+$ kubectl get cronjobs,jobs -n <namespace>
+```
+
+Run a CronJob now as a one-off Job:
+
+```console
+$ kubectl create job <job-name> --from=cronjob/<cronjob-name>
+```
+
+List the pods a Job created. The Job controller labels each one with the Job's name:
+
+```console
+$ kubectl get pods -l job-name=<job-name> -n <namespace>
+```
+
+Read the log of a Job's pod:
+
+```console
+$ kubectl logs job/<job-name> -n <namespace>
+```
+
+Wait for a Job to finish, for example before the next step of a deploy script:
+
+```console
+$ kubectl wait --for=condition=complete job/<job-name> -n <namespace> --timeout=10m
+```
+
+Suspend a CronJob so it creates no new Jobs, for example during maintenance. Jobs already running continue:
+
+```console
+$ kubectl patch cronjob <cronjob-name> -n <namespace> -p '{"spec":{"suspend":true}}'
+```
+
+Resume the CronJob:
+
+```console
+$ kubectl patch cronjob <cronjob-name> -n <namespace> -p '{"spec":{"suspend":false}}'
+```
+
+Delete a finished Job together with its pods:
+
+```console
+$ kubectl delete job <job-name> -n <namespace>
+```
+
+## Wait for a Condition
+
+Scripts and pipelines need to block until the cluster reaches a state, instead of sleeping for a guessed time. `kubectl wait` returns as soon as the condition holds and exits nonzero when `--timeout` runs out.
+
+Wait until every pod with a label is ready:
+
+```console
+$ kubectl wait --for=condition=Ready pod -l app=web -n <namespace> --timeout=120s
+```
+
+Wait until a Deployment has its minimum number of available pods:
+
+```console
+$ kubectl wait --for=condition=Available deployment/<name> -n <namespace> --timeout=5m
+```
+
+Wait until an object is gone, after a delete that you ran with `--wait=false`:
+
+```console
+$ kubectl wait --for=delete pod/<pod> -n <namespace> --timeout=60s
+```
+
+Wait for any field to appear, here the external address of a LoadBalancer Service:
+
+```console
+$ kubectl wait --for=jsonpath='{.status.loadBalancer.ingress}' service/<service> -n <namespace> --timeout=5m
+```
+
+After you install a custom resource definition, wait until the API server serves it before you apply objects of that kind; applying too early fails with `no matches for kind`:
+
+```console
+$ kubectl wait --for=condition=Established crd/<crd-name> --timeout=60s
 ```
 
 ## Debug a Pod
@@ -683,6 +1339,18 @@ Read the last hour of logs from every container in every pod of a workload. Only
 $ kubectl logs deployment/<name> --all-pods=true --all-containers=true --since=1h -n <namespace>
 ```
 
+Read the recent logs of every pod that matches a label, with each line prefixed by its pod and container name. `kubectl` opens at most five log streams at once unless you raise `--max-log-requests`:
+
+```console
+$ kubectl logs -l app=web -n <namespace> --all-containers --prefix --since=10m
+```
+
+Add timestamps to each line, to line the log up with events and with other services' logs:
+
+```console
+$ kubectl logs <pod> -n <namespace> --timestamps --since=30m
+```
+
 Open a shell inside a container:
 
 ```console
@@ -693,6 +1361,18 @@ Run one command in a specific container:
 
 ```console
 $ kubectl exec <pod> -c <container> -- env
+```
+
+Open a shell in one pod of a Deployment without looking up a pod name first; `kubectl` picks a pod for you:
+
+```console
+$ kubectl exec -it deployment/<name> -n <namespace> -- sh
+```
+
+Attach to the main process of a running container to see its output and type into it, for an app that reads from the terminal. With `-it`, Ctrl+C goes to that process and can stop it, so use `exec` when you want a shell:
+
+```console
+$ kubectl attach <pod> -c <container> -it
 ```
 
 Forward a local port to a Service:
@@ -711,6 +1391,12 @@ Copy a file out of a container (the image must contain `tar`):
 
 ```console
 $ kubectl cp <namespace>/<pod>:/var/log/app.log ./app.log
+```
+
+Copy a file into a container, for example a test configuration. The copy disappears when the container restarts:
+
+```console
+$ kubectl cp ./app.conf <namespace>/<pod>:/tmp/app.conf
 ```
 
 Many production images contain no shell at all. An ephemeral container is a temporary container you add to a running pod, from an image that does have the tools, without restarting the pod.
@@ -739,10 +1425,22 @@ Debug a crashing pod by copying it with a shell in place of the failing command:
 $ kubectl debug <pod> -it --copy-to=<debug-pod> --container=<container> -- sh
 ```
 
+Debug a copy of the pod with an extra tools container beside the original ones, when the cluster does not allow ephemeral containers. The copy shares one process namespace, so the tools container sees the app's processes:
+
+```console
+$ kubectl debug <pod> -it --copy-to=<debug-pod> --image=busybox:1.37 --share-processes
+```
+
 Debug a node from a pod in the host namespaces, with the host filesystem at `/host`:
 
 ```console
 $ kubectl debug node/<node> -it --image=busybox:1.37
+```
+
+Debug a node with full privileges, for work such as reading kernel state or running host tools. Inside the pod, `chroot /host` gives you the node's own shell and binaries:
+
+```console
+$ kubectl debug node/<node> -it --image=busybox:1.37 --profile=sysadmin
 ```
 
 :::note
@@ -759,10 +1457,46 @@ List nodes with addresses, versions and runtime:
 $ kubectl get nodes -o wide
 ```
 
+List the control plane nodes on a self-managed cluster. Managed services such as EKS, GKE and AKS hide them:
+
+```console
+$ kubectl get nodes -l node-role.kubernetes.io/control-plane
+```
+
+Show each node's zone and instance type as columns, from the well-known labels that cloud providers set, to check how a workload spreads across zones:
+
+```console
+$ kubectl get nodes -L topology.kubernetes.io/zone,node.kubernetes.io/instance-type
+```
+
+Print each condition of one node and its status. A healthy node shows `Ready=True` and `False` for `MemoryPressure`, `DiskPressure` and `PIDPressure`:
+
+```console
+$ kubectl get node <node> -o jsonpath='{range .status.conditions[*]}{.type}={.status}{"\n"}{end}'
+```
+
+Show what each node offers the scheduler after system reservations, which is less than the machine's raw capacity:
+
+```console
+$ kubectl get nodes -o 'custom-columns=NAME:.metadata.name,CPU:.status.allocatable.cpu,MEMORY:.status.allocatable.memory,PODS:.status.allocatable.pods'
+```
+
+List the pods running on one node, to see what a drain will move:
+
+```console
+$ kubectl get pods -A --field-selector spec.nodeName=<node> -o wide
+```
+
 Mark a node unschedulable before maintenance:
 
 ```console
 $ kubectl cordon <node>
+```
+
+Preview a drain. It lists the pods it would evict and reports pods it cannot remove, such as pods that no controller manages, and changes nothing. It does not check PodDisruptionBudgets:
+
+```console
+$ kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --dry-run=client
 ```
 
 :::caution
@@ -781,6 +1515,30 @@ Return the node to service after the work is done:
 $ kubectl uncordon <node>
 ```
 
+Give an app a PodDisruptionBudget before node maintenance, so a drain never takes all of its pods down at once. This one keeps at least one pod labeled `app=web` available:
+
+```console
+$ kubectl create pdb <name> --selector=app=web --min-available=1 -n <namespace>
+```
+
+Remove a node you have retired, after draining it. If the machine boots again with a working kubelet, it registers itself again:
+
+```console
+$ kubectl delete node <node>
+```
+
+Label a node so pods with a matching `nodeSelector` or node affinity, such as `disktype: ssd`, schedule only there:
+
+```console
+$ kubectl label nodes <node> disktype=ssd
+```
+
+Remove that label. Pods already running stay where they are:
+
+```console
+$ kubectl label nodes <node> disktype-
+```
+
 A taint keeps pods off a node unless they carry a matching toleration. For example, a taint `gpu=true:NoSchedule` keeps ordinary pods off a GPU node, and only pods that tolerate `gpu=true` schedule there. Taint a node so only tolerating pods schedule there:
 
 ```console
@@ -791,6 +1549,18 @@ Remove that taint (note the trailing hyphen):
 
 ```console
 $ kubectl taint nodes <node> <key>:NoSchedule-
+```
+
+List the taint keys and effects on every node, when pods stay `Pending` with `untolerated taint`:
+
+```console
+$ kubectl get nodes -o 'custom-columns=NAME:.metadata.name,TAINTS:.spec.taints[*].key,EFFECTS:.spec.taints[*].effect'
+```
+
+A `NoExecute` taint also evicts running pods that do not tolerate it, which empties a node faster than a drain but ignores PodDisruptionBudgets:
+
+```console
+$ kubectl taint nodes <node> <key>=<value>:NoExecute
 ```
 
 Show node CPU and memory use (needs metrics-server):
@@ -805,6 +1575,18 @@ Show the pods using the most memory, cluster-wide:
 $ kubectl top pod -A --sort-by=memory
 ```
 
+Total the CPU and memory of every pod in an app, a measured starting point for its requests and its namespace quota:
+
+```console
+$ kubectl top pod -l app=web -n <namespace> --sum
+```
+
+Read the kubelet's own summary of node and pod use, including ephemeral storage and filesystem use, which `kubectl top` does not show. Use it when pods are evicted for disk pressure:
+
+```console
+$ kubectl get --raw "/api/v1/nodes/<node>/proxy/stats/summary"
+```
+
 ## Check Services and Network Paths
 
 Pods that run but cannot be reached are the next common problem. A Service gives a set of pods one stable address, and cluster DNS gives the Service a name: `<service>.<namespace>.svc.cluster.local`, served by CoreDNS ([the CoreDNS manual](/docs/coredns/)). Start Service troubleshooting with its endpoints, because a Service with no ready backends looks like a network failure from the caller's side.
@@ -813,6 +1595,12 @@ List Services everywhere:
 
 ```console
 $ kubectl get svc -A
+```
+
+Show one Service's type, cluster IP, ports and selector in one line, to compare the selector with the pods' labels:
+
+```console
+$ kubectl get svc <service> -n <namespace> -o wide
 ```
 
 Show every EndpointSlice behind one Service, with each endpoint's address and its `ready`, `serving` and `terminating` conditions. Compare the addresses and ports with the pods; an endpoint listed with `ready: false` does not receive ordinary Service traffic:
@@ -843,6 +1631,36 @@ Test raw reachability to a Service port from a temporary pod:
 $ kubectl run nettest --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- --timeout=3 http://<service>.<namespace>:<port>
 ```
 
+An Ingress routes outside HTTP and HTTPS traffic to Services by host name and path, through an Ingress controller such as ingress-nginx. List the Ingresses with their hosts and the address of the controller that serves them:
+
+```console
+$ kubectl get ingress -A
+```
+
+Read an Ingress's rules and backends, and the controller's events about it:
+
+```console
+$ kubectl describe ingress <name> -n <namespace>
+```
+
+List the Ingress classes, which name the installed controllers. An Ingress whose `ingressClassName` matches no class is served by nothing:
+
+```console
+$ kubectl get ingressclass
+```
+
+Generate an Ingress that sends every path on one host to a Service. A path ending in `*` becomes a `Prefix` match; without it, the match is `Exact`:
+
+```console
+$ kubectl create ingress <name> --class=<class> --rule="example.com/*=<service>:80" --dry-run=client -o yaml
+```
+
+Clusters that use the newer Gateway API instead of Ingress route traffic with Gateways and HTTPRoutes, which are custom resources. List them when the Gateway API definitions are installed:
+
+```console
+$ kubectl get gateways,httproutes -A
+```
+
 A NetworkPolicy limits which pods may talk to which. Once any policy selects a pod for a direction (ingress or egress), only traffic that some policy allows passes in that direction. [The Kubernetes Security manual](/docs/kubernetes_security/) covers writing policies.
 
 List NetworkPolicies everywhere:
@@ -855,6 +1673,12 @@ Read what one policy selects and allows:
 
 ```console
 $ kubectl describe networkpolicy <name> -n <namespace>
+```
+
+Policies select pods by label, so test from a temporary pod that carries the same labels as the real caller. A timeout here, while the same test from a pod without those labels succeeds, points at a policy:
+
+```console
+$ kubectl run nettest --rm -it --restart=Never --image=busybox:1.37 --labels=app=<client-app> -n <namespace> -- wget -qO- --timeout=3 http://<service>:<port>
 ```
 
 ## Check Storage Claims
@@ -891,6 +1715,30 @@ Print a StorageClass's binding mode; `WaitForFirstConsumer` means the claim bind
 $ kubectl get storageclass <class> -o jsonpath='{.volumeBindingMode}'
 ```
 
+Check whether a StorageClass lets you grow its volumes:
+
+```console
+$ kubectl get storageclass <class> -o jsonpath='{.allowVolumeExpansion}'
+```
+
+Grow a claim when its class prints `true`. Volumes can grow but never shrink, and some drivers finish the filesystem resize only when a pod next mounts the volume:
+
+```console
+$ kubectl patch pvc <claim> -n <namespace> -p '{"spec":{"resources":{"requests":{"storage":"20Gi"}}}}'
+```
+
+A PersistentVolume with reclaim policy `Delete` is destroyed, with its data, when its claim is deleted. Switch it to `Retain` before you delete a claim, a namespace or an app whose data you want to keep:
+
+```console
+$ kubectl patch pv <pv> -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+```
+
+List which node each volume is attached to. A volume still attached to an old node causes `Multi-Attach error` events on the new pod:
+
+```console
+$ kubectl get volumeattachments
+```
+
 ## Check What You Are Allowed to Do
 
 Every request you make is checked against the cluster's authorization rules, usually role-based access control (RBAC). These commands tell you what you, or a workload's service account, may do. [The Kubernetes Security manual](/docs/kubernetes_security/) covers designing roles and auditing who holds them.
@@ -907,16 +1755,204 @@ List everything you may do in a namespace:
 $ kubectl auth can-i --list -n <namespace>
 ```
 
+Ask whether you may read pod logs. Logs are the `pods/log` subresource, so a role can allow `get pods` and still deny logs:
+
+```console
+$ kubectl auth can-i get pods --subresource=log -n <namespace>
+```
+
+Ask whether you may do everything everywhere, which is true only for cluster administrators. Use it to confirm you are not working with more power than the task needs:
+
+```console
+$ kubectl auth can-i '*' '*' --all-namespaces
+```
+
 Ask on behalf of a service account (needs permission to impersonate):
 
 ```console
 $ kubectl auth can-i get pods --as=system:serviceaccount:<namespace>:<serviceaccount> -n <namespace>
 ```
 
+List everything a service account may do in a namespace, when a workload fails with `forbidden` and you need its full permission set:
+
+```console
+$ kubectl auth can-i --list --as=system:serviceaccount:<namespace>:<serviceaccount> -n <namespace>
+```
+
 Ask the server who it thinks you are:
 
 ```console
 $ kubectl auth whoami
+```
+
+### Grant Access With Roles and Bindings
+
+RBAC grants access in two parts. A Role lists allowed verbs on resources in one namespace, and a ClusterRole does the same cluster-wide or for reuse in many namespaces. A RoleBinding or ClusterRoleBinding gives a role to subjects: users, groups or service accounts. A service account is the identity a pod uses to call the API. These commands create each part for a common case; every one also takes `--dry-run=client -o yaml` to produce a manifest instead. Grant the least access that works. [The Kubernetes Security manual](/docs/kubernetes_security/) covers role design and audits.
+
+Create a service account for a workload:
+
+```console
+$ kubectl create serviceaccount <serviceaccount> -n <namespace>
+```
+
+Create a Role that may read pods in one namespace:
+
+```console
+$ kubectl create role pod-reader --verb=get,list,watch --resource=pods -n <namespace>
+```
+
+Bind that Role to the service account:
+
+```console
+$ kubectl create rolebinding pod-reader-binding --role=pod-reader --serviceaccount=<namespace>:<serviceaccount> -n <namespace>
+```
+
+Create a ClusterRole for a cluster-scoped resource, here nodes, which a namespaced Role cannot grant:
+
+```console
+$ kubectl create clusterrole node-reader --verb=get,list,watch --resource=nodes
+```
+
+Bind the ClusterRole across the whole cluster:
+
+```console
+$ kubectl create clusterrolebinding node-reader-binding --clusterrole=node-reader --serviceaccount=<namespace>:<serviceaccount>
+```
+
+Give a user the built-in read-only `view` ClusterRole in one namespace only. A RoleBinding that references a ClusterRole limits it to the binding's namespace:
+
+```console
+$ kubectl create rolebinding <name> --clusterrole=view --user=<user> -n <namespace>
+```
+
+Make a workload run as the service account, which starts a rollout:
+
+```console
+$ kubectl set serviceaccount deployment <name> <serviceaccount> -n <namespace>
+```
+
+List the bindings in a namespace with the role and the users, groups and service accounts each one grants it to:
+
+```console
+$ kubectl get rolebindings -n <namespace> -o wide
+```
+
+Find who holds `cluster-admin`, the role that can do anything. Review this list regularly:
+
+```console
+$ kubectl get clusterrolebindings -o wide | grep cluster-admin
+```
+
+Read the rules of a role:
+
+```console
+$ kubectl describe role <role> -n <namespace>
+```
+
+Request a short-lived token for a service account, for a test or a tool outside the cluster. The token grants that account's access to anyone who holds it, so do not paste it into tickets or logs:
+
+```console
+$ kubectl create token <serviceaccount> -n <namespace> --duration=1h
+```
+
+## Approve Certificate Signing Requests
+
+A CertificateSigningRequest (CSR) is an API object that asks the cluster's certificate authority to sign a certificate. Kubelets create them to get client and serving certificates, and administrators create them to issue a client certificate to a new user. Some requests are approved automatically; the rest wait in `Pending` until someone with permission approves them. A cluster whose kubelets request serving certificates but has no approver for them shows `Pending` CSRs, and `kubectl logs` and metrics-server then fail with TLS errors against those kubelets.
+
+List the requests and their condition:
+
+```console
+$ kubectl get csr
+```
+
+Read who asked, for which signer and with which subject, before you approve anything. Approve only requests you expect:
+
+```console
+$ kubectl describe csr <csr>
+```
+
+Approve a request:
+
+```console
+$ kubectl certificate approve <csr>
+```
+
+Deny a request you did not expect:
+
+```console
+$ kubectl certificate deny <csr>
+```
+
+Save the signed certificate from an approved request, for example to build a new user's kubeconfig:
+
+```console
+$ kubectl get csr <csr> -o jsonpath='{.status.certificate}' | base64 --decode > user.crt
+```
+
+## Inspect the Cluster and the API
+
+Every `kubectl` command is an HTTPS call to the API server. When a command misbehaves, or when you need data that no `kubectl` subcommand shows, look at those calls directly.
+
+Show the HTTP requests `kubectl` makes, with each URL, response code and duration, to see where a slow or failing command spends its time. Level 6 omits request and response bodies; higher levels print them and can expose Secrets:
+
+```console
+$ kubectl get pods -n <namespace> -v=6
+```
+
+Read any API path with your current credentials, here one Deployment by its REST path:
+
+```console
+$ kubectl get --raw /apis/apps/v1/namespaces/<namespace>/deployments/<name>
+```
+
+Serve the API on `127.0.0.1:8001` with your credentials, so `curl` or a browser can call it without handling tokens. Stop it with Ctrl+C when you finish:
+
+```console
+$ kubectl proxy --port=8001
+```
+
+Call the API through the proxy from a second terminal:
+
+```console
+$ curl http://127.0.0.1:8001/api/v1/namespaces/<namespace>/pods
+```
+
+Write the state of a namespace, its objects, events and pod logs, to a directory for offline analysis or a support case. Pod logs can contain sensitive data, so review the files before you share them:
+
+```console
+$ kubectl cluster-info dump --namespaces <namespace> --output-directory=<dir>
+```
+
+`kubectl` runs any executable on your path named `kubectl-<name>` as `kubectl <name>`. The [Krew](https://krew.sigs.k8s.io/) plugin manager installs and updates such plugins. List the plugins `kubectl` can find:
+
+```console
+$ kubectl plugin list
+```
+
+## Clean Up Finished and Failed Pods
+
+Pods that end stay in the API until something deletes them: `Failed` pods, including pods the kubelet evicted for resource pressure, and `Succeeded` pods from Jobs. The control plane deletes terminated pods only when their number passes a large threshold, 12,500 by default, so they pile up and clutter every listing. Read the list first, then delete.
+
+List every failed pod; evicted pods show `Evicted` in the `STATUS` column:
+
+```console
+$ kubectl get pods -A --field-selector=status.phase=Failed
+```
+
+:::caution
+Deleting a pod deletes its logs. Read the logs and events of any failure you still need to explain before you clean up.
+:::
+
+Delete every failed pod in the cluster:
+
+```console
+$ kubectl delete pods -A --field-selector=status.phase=Failed
+```
+
+Delete the completed pods in one namespace:
+
+```console
+$ kubectl delete pods -n <namespace> --field-selector=status.phase=Succeeded
 ```
 
 ## Back Up Cluster State
@@ -974,6 +2010,7 @@ $ kubectl logs <pod> -n <namespace> --previous
 | --- | --- |
 | `Pending` | [Pod Stuck Pending](#pod-stuck-pending) |
 | `CrashLoopBackOff` | [Pod Keeps Restarting](#pod-keeps-restarting-crashloopbackoff) |
+| `Init:0/1`, `Init:Error`, `Init:CrashLoopBackOff` | [Pod Stuck in Init](#pod-stuck-in-init) |
 | `ImagePullBackOff`, `ErrImagePull` | [Image Will Not Pull](#image-will-not-pull-imagepullbackoff) |
 | `CreateContainerConfigError` | [Pod Shows CreateContainerConfigError](#pod-shows-createcontainerconfigerror) |
 | `OOMKilled` in last state | [Container Killed for Memory](#container-killed-for-memory-oomkilled) |
@@ -984,6 +2021,7 @@ $ kubectl logs <pod> -n <namespace> --previous
 | New pods never become ready after a change | [Rollout Never Finishes](#rollout-never-finishes) |
 | `kubectl drain` repeats an eviction error | [Drain Never Finishes](#drain-never-finishes) |
 | PersistentVolumeClaim `Pending` | [PVC Stuck Pending](#pvc-stuck-pending) |
+| Namespace `Terminating` that never ends | [Namespace Stuck Terminating](#namespace-stuck-terminating) |
 | `kubectl top` fails, HPA shows `<unknown>` | [`kubectl top` Says Metrics API Not Available](#kubectl-top-says-metrics-api-not-available) |
 | `Unauthorized`, `x509`, or `localhost:8080` refused | [Context or Auth Errors](#context-or-auth-errors) |
 | Every `kubectl` command hangs or times out | [API Server Unreachable](#api-server-unreachable) |
@@ -1039,6 +2077,24 @@ A nonzero exit code means the program, or a wrapper script that launched it, rep
 ```console
 $ kubectl debug <pod> -it --copy-to=<debug-pod> --container=<container> -- sh
 ```
+
+### Pod Stuck in Init
+
+Symptom: the pod's status shows `Init:0/1`, `Init:Error` or `Init:CrashLoopBackOff`. Init containers run one after another before the app containers start, and each must exit successfully before the next one runs. A common init container waits for a database or runs a migration, so this status often means a dependency is down.
+
+List the pod's init containers, in the order they run:
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.spec.initContainers[*].name}'
+```
+
+Read the log of the init container that has not finished:
+
+```console
+$ kubectl logs <pod> -c <init-container> -n <namespace>
+```
+
+`describe pod` shows each init container's state and exit code. An init container that waits forever on a Service needs that Service to have ready endpoints; see [Service Unreachable](#service-unreachable). One that fails needs the same fixes as any crashing container.
 
 ### Image Will Not Pull (ImagePullBackOff)
 
@@ -1280,6 +2336,12 @@ Check the DNS pods; CoreDNS keeps the `k8s-app=kube-dns` label for compatibility
 $ kubectl get pods -n kube-system -l k8s-app=kube-dns
 ```
 
+Read the resolver configuration of an affected pod. `nameserver` should be the cluster DNS Service IP, and `search` should list the pod's namespace domains:
+
+```console
+$ kubectl exec <pod> -n <namespace> -- cat /etc/resolv.conf
+```
+
 Read their logs for errors:
 
 ```console
@@ -1315,6 +2377,26 @@ $ kubectl get storageclass
 ```console
 $ kubectl patch storageclass <class> -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
 ```
+
+### Namespace Stuck Terminating
+
+Symptom: `kubectl get namespaces` shows a namespace in `Terminating` for minutes or hours after you deleted it.
+
+The namespace controller deletes every object in the namespace before it removes the namespace. It waits when an object carries a finalizer that no running controller clears, or when it cannot list a resource type because an aggregated API, one served by an add-on rather than the API server, is down.
+
+Read the namespace's conditions; they name the resource types and finalizers it is waiting on:
+
+```console
+$ kubectl get namespace <namespace> -o jsonpath='{.status.conditions}'
+```
+
+Check the aggregated APIs. A line with `False` in the `AVAILABLE` column blocks namespace deletion everywhere:
+
+```console
+$ kubectl get apiservices
+```
+
+List what is left in the namespace with the every-type command in [Find Resource Types and Objects](#find-resource-types-and-objects), then read the finalizers on each leftover object with `kubectl get <kind> <name> -n <namespace> -o jsonpath='{.metadata.finalizers}'`. Fix or reinstall the controller that owns the finalizer, or restore the failing API service, and the deletion finishes on its own. Removing a finalizer by hand skips that controller's cleanup, which can leave cloud load balancers, volumes or DNS records behind.
 
 ### `kubectl top` Says Metrics API Not Available
 
@@ -1404,10 +2486,15 @@ These are the commands and values you come back for. The body sections above exp
 | Preview a change | `kubectl diff -f <file>` |
 | Apply a change | `kubectl apply -f <file>` |
 | Generate a manifest | `kubectl create <kind> ... --dry-run=client -o yaml` |
+| Generate a pod manifest | `kubectl run <name> --image=<image> --dry-run=client -o yaml` |
+| Apply a Kustomize overlay | `kubectl apply -k <dir>` |
+| Decode a Secret value | `kubectl get secret <secret> -o jsonpath='{.data.<key>}' \| base64 --decode` |
 | Change an image now | `kubectl set image deployment/<name> <container>=<image>` |
 | Watch a rollout | `kubectl rollout status deployment/<name>` |
 | Roll back | `kubectl rollout undo deployment/<name>` |
 | Restart pods | `kubectl rollout restart deployment/<name>` |
+| Wait for ready pods | `kubectl wait --for=condition=Ready pod -l <label>=<value> --timeout=120s` |
+| Run a CronJob now | `kubectl create job <job-name> --from=cronjob/<cronjob-name>` |
 | Scale | `kubectl scale deployment/<name> --replicas=<n>` |
 | Autoscale | `kubectl autoscale deployment <name> --min=2 --max=10 --cpu=80%` |
 | Log of the crashed instance | `kubectl logs <pod> --previous` |
@@ -1418,11 +2505,13 @@ These are the commands and values you come back for. The body sections above exp
 | Cordon a node | `kubectl cordon <node>` |
 | Drain a node | `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data` |
 | Return a node to service | `kubectl uncordon <node>` |
+| Pods on one node | `kubectl get pods -A --field-selector spec.nodeName=<node>` |
 | Disruption budgets | `kubectl get pdb -A` |
 | Service backends and conditions | `kubectl get endpointslices -l kubernetes.io/service-name=<service> -o yaml` |
 | Resource use | `kubectl top pod -A --sort-by=memory` |
 | Permission check | `kubectl auth can-i <verb> <resource> -n <namespace>` |
 | Who am I | `kubectl auth whoami` |
+| Approve a CSR | `kubectl certificate approve <csr>` |
 | API server readiness | `kubectl get --raw '/readyz?verbose'` |
 
 | Status Or Code | Meaning |
@@ -1463,3 +2552,22 @@ These are the commands and values you come back for. The body sections above exp
 - [https://kubernetes.io/docs/tasks/run-application/force-delete-stateful-set-pod/](https://kubernetes.io/docs/tasks/run-application/force-delete-stateful-set-pod/) (pods stuck Terminating on an unreachable node, force deletion and its risk)
 - [https://github.com/kubernetes-sigs/metrics-server](https://github.com/kubernetes-sigs/metrics-server) (metrics-server install and the `metrics.k8s.io` API)
 - [https://github.com/kubernetes/kubernetes/blob/master/pkg/printers/internalversion/printers.go](https://github.com/kubernetes/kubernetes/blob/master/pkg/printers/internalversion/printers.go) (format of the HorizontalPodAutoscaler `TARGETS` column, such as `cpu: 45%/80%`)
+- [https://kubernetes.io/docs/reference/kubectl/quick-reference/](https://kubernetes.io/docs/reference/kubectl/quick-reference/) (kubectl one-liners: restart-count sort, label and field selectors, node conditions)
+- [https://kubernetes.io/docs/reference/kubectl/jsonpath/](https://kubernetes.io/docs/reference/kubectl/jsonpath/) (JSONPath `range`, filters and escaping)
+- [https://kubernetes.io/docs/tasks/access-application-cluster/list-all-running-container-images/](https://kubernetes.io/docs/tasks/access-application-cluster/list-all-running-container-images/) (listing every running image with a count)
+- [https://kubernetes.io/docs/tasks/tools/included/optional-kubectl-configs-zsh/](https://kubernetes.io/docs/tasks/tools/included/optional-kubectl-configs-zsh/) (Zsh completion and the `compinit` error)
+- [https://kubernetes.io/docs/reference/using-api/server-side-apply/](https://kubernetes.io/docs/reference/using-api/server-side-apply/) (field managers, conflicts and `--force-conflicts`)
+- [https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/](https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/) (Kustomize bases, overlays, `kubectl kustomize` and `apply -k`)
+- [https://kubernetes.io/docs/tasks/configmap-secret/managing-secret-using-kubectl/](https://kubernetes.io/docs/tasks/configmap-secret/managing-secret-using-kubectl/) (creating Secrets and decoding a value)
+- [https://kubernetes.io/docs/concepts/configuration/configmap/#mounted-configmaps-are-updated-automatically](https://kubernetes.io/docs/concepts/configuration/configmap/#mounted-configmaps-are-updated-automatically) (mounted ConfigMaps update, environment variables and `subPath` mounts do not)
+- [https://kubernetes.io/docs/concepts/policy/resource-quotas/](https://kubernetes.io/docs/concepts/policy/resource-quotas/) (quotas and the requirement to set requests)
+- [https://kubernetes.io/docs/reference/access-authn-authz/rbac/](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) (Roles, ClusterRoles, bindings, and a RoleBinding to a ClusterRole)
+- [https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/](https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/) (CSR approval, kubelet serving certificates, issuing a user certificate)
+- [https://kubernetes.io/docs/concepts/workloads/controllers/job/](https://kubernetes.io/docs/concepts/workloads/controllers/job/) (Job completion, the `job-name` label, `ttlSecondsAfterFinished`)
+- [https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/) (schedule syntax, time zones, suspend)
+- [https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-garbage-collection](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-garbage-collection) (terminated pods and the garbage collection threshold)
+- [https://kubernetes.io/docs/concepts/storage/persistent-volumes/](https://kubernetes.io/docs/concepts/storage/persistent-volumes/) (volume expansion and reclaim policies)
+- [https://kubernetes.io/docs/tasks/administer-cluster/change-pv-reclaim-policy/](https://kubernetes.io/docs/tasks/administer-cluster/change-pv-reclaim-policy/) (switching a PersistentVolume to `Retain`)
+- [https://kubernetes.io/docs/reference/instrumentation/node-metrics/](https://kubernetes.io/docs/reference/instrumentation/node-metrics/) (the kubelet summary API through `kubectl get --raw`)
+- [https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/](https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/) (finalizers and objects that do not finish deleting)
+- [https://kubernetes.io/docs/tasks/extend-kubectl/kubectl-plugins/](https://kubernetes.io/docs/tasks/extend-kubectl/kubectl-plugins/) (plugin discovery and `kubectl plugin list`)

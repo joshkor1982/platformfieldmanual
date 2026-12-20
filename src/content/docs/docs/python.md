@@ -38,6 +38,64 @@ Before you write code, you decide which interpreter runs it and where its packag
   <figcaption>Project packages go only into .venv, built from pyproject.toml and pinned by uv.lock. The system Python and the tool environments never receive them.</figcaption>
 </figure>
 
+### Find the Interpreter and Its Version
+
+A host often has several Python interpreters: the operating system's, one from Homebrew or a package repository, and ones that `uv` manages. Before you debug an install or a script, find out which one answers to `python3` and what version it is.
+
+Print the version of the `python3` on your `PATH`, the first thing to check when a script needs a newer feature:
+
+```console
+$ python3 --version
+```
+
+Print the full version with the compiler and build date, which tells two builds of the same version apart:
+
+```console
+$ python3 -VV
+```
+
+List every `python3` on your `PATH` in the order the shell searches them, to see which one a bare `python3` runs and which ones it hides:
+
+```console
+$ which -a python3
+```
+
+Exit with status 1 when the interpreter is older than 3.12, so an install script can stop early with a clear check instead of failing later on new syntax:
+
+```console
+$ python3 -c "import sys; sys.exit(sys.version_info < (3, 12))"
+```
+
+Print the `site-packages` folder this interpreter installs into, to see where a package went or why another interpreter cannot import it:
+
+```console
+$ python3 -c "import sysconfig; print(sysconfig.get_paths()['purelib'])"
+```
+
+Print the module search path, `sys.path`, and whether the per-user `site-packages` folder is on it, when an import finds the wrong copy of a module:
+
+```console
+$ python3 -m site
+```
+
+When the host has no suitable Python, `uv` can download and manage one for you without touching the system Python. Install CPython 3.14:
+
+```console
+$ uv python install 3.14
+```
+
+Pin the project to that version. `uv` writes it to a `.python-version` file that every later `uv` command in the project reads, so the whole team runs the same series:
+
+```console
+$ uv python pin 3.14
+```
+
+Print the path of the interpreter `uv` would use in the current directory, to confirm the pin and the `.venv` agree:
+
+```console
+$ uv python find
+```
+
 ### Use a Virtual Environment, Not the System Python
 
 The `python3` that comes with the operating system is the system Python. It belongs to the operating system and its package manager, so do not install your own packages into it. If you install packages into it with `sudo pip`, you can replace a version that a system tool depends on and break the host. Recent Debian and Ubuntu releases and Homebrew block this with an `externally-managed-environment` error. On a locked-down host you may also have no write access. Give every project its own environment instead.
@@ -65,6 +123,52 @@ $ python -m pip install httpx
 :::note
 Activation is optional: it only changes `PATH` in the current shell. `.venv/bin/python script.py` runs the same interpreter without activating anything. Use that form in a systemd unit or a cron job, where no shell runs the activate script.
 :::
+
+### Manage a Virtual Environment
+
+A virtual environment is a folder you can throw away and rebuild, so treat it as disposable and keep what defines it in `requirements.txt` or `pyproject.toml`. These commands cover its everyday life.
+
+Leave the active environment and return to the interpreter your shell had before:
+
+```console
+$ deactivate
+```
+
+Run a script with the environment's interpreter without activating it, the form to use in a systemd unit, a crontab line or a container entry point:
+
+```console
+$ .venv/bin/python script.py
+```
+
+Create an environment and upgrade its `pip` to the newest release in the same step, so you do not install with the older `pip` that the interpreter bundled:
+
+```console
+$ python3 -m venv --upgrade-deps .venv
+```
+
+Empty an existing environment and create it again in the same folder, when packages are in a state you no longer trust. Every package in it is removed:
+
+```console
+$ python3 -m venv --clear .venv
+```
+
+Give the environment a prompt name, so the shell shows `(tracktools)` instead of `(.venv)` and you can tell projects apart:
+
+```console
+$ python3 -m venv --prompt tracktools .venv
+```
+
+Show which base interpreter and version an environment was built from. An environment points at that interpreter, so an upgrade or removal of it breaks the environment:
+
+```console
+$ cat .venv/pyvenv.cfg
+```
+
+Create an environment with `uv` for a chosen Python version, which also works on hosts that lack the `venv` module or the version you need:
+
+```console
+$ uv venv --python 3.12
+```
 
 ### Manage Dependencies With `uv` and `pyproject.toml`
 
@@ -105,6 +209,48 @@ $ uv add httpx
 
 Commit `uv.lock` so that a rebuild on another machine, or offline on an edge device, installs the same versions.
 
+Remove a dependency you no longer use. `uv` takes it out of `pyproject.toml` and `uv.lock` and uninstalls it from the environment:
+
+```console
+$ uv remove httpx
+```
+
+Upgrade one locked package to its newest allowed version and leave every other pin alone, the safe way to take a single security fix:
+
+```console
+$ uv lock --upgrade-package httpx
+```
+
+Install exactly what `uv.lock` records and fail if the lock no longer matches `pyproject.toml`. Use this in CI and image builds, where a silent re-lock would ship versions nobody reviewed:
+
+```console
+$ uv sync --locked
+```
+
+Install the runtime dependencies only, without the `dev` group, for a production environment or a container image:
+
+```console
+$ uv sync --no-dev
+```
+
+Run a script with an extra package that the project does not declare, for a one-off task. `uv` adds the package for this run only:
+
+```console
+$ uv run --with rich script.py
+```
+
+Use `uv`'s faster `pip`-compatible interface in a project that is not managed by `uv`, such as one that only has a `requirements.txt`. Activate the environment first:
+
+```console
+$ uv pip install -r requirements.txt
+```
+
+Resolve a short list of direct dependencies in `requirements.in` into a fully pinned `requirements.txt`, for a project that keeps requirements files instead of `uv.lock`:
+
+```console
+$ uv pip compile requirements.in -o requirements.txt
+```
+
 ### Run Command-Line Tools With `pipx` and `uvx`
 
 A command-line tool written in Python, such as a linter or a formatter, is not a dependency of your project. It is a program you run. If you install it into your project environment, its dependencies can conflict with your project's. `pipx` installs each tool into its own environment and puts only the tool's command on your `PATH`. `uvx` (short for `uv tool run`) does the same on demand: it downloads the tool, caches it and runs it. Later runs reuse the cached or installed version rather than checking for a newer one; `uvx <tool>@latest` asks for the newest release, and `uvx <tool>@<version>` for a specific one.
@@ -121,9 +267,231 @@ Run `mypy` once without installing it:
 $ uvx mypy --strict script.py
 ```
 
+Run the newest release of a tool, instead of the version `uvx` cached on an earlier run:
+
+```console
+$ uvx ruff@latest check .
+```
+
+Run a pinned version of a tool, so a lint result does not change when the tool releases new rules:
+
+```console
+$ uvx ruff@0.17.7 check .
+```
+
+List the tools `pipx` installed and the commands each one provides:
+
+```console
+$ pipx list
+```
+
+Upgrade every tool `pipx` installed, each in its own environment:
+
+```console
+$ pipx upgrade-all
+```
+
+Remove a tool and its environment:
+
+```console
+$ pipx uninstall ruff
+```
+
+`uv` can also install a tool for good, the same job as `pipx install`. Install `ruff` this way:
+
+```console
+$ uv tool install ruff
+```
+
+List the tools `uv` installed:
+
+```console
+$ uv tool list
+```
+
 :::tip
 On a connected workstation, use `uvx <tool>` when you need a tool once and `pipx install <tool>` when you want it on your `PATH` for good. Neither can download from a package index that the host cannot reach; [Install Packages on a Disconnected Host](#install-packages-on-a-disconnected-host) shows how to carry packages in.
 :::
+
+## Install and Inspect Packages With `pip`
+
+`uv` is the faster tool for project work, but `pip` is on every host that has Python, and most Dockerfiles, CI jobs and runbooks call it. Run it as `python -m pip`, not as a bare `pip`: the `-m` form installs into the interpreter you name, so packages never land in a different Python than the one that runs your code. Run these commands inside an active virtual environment.
+
+### Install, Upgrade and Remove Packages
+
+Install an exact version, so the same install on another host gets the same code. Quote the argument so the shell does not read `=` or `<` in it:
+
+```console
+$ python -m pip install 'httpx==0.28.1'
+```
+
+Install every package a requirements file lists, the usual way to rebuild an environment from a pinned list:
+
+```console
+$ python -m pip install -r requirements.txt
+```
+
+Install from a requirements file while a constraints file caps the versions of everything, including dependencies you do not list yourself. Teams use one shared constraints file to keep several services on the same versions:
+
+```console
+$ python -m pip install -c constraints.txt -r requirements.txt
+```
+
+Upgrade one package to its newest release:
+
+```console
+$ python -m pip install --upgrade httpx
+```
+
+Upgrade `pip` itself, which fixes many failures to find a wheel for a newer platform:
+
+```console
+$ python -m pip install --upgrade pip
+```
+
+Show what an install would change without changing anything, to review a dependency update before you apply it:
+
+```console
+$ python -m pip install --dry-run httpx
+```
+
+Remove a package without a confirmation prompt. Packages that depended on it stay installed and break at import time:
+
+```console
+$ python -m pip uninstall -y httpx
+```
+
+Install the project in the current folder in editable mode, so code changes take effect without a reinstall. Use it while you develop a package:
+
+```console
+$ python -m pip install -e .
+```
+
+Install only packages whose files match the hashes in the requirements file. `pip` stops on any package without a hash or with a hash that does not match, which protects an install from a changed or substituted file:
+
+```console
+$ python -m pip install --require-hashes -r requirements.txt
+```
+
+Install from an internal package index or mirror instead of PyPI for this one command. `pip` reads every option from a `PIP_` environment variable of the same name:
+
+```console
+$ PIP_INDEX_URL=https://pypi.example.test/simple python -m pip install httpx
+```
+
+Trust a private certificate authority for one install, when a proxy or an internal index signs its traffic with a CA that Python does not know:
+
+```console
+$ python -m pip install --cert corp-ca.pem httpx
+```
+
+Install without writing to or reading from the `pip` cache. Use it in a Dockerfile `RUN` line, so the cache does not add size to the image layer:
+
+```console
+$ python -m pip install --no-cache-dir -r requirements.txt
+```
+
+Install or repair `pip` in an interpreter that lacks it, from the copy that ships inside Python, with no network needed:
+
+```console
+$ python3 -m ensurepip --upgrade
+```
+
+### Inspect What Is Installed
+
+List every installed package and its version:
+
+```console
+$ python -m pip list
+```
+
+List installed packages that have a newer release on the index, before you plan an upgrade:
+
+```console
+$ python -m pip list --outdated
+```
+
+List only the packages that nothing else depends on, which are usually the ones you installed on purpose:
+
+```console
+$ python -m pip list --not-required
+```
+
+List every file a package installed, including the commands it put in `bin`:
+
+```console
+$ python -m pip show -f httpx
+```
+
+Write the exact versions of everything installed to a requirements file, to record a working environment. The command replaces the file:
+
+```console
+$ python -m pip freeze > requirements.txt
+```
+
+Check that every installed package has the dependencies it declares, in compatible versions. Run it after a manual install or upgrade:
+
+```console
+$ python -m pip check
+```
+
+List the versions of a package that the index offers, to choose a pin or confirm a release exists:
+
+```console
+$ python -m pip index versions httpx
+```
+
+Print the installed version of a package from Python itself, which works even in an environment without `pip`:
+
+```console
+$ python3 -c "import importlib.metadata as m; print(m.version('httpx'))"
+```
+
+Print the file a module is loaded from, to find out which copy wins when two are installed:
+
+```console
+$ python3 -c "import httpx; print(httpx.__file__)"
+```
+
+Show the dependency tree of a `uv` project, to see which package pulled in another:
+
+```console
+$ uv tree
+```
+
+Show only the packages that depend on one package, to find out why it is installed:
+
+```console
+$ uv tree --invert --package certifi
+```
+
+### Configure `pip` and Its Cache
+
+`pip` reads settings from configuration files and `PIP_` environment variables. When an install uses an index or option you did not pass, look here first.
+
+List the `pip` settings in effect from every configuration file:
+
+```console
+$ python -m pip config list
+```
+
+Set the default index for your user, so every install uses an internal mirror without an option:
+
+```console
+$ python -m pip config set global.index-url https://pypi.example.test/simple
+```
+
+Show where the `pip` cache lives and how much space it uses:
+
+```console
+$ python -m pip cache info
+```
+
+Delete everything in the `pip` cache, to free disk space or to force fresh downloads after a bad file:
+
+```console
+$ python -m pip cache purge
+```
 
 ## Write Idiomatic Python
 
@@ -461,6 +829,108 @@ The four tests pass:
 A fixture is a function marked `@pytest.fixture` that builds something a test needs, such as a temporary directory, a fake server or a database handle. A test receives the fixture by naming it as a parameter. The built-in `tmp_path` fixture gives each test its own temporary directory, so you can test code that reads and writes files without touching real files.
 :::
 
+### Run Part of a Suite and Find Slow Tests
+
+A full suite is the gate before a merge, but while you fix one failure you want a faster loop. These options narrow and explain a run. Each works the same with `uv run pytest`.
+
+Stop at the first failing test, so its output is the last thing on the screen:
+
+```console
+$ uvx pytest -x
+```
+
+Run only the tests whose names match an expression, while you work on one behavior:
+
+```console
+$ uvx pytest -k parse_bad
+```
+
+Run only the tests that failed in the previous run, then the rest once they pass:
+
+```console
+$ uvx pytest --lf
+```
+
+Show the ten slowest tests and fixtures, to find what makes the suite slow:
+
+```console
+$ uvx pytest --durations=10
+```
+
+Open the debugger at the point where a test fails, with the test's local variables available:
+
+```console
+$ uvx pytest --pdb
+```
+
+Show `print` output while the tests run, instead of only for failing tests:
+
+```console
+$ uvx pytest -s
+```
+
+Write a JUnit XML report that a CI system can display, alongside the normal output:
+
+```console
+$ uvx pytest --junit-xml=reports/junit.xml
+```
+
+Measure which lines the tests run, with `coverage` added to the project environment for this run only:
+
+```console
+$ uv run --with coverage coverage run -m pytest
+```
+
+Print the coverage report with the line numbers that no test ran:
+
+```console
+$ uv run --with coverage coverage report -m
+```
+
+### Run Tests Without Installing Anything
+
+On a host where you cannot install `pytest`, the standard library still runs tests. `unittest` is the built-in test framework, and `doctest` runs the examples written in docstrings.
+
+Find and run every `unittest` test in the `tests` folder, with one line per test:
+
+```console
+$ python3 -m unittest discover -s tests -v
+```
+
+Run the examples in a module's docstrings and check that each prints what the docstring says:
+
+```console
+$ python3 -m doctest -v track.py
+```
+
+### Lint and Format With `ruff`
+
+`ruff` is a fast linter and formatter that replaces several older tools. Run it before review so a reviewer sees logic, not style.
+
+Check every Python file under the current folder against the configured rules:
+
+```console
+$ uvx ruff check .
+```
+
+Apply the fixes `ruff` knows are safe, such as removing unused imports. It edits files, so commit first and review the diff:
+
+```console
+$ uvx ruff check --fix .
+```
+
+Check formatting without changing anything, and exit non-zero when a file would change, which is the form for a CI job:
+
+```console
+$ uvx ruff format --check .
+```
+
+Format every file in place:
+
+```console
+$ uvx ruff format .
+```
+
 ## Run Python From the Command Line
 
 Not every task needs a script file. The `python3` command runs short snippets and built-in tools directly from the shell, and two options cover most of this use.
@@ -483,6 +953,296 @@ $ echo '{"b":2,"a":1}' | python3 -m json.tool --sort-keys
 ```
 
 When a command is something people will run more than once, turn it into a script that uses `argparse`. You get `--help`, a usage message on a bad argument, typed values and subcommands, so the tool documents itself and fails with a clear message. [Lab 2](#lab-2-summarize-a-log-with-argparse) builds one.
+
+### Change How the Interpreter Runs
+
+Options before the script name change how Python runs it, without editing the code. These are the ones you reach for when a script behaves differently on a server than on your laptop.
+
+Run a script and then open the interactive prompt with all its variables still set, to inspect the state a script ended in:
+
+```console
+$ python3 -i script.py
+```
+
+Run in isolated mode, which ignores every `PYTHON` environment variable and the per-user `site-packages` folder and does not add the script's folder to the import path. Use it for scripts that run as root, so nothing in the caller's environment changes what gets imported:
+
+```console
+$ python3 -I script.py
+```
+
+Run without writing `__pycache__` folders, for a script on a read-only filesystem or in a folder you want to keep clean:
+
+```console
+$ python3 -B script.py
+```
+
+Run with `assert` statements removed. Never rely on `assert` to check input, because this option, which some deployments set, skips those checks:
+
+```console
+$ python3 -O script.py
+```
+
+Turn every warning into an exception, so a deprecation shows up as a failure in CI before the next Python release removes the feature:
+
+```console
+$ python3 -W error script.py
+```
+
+Run in development mode, which shows hidden warnings such as `DeprecationWarning` and `ResourceWarning` and adds extra checks. Use it when you test, not in production, because it is slower:
+
+```console
+$ python3 -X dev script.py
+```
+
+### Set Behavior With Environment Variables
+
+Environment variables change the same behavior as the options above, and they reach every Python process a script or container starts, not only the first one. Set them in a Dockerfile, a Kubernetes manifest or a systemd unit.
+
+Run a package from a `src` folder without installing it, by adding the folder to the import path for one command:
+
+```console
+$ PYTHONPATH=src python3 -m tracktools
+```
+
+Turn off output buffering for every Python process in a container, so log lines reach `docker logs` and `kubectl logs` as they happen:
+
+```console
+$ PYTHONUNBUFFERED=1 python3 script.py
+```
+
+Stop Python from writing `.pyc` files, which keeps an image layer or a mounted source folder free of `__pycache__` folders:
+
+```console
+$ PYTHONDONTWRITEBYTECODE=1 python3 script.py
+```
+
+Turn warnings into errors for this process and every Python process it starts, such as the test runner's workers:
+
+```console
+$ PYTHONWARNINGS=error python3 script.py
+```
+
+Force UTF-8 for files, pipes and the terminal, whatever the host's locale says, which ends most `UnicodeDecodeError` failures on minimal container images:
+
+```console
+$ PYTHONUTF8=1 python3 script.py
+```
+
+Point Python's `ssl` module at a CA bundle that includes your organization's root certificate, when a script fails with `CERTIFICATE_VERIFY_FAILED` behind an inspecting proxy:
+
+```console
+$ SSL_CERT_FILE=corp-ca-bundle.pem python3 script.py
+```
+
+### Replace Other Tools With Standard Library Modules
+
+Many standard library modules have a command-line interface. They work on any host that has Python, including minimal images and Windows machines that lack the usual Unix tools.
+
+Serve the current folder over HTTP on the loopback address only. By default `http.server` listens on every interface, which exposes the folder to the whole network:
+
+```console
+$ python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Check that a file is valid JSON. The command prints nothing and exits 0 for valid JSON, and prints the position of the first error and exits 1 otherwise:
+
+```console
+$ python3 -m json.tool config.json > /dev/null
+```
+
+Create a zip archive of a folder, for a host where `zip` is not installed:
+
+```console
+$ python3 -m zipfile -c bundle.zip reports/
+```
+
+Extract a zip archive into a folder:
+
+```console
+$ python3 -m zipfile -e bundle.zip restore/
+```
+
+List what a tar archive holds, including a compressed one, without the `tar` command:
+
+```console
+$ python3 -m tarfile -l backup.tar.gz
+```
+
+Extract a tar archive into a folder. Python 3.14 refuses members that would land outside that folder, such as absolute paths or `../` entries:
+
+```console
+$ python3 -m tarfile -e backup.tar.gz restore/
+```
+
+Decode a base64 file, for a host or a Windows machine without the `base64` command:
+
+```console
+$ python3 -m base64 -d ca.pem.b64
+```
+
+Time a short snippet many times and print the best result, to compare two ways of writing the same code. `-s` runs setup code once:
+
+```console
+$ python3 -m timeit -s "import json" "json.dumps({'a': 1})"
+```
+
+Generate a random UUID, for a request ID or a unique resource name:
+
+```console
+$ python3 -m uuid
+```
+
+Generate a random token from the operating system's secure random source, for an API key or a bootstrap password. Do not use the `random` module for secrets:
+
+```console
+$ python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Print a month's calendar, to count days for a maintenance window or a certificate expiry:
+
+```console
+$ python3 -m calendar 2026 12
+```
+
+Convert a Unix timestamp to an ISO 8601 time in UTC. Unlike `date`, the command is the same on Linux and macOS:
+
+```console
+$ python3 -c "import datetime; print(datetime.datetime.fromtimestamp(1700000000, datetime.UTC).isoformat())"
+```
+
+Convert a CSV file with a header row into JSON, one object per row, to feed `jq` or an API:
+
+```console
+$ python3 -c "import csv, json, sys; print(json.dumps(list(csv.DictReader(sys.stdin)), indent=2))" < hosts.csv
+```
+
+Print a file's SHA-256 checksum, for a host that has neither `sha256sum` nor `shasum`:
+
+```console
+$ python3 -c "import hashlib, sys; print(hashlib.file_digest(open(sys.argv[1], 'rb'), 'sha256').hexdigest())" image.img
+```
+
+Percent-encode a string for use in a URL path or query, such as a password with `@` or `/` in a connection string:
+
+```console
+$ python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1], safe=''))" 'p@ss/word'
+```
+
+Open an SQLite database at an interactive SQL prompt, for a host where the `sqlite3` program is not installed:
+
+```console
+$ python3 -m sqlite3 app.db
+```
+
+Read the documentation of a module or function at the terminal, which works offline:
+
+```console
+$ python3 -m pydoc subprocess.run
+```
+
+### Check the Network Without Extra Tools
+
+Slim container images often have Python but no `curl`, `nc` or `dig`. These one-liners answer the same questions with the standard library. Each exits non-zero with a traceback that names the error when the check fails.
+
+Check that a TCP port accepts connections within three seconds:
+
+```console
+$ python3 -c "import socket; socket.create_connection(('db.example.test', 5432), timeout=3)"
+```
+
+Request a URL and print the HTTP status, as a health check in an image without `curl`:
+
+```console
+$ python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5).status)"
+```
+
+Resolve a host name the way the program's own code does, through the same resolver library, when DNS answers differ between tools:
+
+```console
+$ python3 -c "import socket; print(socket.gethostbyname('db.example.test'))"
+```
+
+Print the certificate a TLS server presents, to check which certificate a service or a proxy in front of it serves:
+
+```console
+$ python3 -c "import ssl; print(ssl.get_server_certificate(('example.test', 443)))"
+```
+
+## Debug and Profile a Script
+
+When a script is wrong or slow, measure before you change it. Python ships a debugger, a profiler and several diagnostic switches, so none of these commands needs a package.
+
+Start a script under the debugger, `pdb`, stopped at its first line. Type `n` to run the next line, `s` to step into a call, `p <expression>` to print a value and `c` to continue:
+
+```console
+$ python3 -m pdb script.py
+```
+
+Run a script at full speed and stop in the debugger only when an uncaught exception happens, at the line that raised it:
+
+```console
+$ python3 -m pdb -c continue script.py
+```
+
+Attach the debugger to a Python process that is already running, such as a service that hangs. This needs Python 3.14 or later on both sides and the same permissions as tracing the process; on Linux that is usually root:
+
+```console
+$ sudo python3 -m pdb -p 4242
+```
+
+Run a script with every `breakpoint()` call turned off, when a forgotten one stops an unattended run:
+
+```console
+$ PYTHONBREAKPOINT=0 python3 script.py
+```
+
+Print the Python traceback of every thread when the process crashes with a signal such as a segmentation fault, which otherwise ends it with no Python output:
+
+```console
+$ python3 -X faulthandler script.py
+```
+
+Show where an unclosed file or socket was opened. Development mode prints a `ResourceWarning` for it, and `tracemalloc` adds the traceback of the line that created it:
+
+```console
+$ python3 -X dev -X tracemalloc=10 script.py
+```
+
+Print how long each import takes, to find out why a command-line tool takes seconds to start. The report goes to standard error:
+
+```console
+$ python3 -X importtime -c "import httpx"
+```
+
+Profile a script and sort the report by cumulative time, which puts the slow call paths at the top:
+
+```console
+$ python3 -m cProfile -s cumtime script.py
+```
+
+Save a profile to a file, to compare runs or to read it later:
+
+```console
+$ python3 -m cProfile -o run.prof script.py
+```
+
+Open a saved profile in the statistics browser. Type `sort cumtime`, then `stats 20` to print the 20 slowest entries:
+
+```console
+$ python3 -m pstats run.prof
+```
+
+List the `asyncio` tasks of a running process and what each one is waiting on, to find a stuck coroutine in a live service. Like the debugger attach above, it needs Python 3.14 or later and permission to trace the process:
+
+```console
+$ python3 -m asyncio ps 4242
+```
+
+Check a file for syntax errors without running it, a fast first check in CI or before you copy a script to a host:
+
+```console
+$ python3 -m py_compile script.py
+```
 
 ## Map Bash and Go Habits to Python
 
@@ -868,6 +1628,46 @@ Success: no issues found in 3 source files
 
 Passing tests and a clean strict type check are what a reviewer expects before this code merges.
 
+## Package a Project for Distribution
+
+A tool that other teams install, or that you carry to hosts as a file, needs a package: a wheel that `pip` installs, or a single zip application that Python runs directly. These commands build, check and ship one. They assume a `pyproject.toml` with a `[build-system]` table, which `uv init --package` writes.
+
+Build a wheel and a source distribution into the `dist` folder with `uv`'s build backend:
+
+```console
+$ uv build
+```
+
+List the files a wheel contains, to confirm that your modules and data files made it in and that no test data or secrets did:
+
+```console
+$ python3 -m zipfile -l dist/tracktools-0.1.0-py3-none-any.whl
+```
+
+Check the package metadata before you upload, so the index does not reject it or show a broken project page:
+
+```console
+$ uvx twine check dist/*
+```
+
+Bundle a package into one `.pyz` file that any host with Python runs, with no install step. `-m` names the function to call and `-p` writes the interpreter line:
+
+```console
+$ python3 -m zipapp src -m 'tracktools:main' -p '/usr/bin/env python3' -o tracktools.pyz
+```
+
+Run the bundled application:
+
+```console
+$ python3 tracktools.pyz
+```
+
+Compile every module under a folder to bytecode ahead of time, so the first run on a read-only filesystem does not try to write `__pycache__`:
+
+```console
+$ python3 -m compileall -q src/
+```
+
 ## Deploy a Python Service
 
 After you can build and test a tool, the next step is to run a Python service somewhere other than your laptop. The standard library includes an HTTP server, so this example service has no third-party dependencies, and both [Docker](/docs/docker/) Compose and plain [Kubernetes](/docs/kubernetes/) manifests apply directly. This section does not use Helm. Helm packages a Kubernetes application for repeated installs with different settings, and this single health service has nothing to configure. When you have a real service with its own settings, [the Helm manual](/docs/helm/) covers packaging it.
@@ -1093,7 +1893,23 @@ Download a wheel for every package the file lists into a `wheels` directory. Run
 $ python3 -m pip download --only-binary=:all: -d wheels -r requirements.txt
 ```
 
-If a package has no compatible wheel, the command fails and names it. Build that wheel on the connected build host (`python3 -m pip wheel --no-deps -w wheels <package>==<version>`), test it, and record its hash in the requirements file you approve, since it is not the artifact the lock describes.
+When the connected machine does not match the target, name the target's platform and Python version, and `pip` downloads wheels built for it. This example fetches Linux x86-64 wheels for Python 3.14 from a Mac:
+
+```console
+$ python3 -m pip download --only-binary=:all: --platform manylinux2014_x86_64 --python-version 3.14 -d wheels -r requirements.txt
+```
+
+If a package has no compatible wheel, the command fails and names it. Build that wheel on the connected build host, test it, and record its hash in the requirements file you approve, since it is not the artifact the lock describes:
+
+```console
+$ python3 -m pip wheel --no-deps -w wheels <package>==<version>
+```
+
+Print the hash line for a wheel, in the `--hash=sha256:` form a requirements file uses:
+
+```console
+$ python -m pip hash wheels/<file>.whl
+```
 
 Rehearse the install on a machine with networking turned off before you carry the bundle in. Copy `requirements.txt` and the `wheels` directory to the disconnected host with whatever transfer your site approves. On that host, create and activate a virtual environment as in [Use a Virtual Environment, Not the System Python](#use-a-virtual-environment-not-the-system-python), then install from the directory only, without contacting any index:
 
@@ -1271,6 +2087,14 @@ Fix: pass `flush=True` to `print` for lines that must appear at once, set `PYTHO
 | `python3 -u`, `PYTHONUNBUFFERED=1` | Turn off output buffering |
 | `docker build -t <image> .`, `docker compose up -d` | Build the image, start the service |
 | `docker tag`, `docker push` | Name the image for a registry and upload it |
+| `python -m pip install -r requirements.txt`, `python -m pip freeze` | Install from a pinned list, record what is installed |
+| `python -m pip list --outdated`, `python -m pip check` | Find upgrades, find broken dependencies |
+| `uv sync --locked`, `uv lock --upgrade-package <pkg>` | Install exactly the lock, upgrade one locked package |
+| `python3 -I`, `python3 -X dev`, `python3 -W error` | Isolated run, development checks, warnings as errors |
+| `python3 -m pdb -c continue <script>` | Stop in the debugger at an uncaught exception |
+| `python3 -m cProfile -s cumtime <script>` | Profile and sort by cumulative time |
+| `python3 -X importtime -c "import <mod>"` | Show how long each import takes |
+| `uv build`, `python3 -m zipapp` | Build a wheel, bundle a tool as one `.pyz` file |
 | `kubectl apply -f manifests.yaml` | Apply the Namespace, Deployment and Service |
 
 ## Sources
@@ -1294,4 +2118,11 @@ Fix: pass `flush=True` to `print` for lines that must appear at once, set `PYTHO
 - [PEP 8](https://peps.python.org/pep-0008/): the style conventions the ecosystem enforces.
 - [Official Python Docker image](https://hub.docker.com/_/python): base image variants and tags, including the Debian codename used in the deploy section.
 - [PEP 3333](https://peps.python.org/pep-3333/) and [the ASGI specification](https://asgi.readthedocs.io/en/latest/): the WSGI and ASGI server interfaces named in the deploy section.
+- [Python command line and environment](https://docs.python.org/3/using/cmdline.html): `-I`, `-B`, `-O`, `-W`, `-X dev`, `-X importtime`, `-X faulthandler`, `PYTHONPATH`, `PYTHONUNBUFFERED`, `PYTHONUTF8` and the other variables.
+- [venv](https://docs.python.org/3/library/venv.html): `--clear`, `--upgrade-deps` and `--prompt`.
+- [pip user guide and command reference](https://pip.pypa.io/en/stable/cli/): `list`, `show`, `freeze`, `check`, `index`, `config`, `cache`, `hash`, `wheel`, constraints, `--require-hashes` and `--dry-run`.
+- [pdb](https://docs.python.org/3/library/pdb.html), [The Python Profilers](https://docs.python.org/3/library/profile.html), [tracemalloc](https://docs.python.org/3/library/tracemalloc.html) and [asyncio introspection](https://docs.python.org/3/library/asyncio-graph.html): debugging, attaching with `-p`, profiling and `python -m asyncio ps`.
+- [Modules command-line interface](https://docs.python.org/3/library/cmdline.html): the standard library modules that run with `python -m`, including `zipfile`, `tarfile`, `uuid`, `sqlite3` and `zipapp`.
+- [pipx](https://pipx.pypa.io/) and [uv tools](https://docs.astral.sh/uv/guides/tools/): installing and upgrading command-line tools.
+- [Ruff](https://docs.astral.sh/ruff/), [coverage.py](https://coverage.readthedocs.io/) and [twine](https://twine.readthedocs.io/): linting and formatting, coverage measurement, and `twine check`.
 - [Kubernetes liveness, readiness, and startup probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/): probe semantics and configuration fields.

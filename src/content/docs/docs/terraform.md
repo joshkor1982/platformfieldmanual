@@ -126,6 +126,30 @@ $ terraform version
 
 The first lines of the output are `Terraform v1.17.3` and the platform, `on linux_amd64`.
 
+Print the same facts as JSON, with the provider versions the directory selected, so a CI job can check them without parsing text:
+
+```console
+$ terraform version -json
+```
+
+On a macOS workstation, install from HashiCorp's own Homebrew tap instead of the archive. Add the tap once, because Homebrew's core formula stopped at the last release before the license change:
+
+```console
+$ brew tap hashicorp/tap
+```
+
+Install Terraform from the tap:
+
+```console
+$ brew install hashicorp/tap/terraform
+```
+
+Turn on tab completion for command names and some arguments in zsh or bash, then restart the shell so it takes effect:
+
+```console
+$ terraform -install-autocomplete
+```
+
 OpenTofu publishes the same kind of archives, checksums and signatures on its GitHub releases page, and package instructions at [opentofu.org](https://opentofu.org/docs/intro/install/).
 
 Pin the tool and each provider in the configuration. `required_version` makes Terraform stop with an error when its own version does not meet the constraint. In a provider's `version`, `~> 6.0` allows any 6.x release and refuses 7.0:
@@ -189,6 +213,12 @@ Change backends and carry the state across:
 $ terraform init -migrate-state
 ```
 
+Answer yes to every state copy prompt during a migration, for a script that has already backed up the state and checked that nobody else is running:
+
+```console
+$ terraform init -migrate-state -force-copy
+```
+
 You can leave some backend settings out of the `backend` block and pass them at init instead. This lets one configuration serve several environments. A backend settings file holds plain `key = value` lines:
 
 ```hcl
@@ -237,6 +267,47 @@ $ terraform init -lockfile=readonly
 
 `-lockfile=readonly` and `-upgrade` contradict each other; init rejects the pair. Installing providers from a local directory on a disconnected host is covered in [Provider Lock Files and Offline Mirrors](#provider-lock-files-and-offline-mirrors).
 
+## Use Modules and Pin Their Versions
+
+A module call is a `module` block that names a source, such as a registry address or a Git URL, and passes in variables. Init downloads each module's code into `.terraform/modules`. The lock file pins providers but not modules, so pin each module yourself, or two runs a week apart can install different module code.
+
+Pin a registry module with `version`. Here `~> 2.1` allows 2.1 and any later 2.x release and refuses 3.0:
+
+```hcl
+module "network" {
+  source  = "example-org/network/aws"
+  version = "~> 2.1"
+
+  cidr_block = "10.20.0.0/16"
+}
+```
+
+A Git source has no `version` argument. Pin it to a tag with `ref` in the URL instead:
+
+```hcl
+module "network" {
+  source = "git::https://example.test/modules/network.git?ref=v2.1.0"
+}
+```
+
+Download the modules a configuration calls, without touching providers or the backend, after you add or change a `module` block:
+
+```console
+$ terraform get
+```
+
+Check downloaded modules for newer versions within their constraints and fetch them, for example after a module author tags a release:
+
+```console
+$ terraform get -update
+```
+
+List every module call with the version init resolved, as JSON for a dependency audit (Terraform 1.10):
+
+```console
+$ terraform modules -json
+```
+
 ## Format and Validate Before You Plan
 
 Formatting and validation catch mistakes before Terraform contacts any API. They run without cloud credentials, so they belong at the start of every pipeline and before every plan.
@@ -277,7 +348,37 @@ Validate needs an initialized directory. On a fresh checkout without backend acc
 $ terraform init -backend=false
 ```
 
-Terraform also runs module tests written in `.tftest.hcl` files with `terraform test` (Terraform 1.6; `tofu test` in OpenTofu). [The Testing manual](/docs/testing/) owns that topic, along with `tflint` and policy checks against plan JSON.
+### Run Module Tests
+
+Terraform also runs module tests written in `.tftest.hcl` files with `terraform test` (Terraform 1.6; `tofu test` in OpenTofu). Each file holds `run` blocks that plan or apply the configuration and check `assert` conditions against the result. [The Testing manual](/docs/testing/) owns how to write tests, along with `tflint` and policy checks against plan JSON.
+
+:::caution
+A `run` block with `command = apply`, the default, creates real infrastructure, which can cost money, and Terraform destroys it when the file finishes. Run tests with credentials for a test account, and check the output for resources the cleanup could not destroy.
+:::
+
+Run every test file in the current directory and in `tests/`:
+
+```console
+$ terraform test
+```
+
+Run one test file while you work on it, giving its path from the working directory:
+
+```console
+$ terraform test -filter=tests/<file>.tftest.hcl
+```
+
+Print the plan or state of each run block as it runs, to see why an assertion failed:
+
+```console
+$ terraform test -verbose
+```
+
+Write a JUnit XML report, the format most CI systems display as test results:
+
+```console
+$ terraform test -junit-xml=test-results.xml
+```
 
 ## Plan and Apply
 
@@ -323,6 +424,42 @@ $ terraform plan -detailed-exitcode
 
 With `-detailed-exitcode`, plan exits 0 for no changes, 1 for an error, and 2 when changes are pending.
 
+Stop a review when the saved plan deletes anything, by listing only the addresses whose actions include `delete`. A replacement shows here too, because it deletes the old object:
+
+```console
+$ terraform show -json release.tfplan | jq -r '.resource_changes[] | select(.change.actions | index("delete")) | .address'
+```
+
+Write a plain text copy of the saved plan, without color codes, to paste into a pull request comment:
+
+```console
+$ terraform show -no-color release.tfplan > plan.txt
+```
+
+Plan in CI without any prompt, so a missing variable fails the job instead of leaving it waiting for input:
+
+```console
+$ terraform plan -input=false -out=release.tfplan
+```
+
+Stream the plan as JSON lines, one message per event, for a tool that parses progress and errors. It implies `-input=false`:
+
+```console
+$ terraform plan -json
+```
+
+Skip the refresh for a faster plan on a large state when you know nothing changed outside Terraform. The plan then cannot show drift:
+
+```console
+$ terraform plan -refresh=false
+```
+
+Wait up to five minutes for another run's state lock instead of failing at once:
+
+```console
+$ terraform plan -lock-timeout=5m
+```
+
 ### Pass Values Into a Plan
 
 Variables let one configuration build several environments, such as a small staging copy and a larger production copy. The configuration declares each variable, and you supply its value at plan time.
@@ -360,6 +497,12 @@ Plan one environment from its variables file into a saved plan, so the apply use
 $ terraform plan -var-file=prod.tfvars -out=prod.tfplan
 ```
 
+Layer a file of shared values under one environment's file. Terraform reads them in order, so the environment file wins for any variable both set:
+
+```console
+$ terraform plan -var-file=common.tfvars -var-file=prod.tfvars
+```
+
 Every command that evaluates the configuration needs the same variables as plan, including `import`, `console` and `apply` without a saved plan. A required variable you forget makes the command prompt for it, or fail with `-input=false`.
 
 Terraform also reads variables from the environment, named `TF_VAR_` followed by the variable name, such as `TF_VAR_instance_count`. When the same variable is set in several places, the highest entry in this list wins:
@@ -370,6 +513,12 @@ Terraform also reads variables from the environment, named `TF_VAR_` followed by
 4. `terraform.tfvars`.
 5. `TF_VAR_` environment variables.
 6. The variable's `default`.
+
+Set a variable for one command through the environment, the way CI systems inject values from their own secret store:
+
+```console
+$ TF_VAR_instance_count=3 terraform plan
+```
 
 Terraform loads `terraform.tfvars` and `*.auto.tfvars` files automatically, with no flag. Keep secrets out of committed `.tfvars` files; [A Secret Appears in Plan Output or State](#a-secret-appears-in-plan-output-or-state) explains where they end up.
 
@@ -423,6 +572,12 @@ Apply a saved plan file. There is no prompt, because the plan was already review
 
 ```console
 $ terraform apply release.tfplan
+```
+
+Apply a saved plan in CI with prompts turned off, so the job fails instead of waiting if anything asks for input:
+
+```console
+$ terraform apply -input=false release.tfplan
 ```
 
 :::caution
@@ -512,6 +667,12 @@ Open the console with one environment's variables, so `var.` references resolve 
 $ terraform console -var-file=prod.tfvars
 ```
 
+Evaluate expressions against a fresh plan instead of the current state, to see what a change will produce before you apply it:
+
+```console
+$ terraform console -plan
+```
+
 ## Read the State
 
 State is how Terraform knows that `aws_s3_bucket.logs` is a particular bucket. Before you change state, or when a plan surprises you, read what the state records.
@@ -550,6 +711,12 @@ Print every resource in the state with its recorded attributes, in the same huma
 
 ```console
 $ terraform show
+```
+
+Print the same state as JSON, for a script or a policy tool that reads every attribute:
+
+```console
+$ terraform show -json
 ```
 
 Export the current state to standard output, in the state format the installed Terraform supports. The export suits inspection and most recovery tasks, but it is not necessarily a byte-for-byte copy of the backend object; when exact historical snapshots matter, keep the backend's own object versions as well:
@@ -724,6 +891,40 @@ Upload a repaired state file to the backend:
 $ terraform state push errored.tfstate
 ```
 
+### Restore an Earlier State Version
+
+When a bad state push, a wrong `state rm` or a damaged apply leaves the state wrong, the backend's own history is the way back. With the S3 backend and versioning turned on for the bucket, every write of the state is kept as an object version. The steps below find the last good version, download it and upload it as the current state.
+
+List the stored versions of the state object with the time each was written, to pick the last good one:
+
+```console
+$ aws s3api list-object-versions --bucket <bucket> --prefix <key> --query 'Versions[].[VersionId,LastModified,Size]' --output table
+```
+
+Download that version to a local file:
+
+```console
+$ aws s3api get-object --bucket <bucket> --key <key> --version-id <version-id> restored.tfstate
+```
+
+Check that the file belongs to the same history as the current state. The lineage must match the one `terraform state pull | jq '{serial, lineage}'` prints, and the serial is lower:
+
+```console
+$ jq '{serial, lineage}' restored.tfstate
+```
+
+:::caution
+Restoring an older version makes Terraform forget every object created after it was written. Take a fresh `state pull` backup first, so you can undo the restore.
+:::
+
+Upload the restored file as the current state. `-force` is needed because its serial is lower than the stored one:
+
+```console
+$ terraform state push -force restored.tfstate
+```
+
+Run `terraform plan` and read it closely. Objects created after the restored version now show as new resources to create; adopt them with `import` blocks instead of letting the apply create duplicates.
+
 ## Workspaces
 
 A workspace is a second, separate state for the same configuration and backend, often used for short-lived copies such as a staging environment. The configuration reads the active name as `terraform.workspace`.
@@ -758,6 +959,12 @@ Switch, creating the workspace if it is missing (Terraform 1.4):
 $ terraform workspace select -or-create staging
 ```
 
+Select a workspace for one command through the environment, the way CI jobs do instead of running `workspace select`:
+
+```console
+$ TF_WORKSPACE=staging terraform plan
+```
+
 Check `workspace show` before every apply in a directory that uses workspaces. Applying production changes into the wrong workspace is the most common mistake with this feature. Since Terraform 1.15, applying a saved plan in a different workspace from the one that made it fails with an error.
 
 :::caution
@@ -768,6 +975,12 @@ Delete a workspace you are not currently on:
 
 ```console
 $ terraform workspace delete staging
+```
+
+Delete a workspace whose state still tracks resources, only when another state has taken those resources over or you mean to abandon them:
+
+```console
+$ terraform workspace delete -force staging
 ```
 
 ## Keep State Accurate: Drift and Lock Contention
@@ -940,6 +1153,18 @@ Preview exactly what a destroy would delete:
 $ terraform plan -destroy
 ```
 
+Save the destroy plan to a file, so the teardown that runs is the one someone reviewed:
+
+```console
+$ terraform plan -destroy -out=destroy.tfplan
+```
+
+Apply the saved destroy plan. There is no prompt, because the plan file is the approval:
+
+```console
+$ terraform apply destroy.tfplan
+```
+
 Destroy everything, with a confirmation prompt:
 
 ```console
@@ -1014,7 +1239,19 @@ provider_installation {
 }
 ```
 
+Point one run at a CLI configuration file of your own, such as the mirror settings above saved beside the mirror, without touching `~/.terraformrc`:
+
+```console
+$ TF_CLI_CONFIG_FILE=/opt/terraform/mirror.tfrc terraform init
+```
+
 With OpenTofu, `tofu providers mirror` stores providers under `registry.opentofu.org`, so use that hostname in both patterns. A mirror built for one tool does not satisfy the other.
+
+If the lock file lacks checksums for the disconnected host's platform, record them on that host from the copied mirror, because the registry is out of reach:
+
+```console
+$ terraform providers lock -fs-mirror=/opt/terraform/providers -platform=linux_amd64
+```
 
 Dump the full schema of every installed provider as JSON:
 
@@ -1022,7 +1259,61 @@ Dump the full schema of every installed provider as JSON:
 $ terraform providers schema -json
 ```
 
-Pipe that to `jq` to answer "what arguments does this resource take" without leaving the terminal.
+Pipe that to `jq` to answer "what arguments does this resource take" without leaving the terminal. List the argument and attribute names of one resource type:
+
+```console
+$ terraform providers schema -json | jq '.provider_schemas["registry.terraform.io/hashicorp/aws"].resource_schemas.aws_instance.block.attributes | keys'
+```
+
+Nested blocks, such as `root_block_device`, sit under `.block.block_types` instead of `.block.attributes`.
+
+## Change Behavior With Environment Variables
+
+Terraform reads a set of environment variables that change how every command behaves. Set them in a CI job's definition or in your shell profile, instead of repeating the same flags on every command. Three are covered where they matter: `TF_VAR_` names in [Pass Values Into a Plan](#pass-values-into-a-plan), `TF_WORKSPACE` in [Workspaces](#workspaces), and `TF_LOG` in [Turn On Debug Logs](#turn-on-debug-logs). Each variable below works the same way with `tofu`.
+
+Tell Terraform it runs in automation, so its output stops suggesting commands to run next, which nobody reading a CI log can act on:
+
+```console
+$ export TF_IN_AUTOMATION=1
+```
+
+Turn off prompts for every command, the same as adding `-input=false` to each:
+
+```console
+$ export TF_INPUT=0
+```
+
+Add flags to one subcommand from the environment. `TF_CLI_ARGS_plan` reaches `plan` only. Prefer it over plain `TF_CLI_ARGS`, which inserts its flags into every command, including commands that reject them:
+
+```console
+$ TF_CLI_ARGS_plan="-lock-timeout=5m" terraform plan
+```
+
+Every working directory downloads its own copy of each provider, which wastes time and disk when you have many. A shared plugin cache keeps one copy. Create the cache directory first, because Terraform does not create it:
+
+```console
+$ mkdir -p "$HOME/.terraform.d/plugin-cache"
+```
+
+Turn the cache on for every later init:
+
+```console
+$ export TF_PLUGIN_CACHE_DIR="$HOME/.terraform.d/plugin-cache"
+```
+
+Terraform uses a cached provider only when it matches a checksum in the lock file, so keep committing `.terraform.lock.hcl`.
+
+Keep the per-directory data that init writes, including the saved backend settings, somewhere other than `.terraform`. With one data directory per environment, one checkout can hold several initialized backends at once. Set it the same way for every command that follows, or those commands read the default `.terraform` instead:
+
+```console
+$ export TF_DATA_DIR=.terraform-prod
+```
+
+Give a slow registry or mirror more time to answer than the default of 10 seconds, when init fails with a registry timeout:
+
+```console
+$ export TF_REGISTRY_CLIENT_TIMEOUT=30
+```
 
 ## Manage a Helm Release From Terraform
 
@@ -1132,6 +1423,202 @@ Print the exact CLI and provider versions, the first fact every bug report needs
 ```console
 $ terraform version
 ```
+
+## Work With OpenTofu
+
+OpenTofu's command line mirrors Terraform's, so every command earlier in this manual works with `tofu` in place of `terraform`, apart from the features [Terraform and OpenTofu](#terraform-and-opentofu) lists for one tool only. This section shows the everyday cycle once with `tofu`, then the steps to move a configuration between the two tools, then the OpenTofu features Terraform does not have.
+
+### Install OpenTofu and Run the Core Cycle
+
+Install OpenTofu on macOS or Linux with Homebrew, from the core formula:
+
+```console
+$ brew install opentofu
+```
+
+Confirm the version. The first line reads `OpenTofu v1.13.11` on the release this manual covers:
+
+```console
+$ tofu version
+```
+
+Initialize the working directory. Providers with short names, such as `hashicorp/aws`, now come from `registry.opentofu.org`:
+
+```console
+$ tofu init
+```
+
+Check formatting across the tree without changing files, as the first step of a pipeline:
+
+```console
+$ tofu fmt -recursive -check
+```
+
+Validate the configuration:
+
+```console
+$ tofu validate
+```
+
+Save a plan for review:
+
+```console
+$ tofu plan -out=release.tfplan
+```
+
+Apply the reviewed plan:
+
+```console
+$ tofu apply release.tfplan
+```
+
+List the resources in state:
+
+```console
+$ tofu state list
+```
+
+Run the module tests. OpenTofu reads `.tftest.hcl` files and its own `.tofutest.hcl` files, and prefers the `.tofutest.hcl` file when two share a name, so one module can carry tests for each tool:
+
+```console
+$ tofu test
+```
+
+Destroy everything the state tracks, with a confirmation prompt. The cautions in [Destroy Infrastructure](#destroy-infrastructure) apply unchanged:
+
+```console
+$ tofu destroy
+```
+
+### Move a Configuration From Terraform to OpenTofu
+
+The move changes which binary reads the configuration and writes the state; the infrastructure itself stays as it is. OpenTofu's migration guide describes it as reversible, provided you keep a backup. First take a state backup with `terraform state pull`, as [Edit the State: Move, Forget and Adopt Resources](#edit-the-state-move-forget-and-adopt-resources) shows, and stop every pipeline that runs Terraform against this state. Then run `tofu init` in the same directory.
+
+Confirm that OpenTofu reads the state and proposes nothing. Exit code 0 means no changes; 2 means stop and find out why before you apply anything:
+
+```console
+$ tofu plan -detailed-exitcode
+```
+
+Run an apply, the last step of the migration guide, so OpenTofu writes the state. It must report no changes:
+
+```console
+$ tofu apply
+```
+
+Then make a small, harmless change, such as a tag, and take it through plan and apply to prove the whole cycle works before you switch the pipelines over.
+
+To move back to Terraform, stop running `tofu`, restore the backup if OpenTofu wrote the state ([Restore an Earlier State Version](#restore-an-earlier-state-version) shows how), and run `terraform init` and `terraform plan`, which must show no changes. This only works while the configuration uses no OpenTofu-only feature. Decrypt an encrypted state first, as [Encrypt State and Plan Files](#encrypt-state-and-plan-files) describes.
+
+### Pass Variables to Init
+
+OpenTofu evaluates variables and locals early (1.8), so a backend block and a module `source` can use them. This backend picks its state key from a variable, so one configuration serves every environment without a separate backend settings file:
+
+```hcl
+variable "environment" {
+  type = string
+}
+
+terraform {
+  backend "s3" {
+    bucket       = "example-tfstate"
+    key          = "${var.environment}/terraform.tfstate"
+    region       = "us-east-1"
+    use_lockfile = true
+  }
+}
+```
+
+Init needs those values, because it configures the backend and downloads modules before any plan. Pass the environment's variables file at init:
+
+```console
+$ tofu init -var-file=prod.tfvars
+```
+
+### Leave Resources Out of a Plan
+
+`-target` names what to include; OpenTofu also has the opposite, `-exclude` (1.9), which plans everything except the named resource and the resources that depend on it. Use it for recovery, for example to hold back a failing change to one resource while the rest ships, and follow it with a full plan.
+
+Plan everything except one resource and its dependents:
+
+```console
+$ tofu plan -exclude=<addr>
+```
+
+Read a long list of addresses from a file instead of the command line (1.10). The file holds one address per line; lines that start with `#` are comments. `-target-file` works the same way for targeting:
+
+```console
+$ tofu plan -exclude-file=exclude.txt
+```
+
+`-target` and `-target-file` cannot be combined with `-exclude` or `-exclude-file` in one command.
+
+### Encrypt State and Plan Files
+
+OpenTofu can encrypt state and plan files on the client before they reach the backend (1.7), so a reader of the bucket sees ciphertext instead of secrets. You configure an `encryption` block with a key provider, which supplies the key, and a method, which encrypts with it. `pbkdf2` derives a key from a passphrase of at least 16 characters; `aws_kms`, `gcp_kms`, `azure_vault` and `openbao` take keys from a key management service.
+
+An existing state is unencrypted, and once encryption is on, OpenTofu refuses to read plain text. The `fallback` block lets it read the old unencrypted state once while it writes the new encrypted one:
+
+```hcl
+variable "state_passphrase" {
+  type      = string
+  sensitive = true
+}
+
+terraform {
+  encryption {
+    key_provider "pbkdf2" "main" {
+      passphrase = var.state_passphrase
+    }
+
+    method "aes_gcm" "main" {
+      keys = key_provider.pbkdf2.main
+    }
+
+    method "unencrypted" "migrate" {}
+
+    state {
+      method = method.aes_gcm.main
+
+      fallback {
+        method = method.unencrypted.migrate
+      }
+    }
+
+    plan {
+      method = method.aes_gcm.main
+
+      fallback {
+        method = method.unencrypted.migrate
+      }
+    }
+  }
+}
+```
+
+Run `tofu apply` to write the state encrypted, then delete both `fallback` blocks. Add `enforced = true` inside `state` and `plan` so OpenTofu refuses to write either one unencrypted.
+
+:::caution
+Losing the passphrase or the key means losing the state. Keep the key in a secret store with its own backup, and never change the method until a migration finishes.
+:::
+
+Keep the encryption settings out of the committed code, for example in a file your CI system injects, by passing them in the `TF_ENCRYPTION` environment variable. OpenTofu merges them with any `encryption` block, and the environment wins:
+
+```console
+$ export TF_ENCRYPTION="$(cat encryption.hcl)"
+```
+
+To go back to an unencrypted state, reverse the migration: make `unencrypted` the primary method, move `aes_gcm` into `fallback`, set `enforced = false`, and apply.
+
+### Build an OpenTofu Provider Mirror
+
+A disconnected host running OpenTofu needs a mirror built by `tofu`, because OpenTofu installs providers from its own registry. Build it on a connected machine for a Linux destination on x86-64:
+
+```console
+$ tofu providers mirror -platform=linux_amd64 /opt/tofu/providers
+```
+
+The CLI configuration from [Provider Lock Files and Offline Mirrors](#provider-lock-files-and-offline-mirrors) then points at this directory, with `registry.opentofu.org/*/*` in both patterns.
 
 ## When It Breaks
 
@@ -1303,6 +1790,18 @@ Render the graph as an image when the text is too long to follow. The `dot` prog
 $ terraform graph | dot -Tsvg > graph.svg
 ```
 
+Color the edges of the loop itself. `-draw-cycles` works only with a full operation graph, which `-type` selects:
+
+```console
+$ terraform graph -type=plan -draw-cycles | dot -Tsvg > cycles.svg
+```
+
+Print the graph as a Mermaid diagram instead, which GitHub and GitLab render inside Markdown (Terraform 1.16):
+
+```console
+$ terraform graph -format=mermaid
+```
+
 The usual causes: two resources referencing each other's attributes, or a `depends_on` pointing back up a chain. Break the loop by moving the shared value into a variable, a `locals` entry, or a third resource both can depend on.
 
 ### A Helm Release Is Stuck Pending
@@ -1379,6 +1878,9 @@ A secret that reached a state file others could read is leaked: rotate it. [The 
 | Build an offline provider mirror | `terraform providers mirror <dir>` |
 | Release a dead lock | `terraform force-unlock <lock-id>` |
 | Debug log to a file | `TF_LOG=DEBUG TF_LOG_PATH=<file> terraform <command>` |
+| Run module tests | `terraform test`, `tofu test` |
+| Restore an earlier state version | `terraform state push -force <file>` |
+| Plan all but one resource (OpenTofu) | `tofu plan -exclude=<addr>` |
 
 | Plan symbol | Meaning |
 | --- | --- |
@@ -1414,4 +1916,8 @@ For OpenTofu, replace `terraform` with `tofu` and `registry.terraform.io` with `
 - [Provisioners](https://developer.hashicorp.com/terraform/language/provisioners): HashiCorp's guidance to exhaust alternatives before using provisioners.
 - [HashiCorp licensing FAQ](https://www.hashicorp.com/license-faq): the move to the Business Source License.
 - [OpenTofu documentation](https://opentofu.org/docs/), [migration guide](https://opentofu.org/docs/intro/migration/) and [releases](https://github.com/opentofu/opentofu/releases): OpenTofu versions, migration steps, state encryption, `-exclude`, CLI configuration locations and the default registry.
+- [Environment variables](https://developer.hashicorp.com/terraform/cli/config/environment-variables): `TF_IN_AUTOMATION`, `TF_INPUT`, `TF_CLI_ARGS`, `TF_DATA_DIR`, `TF_WORKSPACE`, `TF_PLUGIN_CACHE_DIR` and `TF_REGISTRY_CLIENT_TIMEOUT`.
+- [`terraform test`](https://developer.hashicorp.com/terraform/cli/commands/test) and [module sources](https://developer.hashicorp.com/terraform/language/modules/sources): test options and the real infrastructure tests create, and pinning registry and Git modules.
+- [Amazon S3 versioning](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html) and the [`list-object-versions`](https://docs.aws.amazon.com/cli/latest/reference/s3api/list-object-versions.html) and [`get-object`](https://docs.aws.amazon.com/cli/latest/reference/s3api/get-object.html) commands: restoring an earlier state version.
+- [OpenTofu state and plan encryption](https://opentofu.org/docs/language/state/encryption/), [`tofu plan`](https://opentofu.org/docs/cli/commands/plan/), [`tofu init`](https://opentofu.org/docs/cli/commands/init/), [`tofu test`](https://opentofu.org/docs/cli/commands/test/), [targeting files](https://opentofu.org/docs/cli/state/resource-addressing/) and [Homebrew install](https://opentofu.org/docs/intro/install/homebrew/): key providers, the fallback migration, `TF_ENCRYPTION`, `-exclude`, `-exclude-file`, early variables at init and `.tofutest.hcl` files.
 - [OpenTofu at the CNCF](https://www.cncf.io/projects/opentofu/): Sandbox acceptance date.

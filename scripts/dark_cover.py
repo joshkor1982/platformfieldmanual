@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render the site edition of a cover in the brand lockup's language:
 the platform mark, a heavy title, the red rule, gray mono details.
-theme="dark" draws it on slate with white lettering; theme="light" draws the
+theme="dark" draws it on navy with cream lettering; theme="light" draws the
 same cover on warm white with near-black lettering. Writes a 570x900 PNG at 2x."""
 import subprocess, sys, tempfile
 from html import escape as html_escape
@@ -13,7 +13,7 @@ from chrome_path import find_chrome  # noqa: E402
 CHROME = find_chrome()
 # The same cover stock and lettering as the rotating book on the front page.
 PALETTES = {
-    "dark":  dict(bg="#39444f", ink="#ffffff", soft="#d9dee3", line="#5a6671", red="#e05549", mark="pfm-logo-new.png"),
+    "dark":  dict(bg="#22304a", ink="#e6dfd3", soft="#c4bcaf", line="#4a5a75", red="#ec5a48", mark="pfm-logo-new.png"),
     "light": dict(bg="#f5f1eb", ink="#0a1017", soft="#4d4a46", line="#d3cabe", red="#b8453f", mark="pfm-logo-ink.png"),
 }
 

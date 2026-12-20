@@ -10,7 +10,7 @@ import (
 var filler = set(`a an and are at be by can cannot cant did do does doesnt dont for from get got has have
 	how i im in into is isnt it its me my not of on or our so some that the their them then there this to
 	was we were what whats when where which who why will with wont would you your please want need should
-	way make using via`)
+	way make via`)
 
 // alike are words people swap for each other. Each is tried, a little weaker
 // than the word that was typed.

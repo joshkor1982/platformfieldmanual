@@ -91,6 +91,12 @@ Print the daemon's version, operating system and CPU architecture on one line, w
 $ docker info --format '{{.ServerVersion}} {{.OperatingSystem}} {{.Architecture}}'
 ```
 
+Check which image store the engine uses before you move images between hosts. The containerd image store reports `overlayfs`, and the older storage driver reports `overlay2`:
+
+```console
+$ docker info --format '{{.Driver}}'
+```
+
 Run a test container that prints a message and exits:
 
 ```console
@@ -208,6 +214,24 @@ Build for another CPU architecture, for example an ARM image on an x86 machine:
 $ docker build --platform linux/arm64 -t <name>:<tag> .
 ```
 
+Run the Dockerfile's build checks without building anything. The checks flag common mistakes, such as a shell-form `CMD` or a misspelled stage name, and the command exits nonzero when one fails, so it suits a CI step:
+
+```console
+$ docker build --check .
+```
+
+Never pass a password or token with `--build-arg`: build arguments stay readable in the image's history. Pass the value as a **build secret** instead. The Dockerfile reads it in one step with `RUN --mount=type=secret,id=api_token`, which mounts the file at `/run/secrets/api_token` for that step only, and no layer keeps it:
+
+```console
+$ docker build --secret id=api_token,src=token.txt -t <name>:<tag> .
+```
+
+Forward your SSH agent to the build, so a step written as `RUN --mount=type=ssh git clone <url>` can fetch a private repository without copying a key into the image:
+
+```console
+$ docker build --ssh default -t <name>:<tag> .
+```
+
 Add a second tag to an existing image:
 
 ```console
@@ -242,6 +266,12 @@ Create a builder that runs BuildKit in its own container, which can build severa
 $ docker buildx create --name multiarch --driver docker-container --use --bootstrap
 ```
 
+Show the current builder's driver, status and platforms, starting it first if it is stopped. Run it when a build hangs at the start or reports a missing platform:
+
+```console
+$ docker buildx inspect --bootstrap
+```
+
 Build for x86 and ARM in one command and push the image index straight to a registry. A multi-platform result goes to a registry with `--push`, because the classic image store holds one platform per tag:
 
 ```console
@@ -270,6 +300,32 @@ On a host that uses the containerd image store, the Engine 29 default described 
 
 ```console
 $ docker buildx use default
+```
+
+### Share Build Cache, Attach Attestations and Bake
+
+A CI runner usually starts with an empty build cache, so every job rebuilds every layer. Buildx can store the cache in a registry and read it back on the next run. A registry cache needs a builder that uses the `docker-container` driver, such as the `multiarch` builder above, or a daemon that uses the containerd image store. `mode=max` caches the layers of every stage, not only the final one. Build with the cache read from and written to the registry:
+
+```console
+$ docker buildx build --cache-from type=registry,ref=registry.example.test/<name>:buildcache --cache-to type=registry,ref=registry.example.test/<name>:buildcache,mode=max -t registry.example.test/<name>:<tag> --push .
+```
+
+An **attestation** is a record about the image that the registry stores next to it. A software bill of materials (SBOM) lists the packages inside the image, and **provenance** records how, where and from what source it was built, which a supply-chain policy can then check. Attach both as you push:
+
+```console
+$ docker buildx build --sbom=true --provenance=mode=max -t registry.example.test/<name>:<tag> --push .
+```
+
+Read the SBOM back from the registry, for example to confirm the attestation was pushed:
+
+```console
+$ docker buildx imagetools inspect registry.example.test/<name>:<tag> --format '{{json .SBOM}}'
+```
+
+**Bake** builds several images from one definition file instead of a long `docker buildx build` line per image. It reads `docker-bake.hcl` or a Compose file in the current directory and builds every target in its `default` group, in parallel where it can:
+
+```console
+$ docker buildx bake
 ```
 
 ### Inspect Images
@@ -388,6 +444,12 @@ Confirm the image arrived on the target:
 $ ssh <user>@<host> "docker image inspect --format '{{.Id}}' <name>:<tag>"
 ```
 
+To carry a whole Compose stack, save every image its file names into one archive. `config --images` prints the image references after variables are filled in, so the archive matches what `up` will start:
+
+```console
+$ docker save -o stack.tar $(docker compose config --images)
+```
+
 `save` keeps the repository and tag names inside the archive, so the loaded image appears under the same name. Use `save` and `load` for images. `export` and `import` are different commands: they flatten a container's filesystem and lose history and metadata. For whole application bundles carried into a disconnected cluster, see the [Zarf Field Manual](/docs/zarf/).
 
 ## Run, Stop and Remove Containers
@@ -428,6 +490,30 @@ Run a long-lived service with a restart policy, resource limits, a non-root user
 $ docker run -d --name <name> --restart unless-stopped \
     --memory 512m --cpus 1 --user 1000:1000 \
     --read-only --tmpfs /tmp -p 127.0.0.1:8080:8080 <image>
+```
+
+Pass one setting to the program as an environment variable, the usual way containerized programs take configuration:
+
+```console
+$ docker run -d --name <name> -e <key>=<value> <image>
+```
+
+Load many variables from a file of `KEY=value` lines instead, which keeps them out of your shell history and the process list:
+
+```console
+$ docker run -d --name <name> --env-file app.env <image>
+```
+
+Cap memory and CPU so one runaway container cannot starve the rest of the host. Above the memory limit the kernel kills the process, and `docker inspect` then reports `OOMKilled true`:
+
+```console
+$ docker run -d --name <name> --memory 512m --cpus 1 <image>
+```
+
+Add a health check when the image has none, so `docker ps` reports `healthy` or `unhealthy` instead of only `Up`. The command must exist inside the image:
+
+```console
+$ docker run -d --name <name> --health-cmd "curl --fail http://localhost:8080/ || exit 1" --health-interval 30s <image>
 ```
 
 The restart policy decides what Docker does when the container's process exits or the daemon restarts:
@@ -483,10 +569,22 @@ List every container, running or not, that was created from one image:
 $ docker ps -a --filter ancestor=<image>
 ```
 
+List only the containers whose health check is failing, the first thing to check when a service misbehaves on a busy host:
+
+```console
+$ docker ps --filter health=unhealthy
+```
+
 Stop a container gracefully. Docker sends SIGTERM, then sends SIGKILL (an immediate kill) after 10 seconds by default:
 
 ```console
 $ docker stop <name>
+```
+
+Give a slow program more time to shut down cleanly, for example a database that flushes to disk on SIGTERM:
+
+```console
+$ docker stop -t 60 <name>
 ```
 
 Start a stopped container again:
@@ -511,6 +609,12 @@ Change the restart policy of an existing container without recreating it:
 
 ```console
 $ docker update --restart unless-stopped <name>
+```
+
+Raise the memory limit of a running container that keeps getting OOM-killed, without recreating it. Set `--memory-swap` to the same value, because Docker refuses a memory limit above the swap limit already set:
+
+```console
+$ docker update --memory 1g --memory-swap 1g <name>
 ```
 
 :::caution
@@ -689,6 +793,12 @@ Print its restart count and whether the kernel's OOM killer stopped it:
 $ docker inspect --format '{{.RestartCount}} {{.State.OOMKilled}}' <name>
 ```
 
+Print the container's state and the error Docker recorded when it last failed to start, such as a missing executable or a mount that could not be made:
+
+```console
+$ docker inspect --format '{{.State.Status}} {{.State.Error}}' <name>
+```
+
 ### Read Any Field With Inspect Templates
 
 `docker inspect` prints a large JSON document, and `--format` (or its short form `-f`) pulls out the part you need with a Go template. A few pieces cover most needs:
@@ -737,6 +847,12 @@ Without root on the host, join a throwaway tool container to the other container
 
 ```console
 $ docker run --rm -it --network container:<name> busybox sh
+```
+
+Join the process namespace as well, so `ps` in the tool container lists the target's processes. Use it on a distroless image, which has no shell for `docker exec`:
+
+```console
+$ docker run --rm -it --pid container:<name> --network container:<name> busybox sh
 ```
 
 ## Networks and Published Ports
@@ -803,10 +919,22 @@ Show what a container published:
 $ docker port <name>
 ```
 
+Run on the host's own network stack instead of a container network, for a program that must see the host's interfaces or handle heavy multicast traffic. The container gets no network isolation, and Docker ignores `-p` because the program binds host ports directly:
+
+```console
+$ docker run -d --network host <image>
+```
+
 Test DNS from one container to another on the same network:
 
 ```console
 $ docker exec <name> getent hosts <other-name>
+```
+
+Show which resolver the container asks. On a user-defined network it is Docker's embedded server, `127.0.0.11`, which answers container names and forwards everything else to the host's resolvers:
+
+```console
+$ docker exec <name> cat /etc/resolv.conf
 ```
 
 Print a container's address on each network:
@@ -916,8 +1044,7 @@ $ docker volume inspect <vol> --format '{{.Mountpoint}}'
 A file-copy backup is consistent only when nothing is writing to the volume, so first stop every container that writes to it. For a live database, use the database's own backup or dump tool instead; a tar of live database files is not a consistent backup (see the [Backup and Recovery Field Manual](/docs/backup_recovery/)). Then archive the volume to a tar on the host with a short-lived container:
 
 ```console
-$ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine \
-    tar czf /backup/<vol>.tar.gz -C /data .
+$ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine tar czf /backup/<vol>.tar.gz -C /data .
 ```
 
 :::caution
@@ -927,8 +1054,19 @@ A restore overwrites files of the same name in the volume. Restore into a new, e
 Restore the archive into a volume, again with every writer stopped:
 
 ```console
-$ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine \
-    tar xzf /backup/<vol>.tar.gz -C /data
+$ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine tar xzf /backup/<vol>.tar.gz -C /data
+```
+
+List a volume's files without starting the application that uses it, for example to confirm a restore landed:
+
+```console
+$ docker run --rm -v <vol>:/data alpine ls -la /data
+```
+
+Copy one volume into another, for example to rename a volume or to test an upgrade against a copy of real data. Stop every writer to the source first; `cp -a` keeps owners, permissions and timestamps:
+
+```console
+$ docker run --rm -v <src-vol>:/from -v <dst-vol>:/to alpine cp -a /from/. /to/
 ```
 
 Print volume names only, one per line, for a script:
@@ -1076,6 +1214,12 @@ List the service names in the file, one per line:
 $ docker compose config --services
 ```
 
+List every image the stack uses, with variables filled in, to pull, scan or carry them ahead of a deploy:
+
+```console
+$ docker compose config --images
+```
+
 List every Compose project running on this host, with the file each came from:
 
 ```console
@@ -1086,6 +1230,24 @@ Show the last 100 lines of one service's log, then exit:
 
 ```console
 $ docker compose logs --tail 100 <service>
+```
+
+Recreate one service after you change it, and leave the services it depends on, such as its database, running as they are:
+
+```console
+$ docker compose up -d --no-deps <service>
+```
+
+Run several copies of a stateless service. Remove any fixed host port from the service first, because only one copy can hold a given host port:
+
+```console
+$ docker compose up -d --scale <service>=3
+```
+
+While you develop, rebuild or sync a service whenever its source files change. The service needs a `develop.watch` section in `compose.yaml` that names the paths to watch and the action for each:
+
+```console
+$ docker compose watch
 ```
 
 This stack is a lab starting point. For production, put TLS (Transport Layer Security, the encryption behind HTTPS) in front of the service instead of publishing it in plain HTTP (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), pass credentials through an environment file or a secrets manager rather than inline values (see the [Secrets Management Field Manual](/docs/secrets/)), and decide how the named volume's data is backed up (see the [Backup and Recovery Field Manual](/docs/backup_recovery/)).
@@ -1150,6 +1312,12 @@ Name the files for an environment explicitly instead:
 $ docker compose -f compose.yaml -f compose.prod.yaml up -d
 ```
 
+Compose fills `${VARIABLE}` references in the file from the shell and from a `.env` file next to it. Read the values for one environment from another file instead, so one Compose file serves every environment:
+
+```console
+$ docker compose --env-file .env.prod up -d
+```
+
 A later file does not always replace the whole earlier setting. Compose merges mappings key by key, appends most lists, and merges `ports`, `volumes`, `secrets` and `configs` by their identity, so a production override that lists a different published port keeps the original port as well. Check the merge result with `docker compose config` before you deploy it, and use the `!reset` or `!override` YAML tags when you need to remove or fully replace an earlier value.
 
 ## Push Images to a Registry
@@ -1184,6 +1352,18 @@ Log out, removing the stored credential:
 
 ```console
 $ docker logout registry.example.test
+```
+
+Push every local tag of one repository in one command, for example `1.4.2`, `1.4` and `1` after a release:
+
+```console
+$ docker push --all-tags registry.example.test/<project>/<name>
+```
+
+Add a tag to an image that is already in the registry, every platform included, without pulling it. Use it to promote a tested multi-platform build, for example from a candidate tag to a release tag:
+
+```console
+$ docker buildx imagetools create -t registry.example.test/<name>:<new-tag> registry.example.test/<name>:<tag>
 ```
 
 A registry whose certificate is signed by a private certificate authority (CA) needs that CA at `/etc/docker/certs.d/<host>[:<port>]/ca.crt` on every client; the [Harbor Field Manual](/docs/harbor/) and the [TLS and Certificates Field Manual](/docs/tls_certificates/) cover the details.
@@ -1344,10 +1524,32 @@ The table lists the prune commands and what each removes. Judge the risk by what
 | `docker volume prune` | Anonymous volumes no container uses; add `--all` for named ones too. |
 | `docker system prune` | Stopped containers, unused networks, dangling images, build cache. |
 
+Show each container's writable-layer size, the space you lose or gain when you remove it. A large size on a running container usually means the program writes data or logs inside the container instead of to a volume:
+
+```console
+$ docker ps -a --size
+```
+
 Remove stopped containers:
 
 ```console
 $ docker container prune
+```
+
+Remove dangling images, the untagged leftovers of rebuilds. Tagged images stay:
+
+```console
+$ docker image prune
+```
+
+:::caution
+`system prune` removes every stopped container, and with it any data in its writable layer.
+:::
+
+Remove stopped containers, unused networks, dangling images and build cache in one step, while keeping tagged images and all volumes:
+
+```console
+$ docker system prune
 ```
 
 Remove build cache older than two days:
@@ -1461,6 +1663,12 @@ Switch back to the local daemon:
 $ docker context use default
 ```
 
+Compose follows the context too, so you can deploy a stack from your machine to the remote engine. Paths in bind mounts refer to the remote host's filesystem, not yours:
+
+```console
+$ docker --context <context> compose up -d
+```
+
 Because `docker context use` changes every terminal, a forgotten remote context sends your next `rm` or `prune` to the wrong host. Prefer `--context` on single commands, and check with `docker context show` before anything destructive.
 
 ## Harden a Container
@@ -1489,6 +1697,12 @@ Limit the number of processes, which stops a fork bomb (a process that copies it
 
 ```console
 $ docker run -d --pids-limit 256 <image>
+```
+
+Mount the root filesystem read-only, so an attacker cannot drop tools or change binaries, and give the program a writable `/tmp` in memory for its scratch files:
+
+```console
+$ docker run -d --read-only --tmpfs /tmp <image>
 ```
 
 Combine a read-only root, tmpfs scratch space and the flags above for any service that does not need to write its own filesystem. Never run `--privileged`, and never mount `/var/run/docker.sock` into a container you do not fully trust; whoever holds the socket holds root on the host.
@@ -1579,6 +1793,12 @@ If it is not active, start it:
 
 ```console
 $ sudo systemctl start docker
+```
+
+If the service fails to start, read the daemon's own log for the reason, often a syntax error in `/etc/docker/daemon.json` or a full disk:
+
+```console
+$ sudo journalctl -u docker --since "1 hour ago"
 ```
 
 If the daemon runs but you get `permission denied` on the socket, your user is not in the `docker` group.
@@ -1711,6 +1931,24 @@ Bypass the entrypoint and look around:
 
 ```console
 $ docker run --rm -it --entrypoint sh <image>
+```
+
+List the files the container added (`A`), changed (`C`) or deleted (`D`) in its writable layer, which shows what the program wrote before it died:
+
+```console
+$ docker diff <name>
+```
+
+Save the stopped container, writable layer included, as a new image you can open and search. The original container stays untouched as evidence:
+
+```console
+$ docker commit <name> <image>:debug
+```
+
+Open a shell in that snapshot, with the entrypoint bypassed so the crash does not repeat:
+
+```console
+$ docker run --rm -it --entrypoint sh <image>:debug
 ```
 
 An exit code of 0 a few seconds after start usually means the main process moved itself to the background or finished its work. The process in `CMD` must stay in the foreground for the container to keep running.
@@ -1928,6 +2166,7 @@ $ docker compose -f /path/to/compose.yaml up -d
 - [skopeo copy](https://github.com/containers/skopeo/blob/main/docs/skopeo-copy.1.md): transports and flags.
 - [skopeo sync](https://github.com/containers/skopeo/blob/main/docs/skopeo-sync.1.md) and [skopeo(1)](https://github.com/containers/skopeo/blob/main/docs/skopeo.1.md): copying whole repositories and the global `--override-arch` option.
 - [crane command reference](https://github.com/google/go-containerregistry/blob/main/cmd/crane/doc/crane.md): `copy`, `ls`, `digest`, `manifest`, `config`, `pull`, `push` and `export`.
+- [Build secrets](https://docs.docker.com/build/building/secrets/), [Cache storage backends](https://docs.docker.com/build/cache/backends/), [Build attestations](https://docs.docker.com/build/metadata/attestations/) and [Bake](https://docs.docker.com/build/bake/): secret and SSH mounts, the registry cache and its driver requirement, SBOM and provenance, and `docker buildx bake`.
 - [Multi-platform builds](https://docs.docker.com/build/building/multi-platform/) and [docker buildx build](https://docs.docker.com/reference/cli/docker/buildx/build/): builders, QEMU emulation, `--push` and `--load`.
 - [Format command and log output](https://docs.docker.com/go/formatting/): Go templates for `--format`.
 - [Docker contexts](https://docs.docker.com/engine/manage-resources/contexts/): remote engines over SSH.

@@ -249,6 +249,13 @@ func preferences(o options, cfg config.Config) ui.Options {
 			cfg.Language = l
 			return config.Save(cfg)
 		},
+		HideSuggestions: !cfg.SuggestionsOn(),
+		SaveSuggestions: func(on bool) error {
+			cfg.Suggestions = &on
+			return config.Save(cfg)
+		},
+		// https://no-color.org: present and not empty.
+		NoColor: os.Getenv("NO_COLOR") != "",
 	}
 	if o.mode != nil {
 		opts.Mode = *o.mode

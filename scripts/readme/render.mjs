@@ -10,8 +10,8 @@ import { text, advance, ROOT, OUT } from "./lib.mjs";
 const T = {
   light: { page: "#ffffff", line: "#dcd5cc", ink: "#0a1017", logos: 0.08,
            top: ["#fdfcfa", "#f3f0eb"], slope: ["#e9e4dd", "#dcd5cc"], near: "#c9c0b5", deep: "#a89d90", keyInk: "#15191e" },
-  dark:  { page: "#0b0f14", line: "#26323f", ink: "#ffffff", logos: 0.07,
-           top: ["#2d3742", "#252e38"], slope: ["#212932", "#1a2129"], near: "#141a20", deep: "#090c10", keyInk: "#ffffff" },
+  dark:  { page: "#101827", line: "#2a3750", ink: "#e6dfd3", logos: 0.07,
+           top: ["#2f3c55", "#263249"], slope: ["#222d42", "#1b2436"], near: "#141c2b", deep: "#090d16", keyInk: "#d3cbbd" },
 };
 
 const doc = (w, h, label, body) =>

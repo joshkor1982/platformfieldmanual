@@ -74,12 +74,33 @@
  ],
  "kubernetes": [
   {
-   "topic": "Version, Contexts and Namespaces",
+   "topic": "Install and Shell Setup",
    "commands": [
     {
      "label": "Check kubectl and Server Version",
      "cmd": "kubectl version"
     },
+    {
+     "label": "Check the kubectl Client Version",
+     "cmd": "kubectl version --client"
+    },
+    {
+     "label": "Enable Completion in Zsh",
+     "cmd": "source <(kubectl completion zsh)"
+    },
+    {
+     "label": "Enable Completion in Bash",
+     "cmd": "source <(kubectl completion bash)"
+    },
+    {
+     "label": "Shorten kubectl to k",
+     "cmd": "alias k=kubectl"
+    }
+   ]
+  },
+  {
+   "topic": "Contexts and Kubeconfig",
+   "commands": [
     {
      "label": "Show the Current Context",
      "cmd": "kubectl config current-context"
@@ -95,6 +116,72 @@
     {
      "label": "Set the Default Namespace",
      "cmd": "kubectl config set-context --current --namespace=<namespace>"
+    },
+    {
+     "label": "Show the Active Context's Configuration",
+     "cmd": "kubectl config view --minify"
+    },
+    {
+     "label": "Print the Active API Server Address",
+     "cmd": "kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'"
+    },
+    {
+     "label": "Print the Active Default Namespace",
+     "cmd": "kubectl config view --minify -o jsonpath='{..namespace}'"
+    },
+    {
+     "label": "Run One Command in Another Context",
+     "cmd": "kubectl --context <context> get pods -n <namespace>"
+    },
+    {
+     "label": "Use Another Kubeconfig for One Command",
+     "cmd": "kubectl --kubeconfig <path> get nodes"
+    },
+    {
+     "label": "List Clusters in the Kubeconfig",
+     "cmd": "kubectl config get-clusters"
+    },
+    {
+     "label": "Rename a Context",
+     "cmd": "kubectl config rename-context <old-name> <new-name>"
+    },
+    {
+     "label": "Delete a Context",
+     "cmd": "kubectl config delete-context <context>",
+     "warn": "This removes the context entry from your kubeconfig, and you must recreate it to use that context again."
+    },
+    {
+     "label": "Merge Kubeconfigs into One File",
+     "cmd": "kubectl config view --flatten > merged-kubeconfig.yaml"
+    }
+   ]
+  },
+  {
+   "topic": "Namespaces and Quotas",
+   "commands": [
+    {
+     "label": "List Namespaces",
+     "cmd": "kubectl get namespaces"
+    },
+    {
+     "label": "Create a Namespace",
+     "cmd": "kubectl create namespace <namespace>"
+    },
+    {
+     "label": "Describe a Namespace",
+     "cmd": "kubectl describe namespace <namespace>"
+    },
+    {
+     "label": "Create a Resource Quota",
+     "cmd": "kubectl create quota <name> --hard=cpu=4,memory=8Gi,pods=20 -n <namespace>"
+    },
+    {
+     "label": "Show Quota Use Against Limits",
+     "cmd": "kubectl describe resourcequota -n <namespace>"
+    },
+    {
+     "label": "Show Default Container Limits",
+     "cmd": "kubectl describe limitrange -n <namespace>"
     }
    ]
   },
@@ -106,13 +193,33 @@
      "cmd": "kubectl api-resources"
     },
     {
+     "label": "List Resource Types with Their Verbs",
+     "cmd": "kubectl api-resources -o wide"
+    },
+    {
+     "label": "List Cluster-Scoped Resource Types",
+     "cmd": "kubectl api-resources --namespaced=false"
+    },
+    {
+     "label": "List Served API Versions",
+     "cmd": "kubectl api-versions"
+    },
+    {
+     "label": "List Custom Resource Definitions",
+     "cmd": "kubectl get crd"
+    },
+    {
      "label": "Show Documentation for a Field",
      "cmd": "kubectl explain deployment.spec.strategy"
+    },
+    {
+     "label": "Show a Resource's Whole Field Tree",
+     "cmd": "kubectl explain pod.spec --recursive"
     }
    ]
   },
   {
-   "topic": "Pods",
+   "topic": "Find and List Objects",
    "commands": [
     {
      "label": "List Pods in All Namespaces",
@@ -123,18 +230,50 @@
      "cmd": "kubectl get pods -l app=web -n <namespace>"
     },
     {
+     "label": "List Pods by a Set of Label Values",
+     "cmd": "kubectl get pods -l 'environment in (production,staging)' -n <namespace>"
+    },
+    {
+     "label": "List Pods Not Running",
+     "cmd": "kubectl get pods -A --field-selector=status.phase!=Running"
+    },
+    {
+     "label": "List Pods Sorted by Age",
+     "cmd": "kubectl get pods --sort-by=.metadata.creationTimestamp"
+    },
+    {
+     "label": "Show Pod Labels",
+     "cmd": "kubectl get pods --show-labels"
+    },
+    {
+     "label": "Show Chosen Labels as Columns",
+     "cmd": "kubectl get pods -L app,version -n <namespace>"
+    },
+    {
      "label": "Watch Pods Live",
      "cmd": "kubectl get pods -w"
     },
     {
-     "label": "Describe a Pod",
-     "cmd": "kubectl describe pod <pod> -n <namespace>"
+     "label": "List Common Workload Objects",
+     "cmd": "kubectl get all -n <namespace>"
+    },
+    {
+     "label": "List Several Kinds at Once",
+     "cmd": "kubectl get deployments,services,ingresses -n <namespace>"
+    },
+    {
+     "label": "List Every Object in a Namespace",
+     "cmd": "kubectl api-resources --verbs=list --namespaced -o name | xargs -n 1 kubectl get --show-kind --ignore-not-found -n <namespace>"
     }
    ]
   },
   {
-   "topic": "Inspect and Apply Objects",
+   "topic": "Read Objects and Output Formats",
    "commands": [
+    {
+     "label": "Describe a Pod",
+     "cmd": "kubectl describe pod <pod> -n <namespace>"
+    },
     {
      "label": "Describe a Deployment",
      "cmd": "kubectl describe deployment <name> -n <namespace>"
@@ -144,17 +283,279 @@
      "cmd": "kubectl get deployment <name> -n <namespace> -o yaml"
     },
     {
+     "label": "Save a Live Object Before Changing It",
+     "cmd": "kubectl get deployment <name> -n <namespace> -o yaml > backup.yaml"
+    },
+    {
+     "label": "Show Which Manager Owns Each Field",
+     "cmd": "kubectl get deployment <name> -n <namespace> -o yaml --show-managed-fields"
+    },
+    {
+     "label": "Extract One Field with JSONPath",
+     "cmd": "kubectl get deployment <name> -o jsonpath='{.spec.template.spec.containers[0].image}'"
+    },
+    {
+     "label": "Build a Table with Custom Columns",
+     "cmd": "kubectl get pods -o 'custom-columns=NAME:.metadata.name,NODE:.spec.nodeName,IMAGE:.spec.containers[0].image'"
+    },
+    {
+     "label": "Print One Line per Pod with JSONPath",
+     "cmd": "kubectl get pods -n <namespace> -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.status.phase}{\"\\n\"}{end}'"
+    },
+    {
+     "label": "Find the Controller That Owns a Pod",
+     "cmd": "kubectl get pod <pod> -n <namespace> -o jsonpath='{.metadata.ownerReferences[0].kind}/{.metadata.ownerReferences[0].name}'"
+    },
+    {
+     "label": "Show a Pod's QoS Class",
+     "cmd": "kubectl get pod <pod> -n <namespace> -o jsonpath='{.status.qosClass}'"
+    }
+   ]
+  },
+  {
+   "topic": "Events",
+   "commands": [
+    {
+     "label": "List Recent Events in a Namespace",
+     "cmd": "kubectl events -n <namespace>"
+    },
+    {
+     "label": "List Warning Events Cluster-Wide",
+     "cmd": "kubectl events -A --types=Warning"
+    },
+    {
+     "label": "Follow Events for One Pod",
+     "cmd": "kubectl events --for pod/<pod> --watch"
+    },
+    {
+     "label": "List Events for a Deployment",
+     "cmd": "kubectl events --for deployment/<name> -n <namespace>"
+    }
+   ]
+  },
+  {
+   "topic": "Cluster-Wide Queries",
+   "commands": [
+    {
+     "label": "Count Every Running Image",
+     "cmd": "kubectl get pods -A -o jsonpath='{.items[*].spec.containers[*].image}' | tr -s '[[:space:]]' '\\n' | sort | uniq -c"
+    },
+    {
+     "label": "Count Pods per Node",
+     "cmd": "kubectl get pods -A -o jsonpath='{range .items[*]}{.spec.nodeName}{\"\\n\"}{end}' | sort | uniq -c"
+    },
+    {
+     "label": "List Pods by Restart Count",
+     "cmd": "kubectl get pods -A --sort-by='.status.containerStatuses[0].restartCount'"
+    },
+    {
+     "label": "Show Restarts for Every Container",
+     "cmd": "kubectl get pods -A -o 'custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,RESTARTS:.status.containerStatuses[*].restartCount'"
+    },
+    {
+     "label": "List Pods That Are Not Ready",
+     "cmd": "kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}{\"/\"}{.metadata.name}{\"\\t\"}{.status.conditions[?(@.type==\"Ready\")].status}{\"\\n\"}{end}' | grep -w False"
+    },
+    {
+     "label": "Show Memory Limits for Every Pod",
+     "cmd": "kubectl get pods -A -o 'custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,MEMORY_LIMIT:.spec.containers[*].resources.limits.memory'"
+    }
+   ]
+  },
+  {
+   "topic": "Apply and Change Objects",
+   "commands": [
+    {
      "label": "Apply a Manifest",
      "cmd": "kubectl apply -f <file.yaml>"
+    },
+    {
+     "label": "Apply a Directory of Manifests",
+     "cmd": "kubectl apply -f <dir> -R"
+    },
+    {
+     "label": "Preview Changes Before Applying",
+     "cmd": "kubectl diff -f <file.yaml>"
+    },
+    {
+     "label": "Validate a Change on the Server Without Saving",
+     "cmd": "kubectl apply -f <file.yaml> --dry-run=server"
+    },
+    {
+     "label": "Apply with Server-Side Apply",
+     "cmd": "kubectl apply --server-side -f <file.yaml>"
+    },
+    {
+     "label": "Take Over Conflicting Fields",
+     "cmd": "kubectl apply --server-side --force-conflicts -f <file.yaml>",
+     "warn": "This overwrites fields another manager owns, such as an autoscaler or GitOps tool, and that tool may set them back."
+    },
+    {
+     "label": "Create Objects and Fail If They Exist",
+     "cmd": "kubectl create -f <file.yaml>"
+    },
+    {
+     "label": "Replace an Object from a File",
+     "cmd": "kubectl replace -f <file.yaml>",
+     "warn": "Fields missing from the file are removed from the live object."
+    },
+    {
+     "label": "Delete and Recreate an Object from a File",
+     "cmd": "kubectl replace --force -f <file.yaml>",
+     "warn": "The object is deleted first, so its pods restart and a recreated Service can get a new cluster IP."
     },
     {
      "label": "Edit a Live Object",
      "cmd": "kubectl edit deployment/<name>"
     },
     {
-     "label": "Delete Objects from a Manifest",
-     "cmd": "kubectl delete -f <file.yaml>",
-     "warn": "This deletes every object the manifest describes."
+     "label": "Patch a Field with a Merge Patch",
+     "cmd": "kubectl patch deployment <name> --type merge -p '{\"spec\":{\"replicas\":3}}'"
+    },
+    {
+     "label": "Patch a List Element with a JSON Patch",
+     "cmd": "kubectl patch deployment <name> --type json -p '[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/image\",\"value\":\"<image>\"}]'"
+    }
+   ]
+  },
+  {
+   "topic": "Labels, Annotations and Settings",
+   "commands": [
+    {
+     "label": "Add a Label to a Pod",
+     "cmd": "kubectl label pod <pod> <key>=<value> -n <namespace>"
+    },
+    {
+     "label": "Pull a Pod Out of Its Service",
+     "cmd": "kubectl label pod <pod> app=debug --overwrite -n <namespace>"
+    },
+    {
+     "label": "Remove a Label",
+     "cmd": "kubectl label pod <pod> <key>- -n <namespace>"
+    },
+    {
+     "label": "Set an Environment Variable",
+     "cmd": "kubectl set env deployment/<name> LOG_LEVEL=debug -n <namespace>"
+    },
+    {
+     "label": "List a Workload's Environment Variables",
+     "cmd": "kubectl set env deployment/<name> --list -n <namespace>"
+    },
+    {
+     "label": "Set Requests and Limits",
+     "cmd": "kubectl set resources deployment <name> -c <container> --requests=cpu=100m,memory=128Mi --limits=memory=256Mi -n <namespace>"
+    }
+   ]
+  },
+  {
+   "topic": "Generate Manifests",
+   "commands": [
+    {
+     "label": "Generate a Deployment Manifest",
+     "cmd": "kubectl create deployment web --image=<image> --replicas=2 --dry-run=client -o yaml > deployment.yaml"
+    },
+    {
+     "label": "Generate a Pod Manifest",
+     "cmd": "kubectl run web --image=<image> --port=8080 --labels=app=web --dry-run=client -o yaml > pod.yaml"
+    },
+    {
+     "label": "Generate a Pod That Runs a Command",
+     "cmd": "kubectl run tools --image=busybox:1.37 --restart=Never --dry-run=client -o yaml --command -- sleep 3600"
+    },
+    {
+     "label": "Generate a Service for a Deployment",
+     "cmd": "kubectl expose deployment web --port=80 --target-port=8080 --dry-run=client -o yaml"
+    },
+    {
+     "label": "Generate a ClusterIP Service",
+     "cmd": "kubectl create service clusterip <service> --tcp=80:8080 --dry-run=client -o yaml"
+    },
+    {
+     "label": "Generate a ConfigMap from a File",
+     "cmd": "kubectl create configmap <name> --from-file=<path> --dry-run=client -o yaml"
+    },
+    {
+     "label": "Generate a Namespace Manifest",
+     "cmd": "kubectl create namespace <namespace> --dry-run=client -o yaml > namespace.yaml"
+    },
+    {
+     "label": "Generate an Ingress",
+     "cmd": "kubectl create ingress <name> --class=<class> --rule=\"example.com/*=<service>:80\" --dry-run=client -o yaml"
+    },
+    {
+     "label": "Generate a CronJob Manifest",
+     "cmd": "kubectl create cronjob <cronjob-name> --image=busybox:1.37 --schedule=\"0 2 * * *\" --dry-run=client -o yaml -- date"
+    }
+   ]
+  },
+  {
+   "topic": "ConfigMaps and Secrets",
+   "commands": [
+    {
+     "label": "Create a ConfigMap from Literals",
+     "cmd": "kubectl create configmap <name> --from-literal=LOG_LEVEL=info --from-literal=MODE=production -n <namespace>"
+    },
+    {
+     "label": "Create a ConfigMap from an Env File",
+     "cmd": "kubectl create configmap <name> --from-env-file=<file.env> -n <namespace>"
+    },
+    {
+     "label": "Update a ConfigMap from a File",
+     "cmd": "kubectl create configmap <name> --from-file=<path> --dry-run=client -o yaml | kubectl apply -f -"
+    },
+    {
+     "label": "Print a ConfigMap",
+     "cmd": "kubectl get configmap <name> -n <namespace> -o yaml"
+    },
+    {
+     "label": "Load a ConfigMap as Environment Variables",
+     "cmd": "kubectl set env deployment/<name> --from=configmap/<configmap> -n <namespace>"
+    },
+    {
+     "label": "Create a Secret from a File",
+     "cmd": "kubectl create secret generic <secret> --from-file=<key>=<path> -n <namespace>"
+    },
+    {
+     "label": "Create a Secret from a Literal",
+     "cmd": "kubectl create secret generic <secret> --from-literal=<key>=<value> -n <namespace>"
+    },
+    {
+     "label": "Create a TLS Secret",
+     "cmd": "kubectl create secret tls <secret> --cert=<cert-file> --key=<key-file> -n <namespace>"
+    },
+    {
+     "label": "Create a Registry Pull Secret",
+     "cmd": "kubectl create secret docker-registry regcred --docker-server=<registry> --docker-username=<user> --docker-password=<password> -n <namespace>"
+    },
+    {
+     "label": "List a Secret's Keys Without Values",
+     "cmd": "kubectl describe secret <secret> -n <namespace>"
+    },
+    {
+     "label": "Decode One Secret Value",
+     "cmd": "kubectl get secret <secret> -n <namespace> -o jsonpath='{.data.<key>}' | base64 --decode"
+    }
+   ]
+  },
+  {
+   "topic": "Kustomize",
+   "commands": [
+    {
+     "label": "Render a Kustomize Overlay",
+     "cmd": "kubectl kustomize <dir>"
+    },
+    {
+     "label": "Preview a Kustomize Overlay Against the Cluster",
+     "cmd": "kubectl diff -k <dir>"
+    },
+    {
+     "label": "Apply a Kustomize Overlay",
+     "cmd": "kubectl apply -k <dir>"
+    },
+    {
+     "label": "Delete a Kustomize Overlay's Objects",
+     "cmd": "kubectl delete -k <dir>",
+     "warn": "This deletes every object the overlay renders, including any claims and the data on volumes with a Delete policy."
     }
    ]
   },
@@ -166,25 +567,154 @@
      "cmd": "kubectl set image deployment/<name> <container>=<image>"
     },
     {
-     "label": "Scale a Deployment",
-     "cmd": "kubectl scale deployment/<name> --replicas=5"
+     "label": "Watch a Rollout",
+     "cmd": "kubectl rollout status deployment/<name>"
+    },
+    {
+     "label": "Fail a Rollout Check After a Timeout",
+     "cmd": "kubectl rollout status deployment/<name> -n <namespace> --timeout=5m"
+    },
+    {
+     "label": "Record Why You Made a Change",
+     "cmd": "kubectl annotate deployment/<name> kubernetes.io/change-cause=\"<reason>\" -n <namespace>"
+    },
+    {
+     "label": "List a Deployment's ReplicaSets",
+     "cmd": "kubectl get rs -l <label>=<value> -n <namespace>"
+    },
+    {
+     "label": "Show Rollout History",
+     "cmd": "kubectl rollout history deployment/<name>"
+    },
+    {
+     "label": "Show One Revision's Contents",
+     "cmd": "kubectl rollout history deployment/<name> --revision=2"
+    },
+    {
+     "label": "Roll Back a Deployment",
+     "cmd": "kubectl rollout undo deployment/<name>"
+    },
+    {
+     "label": "Roll Back to a Specific Revision",
+     "cmd": "kubectl rollout undo deployment/<name> --to-revision=<n>"
     },
     {
      "label": "Restart a Deployment's Pods",
      "cmd": "kubectl rollout restart deployment/<name>"
     },
     {
-     "label": "Watch a Rollout",
-     "cmd": "kubectl rollout status deployment/<name>"
+     "label": "Pause a Rollout",
+     "cmd": "kubectl rollout pause deployment/<name> -n <namespace>"
     },
     {
-     "label": "Roll Back a Deployment",
-     "cmd": "kubectl rollout undo deployment/<name>"
+     "label": "Resume a Paused Rollout",
+     "cmd": "kubectl rollout resume deployment/<name> -n <namespace>"
+    },
+    {
+     "label": "Watch a StatefulSet Rollout",
+     "cmd": "kubectl rollout status statefulset/<name> -n <namespace>"
+    },
+    {
+     "label": "Restart a DaemonSet's Pods",
+     "cmd": "kubectl rollout restart daemonset/<name> -n <namespace>"
     }
    ]
   },
   {
-   "topic": "Logs, Shells and Port Forwarding",
+   "topic": "Scaling and Autoscaling",
+   "commands": [
+    {
+     "label": "Scale a Deployment",
+     "cmd": "kubectl scale deployment/<name> --replicas=5"
+    },
+    {
+     "label": "Scale a Deployment to Zero",
+     "cmd": "kubectl scale deployment/<name> --replicas=0",
+     "warn": "Every pod of the workload stops and its Service has no backends until you scale back up."
+    },
+    {
+     "label": "Scale a StatefulSet",
+     "cmd": "kubectl scale statefulset/<name> --replicas=3 -n <namespace>"
+    },
+    {
+     "label": "Autoscale on CPU",
+     "cmd": "kubectl autoscale deployment <name> --min=2 --max=10 --cpu=80%"
+    },
+    {
+     "label": "List Autoscalers and Targets",
+     "cmd": "kubectl get hpa -n <namespace>"
+    },
+    {
+     "label": "Describe an Autoscaler",
+     "cmd": "kubectl describe hpa <name> -n <namespace>"
+    }
+   ]
+  },
+  {
+   "topic": "Jobs and CronJobs",
+   "commands": [
+    {
+     "label": "Run a One-Off Job",
+     "cmd": "kubectl create job <job-name> --image=busybox:1.37 -- date"
+    },
+    {
+     "label": "List CronJobs and Jobs",
+     "cmd": "kubectl get cronjobs,jobs -n <namespace>"
+    },
+    {
+     "label": "Run a CronJob Now",
+     "cmd": "kubectl create job <job-name> --from=cronjob/<cronjob-name>"
+    },
+    {
+     "label": "Read a Job's Log",
+     "cmd": "kubectl logs job/<job-name> -n <namespace>"
+    },
+    {
+     "label": "Wait for a Job to Complete",
+     "cmd": "kubectl wait --for=condition=complete job/<job-name> -n <namespace> --timeout=10m"
+    },
+    {
+     "label": "Suspend a CronJob",
+     "cmd": "kubectl patch cronjob <cronjob-name> -n <namespace> -p '{\"spec\":{\"suspend\":true}}'"
+    },
+    {
+     "label": "Resume a CronJob",
+     "cmd": "kubectl patch cronjob <cronjob-name> -n <namespace> -p '{\"spec\":{\"suspend\":false}}'"
+    },
+    {
+     "label": "Delete a Job and Its Pods",
+     "cmd": "kubectl delete job <job-name> -n <namespace>",
+     "warn": "The Job's pods and their logs are deleted with it."
+    }
+   ]
+  },
+  {
+   "topic": "Wait for Conditions",
+   "commands": [
+    {
+     "label": "Wait for Pods to Be Ready",
+     "cmd": "kubectl wait --for=condition=Ready pod -l app=web -n <namespace> --timeout=120s"
+    },
+    {
+     "label": "Wait for a Deployment to Be Available",
+     "cmd": "kubectl wait --for=condition=Available deployment/<name> -n <namespace> --timeout=5m"
+    },
+    {
+     "label": "Wait for an Object to Be Deleted",
+     "cmd": "kubectl wait --for=delete pod/<pod> -n <namespace> --timeout=60s"
+    },
+    {
+     "label": "Wait for a Load Balancer Address",
+     "cmd": "kubectl wait --for=jsonpath='{.status.loadBalancer.ingress}' service/<service> -n <namespace> --timeout=5m"
+    },
+    {
+     "label": "Wait for a CRD to Be Established",
+     "cmd": "kubectl wait --for=condition=Established crd/<crd-name> --timeout=60s"
+    }
+   ]
+  },
+  {
+   "topic": "Logs",
    "commands": [
     {
      "label": "Print a Pod's Logs",
@@ -199,33 +729,507 @@
      "cmd": "kubectl logs <pod> --previous"
     },
     {
-     "label": "Open a Shell in a Container",
-     "cmd": "kubectl exec -it <pod> -- sh"
+     "label": "Read One Container's Logs",
+     "cmd": "kubectl logs <pod> -c <container>"
     },
     {
-     "label": "Forward a Local Port to a Service",
-     "cmd": "kubectl port-forward svc/<service> 8080:80"
+     "label": "Read an Init Container's Logs",
+     "cmd": "kubectl logs <pod> -c <init-container> -n <namespace>"
+    },
+    {
+     "label": "Read Logs from Every Pod of a Workload",
+     "cmd": "kubectl logs deployment/<name> --all-pods=true --all-containers=true --since=1h -n <namespace>"
+    },
+    {
+     "label": "Read Logs by Label with Pod Prefixes",
+     "cmd": "kubectl logs -l app=web -n <namespace> --all-containers --prefix --since=10m"
+    },
+    {
+     "label": "Add Timestamps to Log Lines",
+     "cmd": "kubectl logs <pod> -n <namespace> --timestamps --since=30m"
     }
    ]
   },
   {
-   "topic": "Cluster, Nodes and Permissions",
+   "topic": "Shells, Copies and Port Forwarding",
+   "commands": [
+    {
+     "label": "Open a Shell in a Container",
+     "cmd": "kubectl exec -it <pod> -- sh"
+    },
+    {
+     "label": "Run a Command in a Container",
+     "cmd": "kubectl exec <pod> -c <container> -- env"
+    },
+    {
+     "label": "Open a Shell in a Deployment's Pod",
+     "cmd": "kubectl exec -it deployment/<name> -n <namespace> -- sh"
+    },
+    {
+     "label": "Forward a Local Port to a Service",
+     "cmd": "kubectl port-forward svc/<service> 8080:80"
+    },
+    {
+     "label": "Forward a Local Port to a Pod",
+     "cmd": "kubectl port-forward pod/<pod> 5432:5432"
+    },
+    {
+     "label": "Copy a File Out of a Container",
+     "cmd": "kubectl cp <namespace>/<pod>:/var/log/app.log ./app.log"
+    },
+    {
+     "label": "Copy a File into a Container",
+     "cmd": "kubectl cp ./app.conf <namespace>/<pod>:/tmp/app.conf"
+    }
+   ]
+  },
+  {
+   "topic": "Debug Containers",
+   "commands": [
+    {
+     "label": "Attach an Ephemeral Debug Container",
+     "cmd": "kubectl debug <pod> -it --image=busybox:1.37 --target=<container>"
+    },
+    {
+     "label": "Attach a Network Debug Container",
+     "cmd": "kubectl debug <pod> -it --image=nicolaka/netshoot:v0.14 --profile=netadmin --target=<container>"
+    },
+    {
+     "label": "Debug a Copy with a Shell as Entrypoint",
+     "cmd": "kubectl debug <pod> -it --copy-to=<debug-pod> --container=<container> -- sh"
+    },
+    {
+     "label": "Debug a Copy with a Tools Container",
+     "cmd": "kubectl debug <pod> -it --copy-to=<debug-pod> --image=busybox:1.37 --share-processes"
+    },
+    {
+     "label": "Open a Debug Shell on a Node",
+     "cmd": "kubectl debug node/<node> -it --image=busybox:1.37"
+    },
+    {
+     "label": "Open a Privileged Debug Shell on a Node",
+     "cmd": "kubectl debug node/<node> -it --image=busybox:1.37 --profile=sysadmin"
+    }
+   ]
+  },
+  {
+   "topic": "Pod Failure Checks",
+   "commands": [
+    {
+     "label": "List Pods with Status and Node",
+     "cmd": "kubectl get pods -o wide -n <namespace>"
+    },
+    {
+     "label": "Show Why a Container Last Exited",
+     "cmd": "kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[0].lastState.terminated}'"
+    },
+    {
+     "label": "Confirm an OOMKilled Container",
+     "cmd": "kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[*].lastState.terminated.reason}'"
+    },
+    {
+     "label": "Show Per-Container Resource Use",
+     "cmd": "kubectl top pod <pod> --containers"
+    },
+    {
+     "label": "List a Pod's Init Containers",
+     "cmd": "kubectl get pod <pod> -n <namespace> -o jsonpath='{.spec.initContainers[*].name}'"
+    },
+    {
+     "label": "Show the Finalizers Holding a Pod",
+     "cmd": "kubectl get pod <pod> -n <namespace> -o jsonpath='{.metadata.finalizers}'"
+    },
+    {
+     "label": "Force Delete a Stuck Pod",
+     "cmd": "kubectl delete pod <pod> -n <namespace> --grace-period=0 --force",
+     "warn": "The pod is removed without confirmation that its containers stopped, so a StatefulSet replacement can run beside a live copy and corrupt data."
+    },
+    {
+     "label": "Add a Pull Secret to a Service Account",
+     "cmd": "kubectl patch serviceaccount <service-account> -n <namespace> -p '{\"imagePullSecrets\":[{\"name\":\"regcred\"}]}'"
+    }
+   ]
+  },
+  {
+   "topic": "Nodes and Maintenance",
+   "commands": [
+    {
+     "label": "List Nodes",
+     "cmd": "kubectl get nodes -o wide"
+    },
+    {
+     "label": "List Control Plane Nodes",
+     "cmd": "kubectl get nodes -l node-role.kubernetes.io/control-plane"
+    },
+    {
+     "label": "Print a Node's Conditions",
+     "cmd": "kubectl get node <node> -o jsonpath='{range .status.conditions[*]}{.type}={.status}{\"\\n\"}{end}'"
+    },
+    {
+     "label": "Describe a Node",
+     "cmd": "kubectl describe node <node>"
+    },
+    {
+     "label": "List the Pods on a Node",
+     "cmd": "kubectl get pods -A --field-selector spec.nodeName=<node> -o wide"
+    },
+    {
+     "label": "Cordon a Node",
+     "cmd": "kubectl cordon <node>"
+    },
+    {
+     "label": "Preview a Drain",
+     "cmd": "kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --dry-run=client"
+    },
+    {
+     "label": "Drain a Node",
+     "cmd": "kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --force --grace-period=60 --timeout=5m",
+     "warn": "Pods on the node are evicted, emptyDir data is lost, and bare pods deleted by --force do not come back."
+    },
+    {
+     "label": "Return a Node to Service",
+     "cmd": "kubectl uncordon <node>"
+    },
+    {
+     "label": "Create a PodDisruptionBudget",
+     "cmd": "kubectl create pdb <name> --selector=app=web --min-available=1 -n <namespace>"
+    },
+    {
+     "label": "List PodDisruptionBudgets",
+     "cmd": "kubectl get pdb -A"
+    },
+    {
+     "label": "Delete a Retired Node",
+     "cmd": "kubectl delete node <node>",
+     "warn": "The Node object and every pod bound to it are removed from the API."
+    },
+    {
+     "label": "Label a Node",
+     "cmd": "kubectl label nodes <node> disktype=ssd"
+    },
+    {
+     "label": "Taint a Node",
+     "cmd": "kubectl taint nodes <node> <key>=<value>:NoSchedule"
+    },
+    {
+     "label": "Remove a Taint",
+     "cmd": "kubectl taint nodes <node> <key>:NoSchedule-"
+    },
+    {
+     "label": "List Node Taints",
+     "cmd": "kubectl get nodes -o 'custom-columns=NAME:.metadata.name,TAINTS:.spec.taints[*].key,EFFECTS:.spec.taints[*].effect'"
+    },
+    {
+     "label": "Taint a Node and Evict Its Pods",
+     "cmd": "kubectl taint nodes <node> <key>=<value>:NoExecute",
+     "warn": "Running pods without a matching toleration are evicted at once, without regard to PodDisruptionBudgets."
+    }
+   ]
+  },
+  {
+   "topic": "Resource Use and Metrics",
+   "commands": [
+    {
+     "label": "Show Node Resource Use",
+     "cmd": "kubectl top node"
+    },
+    {
+     "label": "List Pods by Memory Use",
+     "cmd": "kubectl top pod -A --sort-by=memory"
+    },
+    {
+     "label": "Total an App's Resource Use",
+     "cmd": "kubectl top pod -l app=web -n <namespace> --sum"
+    },
+    {
+     "label": "Read the Kubelet's Usage Summary",
+     "cmd": "kubectl get --raw \"/api/v1/nodes/<node>/proxy/stats/summary\""
+    }
+   ]
+  },
+  {
+   "topic": "Services, Ingress and DNS",
+   "commands": [
+    {
+     "label": "List Services Everywhere",
+     "cmd": "kubectl get svc -A"
+    },
+    {
+     "label": "Show a Service's Selector",
+     "cmd": "kubectl get svc <service> -n <namespace> -o wide"
+    },
+    {
+     "label": "Show a Service's Backends",
+     "cmd": "kubectl get endpointslices -n <namespace> -l kubernetes.io/service-name=<service> -o yaml"
+    },
+    {
+     "label": "Describe a Service",
+     "cmd": "kubectl describe svc <service> -n <namespace>"
+    },
+    {
+     "label": "Test Cluster DNS from a Pod",
+     "cmd": "kubectl run dnstest --rm -it --restart=Never --image=registry.k8s.io/e2e-test-images/agnhost:2.39 --command -- nslookup <service>.<namespace>.svc.cluster.local"
+    },
+    {
+     "label": "Test a Service Port from a Pod",
+     "cmd": "kubectl run nettest --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- --timeout=3 http://<service>.<namespace>:<port>"
+    },
+    {
+     "label": "Read a Pod's DNS Settings",
+     "cmd": "kubectl exec <pod> -n <namespace> -- cat /etc/resolv.conf"
+    },
+    {
+     "label": "Check the CoreDNS Pods",
+     "cmd": "kubectl get pods -n kube-system -l k8s-app=kube-dns"
+    },
+    {
+     "label": "Read CoreDNS Logs",
+     "cmd": "kubectl logs -n kube-system -l k8s-app=kube-dns --tail=50"
+    },
+    {
+     "label": "List Ingresses Everywhere",
+     "cmd": "kubectl get ingress -A"
+    },
+    {
+     "label": "Describe an Ingress",
+     "cmd": "kubectl describe ingress <name> -n <namespace>"
+    },
+    {
+     "label": "List Gateways and HTTPRoutes",
+     "cmd": "kubectl get gateways,httproutes -A"
+    }
+   ]
+  },
+  {
+   "topic": "Network Policies",
+   "commands": [
+    {
+     "label": "List Network Policies Everywhere",
+     "cmd": "kubectl get networkpolicy -A"
+    },
+    {
+     "label": "Describe a Network Policy",
+     "cmd": "kubectl describe networkpolicy <name> -n <namespace>"
+    },
+    {
+     "label": "Test Access as a Labeled Caller",
+     "cmd": "kubectl run nettest --rm -it --restart=Never --image=busybox:1.37 --labels=app=<client-app> -n <namespace> -- wget -qO- --timeout=3 http://<service>:<port>"
+    }
+   ]
+  },
+  {
+   "topic": "Storage",
+   "commands": [
+    {
+     "label": "List Claims Everywhere",
+     "cmd": "kubectl get pvc -A"
+    },
+    {
+     "label": "Describe a Claim",
+     "cmd": "kubectl describe pvc <claim> -n <namespace>"
+    },
+    {
+     "label": "List PersistentVolumes",
+     "cmd": "kubectl get pv"
+    },
+    {
+     "label": "List StorageClasses",
+     "cmd": "kubectl get storageclass"
+    },
+    {
+     "label": "Check Whether a Class Allows Expansion",
+     "cmd": "kubectl get storageclass <class> -o jsonpath='{.allowVolumeExpansion}'"
+    },
+    {
+     "label": "Grow a Claim",
+     "cmd": "kubectl patch pvc <claim> -n <namespace> -p '{\"spec\":{\"resources\":{\"requests\":{\"storage\":\"20Gi\"}}}}'"
+    },
+    {
+     "label": "Keep a Volume When Its Claim Is Deleted",
+     "cmd": "kubectl patch pv <pv> -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}'"
+    },
+    {
+     "label": "List Volume Attachments",
+     "cmd": "kubectl get volumeattachments"
+    },
+    {
+     "label": "Make a StorageClass the Default",
+     "cmd": "kubectl patch storageclass <class> -p '{\"metadata\":{\"annotations\":{\"storageclass.kubernetes.io/is-default-class\":\"true\"}}}'"
+    }
+   ]
+  },
+  {
+   "topic": "Permissions and RBAC",
+   "commands": [
+    {
+     "label": "Check a Permission",
+     "cmd": "kubectl auth can-i create deployments -n <namespace>"
+    },
+    {
+     "label": "List Your Permissions in a Namespace",
+     "cmd": "kubectl auth can-i --list -n <namespace>"
+    },
+    {
+     "label": "Check Permission to Read Logs",
+     "cmd": "kubectl auth can-i get pods --subresource=log -n <namespace>"
+    },
+    {
+     "label": "Check for Cluster Admin Access",
+     "cmd": "kubectl auth can-i '*' '*' --all-namespaces"
+    },
+    {
+     "label": "Check a Service Account's Permission",
+     "cmd": "kubectl auth can-i get pods --as=system:serviceaccount:<namespace>:<serviceaccount> -n <namespace>"
+    },
+    {
+     "label": "Show Who the Server Thinks You Are",
+     "cmd": "kubectl auth whoami"
+    },
+    {
+     "label": "Create a Service Account",
+     "cmd": "kubectl create serviceaccount <serviceaccount> -n <namespace>"
+    },
+    {
+     "label": "Create a Role",
+     "cmd": "kubectl create role pod-reader --verb=get,list,watch --resource=pods -n <namespace>"
+    },
+    {
+     "label": "Bind a Role to a Service Account",
+     "cmd": "kubectl create rolebinding pod-reader-binding --role=pod-reader --serviceaccount=<namespace>:<serviceaccount> -n <namespace>"
+    },
+    {
+     "label": "Create a ClusterRole",
+     "cmd": "kubectl create clusterrole node-reader --verb=get,list,watch --resource=nodes"
+    },
+    {
+     "label": "Bind a ClusterRole Cluster-Wide",
+     "cmd": "kubectl create clusterrolebinding node-reader-binding --clusterrole=node-reader --serviceaccount=<namespace>:<serviceaccount>"
+    },
+    {
+     "label": "Grant Read-Only Access in One Namespace",
+     "cmd": "kubectl create rolebinding <name> --clusterrole=view --user=<user> -n <namespace>"
+    },
+    {
+     "label": "Set a Workload's Service Account",
+     "cmd": "kubectl set serviceaccount deployment <name> <serviceaccount> -n <namespace>"
+    },
+    {
+     "label": "List Role Bindings with Subjects",
+     "cmd": "kubectl get rolebindings -n <namespace> -o wide"
+    },
+    {
+     "label": "Find Who Holds Cluster Admin",
+     "cmd": "kubectl get clusterrolebindings -o wide | grep cluster-admin"
+    },
+    {
+     "label": "Request a Short-Lived Token",
+     "cmd": "kubectl create token <serviceaccount> -n <namespace> --duration=1h"
+    }
+   ]
+  },
+  {
+   "topic": "Certificate Signing Requests",
+   "commands": [
+    {
+     "label": "List Certificate Signing Requests",
+     "cmd": "kubectl get csr"
+    },
+    {
+     "label": "Describe a Certificate Signing Request",
+     "cmd": "kubectl describe csr <csr>"
+    },
+    {
+     "label": "Approve a Certificate Signing Request",
+     "cmd": "kubectl certificate approve <csr>"
+    },
+    {
+     "label": "Deny a Certificate Signing Request",
+     "cmd": "kubectl certificate deny <csr>"
+    },
+    {
+     "label": "Save an Issued Certificate",
+     "cmd": "kubectl get csr <csr> -o jsonpath='{.status.certificate}' | base64 --decode > user.crt"
+    }
+   ]
+  },
+  {
+   "topic": "Cluster and API Checks",
    "commands": [
     {
      "label": "Show Cluster Info",
      "cmd": "kubectl cluster-info"
     },
     {
-     "label": "List Nodes",
-     "cmd": "kubectl get nodes -o wide"
+     "label": "Check API Server Readiness",
+     "cmd": "kubectl get --raw '/readyz?verbose'"
     },
     {
-     "label": "Show Node Resource Use",
-     "cmd": "kubectl top node"
+     "label": "Show the API Requests kubectl Makes",
+     "cmd": "kubectl get pods -n <namespace> -v=6"
     },
     {
-     "label": "Check a Permission",
-     "cmd": "kubectl auth can-i create deployments -n <namespace>"
+     "label": "Serve the API on Localhost",
+     "cmd": "kubectl proxy --port=8001"
+    },
+    {
+     "label": "List Aggregated API Services",
+     "cmd": "kubectl get apiservices"
+    },
+    {
+     "label": "Dump a Namespace for Offline Analysis",
+     "cmd": "kubectl cluster-info dump --namespaces <namespace> --output-directory=<dir>"
+    },
+    {
+     "label": "List kubectl Plugins",
+     "cmd": "kubectl plugin list"
+    },
+    {
+     "label": "Print a Namespace's Conditions",
+     "cmd": "kubectl get namespace <namespace> -o jsonpath='{.status.conditions}'"
+    }
+   ]
+  },
+  {
+   "topic": "Delete and Clean Up",
+   "commands": [
+    {
+     "label": "Delete Objects from a Manifest",
+     "cmd": "kubectl delete -f <file.yaml>",
+     "warn": "This deletes every object the manifest describes."
+    },
+    {
+     "label": "Delete a Deployment",
+     "cmd": "kubectl delete deployment <name> -n <namespace>",
+     "warn": "The Deployment's ReplicaSets and pods are deleted with it."
+    },
+    {
+     "label": "Delete Pods by Label",
+     "cmd": "kubectl delete pods -l app=web -n <namespace>",
+     "warn": "Every matching pod stops at once; owned pods are recreated, bare pods are gone."
+    },
+    {
+     "label": "Confirm Before Deleting",
+     "cmd": "kubectl delete pods -l app=web -n <namespace> --interactive",
+     "warn": "Every pod you confirm is deleted."
+    },
+    {
+     "label": "Delete a Deployment but Keep Its Pods",
+     "cmd": "kubectl delete deployment <name> -n <namespace> --cascade=orphan",
+     "warn": "The Deployment object is deleted and its pods keep running with no controller to replace them."
+    },
+    {
+     "label": "Delete a Namespace and Everything in It",
+     "cmd": "kubectl delete namespace <namespace>",
+     "warn": "Every object in the namespace is deleted, including claims and the data on volumes with a Delete reclaim policy."
+    },
+    {
+     "label": "List Failed and Evicted Pods",
+     "cmd": "kubectl get pods -A --field-selector=status.phase=Failed"
+    },
+    {
+     "label": "Delete Failed Pods Everywhere",
+     "cmd": "kubectl delete pods -A --field-selector=status.phase=Failed",
+     "warn": "The failed pods and their logs are gone, so read any failure you still need to explain first."
     }
    ]
   }
@@ -343,21 +1347,53 @@
      "cmd": "brew install helm"
     },
     {
+     "label": "Download a Helm Release Tarball",
+     "cmd": "curl -fsSLO https://get.helm.sh/helm-v<x.y.z>-linux-amd64.tar.gz"
+    },
+    {
+     "label": "Download the Tarball's Checksum File",
+     "cmd": "curl -fsSLO https://get.helm.sh/helm-v<x.y.z>-linux-amd64.tar.gz.sha256sum"
+    },
+    {
+     "label": "Verify the Tarball Checksum",
+     "cmd": "sha256sum -c helm-v<x.y.z>-linux-amd64.tar.gz.sha256sum"
+    },
+    {
      "label": "Print the Helm Client Version",
      "cmd": "helm version --short"
+    },
+    {
+     "label": "Load Tab Completion in This Zsh Session",
+     "cmd": "source <(helm completion zsh)"
+    },
+    {
+     "label": "Install Zsh Completion for Every Session",
+     "cmd": "helm completion zsh > \"${fpath[1]}/_helm\""
+    },
+    {
+     "label": "Print Helm's Paths and Settings",
+     "cmd": "helm env"
     }
    ]
   },
   {
-   "topic": "Repositories",
+   "topic": "Repositories and Search",
    "commands": [
     {
      "label": "Add a Chart Repository",
      "cmd": "helm repo add <name> https://charts.example.test"
     },
     {
+     "label": "Add a Private Repository with a Password from Stdin",
+     "cmd": "echo \"$REPO_PASSWORD\" | helm repo add <name> https://charts.example.test --username <user> --password-stdin"
+    },
+    {
      "label": "Refresh Repository Indexes",
      "cmd": "helm repo update"
+    },
+    {
+     "label": "Refresh One Repository Index",
+     "cmd": "helm repo update <name>"
     },
     {
      "label": "List Configured Repositories",
@@ -374,45 +1410,49 @@
     {
      "label": "List All Versions of a Chart",
      "cmd": "helm search repo <keyword> --versions"
+    },
+    {
+     "label": "Search for a Chart Version Range",
+     "cmd": "helm search repo <chart> --version '^6.0.0'"
+    },
+    {
+     "label": "Search Artifact Hub for a Chart",
+     "cmd": "helm search hub <keyword> --list-repo-url"
     }
    ]
   },
   {
-   "topic": "Charts",
+   "topic": "Read a Chart Before You Install",
    "commands": [
     {
      "label": "Show a Chart's Default Values",
      "cmd": "helm show values <repo>/<chart>"
     },
     {
+     "label": "Show Default Values for a Pinned Version",
+     "cmd": "helm show values <repo>/<chart> --version <x.y.z>"
+    },
+    {
+     "label": "Compare Default Values Between Chart Versions",
+     "cmd": "diff <(helm show values <repo>/<chart> --version <old-version>) <(helm show values <repo>/<chart> --version <new-version>)"
+    },
+    {
      "label": "Show a Chart's Metadata",
      "cmd": "helm show chart <repo>/<chart>"
     },
     {
-     "label": "Render a Chart Locally",
-     "cmd": "helm template <release> <repo>/<chart> -f values.yaml"
+     "label": "Show a Chart's README",
+     "cmd": "helm show readme <repo>/<chart>"
     },
     {
-     "label": "Lint a Chart Directory",
-     "cmd": "helm lint <chart-dir> -f values.yaml"
-    },
-    {
-     "label": "Resolve and Lock Chart Dependencies",
-     "cmd": "helm dependency update <chart-dir>"
-    },
-    {
-     "label": "Download a Chart Tarball",
-     "cmd": "helm pull <repo>/<chart> --version <x.y.z>"
+     "label": "Show the CRDs a Chart Ships",
+     "cmd": "helm show crds <repo>/<chart>"
     }
    ]
   },
   {
    "topic": "Install and Upgrade Releases",
    "commands": [
-    {
-     "label": "Simulate an Upgrade without Applying It",
-     "cmd": "helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=client"
-    },
     {
      "label": "Install a Release into a Namespace",
      "cmd": "helm install <release> <repo>/<chart> -n <namespace> --create-namespace"
@@ -426,50 +1466,315 @@
      "cmd": "helm upgrade --install <release> <repo>/<chart> --version <x.y.z> -f values.yaml"
     },
     {
+     "label": "Layer Values Files per Environment",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> -n <namespace> -f values.yaml -f values-prod.yaml"
+    },
+    {
+     "label": "Install from a Local Chart Directory",
+     "cmd": "helm upgrade --install <release> <chart-dir> -n <namespace> -f values.yaml --dependency-update"
+    },
+    {
      "label": "Override Values on the Command Line",
      "cmd": "helm upgrade --install <release> <repo>/<chart> --set image.tag=<tag> --set replicaCount=3"
+    },
+    {
+     "label": "Force a Value to Stay a String",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> --set-string podAnnotations.revision=0017"
+    },
+    {
+     "label": "Pass a Structured Value as JSON",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> --set-json 'tolerations=[{\"key\":\"edge\",\"operator\":\"Exists\"}]'"
+    },
+    {
+     "label": "Load a Value from a File",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> --set-file tls.cert=./tls.crt"
+    },
+    {
+     "label": "Set One Field of a List Item",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> --set 'ingress.hosts[0].host=app.example.test'"
+    },
+    {
+     "label": "Pass a Value Exactly as Written",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> --set-literal 'cors.allowedOrigins=https://a.example.test,https://b.example.test'"
     },
     {
      "label": "Wait for Readiness on Upgrade",
      "cmd": "helm upgrade --install <release> <repo>/<chart> --wait=watcher --timeout 10m"
     },
     {
+     "label": "Wait for Jobs to Complete on Upgrade",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> --wait=watcher --wait-for-jobs --timeout 10m"
+    },
+    {
      "label": "Roll Back Automatically on a Failed Upgrade",
      "cmd": "helm upgrade --install <release> <repo>/<chart> --rollback-on-failure --timeout 10m"
+    },
+    {
+     "label": "Delete New Resources When an Upgrade Fails",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> -f values.yaml --cleanup-on-fail"
+    },
+    {
+     "label": "Record a Reason in the Release History",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> -f values.yaml --description \"<reason>\""
+    },
+    {
+     "label": "Keep More Revisions for Rollback",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> -f values.yaml --history-max 20"
+    },
+    {
+     "label": "Label a Release",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> -f values.yaml --labels team=<team>"
     }
    ]
   },
   {
-   "topic": "Releases",
+   "topic": "Carry Values Across Upgrades",
+   "commands": [
+    {
+     "label": "Change One Value and Reuse the Rest",
+     "cmd": "helm upgrade <release> <repo>/<chart> -n <namespace> --version <x.y.z> --reuse-values --set image.tag=<tag>"
+    },
+    {
+     "label": "Reset to Chart Defaults and Your File",
+     "cmd": "helm upgrade <release> <repo>/<chart> -n <namespace> --reset-values -f values.yaml",
+     "warn": "Drops every value carried over from earlier revisions, including one-off --set overrides."
+    },
+    {
+     "label": "Pick Up New Defaults and Keep Old Values",
+     "cmd": "helm upgrade <release> <repo>/<chart> -n <namespace> --reset-then-reuse-values -f values.yaml"
+    },
+    {
+     "label": "Save a Release's Values as a File",
+     "cmd": "helm get values <release> -n <namespace> -o yaml > current-values.yaml"
+    }
+   ]
+  },
+  {
+   "topic": "Render, Lint and Dry Run",
+   "commands": [
+    {
+     "label": "Render a Chart Locally",
+     "cmd": "helm template <release> <repo>/<chart> -f values.yaml"
+    },
+    {
+     "label": "Render with No Cluster Access",
+     "cmd": "KUBECONFIG=/dev/null helm template <release> <repo>/<chart> -f values.yaml"
+    },
+    {
+     "label": "Render One Template File",
+     "cmd": "helm template <release> <repo>/<chart> --show-only templates/deployment.yaml"
+    },
+    {
+     "label": "Write Rendered Manifests to Files",
+     "cmd": "helm template <release> <repo>/<chart> -f values.yaml --output-dir ./rendered"
+    },
+    {
+     "label": "Render for a Target Kubernetes Version",
+     "cmd": "helm template <release> <repo>/<chart> --kube-version 1.37.0 --api-versions networking.k8s.io/v1"
+    },
+    {
+     "label": "Render with CRDs Included",
+     "cmd": "helm template <release> <repo>/<chart> -f values.yaml --include-crds"
+    },
+    {
+     "label": "Validate Rendered Objects with the API Server",
+     "cmd": "helm template <release> <repo>/<chart> -n <namespace> -f values.yaml | kubectl apply -n <namespace> --dry-run=server -f -"
+    },
+    {
+     "label": "Lint a Chart Directory",
+     "cmd": "helm lint <chart-dir> -f values.yaml"
+    },
+    {
+     "label": "Lint Strictly and Fail on Warnings",
+     "cmd": "helm lint <chart-dir> -f values.yaml --strict"
+    },
+    {
+     "label": "Lint a Chart and Its Subcharts",
+     "cmd": "helm lint <chart-dir> --with-subcharts"
+    },
+    {
+     "label": "Simulate an Upgrade without Applying It",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=client"
+    },
+    {
+     "label": "Simulate an Upgrade Against the Cluster",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=server"
+    },
+    {
+     "label": "Debug a Failing Upgrade",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=server --debug"
+    },
+    {
+     "label": "Render a Broken Template with Detail",
+     "cmd": "helm template <release> <repo>/<chart> -f values.yaml --debug"
+    }
+   ]
+  },
+  {
+   "topic": "Diff Changes with helm-diff",
+   "commands": [
+    {
+     "label": "Import the helm-diff Signing Key",
+     "cmd": "curl -fsSL https://github.com/databus23.gpg | gpg --import"
+    },
+    {
+     "label": "Install the helm-diff Plugin from a Signed Tarball",
+     "cmd": "helm plugin install https://github.com/databus23/helm-diff/releases/download/v<x.y.z>/helm-diff-linux-amd64.tgz"
+    },
+    {
+     "label": "List Installed Plugins",
+     "cmd": "helm plugin list"
+    },
+    {
+     "label": "Diff a Pending Upgrade",
+     "cmd": "helm diff upgrade <release> <repo>/<chart> -f values.yaml"
+    },
+    {
+     "label": "Diff an Upgrade with Context and Secrets Hidden",
+     "cmd": "helm diff upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml -C 3 --suppress-secrets"
+    },
+    {
+     "label": "Gate a Pipeline on Pending Changes",
+     "cmd": "helm diff upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --detailed-exitcode"
+    },
+    {
+     "label": "Diff Two Revisions of a Release",
+     "cmd": "helm diff revision <release> <revision-a> <revision-b> -n <namespace>"
+    },
+    {
+     "label": "Preview What a Rollback Would Change",
+     "cmd": "helm diff rollback <release> <revision> -n <namespace>"
+    }
+   ]
+  },
+  {
+   "topic": "List Releases",
    "commands": [
     {
      "label": "List Releases in All Namespaces",
      "cmd": "helm list -A"
     },
     {
+     "label": "List Releases in One Namespace",
+     "cmd": "helm list -n <namespace>"
+    },
+    {
+     "label": "List Failed Releases",
+     "cmd": "helm list -A --failed"
+    },
+    {
+     "label": "List Releases Stuck in Pending",
+     "cmd": "helm list -A --pending"
+    },
+    {
+     "label": "List Releases Matching a Name Pattern",
+     "cmd": "helm list -A --filter '^<prefix>'"
+    },
+    {
+     "label": "List Releases by Label",
+     "cmd": "helm list -A -l team=<team>"
+    },
+    {
+     "label": "List Uninstalled Releases That Kept History",
+     "cmd": "helm list -A --uninstalled"
+    },
+    {
+     "label": "List Releases as JSON",
+     "cmd": "helm list -A -o json"
+    },
+    {
+     "label": "List Releases in Another Kube Context",
+     "cmd": "helm list -A --kube-context <context>"
+    }
+   ]
+  },
+  {
+   "topic": "Inspect One Release",
+   "commands": [
+    {
      "label": "Show a Release's Status",
      "cmd": "helm status <release> -n <namespace>"
+    },
+    {
+     "label": "Show a Release's Status as JSON",
+     "cmd": "helm status <release> -n <namespace> -o json"
+    },
+    {
+     "label": "List a Release's Revision History",
+     "cmd": "helm history <release> -n <namespace>"
     },
     {
      "label": "Show a Release's Supplied Values",
      "cmd": "helm get values <release> -n <namespace>"
     },
     {
+     "label": "Show a Release's Computed Values",
+     "cmd": "helm get values <release> -n <namespace> --all"
+    },
+    {
+     "label": "Inspect Values from a Past Revision",
+     "cmd": "helm get values <release> -n <namespace> --revision <n> --all"
+    },
+    {
      "label": "Show a Release's Deployed Manifests",
      "cmd": "helm get manifest <release> -n <namespace>"
     },
     {
-     "label": "List a Release's Revision History",
-     "cmd": "helm history <release> -n <namespace>"
+     "label": "Show the Manifests of an Earlier Revision",
+     "cmd": "helm get manifest <release> -n <namespace> --revision <n>"
+    },
+    {
+     "label": "Read the Live State of a Release's Objects",
+     "cmd": "helm get manifest <release> -n <namespace> | kubectl get -n <namespace> -f -"
+    },
+    {
+     "label": "Show a Release's Notes",
+     "cmd": "helm get notes <release> -n <namespace>"
+    },
+    {
+     "label": "Show a Release's Hooks",
+     "cmd": "helm get hooks <release> -n <namespace>"
+    },
+    {
+     "label": "Show a Release's Chart and App Version",
+     "cmd": "helm get metadata <release> -n <namespace>"
+    },
+    {
+     "label": "Save Everything Stored for a Revision",
+     "cmd": "helm get all <release> -n <namespace> --revision <n>"
     }
    ]
   },
   {
-   "topic": "Rollbacks, Uninstall and Debugging",
+   "topic": "Roll Back",
    "commands": [
     {
      "label": "Roll Back a Release",
-     "cmd": "helm rollback <release> -n <namespace>"
+     "cmd": "helm rollback <release> -n <namespace>",
+     "warn": "Rewrites the live workload to an earlier revision; databases and migrations do not roll back with it."
+    },
+    {
+     "label": "Roll Back to a Revision and Wait",
+     "cmd": "helm rollback <release> <revision> -n <namespace> --wait=watcher --timeout 10m",
+     "warn": "Rewrites the live workload to an earlier revision; databases and migrations do not roll back with it."
+    },
+    {
+     "label": "Clean Up After a Failed Rollback",
+     "cmd": "helm rollback <release> <revision> -n <namespace> --cleanup-on-fail",
+     "warn": "Rewrites the live workload to an earlier revision; databases and migrations do not roll back with it."
+    }
+   ]
+  },
+  {
+   "topic": "Uninstall",
+   "commands": [
+    {
+     "label": "Check a StatefulSet's PVC Retention Policy",
+     "cmd": "kubectl get statefulset <name> -n <namespace> -o jsonpath='{.spec.persistentVolumeClaimRetentionPolicy}'"
+    },
+    {
+     "label": "Preview an Uninstall",
+     "cmd": "helm uninstall <release> -n <namespace> --dry-run --debug"
     },
     {
      "label": "Uninstall a Release",
@@ -477,12 +1782,207 @@
      "warn": "Deletes the release's deployed resources."
     },
     {
-     "label": "Debug a Failing Upgrade",
-     "cmd": "helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=server --debug"
+     "label": "Uninstall and Keep the Release History",
+     "cmd": "helm uninstall <release> -n <namespace> --keep-history",
+     "warn": "Deletes the release's deployed resources; only the history records stay."
     },
     {
-     "label": "Inspect Values from a Past Revision",
-     "cmd": "helm get values <release> -n <namespace> --revision <n> --all"
+     "label": "Uninstall and Ignore a Missing Release",
+     "cmd": "helm uninstall <release> -n <namespace> --ignore-not-found",
+     "warn": "Deletes the release's deployed resources when the release exists."
+    },
+    {
+     "label": "Uninstall and Wait Until Resources Are Gone",
+     "cmd": "helm uninstall <release> -n <namespace> --wait --timeout 10m",
+     "warn": "Deletes the release's deployed resources."
+    },
+    {
+     "label": "Uninstall with Foreground Deletion",
+     "cmd": "helm uninstall <release> -n <namespace> --cascade foreground",
+     "warn": "Deletes the release's resources and every object they own before it finishes."
+    },
+    {
+     "label": "Uninstall Without Running Delete Hooks",
+     "cmd": "helm uninstall <release> -n <namespace> --no-hooks",
+     "warn": "Deletes the release's resources and skips any cleanup or backup the chart's delete hooks would run."
+    }
+   ]
+  },
+  {
+   "topic": "Create, Package and Test Charts",
+   "commands": [
+    {
+     "label": "Create a New Chart",
+     "cmd": "helm create <chart>"
+    },
+    {
+     "label": "Resolve and Lock Chart Dependencies",
+     "cmd": "helm dependency update <chart-dir>"
+    },
+    {
+     "label": "Rebuild Dependencies from the Lock File",
+     "cmd": "helm dependency build <chart-dir>"
+    },
+    {
+     "label": "List a Chart's Dependencies",
+     "cmd": "helm dependency list <chart-dir>"
+    },
+    {
+     "label": "Package a Chart Directory",
+     "cmd": "helm package <chart-dir>"
+    },
+    {
+     "label": "Package with a Chart and App Version",
+     "cmd": "helm package <chart-dir> --version <x.y.z> --app-version <x.y.z>"
+    },
+    {
+     "label": "Package with Dependencies into a Folder",
+     "cmd": "helm package <chart-dir> --dependency-update -d ./dist"
+    },
+    {
+     "label": "Run a Release's Chart Tests",
+     "cmd": "helm test <release> -n <namespace>"
+    },
+    {
+     "label": "Run Chart Tests and Print Their Logs",
+     "cmd": "helm test <release> -n <namespace> --logs"
+    },
+    {
+     "label": "Run One Named Chart Test",
+     "cmd": "helm test <release> -n <namespace> --filter name=<test>"
+    }
+   ]
+  },
+  {
+   "topic": "Offline Charts and OCI Registries",
+   "commands": [
+    {
+     "label": "Download a Chart Tarball",
+     "cmd": "helm pull <repo>/<chart> --version <x.y.z>"
+    },
+    {
+     "label": "Download and Unpack a Chart",
+     "cmd": "helm pull <repo>/<chart> --version <x.y.z> --untar"
+    },
+    {
+     "label": "List the Images a Chart Needs",
+     "cmd": "helm template <release> ./<chart>-<x.y.z>.tgz -f values.yaml | grep 'image:' | sort -u"
+    },
+    {
+     "label": "Install from a Chart Tarball",
+     "cmd": "helm upgrade --install <release> ./<chart>-<x.y.z>.tgz -n <namespace> -f values.yaml"
+    },
+    {
+     "label": "Build an HTTP Repository Index",
+     "cmd": "helm repo index ./bundle --url https://charts.example.test"
+    },
+    {
+     "label": "Log In to an OCI Registry",
+     "cmd": "helm registry login registry.example.test -u <user>"
+    },
+    {
+     "label": "Log In to an OCI Registry from a Script",
+     "cmd": "echo \"$REGISTRY_TOKEN\" | helm registry login registry.example.test -u <user> --password-stdin"
+    },
+    {
+     "label": "Push a Chart to an OCI Registry",
+     "cmd": "helm push <chart>-<x.y.z>.tgz oci://registry.example.test/charts"
+    },
+    {
+     "label": "Pull a Chart from an OCI Registry",
+     "cmd": "helm pull oci://registry.example.test/charts/<chart> --version <x.y.z>"
+    },
+    {
+     "label": "Pull a Chart over Plain HTTP",
+     "cmd": "helm pull oci://registry.example.test:5000/charts/<chart> --version <x.y.z> --plain-http"
+    },
+    {
+     "label": "Install from an OCI Registry",
+     "cmd": "helm upgrade --install <release> oci://registry.example.test/charts/<chart> --version <x.y.z>"
+    },
+    {
+     "label": "Install a Chart Pinned by Digest",
+     "cmd": "helm upgrade --install <release> oci://registry.example.test/charts/<chart>@sha256:<digest>"
+    },
+    {
+     "label": "Log Out of an OCI Registry",
+     "cmd": "helm registry logout registry.example.test"
+    }
+   ]
+  },
+  {
+   "topic": "Sign and Verify Charts",
+   "commands": [
+    {
+     "label": "Export a Signing Key to a Keyring File",
+     "cmd": "gpg --export-secret-keys '<key-name>' > ./signing-keyring.gpg",
+     "warn": "Writes your private signing key to a file; keep it out of Git and delete it when you finish."
+    },
+    {
+     "label": "Package and Sign a Chart",
+     "cmd": "helm package --sign --key '<key-name>' --keyring ./signing-keyring.gpg <chart-dir>"
+    },
+    {
+     "label": "Verify a Signed Chart Tarball",
+     "cmd": "helm verify <chart>-<x.y.z>.tgz --keyring <keyring>"
+    },
+    {
+     "label": "Pull a Chart and Verify Its Signature",
+     "cmd": "helm pull <repo>/<chart> --version <x.y.z> --verify --keyring <keyring>"
+    },
+    {
+     "label": "Verify a Chart During Install",
+     "cmd": "helm upgrade --install <release> ./<chart>-<x.y.z>.tgz -n <namespace> --verify --keyring <keyring>"
+    }
+   ]
+  },
+  {
+   "topic": "Recover Stuck and Broken Releases",
+   "commands": [
+    {
+     "label": "List a Release's Revision Secrets",
+     "cmd": "kubectl get secret -n <namespace> -l owner=helm,name=<release> -L status,version"
+    },
+    {
+     "label": "Decode a Release Secret",
+     "cmd": "kubectl get secret sh.helm.release.v1.<release>.v<revision> -n <namespace> -o jsonpath='{.data.release}' | base64 -d | base64 -d | gzip -d | jq '.info'"
+    },
+    {
+     "label": "Save a Pending Revision's Secret",
+     "cmd": "kubectl get secret sh.helm.release.v1.<release>.v<revision> -n <namespace> -o yaml > pending-revision.yaml"
+    },
+    {
+     "label": "Delete a Pending Revision's Secret",
+     "cmd": "kubectl delete secret sh.helm.release.v1.<release>.v<revision> -n <namespace>",
+     "warn": "Erases that revision from Helm's history and does not undo anything the stuck operation already applied."
+    },
+    {
+     "label": "Upgrade Without Running Hooks",
+     "cmd": "helm upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --no-hooks",
+     "warn": "Skips every upgrade hook, including database migrations and backups the chart runs as hooks."
+    },
+    {
+     "label": "Replace Objects Instead of Patching",
+     "cmd": "helm upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --force-replace",
+     "warn": "Overwrites each whole object, removing fields other tools or controllers set, and can restart Pods."
+    },
+    {
+     "label": "Take Back Fields from Another Field Manager",
+     "cmd": "helm upgrade <release> <repo>/<chart> -n <namespace> -f values.yaml --force-conflicts",
+     "warn": "Overwrites fields that another tool or person manages, so their change is lost."
+    },
+    {
+     "label": "Adopt Existing Resources into a Release",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> -n <namespace> --take-ownership",
+     "warn": "Takes over objects another release or tool created, and a later uninstall deletes them."
+    },
+    {
+     "label": "Apply a Chart's CRDs Server-Side",
+     "cmd": "kubectl apply --server-side -f <chart-dir>/crds/"
+    },
+    {
+     "label": "Install Without the Chart's CRDs",
+     "cmd": "helm upgrade --install <release> <repo>/<chart> --skip-crds"
     }
    ]
   }
@@ -949,6 +2449,15 @@
      "cmd": "systemctl status docker"
     },
     {
+     "label": "Read the Docker Daemon's Log",
+     "cmd": "sudo journalctl -u docker --since \"1 hour ago\""
+    },
+    {
+     "label": "Restart the Docker Daemon",
+     "cmd": "sudo systemctl restart docker",
+     "warn": "Without live-restore set in daemon.json, every running container stops while the daemon restarts."
+    },
+    {
      "label": "Add a User to the docker Group",
      "cmd": "sudo usermod -aG docker <user>"
     },
@@ -963,11 +2472,15 @@
     {
      "label": "Print Daemon Version, OS and Architecture",
      "cmd": "docker info --format '{{.ServerVersion}} {{.OperatingSystem}} {{.Architecture}}'"
+    },
+    {
+     "label": "Check Which Image Store the Engine Uses",
+     "cmd": "docker info --format '{{.Driver}}'"
     }
    ]
   },
   {
-   "topic": "Images",
+   "topic": "Pull and Inspect Images",
    "commands": [
     {
      "label": "List Images",
@@ -978,28 +2491,24 @@
      "cmd": "docker pull <image>:<tag>"
     },
     {
-     "label": "Build an Image from a Dockerfile",
-     "cmd": "docker build -t <name>:<tag> ."
-    },
-    {
-     "label": "Build With a Fresh Base Image",
-     "cmd": "docker build --pull -t <name>:<tag> ."
-    },
-    {
-     "label": "Build One Stage of a Dockerfile",
-     "cmd": "docker build --target test -t <name>:test ."
-    },
-    {
-     "label": "Show Full Build Output",
-     "cmd": "docker build --progress=plain -t <name>:<tag> ."
-    },
-    {
-     "label": "Build for Another Architecture",
-     "cmd": "docker build --platform linux/arm64 -t <name>:<tag> ."
+     "label": "Pull an Image by Digest",
+     "cmd": "docker pull <image>@sha256:<digest>"
     },
     {
      "label": "Pull Another Architecture's Variant",
      "cmd": "docker pull --platform linux/arm64 <image>"
+    },
+    {
+     "label": "Print an Image's Registry Digest",
+     "cmd": "docker image inspect <name>:<tag> --format '{{index .RepoDigests 0}}'"
+    },
+    {
+     "label": "Print an Image's Platform",
+     "cmd": "docker image inspect --format '{{.Os}}/{{.Architecture}}' <image>"
+    },
+    {
+     "label": "Show an Image's Layers",
+     "cmd": "docker history <name>:<tag>"
     },
     {
      "label": "Show an Image's Entrypoint, Command and User",
@@ -1028,6 +2537,55 @@
    ]
   },
   {
+   "topic": "Build Images",
+   "commands": [
+    {
+     "label": "Build an Image from a Dockerfile",
+     "cmd": "docker build -t <name>:<tag> ."
+    },
+    {
+     "label": "Build From a Named Dockerfile",
+     "cmd": "docker build -t <name>:<tag> -f Dockerfile.prod ."
+    },
+    {
+     "label": "Pass a Build Argument",
+     "cmd": "docker build -t <name>:<tag> --build-arg VERSION=1.4.0 ."
+    },
+    {
+     "label": "Build With a Fresh Base Image",
+     "cmd": "docker build --pull -t <name>:<tag> ."
+    },
+    {
+     "label": "Build Without the Layer Cache",
+     "cmd": "docker build --no-cache -t <name>:<tag> ."
+    },
+    {
+     "label": "Build One Stage of a Dockerfile",
+     "cmd": "docker build --target test -t <name>:test ."
+    },
+    {
+     "label": "Show Full Build Output",
+     "cmd": "docker build --progress=plain -t <name>:<tag> ."
+    },
+    {
+     "label": "Build for Another Architecture",
+     "cmd": "docker build --platform linux/arm64 -t <name>:<tag> ."
+    },
+    {
+     "label": "Check a Dockerfile Without Building",
+     "cmd": "docker build --check ."
+    },
+    {
+     "label": "Pass a Secret to a Build",
+     "cmd": "docker build --secret id=api_token,src=token.txt -t <name>:<tag> ."
+    },
+    {
+     "label": "Forward Your SSH Agent to a Build",
+     "cmd": "docker build --ssh default -t <name>:<tag> ."
+    }
+   ]
+  },
+  {
    "topic": "Build for Several Architectures",
    "commands": [
     {
@@ -1042,6 +2600,10 @@
     {
      "label": "Create a Multi-Platform Builder",
      "cmd": "docker buildx create --name multiarch --driver docker-container --use --bootstrap"
+    },
+    {
+     "label": "Start and Inspect the Current Builder",
+     "cmd": "docker buildx inspect --bootstrap"
     },
     {
      "label": "Build and Push for x86 and ARM",
@@ -1066,6 +2628,27 @@
    ]
   },
   {
+   "topic": "Build Cache, Attestations and Bake",
+   "commands": [
+    {
+     "label": "Build With a Shared Registry Cache",
+     "cmd": "docker buildx build --cache-from type=registry,ref=registry.example.test/<name>:buildcache --cache-to type=registry,ref=registry.example.test/<name>:buildcache,mode=max -t registry.example.test/<name>:<tag> --push ."
+    },
+    {
+     "label": "Push With an SBOM and Provenance",
+     "cmd": "docker buildx build --sbom=true --provenance=mode=max -t registry.example.test/<name>:<tag> --push ."
+    },
+    {
+     "label": "Read an Image's SBOM From the Registry",
+     "cmd": "docker buildx imagetools inspect registry.example.test/<name>:<tag> --format '{{json .SBOM}}'"
+    },
+    {
+     "label": "Build Every Target in a Bake File",
+     "cmd": "docker buildx bake"
+    }
+   ]
+  },
+  {
    "topic": "Move Images Offline",
    "commands": [
     {
@@ -1075,6 +2658,10 @@
     {
      "label": "Save a Compressed Image",
      "cmd": "docker save <name>:<tag> | gzip > image.tar.gz"
+    },
+    {
+     "label": "Save Every Image a Compose Stack Uses",
+     "cmd": "docker save -o stack.tar $(docker compose config --images)"
     },
     {
      "label": "Load Images From a Tar",
@@ -1094,14 +2681,6 @@
    "topic": "Run Containers",
    "commands": [
     {
-     "label": "List Running Containers",
-     "cmd": "docker ps"
-    },
-    {
-     "label": "List All Containers",
-     "cmd": "docker ps -a"
-    },
-    {
      "label": "Run a Container in the Background",
      "cmd": "docker run -d --name <name> <image>"
     },
@@ -1110,8 +2689,24 @@
      "cmd": "docker run --rm -it <image> sh"
     },
     {
-     "label": "Publish a Container Port",
-     "cmd": "docker run -d -p 8080:80 <image>"
+     "label": "Run a Service That Restarts After Reboot",
+     "cmd": "docker run -d --name <name> --restart unless-stopped <image>"
+    },
+    {
+     "label": "Set an Environment Variable",
+     "cmd": "docker run -d --name <name> -e <key>=<value> <image>"
+    },
+    {
+     "label": "Load Environment Variables From a File",
+     "cmd": "docker run -d --name <name> --env-file app.env <image>"
+    },
+    {
+     "label": "Run With Memory and CPU Limits",
+     "cmd": "docker run -d --name <name> --memory 512m --cpus 1 <image>"
+    },
+    {
+     "label": "Add a Health Check at Run Time",
+     "cmd": "docker run -d --name <name> --health-cmd \"curl --fail http://localhost:8080/ || exit 1\" --health-interval 30s <image>"
     },
     {
      "label": "Run a Container with a Volume",
@@ -1134,10 +2729,6 @@
      "cmd": "docker run --rm --network none <image> <command>"
     },
     {
-     "label": "Reach the Host From a Container",
-     "cmd": "docker run -d --add-host host.docker.internal:host-gateway <image>"
-    },
-    {
      "label": "Label a Container",
      "cmd": "docker run -d --label <key>=<value> <image>"
     },
@@ -1151,6 +2742,14 @@
   {
    "topic": "List and Filter Containers",
    "commands": [
+    {
+     "label": "List Running Containers",
+     "cmd": "docker ps"
+    },
+    {
+     "label": "List All Containers",
+     "cmd": "docker ps -a"
+    },
     {
      "label": "Show a Short Container Table",
      "cmd": "docker ps --format 'table {{.Names}}\\t{{.Image}}\\t{{.Status}}\\t{{.Ports}}'"
@@ -1170,36 +2769,19 @@
     {
      "label": "List Containers From One Image",
      "cmd": "docker ps -a --filter ancestor=<image>"
+    },
+    {
+     "label": "List Unhealthy Containers",
+     "cmd": "docker ps --filter health=unhealthy"
     }
    ]
   },
   {
-   "topic": "Manage Running Containers",
+   "topic": "Exec Into Containers and Copy Files",
    "commands": [
     {
      "label": "Open a Shell in a Container",
      "cmd": "docker exec -it <name> sh"
-    },
-    {
-     "label": "Follow a Container's Logs",
-     "cmd": "docker logs -f <name>"
-    },
-    {
-     "label": "Watch Container Resource Usage",
-     "cmd": "docker stats"
-    },
-    {
-     "label": "Stop a Container",
-     "cmd": "docker stop <name>"
-    },
-    {
-     "label": "Start a Stopped Container",
-     "cmd": "docker start <name>"
-    },
-    {
-     "label": "Force Remove a Container",
-     "cmd": "docker rm -f <name>",
-     "warn": "This force-removes the container, deleting its state and any data not kept in a volume."
     },
     {
      "label": "Run a Command as Root",
@@ -1214,8 +2796,29 @@
      "cmd": "docker exec -d <name> <command>"
     },
     {
-     "label": "List Processes in a Container",
-     "cmd": "docker top <name>"
+     "label": "Copy a File Out of a Container",
+     "cmd": "docker cp <name>:<path> ./"
+    },
+    {
+     "label": "Copy a File Into a Container",
+     "cmd": "docker cp ./<file> <name>:<path>"
+    }
+   ]
+  },
+  {
+   "topic": "Logs and Events",
+   "commands": [
+    {
+     "label": "Show a Container's Logs",
+     "cmd": "docker logs <name>"
+    },
+    {
+     "label": "Follow a Container's Logs",
+     "cmd": "docker logs -f <name>"
+    },
+    {
+     "label": "Show the Last Lines With Timestamps",
+     "cmd": "docker logs --tail 100 -t <name>"
     },
     {
      "label": "Show Recent Logs",
@@ -1224,6 +2827,43 @@
     {
      "label": "Search Logs Including Standard Error",
      "cmd": "docker logs <name> 2>&1 | grep -i error"
+    },
+    {
+     "label": "Watch Events for One Container",
+     "cmd": "docker events --filter container=<name>"
+    },
+    {
+     "label": "Show the Last Hour's Events",
+     "cmd": "docker events --since 1h --until \"$(date +%s)\""
+    }
+   ]
+  },
+  {
+   "topic": "Manage Running Containers",
+   "commands": [
+    {
+     "label": "Watch Container Resource Usage",
+     "cmd": "docker stats"
+    },
+    {
+     "label": "Take One Resource Snapshot",
+     "cmd": "docker stats --no-stream"
+    },
+    {
+     "label": "List Processes in a Container",
+     "cmd": "docker top <name>"
+    },
+    {
+     "label": "Stop a Container",
+     "cmd": "docker stop <name>"
+    },
+    {
+     "label": "Stop With a Longer Grace Period",
+     "cmd": "docker stop -t 60 <name>"
+    },
+    {
+     "label": "Start a Stopped Container",
+     "cmd": "docker start <name>"
     },
     {
      "label": "Restart a Container",
@@ -1236,6 +2876,20 @@
     {
      "label": "Change a Restart Policy",
      "cmd": "docker update --restart unless-stopped <name>"
+    },
+    {
+     "label": "Raise a Running Container's Memory Limit",
+     "cmd": "docker update --memory 1g --memory-swap 1g <name>"
+    },
+    {
+     "label": "Remove a Stopped Container",
+     "cmd": "docker rm <name>",
+     "warn": "Deletes the container's writable layer; anything not in a volume is gone."
+    },
+    {
+     "label": "Force Remove a Container",
+     "cmd": "docker rm -f <name>",
+     "warn": "This force-removes the container, deleting its state and any data not kept in a volume."
     },
     {
      "label": "Stop All Running Containers",
@@ -1252,6 +2906,14 @@
      "cmd": "docker inspect --format '{{.State.ExitCode}} {{.State.OOMKilled}}' <name>"
     },
     {
+     "label": "Print Status and Start Error",
+     "cmd": "docker inspect --format '{{.State.Status}} {{.State.Error}}' <name>"
+    },
+    {
+     "label": "Show Health-Check Results",
+     "cmd": "docker inspect --format '{{json .State.Health}}' <name>"
+    },
+    {
      "label": "Show a Container's Mounts",
      "cmd": "docker inspect --format '{{json .Mounts}}' <name>"
     },
@@ -1264,6 +2926,18 @@
      "cmd": "docker inspect <name> | jq '.[0].Config.Labels'"
     },
     {
+     "label": "Open a Shell Instead of the Entrypoint",
+     "cmd": "docker run --rm -it --entrypoint sh <image>"
+    },
+    {
+     "label": "List Files Changed in a Container",
+     "cmd": "docker diff <name>"
+    },
+    {
+     "label": "Save a Stopped Container as an Image",
+     "cmd": "docker commit <name> <image>:debug"
+    },
+    {
      "label": "Print a Container's Host PID",
      "cmd": "docker inspect --format '{{.State.Pid}}' <name>"
     },
@@ -1274,6 +2948,43 @@
     {
      "label": "Join a Tool Container to Another's Network",
      "cmd": "docker run --rm -it --network container:<name> busybox sh"
+    },
+    {
+     "label": "Share a Container's Processes and Network",
+     "cmd": "docker run --rm -it --pid container:<name> --network container:<name> busybox sh"
+    }
+   ]
+  },
+  {
+   "topic": "Publish Ports",
+   "commands": [
+    {
+     "label": "Publish a Container Port",
+     "cmd": "docker run -d -p 8080:80 <image>"
+    },
+    {
+     "label": "Publish a Port on Loopback Only",
+     "cmd": "docker run -d -p 127.0.0.1:8080:80 <image>"
+    },
+    {
+     "label": "Show a Container's Published Ports",
+     "cmd": "docker port <name>"
+    },
+    {
+     "label": "Find the Container Holding a Port",
+     "cmd": "docker ps --filter publish=8080"
+    },
+    {
+     "label": "Find the Host Process Holding a Port",
+     "cmd": "sudo ss -ltnp 'sport = :8080'"
+    },
+    {
+     "label": "Reach the Host From a Container",
+     "cmd": "docker run -d --add-host host.docker.internal:host-gateway <image>"
+    },
+    {
+     "label": "Use the Host's Network Stack",
+     "cmd": "docker run -d --network host <image>"
     }
    ]
   },
@@ -1285,8 +2996,16 @@
      "cmd": "docker network create <net>"
     },
     {
+     "label": "Run a Container on a Network",
+     "cmd": "docker run -d --name <name> --network <net> <image>"
+    },
+    {
      "label": "List Networks With Drivers",
      "cmd": "docker network ls --format '{{.Name}} {{.Driver}}'"
+    },
+    {
+     "label": "Show a Network's Subnet and Members",
+     "cmd": "docker network inspect <net>"
     },
     {
      "label": "Create an Internal Network",
@@ -1309,6 +3028,18 @@
      "cmd": "docker network inspect <net> --format '{{range .Containers}}{{.Name}} {{end}}'"
     },
     {
+     "label": "Test DNS Between Containers",
+     "cmd": "docker exec <name> getent hosts <other-name>"
+    },
+    {
+     "label": "Show a Container's DNS Resolver",
+     "cmd": "docker exec <name> cat /etc/resolv.conf"
+    },
+    {
+     "label": "Print a Container's IP Addresses",
+     "cmd": "docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' <name>"
+    },
+    {
      "label": "Detach a Container From a Network",
      "cmd": "docker network disconnect <net> <name>"
     },
@@ -1323,7 +3054,7 @@
    ]
   },
   {
-   "topic": "Volumes",
+   "topic": "Volumes and Mounts",
    "commands": [
     {
      "label": "Create a Volume",
@@ -1342,6 +3073,35 @@
      "cmd": "docker volume inspect <vol> --format '{{.Mountpoint}}'"
     },
     {
+     "label": "Bind-Mount a Host Directory Read-Only",
+     "cmd": "docker run -d -v /srv/config:/etc/app:ro <image>"
+    },
+    {
+     "label": "Bind-Mount and Fail on a Missing Path",
+     "cmd": "docker run -d --mount type=bind,src=/srv/config,dst=/etc/app,readonly <image>"
+    },
+    {
+     "label": "Relabel a Bind Mount for SELinux",
+     "cmd": "docker run -d -v /srv/appdata:/data:Z <image>"
+    },
+    {
+     "label": "Back Up a Volume to a Tar",
+     "cmd": "docker run --rm -v <vol>:/data -v \"$PWD\":/backup alpine tar czf /backup/<vol>.tar.gz -C /data ."
+    },
+    {
+     "label": "Restore a Volume From a Tar",
+     "cmd": "docker run --rm -v <vol>:/data -v \"$PWD\":/backup alpine tar xzf /backup/<vol>.tar.gz -C /data",
+     "warn": "Overwrites files of the same name already in the volume."
+    },
+    {
+     "label": "List a Volume's Files",
+     "cmd": "docker run --rm -v <vol>:/data alpine ls -la /data"
+    },
+    {
+     "label": "Copy One Volume Into Another",
+     "cmd": "docker run --rm -v <src-vol>:/from -v <dst-vol>:/to alpine cp -a /from/. /to/"
+    },
+    {
      "label": "Remove a Volume",
      "cmd": "docker volume rm <vol>",
      "warn": "This deletes the volume's data permanently."
@@ -1356,6 +3116,10 @@
      "cmd": "docker login registry.example.test"
     },
     {
+     "label": "Log In With a Token From a File",
+     "cmd": "docker login registry.example.test --username <user> --password-stdin < token.txt"
+    },
+    {
      "label": "Tag an Image for a Registry",
      "cmd": "docker tag <name>:<tag> registry.example.test/<project>/<name>:<tag>"
     },
@@ -1364,8 +3128,16 @@
      "cmd": "docker push registry.example.test/<project>/<name>:<tag>"
     },
     {
-     "label": "Log In With a Token From a File",
-     "cmd": "docker login registry.example.test --username <user> --password-stdin < token.txt"
+     "label": "Push Every Tag of a Repository",
+     "cmd": "docker push --all-tags registry.example.test/<project>/<name>"
+    },
+    {
+     "label": "Retag a Multi-Platform Image in the Registry",
+     "cmd": "docker buildx imagetools create -t registry.example.test/<name>:<new-tag> registry.example.test/<name>:<tag>"
+    },
+    {
+     "label": "Log Out of a Registry",
+     "cmd": "docker logout registry.example.test"
     }
    ]
   },
@@ -1375,6 +3147,10 @@
     {
      "label": "Copy a Registry Image to a Tar",
      "cmd": "skopeo copy docker://nginx:1.27 docker-archive:nginx.tar:nginx:1.27"
+    },
+    {
+     "label": "Copy an Archive Into a Registry",
+     "cmd": "skopeo copy docker-archive:nginx.tar docker://registry.example.test/nginx:1.27"
     },
     {
      "label": "Copy Every Architecture Between Registries",
@@ -1387,6 +3163,10 @@
     {
      "label": "Show a Remote Manifest",
      "cmd": "skopeo inspect --raw docker://nginx:1.27"
+    },
+    {
+     "label": "List a Remote Repository's Tags With Skopeo",
+     "cmd": "skopeo list-tags docker://<image>"
     },
     {
      "label": "Copy an ARM Image From an x86 Machine",
@@ -1434,6 +3214,10 @@
      "cmd": "docker compose up -d"
     },
     {
+     "label": "Start and Wait for Healthy",
+     "cmd": "docker compose up -d --wait"
+    },
+    {
      "label": "Check Compose Service Status",
      "cmd": "docker compose ps"
     },
@@ -1442,16 +3226,12 @@
      "cmd": "docker compose logs -f <service>"
     },
     {
-     "label": "Stop and Remove a Compose Stack",
-     "cmd": "docker compose down"
+     "label": "Open a Shell in a Compose Service",
+     "cmd": "docker compose exec <service> sh"
     },
     {
-     "label": "Start and Wait for Healthy",
-     "cmd": "docker compose up -d --wait"
-    },
-    {
-     "label": "Pull Newer Images for a Stack",
-     "cmd": "docker compose pull"
+     "label": "Restart One Compose Service",
+     "cmd": "docker compose restart <service>"
     },
     {
      "label": "Run a One-Off Command in a Service",
@@ -1466,16 +3246,75 @@
      "cmd": "docker compose ls"
     },
     {
-     "label": "List the Services in a File",
-     "cmd": "docker compose config --services"
+     "label": "Stop and Remove a Compose Stack",
+     "cmd": "docker compose down"
     },
+    {
+     "label": "Take Down a Stack and Its Orphans",
+     "cmd": "docker compose down --remove-orphans"
+    },
+    {
+     "label": "Remove a Stack and Its Volumes",
+     "cmd": "docker compose down --volumes",
+     "warn": "Deletes the stack's named volumes, databases included."
+    }
+   ]
+  },
+  {
+   "topic": "Compose Updates and Rebuilds",
+   "commands": [
+    {
+     "label": "Pull Newer Images for a Stack",
+     "cmd": "docker compose pull"
+    },
+    {
+     "label": "Rebuild Images and Start a Stack",
+     "cmd": "docker compose up -d --build"
+    },
+    {
+     "label": "Recreate One Service Without Its Dependencies",
+     "cmd": "docker compose up -d --no-deps <service>"
+    },
+    {
+     "label": "Force a Service's Container to Be Recreated",
+     "cmd": "docker compose up -d --force-recreate <service>"
+    },
+    {
+     "label": "Run Several Copies of a Service",
+     "cmd": "docker compose up -d --scale <service>=3"
+    },
+    {
+     "label": "Rebuild a Service When Its Source Changes",
+     "cmd": "docker compose watch"
+    }
+   ]
+  },
+  {
+   "topic": "Compose Files, Profiles and Environments",
+   "commands": [
     {
      "label": "Validate and Print the Merged File",
      "cmd": "docker compose config"
     },
     {
-     "label": "Take Down a Stack and Its Orphans",
-     "cmd": "docker compose down --remove-orphans"
+     "label": "List the Services in a File",
+     "cmd": "docker compose config --services"
+    },
+    {
+     "label": "List the Images a Stack Uses",
+     "cmd": "docker compose config --images"
+    },
+    {
+     "label": "Start a Stack With an Optional Profile",
+     "cmd": "docker compose --profile debug up -d"
+    },
+    {
+     "label": "Start With Explicit Compose Files",
+     "cmd": "docker compose -f compose.yaml -f compose.prod.yaml up -d"
+    },
+    {
+     "label": "Start With an Environment File",
+     "cmd": "docker compose --env-file .env.prod up -d"
     }
    ]
   },
@@ -1495,6 +3334,10 @@
      "cmd": "docker --context <context> ps"
     },
     {
+     "label": "Deploy a Compose Stack to a Remote Engine",
+     "cmd": "docker --context <context> compose up -d"
+    },
+    {
      "label": "Switch to a Context",
      "cmd": "docker context use <context>"
     },
@@ -1505,6 +3348,73 @@
     {
      "label": "Show the Current Context",
      "cmd": "docker context show"
+    },
+    {
+     "label": "Show the Current Context's Endpoint",
+     "cmd": "docker context inspect"
+    },
+    {
+     "label": "Switch Back to the Local Engine",
+     "cmd": "docker context use default"
+    }
+   ]
+  },
+  {
+   "topic": "Harden a Container",
+   "commands": [
+    {
+     "label": "Drop All Capabilities but One",
+     "cmd": "docker run -d --cap-drop ALL --cap-add NET_BIND_SERVICE <image>"
+    },
+    {
+     "label": "Block Privilege Escalation",
+     "cmd": "docker run -d --security-opt no-new-privileges <image>"
+    },
+    {
+     "label": "Run as a Non-Root User",
+     "cmd": "docker run -d --user 1000:1000 <image>"
+    },
+    {
+     "label": "Run With a Read-Only Root Filesystem",
+     "cmd": "docker run -d --read-only --tmpfs /tmp <image>"
+    },
+    {
+     "label": "Limit the Number of Processes",
+     "cmd": "docker run -d --pids-limit 256 <image>"
+    },
+    {
+     "label": "Check a Container's Effective User",
+     "cmd": "docker exec <name> id"
+    }
+   ]
+  },
+  {
+   "topic": "Rootless Mode",
+   "commands": [
+    {
+     "label": "Check Your Subordinate ID Range",
+     "cmd": "grep \"^$USER:\" /etc/subuid /etc/subgid"
+    },
+    {
+     "label": "Stop and Disable the Rootful Daemon",
+     "cmd": "sudo systemctl disable --now docker.service docker.socket",
+     "warn": "Stops every container the rootful daemon runs."
+    },
+    {
+     "label": "Set Up Rootless Docker",
+     "cmd": "dockerd-rootless-setuptool.sh install"
+    },
+    {
+     "label": "Check the Rootless Daemon",
+     "cmd": "systemctl --user status docker"
+    },
+    {
+     "label": "Point Other Tools at the Rootless Socket",
+     "cmd": "export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock"
+    },
+    {
+     "label": "Keep Rootless Containers Running After Logout",
+     "cmd": "sudo loginctl enable-linger <user>"
     }
    ]
   },
@@ -1520,6 +3430,10 @@
      "cmd": "docker system df -v"
     },
     {
+     "label": "Show Each Container's Disk Size",
+     "cmd": "docker ps -a --size"
+    },
+    {
      "label": "Remove Stopped Containers",
      "cmd": "docker container prune"
     },
@@ -1528,13 +3442,28 @@
      "cmd": "docker container prune --filter until=24h"
     },
     {
+     "label": "Remove Dangling Images",
+     "cmd": "docker image prune",
+     "warn": "Removes untagged images; a rebuild of an older version cannot reuse their layers."
+    },
+    {
      "label": "Remove Old Build Cache",
      "cmd": "docker builder prune --filter until=48h"
+    },
+    {
+     "label": "Remove All Build Cache",
+     "cmd": "docker builder prune",
+     "warn": "The next builds run every step again from scratch."
     },
     {
      "label": "Remove Unused Images Older Than a Week",
      "cmd": "docker image prune -a --filter until=168h",
      "warn": "Hosts without registry access cannot pull removed images back."
+    },
+    {
+     "label": "Remove Stopped Containers, Networks and Dangling Images",
+     "cmd": "docker system prune",
+     "warn": "Removes every stopped container and any data in its writable layer."
     },
     {
      "label": "Remove All Unused Volumes",
@@ -1545,6 +3474,27 @@
      "label": "Reclaim All Unused Docker Disk Space",
      "cmd": "docker system prune -a --volumes",
      "warn": "Deletes every stopped container, unused network, unused image and anonymous volume, and the build cache."
+    }
+   ]
+  },
+  {
+   "topic": "Container Logs on Disk",
+   "commands": [
+    {
+     "label": "Cap a Container's Log Size",
+     "cmd": "docker run -d --log-opt max-size=10m --log-opt max-file=3 <image>"
+    },
+    {
+     "label": "Find a Container's Log File",
+     "cmd": "docker inspect --format '{{.LogPath}}' <name>"
+    },
+    {
+     "label": "Find the Largest Container Logs",
+     "cmd": "sudo du -h $(docker inspect --format '{{.LogPath}}' $(docker ps -q)) | sort -h | tail -5"
+    },
+    {
+     "label": "Save a Container's Logs to a File",
+     "cmd": "docker logs <name> 2>&1 | gzip > <evidence-dir>/<name>.log.gz"
     }
    ]
   }
@@ -5237,12 +7187,49 @@
  ],
  "terraform": [
   {
-   "topic": "Install and Initialize",
+   "topic": "Install and Version",
    "commands": [
+    {
+     "label": "Download a Release Archive",
+     "cmd": "curl -LO https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip"
+    },
+    {
+     "label": "Download the Release Checksums",
+     "cmd": "curl -LO https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_SHA256SUMS"
+    },
+    {
+     "label": "Verify the Archive Checksum",
+     "cmd": "sha256sum --check --ignore-missing terraform_1.17.3_SHA256SUMS"
+    },
+    {
+     "label": "Install the Binary on the Path",
+     "cmd": "sudo install -m 0755 terraform /usr/local/bin/terraform"
+    },
+    {
+     "label": "Add the HashiCorp Homebrew Tap",
+     "cmd": "brew tap hashicorp/tap"
+    },
+    {
+     "label": "Install Terraform With Homebrew",
+     "cmd": "brew install hashicorp/tap/terraform"
+    },
     {
      "label": "Check the Installed Version",
      "cmd": "terraform version"
     },
+    {
+     "label": "Print the Version as JSON",
+     "cmd": "terraform version -json"
+    },
+    {
+     "label": "Turn On Tab Completion",
+     "cmd": "terraform -install-autocomplete"
+    }
+   ]
+  },
+  {
+   "topic": "Initialize and Backends",
+   "commands": [
     {
      "label": "Initialize a Working Directory",
      "cmd": "terraform init"
@@ -5250,6 +7237,10 @@
     {
      "label": "Upgrade Providers and Modules",
      "cmd": "terraform init -upgrade"
+    },
+    {
+     "label": "Reconfigure the Backend Without Copying State",
+     "cmd": "terraform init -reconfigure"
     },
     {
      "label": "Initialize With a Backend Settings File",
@@ -5269,6 +7260,11 @@
      "warn": "Back up the state first and migrate from one machine only; two concurrent migrations can split the state."
     },
     {
+     "label": "Migrate State Without Prompts",
+     "cmd": "terraform init -migrate-state -force-copy",
+     "warn": "It copies state into the new backend without asking, so run it once, from one machine, after a backup."
+    },
+    {
      "label": "Initialize Without the Backend",
      "cmd": "terraform init -backend=false"
     },
@@ -5277,8 +7273,38 @@
      "cmd": "terraform -chdir=environments/prod init"
     },
     {
+     "label": "Initialize Without Prompts",
+     "cmd": "terraform init -input=false"
+    },
+    {
      "label": "Fail CI on a Lock File Change",
      "cmd": "terraform init -lockfile=readonly"
+    }
+   ]
+  },
+  {
+   "topic": "Modules",
+   "commands": [
+    {
+     "label": "Download Modules Only",
+     "cmd": "terraform get"
+    },
+    {
+     "label": "Update Downloaded Modules",
+     "cmd": "terraform get -update"
+    },
+    {
+     "label": "List Modules and Resolved Versions",
+     "cmd": "terraform modules -json"
+    }
+   ]
+  },
+  {
+   "topic": "Format, Validate and Test",
+   "commands": [
+    {
+     "label": "Format the Current Directory",
+     "cmd": "terraform fmt"
     },
     {
      "label": "Format the Whole Tree",
@@ -5291,11 +7317,32 @@
     {
      "label": "Validate a Configuration",
      "cmd": "terraform validate"
+    },
+    {
+     "label": "Validate With JSON Output",
+     "cmd": "terraform validate -json"
+    },
+    {
+     "label": "Run Module Tests",
+     "cmd": "terraform test",
+     "warn": "Run blocks that apply create real infrastructure that costs money; a failed cleanup can leave it running."
+    },
+    {
+     "label": "Run One Test File",
+     "cmd": "terraform test -filter=tests/<file>.tftest.hcl"
+    },
+    {
+     "label": "Run Tests With Plan and State Output",
+     "cmd": "terraform test -verbose"
+    },
+    {
+     "label": "Write a JUnit Test Report",
+     "cmd": "terraform test -junit-xml=test-results.xml"
     }
    ]
   },
   {
-   "topic": "Plan and Apply",
+   "topic": "Plan and Review",
    "commands": [
     {
      "label": "Preview a Plan",
@@ -5318,9 +7365,42 @@
      "cmd": "terraform show -json release.tfplan | jq -r '.resource_changes[] | select(.change.actions != [\"no-op\"]) | \"\\(.change.actions | join(\",\")) \\(.address)\"'"
     },
     {
+     "label": "List What a Saved Plan Deletes",
+     "cmd": "terraform show -json release.tfplan | jq -r '.resource_changes[] | select(.change.actions | index(\"delete\")) | .address'"
+    },
+    {
+     "label": "Find What Forces a Replacement",
+     "cmd": "terraform show release.tfplan | grep -n 'forces replacement'"
+    },
+    {
+     "label": "Save a Plan as Plain Text",
+     "cmd": "terraform show -no-color release.tfplan > plan.txt"
+    },
+    {
      "label": "Gate CI on Pending Changes",
      "cmd": "terraform plan -detailed-exitcode"
     },
+    {
+     "label": "Plan in CI Without Prompts",
+     "cmd": "terraform plan -input=false -out=release.tfplan"
+    },
+    {
+     "label": "Stream the Plan as JSON",
+     "cmd": "terraform plan -json"
+    },
+    {
+     "label": "Plan Without Refreshing",
+     "cmd": "terraform plan -refresh=false"
+    },
+    {
+     "label": "Wait for a Held State Lock",
+     "cmd": "terraform plan -lock-timeout=5m"
+    }
+   ]
+  },
+  {
+   "topic": "Variables",
+   "commands": [
     {
      "label": "Plan with a Variables File",
      "cmd": "terraform plan -var-file=prod.tfvars"
@@ -5330,12 +7410,55 @@
      "cmd": "terraform plan -var-file=prod.tfvars -out=prod.tfplan"
     },
     {
+     "label": "Layer Two Variables Files",
+     "cmd": "terraform plan -var-file=common.tfvars -var-file=prod.tfvars"
+    },
+    {
      "label": "Set One Variable Inline",
      "cmd": "terraform plan -var 'instance_count=3'"
     },
     {
+     "label": "Set a Variable From the Environment",
+     "cmd": "TF_VAR_instance_count=3 terraform plan"
+    }
+   ]
+  },
+  {
+   "topic": "Apply, Replace and Target",
+   "commands": [
+    {
+     "label": "Apply Changes Interactively",
+     "cmd": "terraform apply"
+    },
+    {
+     "label": "Apply a Saved Plan",
+     "cmd": "terraform apply release.tfplan"
+    },
+    {
+     "label": "Apply a Saved Plan in CI",
+     "cmd": "terraform apply -input=false release.tfplan"
+    },
+    {
+     "label": "Apply Without a Prompt",
+     "cmd": "terraform apply -auto-approve",
+     "warn": "Applies a plan nobody reviewed."
+    },
+    {
+     "label": "Limit Concurrent Operations",
+     "cmd": "terraform apply -parallelism=3"
+    },
+    {
      "label": "Plan the Replacement of One Resource",
      "cmd": "terraform plan -replace=<addr>"
+    },
+    {
+     "label": "Replace One Resource During Apply",
+     "cmd": "terraform apply -replace=<addr>",
+     "warn": "Destroys and re-creates the resource; read the plan before you confirm."
+    },
+    {
+     "label": "Remove a Taint Mark",
+     "cmd": "terraform untaint <addr>"
     },
     {
      "label": "Plan Only One Resource",
@@ -5347,36 +7470,14 @@
      "cmd": "terraform plan -target='module.network.aws_subnet.this[\"app\"]' -target=module.network.aws_route_table.main"
     },
     {
-     "label": "Apply Changes Interactively",
-     "cmd": "terraform apply"
-    },
-    {
-     "label": "Apply a Saved Plan",
-     "cmd": "terraform apply release.tfplan"
-    },
-    {
-     "label": "Replace One Resource During Apply",
-     "cmd": "terraform apply -replace=<addr>",
-     "warn": "Destroys and re-creates the resource; read the plan before you confirm."
-    },
-    {
      "label": "Apply Only One Resource",
      "cmd": "terraform apply -target=<addr>",
      "warn": "Leaves the rest of the configuration unapplied; follow it with a full plan."
-    },
-    {
-     "label": "Apply Without a Prompt",
-     "cmd": "terraform apply -auto-approve",
-     "warn": "Applies a plan nobody reviewed."
-    },
-    {
-     "label": "Limit Concurrent Operations",
-     "cmd": "terraform apply -parallelism=3"
     }
    ]
   },
   {
-   "topic": "Outputs",
+   "topic": "Outputs and Console",
    "commands": [
     {
      "label": "Print All Output Values",
@@ -5404,13 +7505,21 @@
      "cmd": "terraform console"
     },
     {
+     "label": "Evaluate One Expression",
+     "cmd": "echo 'cidrsubnet(\"10.20.0.0/16\", 8, 4)' | terraform console"
+    },
+    {
      "label": "Open the Console With an Environment's Variables",
      "cmd": "terraform console -var-file=prod.tfvars"
+    },
+    {
+     "label": "Open the Console Against a Fresh Plan",
+     "cmd": "terraform console -plan"
     }
    ]
   },
   {
-   "topic": "State Management",
+   "topic": "Read the State",
    "commands": [
     {
      "label": "List Resources in State",
@@ -5419,6 +7528,10 @@
     {
      "label": "List Resources Under One Module",
      "cmd": "terraform state list module.vpc"
+    },
+    {
+     "label": "Check Whether State Knows a Name",
+     "cmd": "terraform state list | grep <name>"
     },
     {
      "label": "Show One Resource's State",
@@ -5437,9 +7550,26 @@
      "cmd": "terraform show"
     },
     {
+     "label": "Show the State as JSON",
+     "cmd": "terraform show -json"
+    },
+    {
      "label": "Read the Raw State",
      "cmd": "terraform state pull"
     },
+    {
+     "label": "Print the State Serial and Lineage",
+     "cmd": "terraform state pull | jq '{serial, lineage}'"
+    },
+    {
+     "label": "Search the State for Secrets",
+     "cmd": "terraform state pull | grep -i -E 'password|secret|token'"
+    }
+   ]
+  },
+  {
+   "topic": "Move, Forget and Adopt Resources",
+   "commands": [
     {
      "label": "Back Up the State With a Timestamp",
      "cmd": "terraform state pull > state.backup.$(date +%Y%m%d%H%M%S).json"
@@ -5451,6 +7581,10 @@
     {
      "label": "Rename a Resource in State",
      "cmd": "terraform state mv <old-addr> <new-addr>"
+    },
+    {
+     "label": "Move a Resource Into a Module",
+     "cmd": "terraform state mv aws_instance.web module.app.aws_instance.web"
     },
     {
      "label": "Rename a Keyed Resource in State",
@@ -5479,15 +7613,101 @@
     {
      "label": "Change a Provider's Source in State",
      "cmd": "terraform state replace-provider registry.terraform.io/<old-namespace>/<type> registry.terraform.io/<new-namespace>/<type>"
-    },
+    }
+   ]
+  },
+  {
+   "topic": "Recover the State",
+   "commands": [
     {
      "label": "Upload a Repaired State File",
      "cmd": "terraform state push errored.tfstate",
      "warn": "Overwrites the remote state completely."
     },
     {
+     "label": "List Stored Versions of the State Object",
+     "cmd": "aws s3api list-object-versions --bucket <bucket> --prefix <key> --query 'Versions[].[VersionId,LastModified,Size]' --output table"
+    },
+    {
+     "label": "Download an Earlier State Version",
+     "cmd": "aws s3api get-object --bucket <bucket> --key <key> --version-id <version-id> restored.tfstate"
+    },
+    {
+     "label": "Check a Restored State's Lineage",
+     "cmd": "jq '{serial, lineage}' restored.tfstate"
+    },
+    {
+     "label": "Upload an Older State Over the Current One",
+     "cmd": "terraform state push -force restored.tfstate",
+     "warn": "It overwrites the current state, so Terraform forgets every object created after that version."
+    }
+   ]
+  },
+  {
+   "topic": "Workspaces",
+   "commands": [
+    {
+     "label": "List Workspaces",
+     "cmd": "terraform workspace list"
+    },
+    {
+     "label": "Show the Current Workspace",
+     "cmd": "terraform workspace show"
+    },
+    {
+     "label": "Create a Workspace",
+     "cmd": "terraform workspace new staging"
+    },
+    {
+     "label": "Switch Workspaces",
+     "cmd": "terraform workspace select staging"
+    },
+    {
+     "label": "Switch, Creating the Workspace if Missing",
+     "cmd": "terraform workspace select -or-create staging"
+    },
+    {
+     "label": "Select a Workspace From the Environment",
+     "cmd": "TF_WORKSPACE=staging terraform plan"
+    },
+    {
+     "label": "Delete a Workspace",
+     "cmd": "terraform workspace delete staging",
+     "warn": "It deletes that workspace's state file."
+    },
+    {
+     "label": "Delete a Workspace That Still Tracks Resources",
+     "cmd": "terraform workspace delete -force staging",
+     "warn": "Its resources keep running with nothing managing them, and the state that tracked them is gone."
+    }
+   ]
+  },
+  {
+   "topic": "Drift and State Locks",
+   "commands": [
+    {
+     "label": "Detect Drift Without Proposing Fixes",
+     "cmd": "terraform plan -refresh-only"
+    },
+    {
+     "label": "Detect Drift With an Exit Code",
+     "cmd": "terraform plan -refresh-only -detailed-exitcode"
+    },
+    {
+     "label": "Run a Scheduled Drift Check",
+     "cmd": "terraform plan -refresh-only -detailed-exitcode -lock-timeout=10m"
+    },
+    {
+     "label": "Accept Drift Into State",
+     "cmd": "terraform apply -refresh-only"
+    },
+    {
      "label": "Plan Without Taking the Lock",
      "cmd": "terraform plan -lock=false"
+    },
+    {
+     "label": "Read a Stuck DynamoDB Lock",
+     "cmd": "aws dynamodb get-item --table-name <lock-table> --key '{\"LockID\": {\"S\": \"example-tfstate/network/terraform.tfstate\"}}'"
     },
     {
      "label": "Release a Stuck State Lock",
@@ -5502,49 +7722,35 @@
    ]
   },
   {
-   "topic": "Workspaces and Lifecycle",
+   "topic": "Destroy",
    "commands": [
-    {
-     "label": "List Workspaces",
-     "cmd": "terraform workspace list"
-    },
-    {
-     "label": "Show the Current Workspace",
-     "cmd": "terraform workspace show"
-    },
-    {
-     "label": "Switch Workspaces",
-     "cmd": "terraform workspace select staging"
-    },
-    {
-     "label": "Switch, Creating the Workspace if Missing",
-     "cmd": "terraform workspace select -or-create staging"
-    },
-    {
-     "label": "Detect Drift Without Proposing Fixes",
-     "cmd": "terraform plan -refresh-only"
-    },
-    {
-     "label": "Detect Drift With an Exit Code",
-     "cmd": "terraform plan -refresh-only -detailed-exitcode"
-    },
-    {
-     "label": "Accept Drift Into State",
-     "cmd": "terraform apply -refresh-only"
-    },
     {
      "label": "Preview a Destroy",
      "cmd": "terraform plan -destroy"
     },
     {
+     "label": "Save a Destroy Plan",
+     "cmd": "terraform plan -destroy -out=destroy.tfplan"
+    },
+    {
+     "label": "Apply a Saved Destroy Plan",
+     "cmd": "terraform apply destroy.tfplan",
+     "warn": "It deletes everything the saved plan lists, with no prompt."
+    },
+    {
      "label": "Destroy Infrastructure",
      "cmd": "terraform destroy",
      "warn": "Destroys every resource the configuration manages, with a confirmation prompt."
+    },
+    {
+     "label": "Destroy One Resource and Its Dependents",
+     "cmd": "terraform destroy -target=<addr>",
+     "warn": "It also deletes every resource that depends on the target."
     }
    ]
   },
   {
-   "topic": "Providers and Debugging",
+   "topic": "Providers and Offline Mirrors",
    "commands": [
     {
      "label": "Show Required Providers",
@@ -5563,16 +7769,66 @@
      "cmd": "terraform init -plugin-dir=/opt/terraform/providers"
     },
     {
-     "label": "Print the Dependency Graph",
-     "cmd": "terraform graph"
+     "label": "Initialize With a Custom CLI Configuration",
+     "cmd": "TF_CLI_CONFIG_FILE=/opt/terraform/mirror.tfrc terraform init"
     },
     {
-     "label": "Render the Dependency Graph as an Image",
-     "cmd": "terraform graph | dot -Tsvg > graph.svg"
+     "label": "Lock Checksums From a Local Mirror",
+     "cmd": "terraform providers lock -fs-mirror=/opt/terraform/providers -platform=linux_amd64"
     },
+    {
+     "label": "Dump Every Provider Schema",
+     "cmd": "terraform providers schema -json"
+    },
+    {
+     "label": "List the Attributes of One Resource Type",
+     "cmd": "terraform providers schema -json | jq '.provider_schemas[\"registry.terraform.io/hashicorp/aws\"].resource_schemas.aws_instance.block.attributes | keys'"
+    }
+   ]
+  },
+  {
+   "topic": "Environment Variables",
+   "commands": [
+    {
+     "label": "Mark the Run as Automation",
+     "cmd": "export TF_IN_AUTOMATION=1"
+    },
+    {
+     "label": "Turn Off Prompts for Every Command",
+     "cmd": "export TF_INPUT=0"
+    },
+    {
+     "label": "Add Flags to One Subcommand",
+     "cmd": "TF_CLI_ARGS_plan=\"-lock-timeout=5m\" terraform plan"
+    },
+    {
+     "label": "Create a Provider Cache Directory",
+     "cmd": "mkdir -p \"$HOME/.terraform.d/plugin-cache\""
+    },
+    {
+     "label": "Share One Provider Cache",
+     "cmd": "export TF_PLUGIN_CACHE_DIR=\"$HOME/.terraform.d/plugin-cache\""
+    },
+    {
+     "label": "Use a Separate Data Directory per Environment",
+     "cmd": "export TF_DATA_DIR=.terraform-prod"
+    },
+    {
+     "label": "Give the Registry More Time",
+     "cmd": "export TF_REGISTRY_CLIENT_TIMEOUT=30"
+    }
+   ]
+  },
+  {
+   "topic": "Debugging and Graphs",
+   "commands": [
     {
      "label": "Turn On Debug Logs for One Run",
      "cmd": "TF_LOG=DEBUG terraform plan"
+    },
+    {
+     "label": "Debug a Backend That Init Cannot Reach",
+     "cmd": "TF_LOG=DEBUG terraform init"
     },
     {
      "label": "Write a Trace Log to a File",
@@ -5581,6 +7837,109 @@
     {
      "label": "Log Only the Providers",
      "cmd": "TF_LOG_PROVIDER=TRACE terraform plan"
+    },
+    {
+     "label": "Capture a Crash Report",
+     "cmd": "terraform plan 2> crash.txt"
+    },
+    {
+     "label": "Print the Dependency Graph",
+     "cmd": "terraform graph"
+    },
+    {
+     "label": "Render the Dependency Graph as an Image",
+     "cmd": "terraform graph | dot -Tsvg > graph.svg"
+    },
+    {
+     "label": "Highlight a Dependency Cycle",
+     "cmd": "terraform graph -type=plan -draw-cycles | dot -Tsvg > cycles.svg"
+    },
+    {
+     "label": "Print the Graph as Mermaid",
+     "cmd": "terraform graph -format=mermaid"
+    }
+   ]
+  },
+  {
+   "topic": "OpenTofu Core Cycle",
+   "commands": [
+    {
+     "label": "Install OpenTofu With Homebrew",
+     "cmd": "brew install opentofu"
+    },
+    {
+     "label": "Check the OpenTofu Version",
+     "cmd": "tofu version"
+    },
+    {
+     "label": "Initialize With OpenTofu",
+     "cmd": "tofu init"
+    },
+    {
+     "label": "Check Formatting With OpenTofu",
+     "cmd": "tofu fmt -recursive -check"
+    },
+    {
+     "label": "Validate With OpenTofu",
+     "cmd": "tofu validate"
+    },
+    {
+     "label": "Save a Plan With OpenTofu",
+     "cmd": "tofu plan -out=release.tfplan"
+    },
+    {
+     "label": "Apply a Saved Plan With OpenTofu",
+     "cmd": "tofu apply release.tfplan"
+    },
+    {
+     "label": "List State With OpenTofu",
+     "cmd": "tofu state list"
+    },
+    {
+     "label": "Run Tests With OpenTofu",
+     "cmd": "tofu test",
+     "warn": "Run blocks that apply create real infrastructure; a failed cleanup can leave it running."
+    },
+    {
+     "label": "Destroy With OpenTofu",
+     "cmd": "tofu destroy",
+     "warn": "It deletes every resource in the state; the only recovery is rebuilding and restoring data from backups."
+    }
+   ]
+  },
+  {
+   "topic": "OpenTofu Migration and Features",
+   "commands": [
+    {
+     "label": "Confirm OpenTofu Proposes No Changes",
+     "cmd": "tofu plan -detailed-exitcode"
+    },
+    {
+     "label": "Apply Once After Moving to OpenTofu",
+     "cmd": "tofu apply"
+    },
+    {
+     "label": "Pass Variables to Init for Early Evaluation",
+     "cmd": "tofu init -var-file=prod.tfvars"
+    },
+    {
+     "label": "Plan Everything Except One Resource",
+     "cmd": "tofu plan -exclude=<addr>",
+     "warn": "The excluded resource and its dependents stay unapplied, so follow it with a full plan."
+    },
+    {
+     "label": "Exclude Addresses Listed in a File",
+     "cmd": "tofu plan -exclude-file=exclude.txt",
+     "warn": "Every listed address and its dependents stay unapplied, so follow it with a full plan."
+    },
+    {
+     "label": "Pass Encryption Settings From the Environment",
+     "cmd": "export TF_ENCRYPTION=\"$(cat encryption.hcl)\"",
+     "warn": "Losing the key or passphrase it names makes the encrypted state unreadable."
+    },
+    {
+     "label": "Build an OpenTofu Provider Mirror",
+     "cmd": "tofu providers mirror -platform=linux_amd64 /opt/tofu/providers"
     }
    ]
   }
@@ -14937,15 +17296,333 @@
  ],
  "bash": [
   {
-   "topic": "Expansion and Arithmetic",
+   "topic": "Start a Script Safely",
+   "commands": [
+    {
+     "label": "Check Syntax Without Running",
+     "cmd": "bash -n script.sh"
+    },
+    {
+     "label": "Run a Script in Strict Mode Without Editing It",
+     "cmd": "bash -euo pipefail <script.sh>"
+    },
+    {
+     "label": "Make a Script Executable",
+     "cmd": "chmod +x <script.sh>"
+    },
+    {
+     "label": "List Shell Options and Their State",
+     "cmd": "set -o"
+    },
+    {
+     "label": "Print the Bash Version",
+     "cmd": "echo \"$BASH_VERSION\""
+    },
+    {
+     "label": "See set -e Ignored in a Tested Function",
+     "cmd": "bash -c 'set -e; f() { false; echo \"still running\"; }; f || echo \"f failed\"'"
+    },
+    {
+     "label": "See pipefail Report a SIGPIPE",
+     "cmd": "bash -c 'set -o pipefail; yes | grep -q y; echo \"status=$?\"'"
+    }
+   ]
+  },
+  {
+   "topic": "Parameter Expansion",
    "commands": [
     {
      "label": "Strip Path Parts with Parameter Expansion",
      "cmd": "path=/srv/backups/db-2026-12-12.tar.gz; echo \"${path##*/} ${path%/*} ${path%%.*}\""
     },
     {
+     "label": "Use a Default for an Unset Variable",
+     "cmd": "echo \"${LOG_LEVEL:-info}\""
+    },
+    {
+     "label": "Stop When a Required Value Is Empty",
+     "cmd": "backup_dir=; echo \"${backup_dir:?backup_dir is not set}\""
+    },
+    {
+     "label": "Print a Value's Length",
+     "cmd": "s=example.test; echo \"${#s}\""
+    },
+    {
+     "label": "Take a Substring",
+     "cmd": "v=v1.28.3; echo \"${v:1:4}\""
+    },
+    {
+     "label": "Replace Every Match in a Value",
+     "cmd": "v=a-b-c; echo \"${v//-/_}\""
+    },
+    {
+     "label": "Change a Value to Upper or Lower Case",
+     "cmd": "env=Prod; echo \"${env^^} ${env,,}\""
+    },
+    {
+     "label": "Expand a Variable Named by Another",
+     "cmd": "name=HOME; echo \"${!name}\""
+    },
+    {
+     "label": "Quote a Value for Reuse in a Shell",
+     "cmd": "v=\"a b'c\"; echo \"${v@Q}\""
+    },
+    {
+     "label": "Set a Variable for One Command",
+     "cmd": "LOG_LEVEL=debug bash -c 'echo \"$LOG_LEVEL\"'"
+    },
+    {
+     "label": "Show How $@ and $* Split Arguments",
+     "cmd": "show() { printf '[%s]' \"$@\"; echo; }; set -- \"a b\" c; show \"$@\"; show \"$*\"; show $*"
+    }
+   ]
+  },
+  {
+   "topic": "Arrays and Associative Arrays",
+   "commands": [
+    {
+     "label": "Create an Array and Count It",
+     "cmd": "hosts=(web-1 web-2 \"db 1\"); echo \"${#hosts[@]}\""
+    },
+    {
+     "label": "Append to an Array and Loop over It",
+     "cmd": "hosts+=(cache-1); for h in \"${hosts[@]}\"; do echo \"$h\"; done"
+    },
+    {
+     "label": "Print an Array's Last Element",
+     "cmd": "echo \"${hosts[-1]}\""
+    },
+    {
+     "label": "Read a File into an Array",
+     "cmd": "mapfile -t hosts < <file>"
+    },
+    {
+     "label": "Read Command Output into an Array",
+     "cmd": "mapfile -t pods < <(kubectl get pods -o name)"
+    },
+    {
+     "label": "Split a String into an Array",
+     "cmd": "IFS=, read -r -a parts <<< \"a,b,c\"; declare -p parts"
+    },
+    {
+     "label": "Join an Array with Commas",
+     "cmd": "(IFS=,; echo \"${hosts[*]}\")"
+    },
+    {
+     "label": "Loop over an Associative Array",
+     "cmd": "declare -A port=([http]=80 [https]=443); for k in \"${!port[@]}\"; do echo \"$k=${port[$k]}\"; done"
+    },
+    {
+     "label": "Test Whether a Key Exists",
+     "cmd": "[[ -v port[https] ]] && echo \"https is set\""
+    },
+    {
+     "label": "Expand a Possibly Empty Array Under set -u",
+     "cmd": "set -u; arr=(); echo \"[${arr[@]+\"${arr[@]}\"}]\"; set +u"
+    }
+   ]
+  },
+  {
+   "topic": "Tests and Arithmetic",
+   "commands": [
+    {
+     "label": "Test Whether a File Exists",
+     "cmd": "[[ -f <file> ]] && echo \"file exists\""
+    },
+    {
+     "label": "Test Whether a Variable Is Empty",
+     "cmd": "[[ -z ${TOKEN:-} ]] && echo \"TOKEN is empty\""
+    },
+    {
+     "label": "Match a Wildcard Pattern",
+     "cmd": "host=web-3; [[ $host == web-* ]] && echo \"web tier\""
+    },
+    {
+     "label": "Match a Regex and Use Its Groups",
+     "cmd": "[[ v1.28.3 =~ ^v([0-9]+)\\.([0-9]+) ]] && echo \"${BASH_REMATCH[1]}.${BASH_REMATCH[2]}\""
+    },
+    {
+     "label": "Compare Numbers",
+     "cmd": "free_gb=12; (( free_gb < 20 )) && echo \"low disk\""
+    },
+    {
+     "label": "Check for Root",
+     "cmd": "(( EUID == 0 )) || echo \"run this as root\""
+    },
+    {
+     "label": "Branch with case on One Line",
+     "cmd": "env=prod; case $env in prod) echo 3 ;; staging) echo 2 ;; *) echo 1 ;; esac"
+    },
+    {
+     "label": "Do Integer Arithmetic",
+     "cmd": "echo $(( 7 / 2 )) $(( 7 % 2 )) $(( 2 ** 10 ))"
+    },
+    {
      "label": "Force Base 10 for a Leading Zero",
      "cmd": "m=08; echo $(( 10#$m + 1 ))"
+    },
+    {
+     "label": "Time a Step with SECONDS",
+     "cmd": "start=$SECONDS; sleep 2; echo \"took $(( SECONDS - start ))s\""
+    }
+   ]
+  },
+  {
+   "topic": "Loops",
+   "commands": [
+    {
+     "label": "Loop over a Range",
+     "cmd": "for i in {1..5}; do echo \"node-$i\"; done"
+    },
+    {
+     "label": "Loop with a C-Style Counter",
+     "cmd": "n=3; for (( i = 0; i < n; i++ )); do echo \"$i\"; done"
+    },
+    {
+     "label": "Loop over Files Only When They Match",
+     "cmd": "shopt -s nullglob; for f in *.log; do gzip -- \"$f\"; done",
+     "warn": "Replaces each .log file with a compressed .log.gz file."
+    },
+    {
+     "label": "Loop over Files in Every Subfolder",
+     "cmd": "shopt -s globstar; for f in **/*.yaml; do echo \"$f\"; done"
+    },
+    {
+     "label": "Read a File Line by Line",
+     "cmd": "while IFS= read -r line; do printf '%s\\n' \"$line\"; done < <file>"
+    },
+    {
+     "label": "Split Each Line into Fields",
+     "cmd": "while IFS=: read -r user _ uid _; do echo \"$user $uid\"; done < /etc/passwd"
+    },
+    {
+     "label": "Loop over find Results Safely",
+     "cmd": "while IFS= read -r -d '' f; do echo \"$f\"; done < <(find . -type f -name '*.conf' -print0)"
+    },
+    {
+     "label": "Keep Loop Variables with Process Substitution",
+     "cmd": "count=0; while read -r _; do count=$((count + 1)); done < <(printf 'a\\nb\\n'); echo \"$count\""
+    },
+    {
+     "label": "See a Piped Loop Lose Its Variables",
+     "cmd": "count=0; printf 'a\\nb\\n' | while read -r l; do count=$((count + 1)); done; echo \"$count\""
+    }
+   ]
+  },
+  {
+   "topic": "Functions",
+   "commands": [
+    {
+     "label": "Define and Call a Function",
+     "cmd": "greet() { local name=${1:-world}; echo \"hello $name\"; }; greet ops"
+    },
+    {
+     "label": "Print a Function's Definition",
+     "cmd": "declare -f <function>"
+    },
+    {
+     "label": "Export a Function to Child Shells",
+     "cmd": "export -f greet; bash -c 'greet child'"
+    },
+    {
+     "label": "Print the Caller of a Function",
+     "cmd": "f() { caller 0; }; g() { f; }; g"
+    }
+   ]
+  },
+  {
+   "topic": "Exit Codes and Traps",
+   "commands": [
+    {
+     "label": "Save an Exit Status Before It Changes",
+     "cmd": "grep -q ERROR app.log; status=$?; echo \"grep returned $status\""
+    },
+    {
+     "label": "Show Each Pipeline Stage's Status",
+     "cmd": "bash -c 'yes | grep -q y; echo \"${PIPESTATUS[@]}\"'"
+    },
+    {
+     "label": "Report the Failing Line with an ERR Trap",
+     "cmd": "bash -c 'set -Ee; trap \"echo \\\"error: line \\$LINENO: \\$BASH_COMMAND\\\" >&2\" ERR; true; false'"
+    },
+    {
+     "label": "Name the Signal Behind an Exit Status",
+     "cmd": "kill -l 143"
+    },
+    {
+     "label": "Clean Up a Temp Folder on Exit",
+     "cmd": "bash -c 'd=$(mktemp -d); trap \"rm -rf -- \\\"$d\\\"\" EXIT; touch \"$d/work\"; echo \"working in $d\"'"
+    },
+    {
+     "label": "Create a Private Temp File",
+     "cmd": "mktemp \"${TMPDIR:-/tmp}/report.XXXXXX\""
+    }
+   ]
+  },
+  {
+   "topic": "Redirection",
+   "commands": [
+    {
+     "label": "Send Both Streams to a File in Bash",
+     "cmd": "<command> &> <file>.log"
+    },
+    {
+     "label": "Print a Message to stderr",
+     "cmd": "echo \"error: bad input\" >&2"
+    },
+    {
+     "label": "Feed a String with a Here-String",
+     "cmd": "version=1.28.3; read -r major minor _ <<< \"${version//./ }\"; echo \"$major $minor\""
+    },
+    {
+     "label": "Write a Log Through File Descriptor 3",
+     "cmd": "exec 3>> run.log; echo \"step 1 done\" >&3; exec 3>&-"
+    },
+    {
+     "label": "Refuse to Overwrite Files with >",
+     "cmd": "set -o noclobber"
+    }
+   ]
+  },
+  {
+   "topic": "Background Jobs",
+   "commands": [
+    {
+     "label": "Start a Background Job and Print Its PID",
+     "cmd": "sleep 300 & echo \"started $!\""
+    },
+    {
+     "label": "List Jobs with Their PIDs",
+     "cmd": "jobs -l"
+    },
+    {
+     "label": "Bring a Job to the Foreground",
+     "cmd": "fg %1"
+    },
+    {
+     "label": "Resume a Stopped Job in the Background",
+     "cmd": "bg %1"
+    },
+    {
+     "label": "Detach a Job from the Shell",
+     "cmd": "disown %1"
+    },
+    {
+     "label": "Wait for a Job and Get Its Status",
+     "cmd": "sleep 1 & pid=$!; wait \"$pid\"; echo \"status $?\""
+    },
+    {
+     "label": "Wait for the First Job to Finish",
+     "cmd": "(sleep 1; exit 3) & (sleep 2) & wait -n; echo \"first finished with $?\""
+    },
+    {
+     "label": "Run at Most Four Jobs at Once",
+     "cmd": "for f in *.log; do gzip -- \"$f\" & (( $(jobs -rp | wc -l) >= 4 )) && wait -n; done; wait",
+     "warn": "Replaces each .log file with a compressed .log.gz file."
+    },
+    {
+     "label": "Run SSH on Many Hosts in Parallel",
+     "cmd": "xargs -P 4 -I{} ssh -n {} uptime < hosts.txt"
     }
    ]
   },
@@ -14955,6 +17632,201 @@
     {
      "label": "Wait for a TCP Port with a Deadline",
      "cmd": "timeout 30 bash -c 'until (exec 3<>/dev/tcp/127.0.0.1/8080) 2>/dev/null; do sleep 1; done'"
+    }
+   ]
+  },
+  {
+   "topic": "History",
+   "commands": [
+    {
+     "label": "Show Recent History",
+     "cmd": "history 20"
+    },
+    {
+     "label": "Show History with Times",
+     "cmd": "HISTTIMEFORMAT='%F %T ' history 10"
+    },
+    {
+     "label": "Rerun the Last Command as Root",
+     "cmd": "sudo !!",
+     "warn": "Runs the previous command again as root; check it with history first."
+    },
+    {
+     "label": "Reuse the Last Argument",
+     "cmd": "cd !$"
+    },
+    {
+     "label": "Rerun the Last Command with a Change",
+     "cmd": "fc -s web-1=web-2"
+    },
+    {
+     "label": "Keep Duplicates and Space-Prefixed Commands Out of History",
+     "cmd": "export HISTCONTROL=ignoreboth"
+    },
+    {
+     "label": "Save History Now",
+     "cmd": "history -a"
+    }
+   ]
+  },
+  {
+   "topic": "Aliases and Startup Files",
+   "commands": [
+    {
+     "label": "Define an Alias",
+     "cmd": "alias k=kubectl"
+    },
+    {
+     "label": "Reload Your Profile",
+     "cmd": "source ~/.bashrc"
+    },
+    {
+     "label": "Load a Library of Functions",
+     "cmd": "source <file>.sh"
+    },
+    {
+     "label": "Start Bash Without Startup Files",
+     "cmd": "bash --norc --noprofile"
+    }
+   ]
+  },
+  {
+   "topic": "Find What a Name Runs",
+   "commands": [
+    {
+     "label": "Show What a Name Runs",
+     "cmd": "type -a ls"
+    },
+    {
+     "label": "Print the Kind of a Name",
+     "cmd": "type -t <name>"
+    },
+    {
+     "label": "List Remembered Command Paths",
+     "cmd": "hash"
+    },
+    {
+     "label": "Forget Remembered Command Paths",
+     "cmd": "hash -r"
+    },
+    {
+     "label": "Fail Early When a Tool Is Missing",
+     "cmd": "command -v jq >/dev/null 2>&1 || echo \"jq is required\" >&2"
+    },
+    {
+     "label": "List Commands Starting with a Prefix",
+     "cmd": "compgen -c <prefix>"
+    },
+    {
+     "label": "Read Help for a Builtin",
+     "cmd": "help <builtin>"
+    }
+   ]
+  },
+  {
+   "topic": "Globbing and shopt",
+   "commands": [
+    {
+     "label": "Turn On Extended Globs",
+     "cmd": "shopt -s extglob"
+    },
+    {
+     "label": "List Everything Except Log Files",
+     "cmd": "ls -d !(*.log)"
+    },
+    {
+     "label": "Include Dot Files in Globs",
+     "cmd": "shopt -s dotglob"
+    },
+    {
+     "label": "Fail When a Glob Matches Nothing",
+     "cmd": "shopt -s failglob"
+    },
+    {
+     "label": "Create Several Folders with Braces",
+     "cmd": "mkdir -p logs/{app,db,web}"
+    },
+    {
+     "label": "Copy a File to a Backup Beside It",
+     "cmd": "cp <file>{,.bak}"
+    }
+   ]
+  },
+  {
+   "topic": "Output Formatting and Options",
+   "commands": [
+    {
+     "label": "Print Aligned Columns",
+     "cmd": "printf '%-10s %5s\\n' NAME PORT web 80 db 5432"
+    },
+    {
+     "label": "Pad a Number with Zeros",
+     "cmd": "printf '%03d\\n' 7"
+    },
+    {
+     "label": "Print the Time Without date",
+     "cmd": "printf '%(%Y-%m-%dT%H:%M:%S)T\\n' -1"
+    },
+    {
+     "label": "Store Formatted Output in a Variable",
+     "cmd": "printf -v stamp '%(%Y%m%d)T' -1; echo \"backup-$stamp.tar.gz\""
+    },
+    {
+     "label": "Print the Unix Time from Bash",
+     "cmd": "echo \"$EPOCHSECONDS\""
+    },
+    {
+     "label": "Try getopts at the Prompt",
+     "cmd": "set -- -v -f urls.txt; while getopts ':f:v' opt; do echo \"$opt ${OPTARG:-}\"; done"
+    },
+    {
+     "label": "Run the Endpoint Checker Verbosely",
+     "cmd": "bash scripts/check-endpoints.sh -v -f scripts/urls.txt"
+    }
+   ]
+  },
+  {
+   "topic": "Trace and Inspect",
+   "commands": [
+    {
+     "label": "Trace with File and Line Numbers",
+     "cmd": "PS4='+ ${BASH_SOURCE}:${LINENO}: ' bash -x script.sh"
+    },
+    {
+     "label": "Save a Trace to a File",
+     "cmd": "bash -x script.sh 2> trace.log"
+    },
+    {
+     "label": "Send the Trace to Its Own File Descriptor",
+     "cmd": "BASH_XTRACEFD=4 bash -x <script.sh> 4> trace.log"
+    },
+    {
+     "label": "Trace Commands at the Prompt",
+     "cmd": "set -x; echo \"${HOME%/*}\"; set +x"
+    },
+    {
+     "label": "Print Script Lines as Bash Reads Them",
+     "cmd": "bash -v <script.sh>"
+    },
+    {
+     "label": "Print the Subshell Depth",
+     "cmd": "echo \"$BASH_SUBSHELL\"; ( echo \"$BASH_SUBSHELL\" )"
+    },
+    {
+     "label": "Show a Variable Exactly",
+     "cmd": "declare -p hosts"
+    },
+    {
+     "label": "Show Hidden Characters in a Value",
+     "cmd": "printf '%q\\n' \"$line\""
+    },
+    {
+     "label": "Run in a Bare Environment",
+     "cmd": "env -i PATH=/usr/bin:/bin bash script.sh"
+    },
+    {
+     "label": "Run Under the macOS Bash 3.2",
+     "cmd": "docker run --rm -v \"$PWD:/w\" bash:3.2 bash /w/script.sh"
     }
    ]
   },
@@ -14976,43 +17848,6 @@
     {
      "label": "Send a Block of Commands to a Remote Host",
      "cmd": "ssh <user>@<host> bash -s <<'EOF'"
-    }
-   ]
-  },
-  {
-   "topic": "Trace and Inspect",
-   "commands": [
-    {
-     "label": "Check Syntax Without Running",
-     "cmd": "bash -n script.sh"
-    },
-    {
-     "label": "Trace with File and Line Numbers",
-     "cmd": "PS4='+ ${BASH_SOURCE}:${LINENO}: ' bash -x script.sh"
-    },
-    {
-     "label": "Save a Trace to a File",
-     "cmd": "bash -x script.sh 2> trace.log"
-    },
-    {
-     "label": "Show a Variable Exactly",
-     "cmd": "declare -p hosts"
-    },
-    {
-     "label": "Show Hidden Characters in a Value",
-     "cmd": "printf '%q\\n' \"$line\""
-    },
-    {
-     "label": "Show What a Name Runs",
-     "cmd": "type -a ls"
-    },
-    {
-     "label": "Run in a Bare Environment",
-     "cmd": "env -i PATH=/usr/bin:/bin bash script.sh"
-    },
-    {
-     "label": "Run Under the macOS Bash 3.2",
-     "cmd": "docker run --rm -v \"$PWD:/w\" bash:3.2 bash /w/script.sh"
     }
    ]
   },
@@ -15168,15 +18003,56 @@
     {
      "label": "Prevent Overlapping Runs with a Lock",
      "cmd": "flock -n /run/lock/job.lock /opt/scripts/job.sh"
-    },
-    {
-     "label": "Show Each Pipeline Stage's Status",
-     "cmd": "bash -c 'yes | grep -q y; echo \"${PIPESTATUS[@]}\"'"
     }
    ]
   }
  ],
  "python": [
+  {
+   "topic": "Interpreter and Versions",
+   "commands": [
+    {
+     "label": "Print the Python Version",
+     "cmd": "python3 --version"
+    },
+    {
+     "label": "Check Which Python Interpreter Is Running",
+     "cmd": "python3 -c \"import sys; print(sys.executable)\""
+    },
+    {
+     "label": "List Every python3 on PATH",
+     "cmd": "which -a python3"
+    },
+    {
+     "label": "Fail Unless Python Is 3.12 or Newer",
+     "cmd": "python3 -c \"import sys; sys.exit(sys.version_info < (3, 12))\""
+    },
+    {
+     "label": "Show Where Packages Install",
+     "cmd": "python3 -c \"import sysconfig; print(sysconfig.get_paths()['purelib'])\""
+    },
+    {
+     "label": "Show the Module Search Path",
+     "cmd": "python3 -m site"
+    },
+    {
+     "label": "Install a Python Version with uv",
+     "cmd": "uv python install <version>"
+    },
+    {
+     "label": "Pin the Project's Python Version",
+     "cmd": "uv python pin <version>"
+    },
+    {
+     "label": "Show Python's Default Text Encoding",
+     "cmd": "python3 -c \"import locale; print(locale.getpreferredencoding(False))\""
+    },
+    {
+     "label": "Check Whether the GIL Is Enabled",
+     "cmd": "python3 -c \"import sys; print(sys._is_gil_enabled())\""
+    }
+   ]
+  },
   {
    "topic": "Virtual Environments and Setup",
    "commands": [
@@ -15189,41 +18065,454 @@
      "cmd": "source .venv/bin/activate"
     },
     {
-     "label": "Install the venv Module on Debian or Ubuntu",
-     "cmd": "sudo apt install python3-venv"
+     "label": "Leave a Virtual Environment",
+     "cmd": "deactivate"
     },
     {
      "label": "Check Whether You Are in a Virtual Environment",
      "cmd": "python3 -c \"import sys; print(sys.prefix == sys.base_prefix)\""
     },
     {
-     "label": "Check Which Python Interpreter Is Running",
-     "cmd": "python3 -c \"import sys; print(sys.executable)\""
+     "label": "Run a Venv's Python Without Activating",
+     "cmd": "<venv>/bin/python <script.py>"
+    },
+    {
+     "label": "Create a Venv with the Newest pip",
+     "cmd": "python3 -m venv --upgrade-deps .venv"
+    },
+    {
+     "label": "Recreate a Virtual Environment in Place",
+     "cmd": "python3 -m venv --clear .venv",
+     "warn": "Removes every package installed in the environment."
+    },
+    {
+     "label": "Show a Venv's Base Interpreter",
+     "cmd": "cat .venv/pyvenv.cfg"
+    },
+    {
+     "label": "Create a Venv with uv for a Python Version",
+     "cmd": "uv venv --python <version>"
+    },
+    {
+     "label": "Install the venv Module on Debian or Ubuntu",
+     "cmd": "sudo apt install python3-venv"
     }
    ]
   },
   {
-   "topic": "Package Management",
+   "topic": "Install Packages with pip",
    "commands": [
     {
      "label": "Install a Package with pip",
      "cmd": "python -m pip install <package>"
     },
     {
+     "label": "Install an Exact Version",
+     "cmd": "python -m pip install '<package>==<version>'"
+    },
+    {
+     "label": "Install from a Requirements File",
+     "cmd": "python -m pip install -r requirements.txt"
+    },
+    {
+     "label": "Install with a Constraints File",
+     "cmd": "python -m pip install -c constraints.txt -r requirements.txt"
+    },
+    {
+     "label": "Upgrade a Package",
+     "cmd": "python -m pip install --upgrade <package>"
+    },
+    {
+     "label": "Upgrade pip Itself",
+     "cmd": "python -m pip install --upgrade pip"
+    },
+    {
+     "label": "Preview an Install Without Changing Anything",
+     "cmd": "python -m pip install --dry-run <package>"
+    },
+    {
+     "label": "Uninstall a Package Without a Prompt",
+     "cmd": "python -m pip uninstall -y <package>",
+     "warn": "Packages that depend on it stay installed and fail at import."
+    },
+    {
+     "label": "Install the Current Project in Editable Mode",
+     "cmd": "python -m pip install -e ."
+    },
+    {
+     "label": "Install Only Packages with Matching Hashes",
+     "cmd": "python -m pip install --require-hashes -r requirements.txt"
+    },
+    {
+     "label": "Install from a Private Index",
+     "cmd": "PIP_INDEX_URL=https://pypi.example.test/simple python -m pip install <package>"
+    },
+    {
+     "label": "Trust a Private CA for One Install",
+     "cmd": "python -m pip install --cert <ca-bundle.pem> <package>"
+    },
+    {
+     "label": "Install Without the pip Cache",
+     "cmd": "python -m pip install --no-cache-dir -r requirements.txt"
+    },
+    {
+     "label": "Bootstrap pip with ensurepip",
+     "cmd": "python3 -m ensurepip --upgrade"
+    }
+   ]
+  },
+  {
+   "topic": "Inspect Installed Packages",
+   "commands": [
+    {
+     "label": "Show an Installed Package",
+     "cmd": "python3 -m pip show <package>"
+    },
+    {
+     "label": "List Installed Packages",
+     "cmd": "python -m pip list"
+    },
+    {
+     "label": "List Outdated Packages",
+     "cmd": "python -m pip list --outdated"
+    },
+    {
+     "label": "List Files a Package Installed",
+     "cmd": "python -m pip show -f <package>"
+    },
+    {
+     "label": "Freeze Installed Versions to a File",
+     "cmd": "python -m pip freeze > requirements.txt",
+     "warn": "Overwrites requirements.txt."
+    },
+    {
+     "label": "Check for Broken Dependencies",
+     "cmd": "python -m pip check"
+    },
+    {
+     "label": "List Versions Available on the Index",
+     "cmd": "python -m pip index versions <package>"
+    },
+    {
+     "label": "Print a Package Version from Python",
+     "cmd": "python3 -c \"import importlib.metadata as m; print(m.version('<package>'))\""
+    },
+    {
+     "label": "Show Which File a Module Loads From",
+     "cmd": "python3 -c \"import <module>; print(<module>.__file__)\""
+    },
+    {
+     "label": "Show the Dependency Tree with uv",
+     "cmd": "uv tree"
+    },
+    {
+     "label": "Show Why a Package Is Installed",
+     "cmd": "uv tree --invert --package <package>"
+    },
+    {
+     "label": "List pip Settings in Effect",
+     "cmd": "python -m pip config list"
+    },
+    {
+     "label": "Show pip Cache Location and Size",
+     "cmd": "python -m pip cache info"
+    },
+    {
+     "label": "Empty the pip Cache",
+     "cmd": "python -m pip cache purge",
+     "warn": "Deletes every cached download; later installs fetch again."
+    }
+   ]
+  },
+  {
+   "topic": "Projects with uv",
+   "commands": [
+    {
+     "label": "Start a Project with uv",
+     "cmd": "uv init --bare"
+    },
+    {
      "label": "Add a Dependency with uv",
      "cmd": "uv add <package>"
+    },
+    {
+     "label": "Add Development Tools with uv",
+     "cmd": "uv add --dev pytest mypy"
+    },
+    {
+     "label": "Remove a Dependency with uv",
+     "cmd": "uv remove <package>"
     },
     {
      "label": "Sync Dependencies with uv",
      "cmd": "uv sync"
     },
     {
+     "label": "Sync Exactly What the Lock Records",
+     "cmd": "uv sync --locked"
+    },
+    {
+     "label": "Sync Without Dev Dependencies",
+     "cmd": "uv sync --no-dev"
+    },
+    {
+     "label": "Upgrade One Locked Package",
+     "cmd": "uv lock --upgrade-package <package>"
+    }
+   ]
+  },
+  {
+   "topic": "Command-Line Tools with pipx and uvx",
+   "commands": [
+    {
      "label": "Install a CLI Tool with pipx",
      "cmd": "pipx install ruff"
     },
     {
-     "label": "Show an Installed Package",
-     "cmd": "python3 -m pip show <package>"
+     "label": "List pipx Tools",
+     "cmd": "pipx list"
+    },
+    {
+     "label": "Upgrade Every pipx Tool",
+     "cmd": "pipx upgrade-all"
+    },
+    {
+     "label": "Run the Newest Release of a Tool",
+     "cmd": "uvx ruff@latest check ."
+    }
+   ]
+  },
+  {
+   "topic": "Offline Installs",
+   "commands": [
+    {
+     "label": "Export Locked Dependencies to Requirements",
+     "cmd": "uv export --format requirements.txt --no-dev -o requirements.txt"
+    },
+    {
+     "label": "Download Wheels for an Offline Install",
+     "cmd": "python3 -m pip download --only-binary=:all: -d wheels -r requirements.txt"
+    },
+    {
+     "label": "Download Wheels for Another Platform",
+     "cmd": "python3 -m pip download --only-binary=:all: --platform manylinux2014_x86_64 --python-version <version> -d wheels -r requirements.txt"
+    },
+    {
+     "label": "Build a Wheel for a Package Without One",
+     "cmd": "python3 -m pip wheel --no-deps -w wheels <package>==<version>"
+    },
+    {
+     "label": "Print a Wheel's Hash Line",
+     "cmd": "python -m pip hash wheels/<file>.whl"
+    },
+    {
+     "label": "Install Packages from Local Wheels",
+     "cmd": "python -m pip install --no-index --find-links wheels -r requirements.txt"
+    }
+   ]
+  },
+  {
+   "topic": "Run Code and Interpreter Options",
+   "commands": [
+    {
+     "label": "Run Inline Code with Arguments",
+     "cmd": "python3 -c \"import sys; print(sum(int(x) for x in sys.argv[1:]))\" 3 4 5"
+    },
+    {
+     "label": "Open the REPL After a Script Runs",
+     "cmd": "python3 -i <script.py>"
+    },
+    {
+     "label": "Run in Isolated Mode",
+     "cmd": "python3 -I <script.py>"
+    },
+    {
+     "label": "Run Without Writing pycache",
+     "cmd": "python3 -B <script.py>"
+    },
+    {
+     "label": "Run with Asserts Removed",
+     "cmd": "python3 -O <script.py>"
+    },
+    {
+     "label": "Turn Warnings into Errors",
+     "cmd": "python3 -W error <script.py>"
+    },
+    {
+     "label": "Run in Development Mode",
+     "cmd": "python3 -X dev <script.py>"
+    },
+    {
+     "label": "Disable Output Buffering When Piping",
+     "cmd": "python3 -u <file> | cat"
+    }
+   ]
+  },
+  {
+   "topic": "Environment Variables",
+   "commands": [
+    {
+     "label": "Import from a src Folder Without Installing",
+     "cmd": "PYTHONPATH=src python3 -m <package>"
+    },
+    {
+     "label": "Unbuffer Output for Every Process",
+     "cmd": "PYTHONUNBUFFERED=1 python3 <script.py>"
+    },
+    {
+     "label": "Stop Writing pyc Files",
+     "cmd": "PYTHONDONTWRITEBYTECODE=1 python3 <script.py>"
+    },
+    {
+     "label": "Turn Warnings into Errors in Child Processes",
+     "cmd": "PYTHONWARNINGS=error python3 <script.py>"
+    },
+    {
+     "label": "Force UTF-8 Mode",
+     "cmd": "PYTHONUTF8=1 python3 <script.py>"
+    },
+    {
+     "label": "Use a Custom CA Bundle",
+     "cmd": "SSL_CERT_FILE=<ca-bundle.pem> python3 <script.py>"
+    }
+   ]
+  },
+  {
+   "topic": "Standard Library Tools",
+   "commands": [
+    {
+     "label": "Pretty Print JSON from Stdin",
+     "cmd": "echo '{\"b\":2,\"a\":1}' | python3 -m json.tool --sort-keys"
+    },
+    {
+     "label": "Validate a JSON File",
+     "cmd": "python3 -m json.tool <file>.json > /dev/null"
+    },
+    {
+     "label": "Serve over HTTP on Localhost Only",
+     "cmd": "python3 -m http.server 8000 --bind 127.0.0.1"
+    },
+    {
+     "label": "Create a Zip Archive",
+     "cmd": "python3 -m zipfile -c <archive>.zip <dir>/"
+    },
+    {
+     "label": "Extract a Zip Archive",
+     "cmd": "python3 -m zipfile -e <archive>.zip <dir>/"
+    },
+    {
+     "label": "List a tar Archive",
+     "cmd": "python3 -m tarfile -l <archive>.tar.gz"
+    },
+    {
+     "label": "Extract a tar Archive",
+     "cmd": "python3 -m tarfile -e <archive>.tar.gz <dir>/"
+    },
+    {
+     "label": "Time a Snippet",
+     "cmd": "python3 -m timeit -s \"import json\" \"json.dumps({'a': 1})\""
+    },
+    {
+     "label": "Generate a UUID",
+     "cmd": "python3 -m uuid"
+    },
+    {
+     "label": "Generate a Secure Random Token",
+     "cmd": "python3 -c \"import secrets; print(secrets.token_urlsafe(32))\""
+    },
+    {
+     "label": "Print a Month's Calendar",
+     "cmd": "python3 -m calendar 2026 12"
+    },
+    {
+     "label": "Convert a Unix Timestamp to UTC",
+     "cmd": "python3 -c \"import datetime; print(datetime.datetime.fromtimestamp(1700000000, datetime.UTC).isoformat())\""
+    },
+    {
+     "label": "Convert CSV to JSON",
+     "cmd": "python3 -c \"import csv, json, sys; print(json.dumps(list(csv.DictReader(sys.stdin)), indent=2))\" < <file>.csv"
+    },
+    {
+     "label": "Percent-Encode a String for a URL",
+     "cmd": "python3 -c \"import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1], safe=''))\" '<text>'"
+    },
+    {
+     "label": "Open an SQLite Database",
+     "cmd": "python3 -m sqlite3 <file>.db"
+    }
+   ]
+  },
+  {
+   "topic": "Network Checks",
+   "commands": [
+    {
+     "label": "Check a TCP Port Accepts Connections",
+     "cmd": "python3 -c \"import socket; socket.create_connection(('<host>', <port>), timeout=3)\""
+    },
+    {
+     "label": "Request a URL and Print the Status",
+     "cmd": "python3 -c \"import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5).status)\""
+    },
+    {
+     "label": "Resolve a Host Name",
+     "cmd": "python3 -c \"import socket; print(socket.gethostbyname('<host>'))\""
+    },
+    {
+     "label": "Print a Server's TLS Certificate",
+     "cmd": "python3 -c \"import ssl; print(ssl.get_server_certificate(('<host>', 443)))\""
+    },
+    {
+     "label": "Check Python's Default CA Paths",
+     "cmd": "python3 -c \"import ssl; print(ssl.get_default_verify_paths())\""
+    }
+   ]
+  },
+  {
+   "topic": "Debugging and Profiling",
+   "commands": [
+    {
+     "label": "Debug a Script from Its First Line",
+     "cmd": "python3 -m pdb <script.py>"
+    },
+    {
+     "label": "Stop in the Debugger on an Uncaught Exception",
+     "cmd": "python3 -m pdb -c continue <script.py>"
+    },
+    {
+     "label": "Attach the Debugger to a Running Process",
+     "cmd": "sudo python3 -m pdb -p <pid>"
+    },
+    {
+     "label": "Turn Off Every breakpoint Call",
+     "cmd": "PYTHONBREAKPOINT=0 python3 <script.py>"
+    },
+    {
+     "label": "Print Tracebacks on a Hard Crash",
+     "cmd": "python3 -X faulthandler <script.py>"
+    },
+    {
+     "label": "Show Where a Leaked File Was Opened",
+     "cmd": "python3 -X dev -X tracemalloc=10 <script.py>"
+    },
+    {
+     "label": "Find Slow Imports",
+     "cmd": "python3 -X importtime -c \"import <module>\""
+    },
+    {
+     "label": "Profile a Script by Cumulative Time",
+     "cmd": "python3 -m cProfile -s cumtime <script.py>"
+    },
+    {
+     "label": "Save a Profile to a File",
+     "cmd": "python3 -m cProfile -o <file>.prof <script.py>"
+    },
+    {
+     "label": "List asyncio Tasks in a Running Process",
+     "cmd": "python3 -m asyncio ps <pid>"
+    },
+    {
+     "label": "Check Syntax Without Running",
+     "cmd": "python3 -m py_compile <script.py>"
     }
    ]
   },
@@ -15239,12 +18528,78 @@
      "cmd": "uvx pytest -q"
     },
     {
+     "label": "Stop at the First Failing Test",
+     "cmd": "uvx pytest -x"
+    },
+    {
+     "label": "Run Tests Matching a Name",
+     "cmd": "uvx pytest -k <expression>"
+    },
+    {
+     "label": "Rerun Only the Last Failures",
+     "cmd": "uvx pytest --lf"
+    },
+    {
+     "label": "Show the Slowest Tests",
+     "cmd": "uvx pytest --durations=10"
+    },
+    {
+     "label": "Debug a Failing Test",
+     "cmd": "uvx pytest --pdb"
+    },
+    {
+     "label": "Write a JUnit Report from pytest",
+     "cmd": "uvx pytest --junit-xml=<dir>/junit.xml"
+    },
+    {
+     "label": "Measure Test Coverage",
+     "cmd": "uv run --with coverage coverage run -m pytest"
+    },
+    {
+     "label": "Show Lines Tests Missed",
+     "cmd": "uv run --with coverage coverage report -m"
+    },
+    {
+     "label": "Run unittest Tests Without pytest",
+     "cmd": "python3 -m unittest discover -s tests -v"
+    },
+    {
+     "label": "Run Docstring Examples as Tests",
+     "cmd": "python3 -m doctest -v <file>.py"
+    },
+    {
      "label": "Type Check with mypy",
      "cmd": "uvx mypy --strict <file>"
     },
     {
+     "label": "Type Check with the Locked mypy",
+     "cmd": "uv run mypy --strict <file>"
+    },
+    {
+     "label": "Lint with Ruff",
+     "cmd": "uvx ruff check ."
+    },
+    {
+     "label": "Apply Ruff's Safe Fixes",
+     "cmd": "uvx ruff check --fix .",
+     "warn": "Edits files in place; commit first and review the diff."
+    },
+    {
+     "label": "Check Formatting Without Changing Files",
+     "cmd": "uvx ruff format --check ."
+    },
+    {
+     "label": "Format Code with Ruff",
+     "cmd": "uvx ruff format .",
+     "warn": "Rewrites files in place."
+    },
+    {
      "label": "Find Bare except Clauses with Ruff",
      "cmd": "uvx ruff check --select E722 ."
+    },
+    {
+     "label": "Find shell=True Calls with Ruff",
+     "cmd": "uvx ruff check --select S602 ."
     },
     {
      "label": "Find Suppressed Type Errors",
@@ -15253,19 +18608,36 @@
    ]
   },
   {
-   "topic": "Offline Installs and Docker Compose",
+   "topic": "Packaging and Distribution",
    "commands": [
     {
-     "label": "Export Locked Dependencies to Requirements",
-     "cmd": "uv export --format requirements.txt --no-dev -o requirements.txt"
+     "label": "Build a Wheel and Source Distribution",
+     "cmd": "uv build"
     },
     {
-     "label": "Download Wheels for an Offline Install",
-     "cmd": "python3 -m pip download --only-binary=:all: -d wheels -r requirements.txt"
+     "label": "List the Files in a Wheel",
+     "cmd": "python3 -m zipfile -l <file>.whl"
     },
     {
-     "label": "Install Packages from Local Wheels",
-     "cmd": "python -m pip install --no-index --find-links wheels -r requirements.txt"
+     "label": "Check Package Metadata Before Upload",
+     "cmd": "uvx twine check dist/*"
+    },
+    {
+     "label": "Bundle a Package as One pyz File",
+     "cmd": "python3 -m zipapp <dir> -m '<package>:main' -p '/usr/bin/env python3' -o <tool>.pyz"
+    },
+    {
+     "label": "Precompile Modules to Bytecode",
+     "cmd": "python3 -m compileall -q <dir>/"
+    }
+   ]
+  },
+  {
+   "topic": "Deploy a Service",
+   "commands": [
+    {
+     "label": "Build the Service Image",
+     "cmd": "docker build -t <image>:<tag> ."
     },
     {
      "label": "Start a Service with Docker Compose",
@@ -15278,23 +18650,6 @@
     {
      "label": "Check a Health Endpoint",
      "cmd": "curl -f http://127.0.0.1:8080/healthz"
-    }
-   ]
-  },
-  {
-   "topic": "Scripting and Troubleshooting",
-   "commands": [
-    {
-     "label": "Pretty Print JSON from Stdin",
-     "cmd": "echo '{\"b\":2,\"a\":1}' | python3 -m json.tool --sort-keys"
-    },
-    {
-     "label": "Disable Output Buffering When Piping",
-     "cmd": "python3 -u <file> | cat"
-    },
-    {
-     "label": "Check Python's Default CA Paths",
-     "cmd": "python3 -c \"import ssl; print(ssl.get_default_verify_paths())\""
     }
    ]
   }

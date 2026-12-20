@@ -12,6 +12,28 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [1.14.0] - 2026-12-20
+
+### Added
+
+- The Command Bible grows from 3,993 to 4,719 commands. Kubernetes goes from 30 to 248, Helm from 30 to 139, Docker from 134 to 232, Terraform and OpenTofu from 77 to 160, Python from 24 to 141 and Bash from 48 to 149. Each of the six manuals gains the sections those commands come from.
+- `pfm` suggests commands in grey. As you type, the rest of a matching command from the library appears after the cursor, and Tab takes it. After a command runs, one grey line names the command to run next, and `ctrl+n` opens it for review. A suggestion only fills in text: `pfm` still asks for each blank and still asks you to confirm a destructive command. `:suggest off` turns suggestions off.
+- The Command Bible and its five volumes have their own section in the library.
+
+### Changed
+
+- Dark mode uses a deep navy with off-white text and a warmer red, on the site, in `pfm`, on the book covers, in the diagrams and in the demo videos. Light mode keeps its colors.
+- The PDF and EPUB manuals use the site's warm off-whites for code panels, table lines and small text, and the site's code colors, in place of cool greys and blues.
+- Buttons are pills with an ink outline and a red offset shadow. Cards have three round corners and one tight corner, with a small icon beside the title.
+- Under each manual on a shelf, icons replace the words Read, PDF and EPUB. Each icon keeps its name as a label and a tooltip.
+- Shelf titles shorten "Command Bible Volume 1" to "Command Bible Vol 1" so that they fit on one line.
+- Running text has slightly more space between letters.
+- The turning book's still image and the `pfm` demo videos show the current logo and the current `pfm`.
+
+### Fixed
+
+- In `pfm`, a search for what is using a port finds the `lsof` and `ss` commands first again. The search ignored the word "using".
+
 ## [1.13.1] - 2026-12-20
 
 ### Fixed

@@ -90,7 +90,7 @@ func commandsTable(lib *library.Library, m *library.Manual, all bool) *table {
 	if m == nil {
 		t.columns = append(t.columns, column{name: "MANUAL", width: 20, muted: true, wide: true})
 	} else {
-		t.subject = m.Label
+		t.subject, t.of = m.Label, m
 	}
 	everyday, every := lib.Everyday(), lib.All()
 	if m != nil {
