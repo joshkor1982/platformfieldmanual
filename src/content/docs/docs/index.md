@@ -21,13 +21,18 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) lists
 | Patterns and Anti-Patterns | Recognize the common platform anti-patterns by their symptoms, pick the pattern that replaces each one, and find the manual section that teaches it in depth | [Read](/docs/platform_patterns/) | [Download](/field-manuals/platform_patterns.pdf) | [Download](/field-manuals/epub/platform_patterns.epub) |
 | ADRs and Design Docs | Record a technical decision so the next engineer knows what was decided, why, and when to decide again: write ADRs and design docs, compare options in a weighted table, supersede old decisions, and check the ADR folder in CI | [Read](/docs/adrs_design_docs/) | [Download](/field-manuals/adrs_design_docs.pdf) | [Download](/field-manuals/epub/adrs_design_docs.epub) |
 | Systems Engineering | Write requirements you can test, define interfaces between teams, choose between options with a weighted trade study, find failures early with FMEA, and verify, baseline and review a platform without drowning in documents | [Read](/docs/systems_engineering/) | [Download](/field-manuals/systems_engineering.pdf) | [Download](/field-manuals/epub/systems_engineering.epub) |
-| Command Bible | The everyday commands from every manual in the library, one line each under a label that says what it does, grouped by shelf and tool | [Read](/docs/command_bible/) | [Download](/field-manuals/command_bible.pdf) | [Download](/field-manuals/epub/command_bible.epub) |
-| Command Bible Volume 1 | Command Bible Volume 1, Clusters, Containers and Networks: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_1/) |  |  |
-| Command Bible Volume 2 | Command Bible Volume 2, Machines, Provisioning and Identity: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_2/) |  |  |
-| Command Bible Volume 3 | Command Bible Volume 3, Security, Delivery and Cloud: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_3/) |  |  |
-| Command Bible Volume 4 | Command Bible Volume 4, Data, Messaging and Observability: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_4/) | [Download](/field-manuals/command_bible_volume_4.pdf) | [Download](/field-manuals/epub/command_bible_volume_4.epub) |
-| Command Bible Volume 5 | Command Bible Volume 5, Languages, the Shell and Practice: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_5/) |  |  |
 | PFM CLI | Install pfm, the whole library in one offline program, then search it in plain words, read, copy and run commands, and let scripts and coding agents use it | [Read](/docs/pfm_cli/) | [Download](/field-manuals/pfm_cli.pdf) | [Download](/field-manuals/epub/pfm_cli.epub) |
+
+## Command Bible
+
+| Manual | Covers | Online | PDF | EPUB |
+| --- | --- | --- | --- | --- |
+| Command Bible | The everyday commands from every manual in the library, one line each under a label that says what it does, grouped by shelf and tool | [Read](/docs/command_bible/) | [Download](/field-manuals/command_bible.pdf) | [Download](/field-manuals/epub/command_bible.epub) |
+| Command Bible Vol 1 | Command Bible Volume 1, Clusters, Containers and Networks: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_1/) |  |  |
+| Command Bible Vol 2 | Command Bible Volume 2, Machines, Provisioning and Identity: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_2/) |  |  |
+| Command Bible Vol 3 | Command Bible Volume 3, Security, Delivery and Cloud: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_3/) |  |  |
+| Command Bible Vol 4 | Command Bible Volume 4, Data, Messaging and Observability: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_4/) | [Download](/field-manuals/command_bible_volume_4.pdf) | [Download](/field-manuals/epub/command_bible_volume_4.epub) |
+| Command Bible Vol 5 | Command Bible Volume 5, Languages, the Shell and Practice: its everyday commands, one line each under a label that says what it does | [Read](/docs/command_bible_volume_5/) |  |  |
 
 ## Orchestration and Management
 

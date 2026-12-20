@@ -94,17 +94,17 @@ export function marker(x, y, fill, cls = "") {
 
 export const PALETTES = {
   dark: {
-    ink: "#e8edf2",
-    muted: "#8e99a7",
-    dim: "#8e99a7",
-    line: "#39434f",
-    panel: "#161b22",
-    panelHi: "#1a202a",
-    edge: "#2b333d",
-    ghost: "#232b36",
-    accent: "#e05549",
+    ink: "#d9d2c7",
+    muted: "#a9a8a6",
+    dim: "#a9a8a6",
+    line: "#42506a",
+    panel: "#182235",
+    panelHi: "#1f2a40",
+    edge: "#2a3750",
+    ghost: "#232e44",
+    accent: "#ec5a48",
     accentDim: "#b8453f",
-    grid: "#1c242e",
+    grid: "#1b2538",
   },
   light: {
     ink: "#1a2129",

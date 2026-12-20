@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/joshkor1982/platformfieldmanual/cli/internal/library"
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/locale"
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/theme"
 )
@@ -31,6 +32,12 @@ type runner struct {
 	manual                bool
 	running               bool // ignore repeated keys until the shell returns
 	width, height         int
+
+	source   *library.Command // the library command this came from, if any
+	accepted bool             // the line came from a suggestion, so it needs a yes
+	// complete suggests how to finish the line. It is nil when off.
+	complete func(typed string) (*library.Command, string)
+	inline   bool // draw the suggestion in the line; without color it goes below
 }
 
 func (a *App) manualCommand(line string) tea.Cmd {
@@ -40,6 +47,10 @@ func (a *App) manualCommand(line string) tea.Cmd {
 	r := newRunner("", a.opts.Language.Text("Manual command"), "")
 	r.manual = true
 	r.typed(line)
+	// A line from the library gets its caution and asks for its blanks.
+	if c := a.lib.Curated(strings.TrimSpace(line)); c != nil && a.suggest {
+		r.adopt(c)
+	}
 	a.push(r)
 	return nil
 }
@@ -84,10 +95,18 @@ func (r *runner) hints() []hint {
 func (r *runner) ownLogo() bool { return false }
 
 func (r *runner) tip() string {
-	if r.atLine() {
-		return "← → edit   ctrl+u clear to start"
+	switch {
+	case !r.atLine():
+		return ""
+	case r.inline && r.offers():
+		return "tab takes the grey text   ← → edit"
 	}
-	return ""
+	return "← → edit   ctrl+u clear to start"
+}
+
+func (r *runner) offers() bool {
+	c, _ := r.ghost()
+	return c != nil
 }
 func (r *runner) slash() string { return filterPrompt } // never asked: it takes typed text
 
@@ -117,7 +136,7 @@ func (r *runner) filled() string {
 
 // An edit can change the meaning of even an unremarkable example.
 func (r *runner) needsYes() bool {
-	return r.manual || r.warn != "" || string(r.line) != r.filled()
+	return r.manual || r.accepted || r.warn != "" || string(r.line) != r.filled()
 }
 
 // Blanks are simple tokens embedded in shell code, sometimes inside quotes.
@@ -218,6 +237,16 @@ func (r *runner) press(a *App, msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case "enter":
 		return r.enter(a)
+	case "tab":
+		r.accept(false)
+	case "right", "end", "ctrl+e":
+		if !r.accept(false) {
+			r.edit(msg)
+		}
+	case "ctrl+right", "alt+right", "alt+f":
+		if !r.accept(true) {
+			r.edit(msg)
+		}
 	default:
 		r.edit(msg)
 	}
@@ -287,17 +316,65 @@ type ran struct {
 
 func (a *App) afterRun(m ran) tea.Cmd {
 	clear(programs) // it may have installed one
-	if _, ok := a.top().(*runner); ok {
+	r, ok := a.top().(*runner)
+	if ok {
 		a.back()
 	}
+	a.next = nil
 	var exit *exec.ExitError
 	switch {
 	case m.err == nil:
+		a.suggestNext(r, false)
 		return a.say("Finished.")
 	case errors.As(m.err, &exit):
+		a.suggestNext(r, true)
 		return a.warn("It ended with exit status %d.", exit.ExitCode())
 	}
+	a.relayout()
 	return a.warn("Could not run it: %v", m.err)
+}
+
+// ghost is the suggestion that would finish the line, and the text it adds.
+// It shows only at the end of a line that will be confirmed with a typed yes,
+// so what runs is always seen once more without it.
+func (r *runner) ghost() (*library.Command, string) {
+	if r.complete == nil || !r.atLine() || r.cursor != len(r.line) || !r.needsYes() {
+		return nil, ""
+	}
+	return r.complete(string(r.line))
+}
+
+// accept takes the suggestion, or only its next word, and says if it did.
+func (r *runner) accept(word bool) bool {
+	c, rest := r.ghost()
+	if c == nil {
+		return false
+	}
+	if part := nextWord(rest); word && part != rest {
+		r.typed(part)
+		return true
+	}
+	r.adopt(c)
+	return true
+}
+
+// adopt makes a library command the line. Its caution comes with it, and its
+// blanks are asked for one at a time, as when it is run from a list. It
+// always ends with a typed yes.
+func (r *runner) adopt(c *library.Command) {
+	r.source, r.accepted = c, true
+	if c.Warn != "" {
+		r.warn = c.Warn
+	}
+	if c.Label != "" {
+		r.label = c.Label
+	}
+	r.line = []rune(c.Cmd)
+	r.cursor = len(r.line)
+	if b := placeholders(c.Cmd); len(b) > 0 {
+		r.cmd, r.blanks, r.values = c.Cmd, b, make([]string, len(b))
+		r.at, r.yes = 0, ""
+	}
 }
 
 // shellOnly names a command that is pointless in a shell that then exits.

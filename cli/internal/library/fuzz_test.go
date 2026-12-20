@@ -10,7 +10,7 @@ import (
 func FuzzSearch(f *testing.F) {
 	for _, seed := range []string{
 		"", " ", "restart a deployment", "kubectl rolout restart", "image won't pull", "port 8080", "a", "--", "<pod>", "$(rm -rf /)",
-		"日本語", "'", "’’’", "k8s", strings.Repeat("pod ", 50), "disk\tfull\n", "\x00", "CRASHLOOPBACKOFF", "can't cannot wont",
+		"日本語", "'", "’’’", "k8s", "helm up", "HELM UPGRADE --install", "kubectl rollout status deployment/web", "echo <word>", strings.Repeat("pod ", 50), "disk\tfull\n", "\x00", "CRASHLOOPBACKOFF", "can't cannot wont",
 	} {
 		f.Add(seed)
 	}
@@ -44,6 +44,19 @@ func FuzzSearch(f *testing.F) {
 		for _, w := range fixed {
 			if w == "" {
 				t.Fatalf("%q was corrected to an empty word", query)
+			}
+		}
+		// The same text typed into a command box: a suggestion continues it,
+		// adds something, and fits on one line.
+		if c, rest := lib.Complete(query, lib.Manual("helm"), lib.Everyday()[:3]); c != nil {
+			if rest == "" || !strings.HasSuffix(c.Cmd, rest) || !strings.EqualFold(query+rest, c.Cmd) || strings.ContainsAny(c.Cmd, "\n\r") {
+				t.Fatalf("%q completed to %q with %q", query, c.Cmd, rest)
+			}
+		}
+		// And as a line that ran: the next command is never the same line.
+		for _, failed := range []bool{false, true} {
+			if next, _ := lib.Next(nil, query, failed); next != nil && next.Cmd == strings.TrimSpace(query) {
+				t.Fatalf("%q suggests itself", query)
 			}
 		}
 	})

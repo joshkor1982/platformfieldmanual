@@ -32,7 +32,11 @@ func (r *runner) review(t theme.Theme) ([]markdown.Line, string) {
 		cursor = r.cursor
 	}
 	w := max(1, r.width-4)
-	lines := commandLines(t, text, cursor, w)
+	ghost := ""
+	if _, rest := r.ghost(); r.inline {
+		ghost = rest
+	}
+	lines := commandLines(t, text, cursor, w, ghost)
 	lines = r.details(t, text, w, lines)
 	if len(lines) > r.height {
 		return lines, tr("Enlarge the window to review the full command, or press esc to cancel.")
@@ -67,7 +71,9 @@ func (r *runner) view(t theme.Theme) []markdown.Line {
 
 // Hard wrapping keeps indentation, consecutive spaces and quoted values
 // intact. A new shell line gets its own marker, a soft wrap does not.
-func commandLines(t theme.Theme, text string, cursor, width int) []markdown.Line {
+// A ghost is suggested text after a cursor at the very end. It fills only the
+// room left on the cursor's row, so it never adds a row.
+func commandLines(t theme.Theme, text string, cursor, width int, ghost string) []markdown.Line {
 	var lines []markdown.Line
 	for i, line := range strings.Split(text, "\n") {
 		marker := "$ "
@@ -75,7 +81,7 @@ func commandLines(t theme.Theme, text string, cursor, width int) []markdown.Line
 			marker = "› "
 		}
 		// The command is in bold, so it is what the eye lands on.
-		for _, part := range wrappedCode(t, t.Code.Bold(true), line, cursor, max(1, width-2)) {
+		for _, part := range wrappedCode(t, t.Code.Bold(true), line, cursor, max(1, width-2), ghost) {
 			part.Spans = append([]markdown.Span{span(marker, t.CodePrompt)}, part.Spans...)
 			lines = append(lines, part)
 			marker = "  "
@@ -85,16 +91,24 @@ func commandLines(t theme.Theme, text string, cursor, width int) []markdown.Line
 	return lines
 }
 
-func wrappedCode(t theme.Theme, code lipgloss.Style, line string, cursor, width int) []markdown.Line {
+func wrappedCode(t theme.Theme, code lipgloss.Style, line string, cursor, width int, ghost string) []markdown.Line {
 	var lines []markdown.Line
-	if cursor == utf8.RuneCountInString(line) {
+	atEnd := cursor == utf8.RuneCountInString(line)
+	if atEnd {
 		line += " "
+	} else {
+		ghost = ""
 	}
 	for _, part := range strings.Split(ansi.Hardwrap(line, width, true), "\n") {
 		var spans []markdown.Span
 		runes := []rune(part)
 		if cursor >= 0 && cursor < len(runes) {
-			spans = append(spans, span(string(runes[:cursor]), code), span(string(runes[cursor]), t.Match), span(string(runes[cursor+1:]), code))
+			before := string(runes[:cursor])
+			under, after := ghostCell(t, ghost, width-ansi.StringWidth(before))
+			if under == "" {
+				under, after = string(runes[cursor]), span(string(runes[cursor+1:]), code)
+			}
+			spans = append(spans, span(before, code), span(under, t.Match), after)
 		} else {
 			spans = append(spans, span(part, code))
 		}
@@ -113,13 +127,15 @@ func (r *runner) details(t theme.Theme, text string, w int, lines []markdown.Lin
 	if r.atLine() || r.atYes() {
 		lines = append(lines, directoryLines(t, tr("Directory  "), r.dir, w)...)
 	}
-	switch {
-	case r.manual:
+	if r.manual {
 		add(span(tr("Runs with your permissions."), t.Caution))
+	}
+	// A command taken from the library keeps its caution even when typed.
+	switch {
 	case r.warn != "":
 		label, warning := r.lang.Caution(r.warn)
 		add(span(label, t.Caution), span(warning, t.Body))
-	case (r.atLine() || r.atYes()) && r.needsYes():
+	case !r.manual && (r.atLine() || r.atYes()) && r.needsYes():
 		add(span(tr("Edited command"), t.Caution), span(tr("  Check the changes before running."), t.Body))
 	}
 	if lost := shellOnly(text); lost != "" {
@@ -154,4 +170,15 @@ func directoryLines(t theme.Theme, label, dir string, w int) []markdown.Line {
 		lines = append(lines, markdown.Line{Spans: []markdown.Span{lead, span(part, t.Strong)}, Fill: t.Body})
 	}
 	return lines
+}
+
+// ghostCell splits a suggestion into the character under the cursor and the
+// grey rest, cut to the room left on the row. It gives "" when none fits.
+func ghostCell(t theme.Theme, ghost string, room int) (string, markdown.Span) {
+	first, n := utf8.DecodeRuneInString(ghost)
+	under := string(first)
+	if ghost == "" || ansi.StringWidth(under) > room || !printable(ghost) {
+		return "", markdown.Span{}
+	}
+	return under, span(ansi.Truncate(ghost[n:], room-ansi.StringWidth(under), "…"), t.SuggestCode)
 }

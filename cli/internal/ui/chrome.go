@@ -41,6 +41,9 @@ func (a *App) bodyHeight() int {
 	if a.prompt.active() {
 		h -= promptRows
 	}
+	if a.nextVisible() {
+		h--
+	}
 	return h
 }
 
@@ -71,6 +74,9 @@ func (a *App) render() string {
 		rows = append(rows, a.promptBox()...)
 	}
 	rows = append(rows, a.frame(a.top().view(t))...)
+	if a.nextVisible() {
+		rows = append(rows, a.nextLine())
+	}
 	rows = append(rows, a.footer())
 	if a.paneVisible() {
 		rows = append(rows, a.paneView()...)
@@ -90,10 +96,7 @@ func (a *App) header() []markdown.Line {
 	t := a.theme
 	hints := a.top().hints()
 	if a.prompt.active() {
-		hints = []hint{{"enter", "Apply"}, {"esc", "Cancel"}, {"↑↓", "Select"}, {"ctrl+u", "Clear"}}
-		if a.prompt.kind == goPrompt {
-			hints = []hint{{"enter", "Go"}, {"esc", "Cancel"}, {"tab", "Complete"}, {"ctrl+u", "Clear"}}
-		}
+		hints = a.promptHints()
 	}
 	rows := make([]markdown.Line, a.headerHeight())
 	perRow := (len(hints) + len(rows) - 1) / len(rows)
@@ -133,6 +136,19 @@ func (a *App) header() []markdown.Line {
 	return rows
 }
 
+// promptHints are the keys the prompt accepts. Tab shows in a search only
+// while there is a suggestion to take.
+func (a *App) promptHints() []hint {
+	if a.prompt.kind == goPrompt {
+		return []hint{{"enter", "Go"}, {"esc", "Cancel"}, {"tab", "Complete"}, {"ctrl+u", "Clear"}}
+	}
+	hints := []hint{{"enter", "Apply"}, {"esc", "Cancel"}, {"↑↓", "Select"}, {"ctrl+u", "Clear"}}
+	if a.prompt.kind == searchPrompt && a.offered() != "" {
+		hints = append(hints, hint{"tab", "Complete"})
+	}
+	return hints
+}
+
 func width(spans []markdown.Span) int { return markdown.Line{Spans: spans}.Width() }
 
 func (a *App) promptBox() []markdown.Line {
@@ -155,12 +171,17 @@ func (a *App) promptBox() []markdown.Line {
 }
 
 // ghost is the faint text after the cursor: a completion, or what to type.
+// Without color a completion would look typed, so the footer shows it.
 func (a *App) ghost() string {
 	if a.prompt.text != "" {
-		if s := a.suggestion(); s != "" {
-			return s[len(strings.ToLower(a.prompt.text)):] + "  (tab)"
+		rest, _ := a.completion()
+		switch {
+		case rest == "" || a.opts.NoColor:
+			return ""
+		case a.prompt.kind == goPrompt && a.suggestion() != "":
+			return rest + "  (tab)"
 		}
-		return ""
+		return rest
 	}
 	switch a.prompt.kind {
 	case goPrompt:
@@ -250,7 +271,16 @@ func (a *App) footer() markdown.Line {
 		}
 		line.Spans = append(line.Spans, span(" "+strings.ToLower(s.crumb())+" ", style), span(" ", t.Body))
 	}
-	tip := a.footerTip(a.width - line.Width() - 1)
+	free := a.width - line.Width() - 1
+	if offer := a.offered(); offer != "" && a.opts.NoColor && free > 8 {
+		// Without color, the suggestion is here rather than after the cursor.
+		lead := span(" tab ", t.Key)
+		offer = ansi.Truncate(offer, free-width([]markdown.Span{lead})-2, "…")
+		pad := free - width([]markdown.Span{lead}) - ansi.StringWidth(offer) - 1
+		line.Spans = append(line.Spans, span(strings.Repeat(" ", max(pad, 0)), t.Body), lead, span(" "+offer+" ", t.Suggest))
+		return line
+	}
+	tip := a.footerTip(free)
 	if room := a.width - line.Width() - ansi.StringWidth(tip) - 1; tip != "" && room > 0 {
 		line.Spans = append(line.Spans, span(strings.Repeat(" ", room)+tip+" ", t.Muted))
 	}

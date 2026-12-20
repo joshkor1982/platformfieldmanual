@@ -15,7 +15,7 @@ const src = process.argv[2], out = process.argv[3];
   }
   console.log("bg", bg.join(","), "brightest", fgMax, "red pixels", reds, "red max", redMax);
   const variants = {
-    new: { ink: [244, 246, 248], red: [224, 85, 73] },   // on dark
+    new: { ink: [230, 223, 211], red: [236, 90, 72] },   // on dark
     ink: { ink: [10, 16, 23],    red: [184, 69, 63] },   // on light
   };
   for (const [name, v] of Object.entries(variants)) {

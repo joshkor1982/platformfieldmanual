@@ -43,6 +43,8 @@ func (m Mode) Next() Mode {
 type palette struct {
 	page, raised, selected, line, body, strong, muted, accent, rule, lit string
 
+	ghost string // suggested text: quieter than muted, still 4.5 to 1 on page and code
+
 	logo [len(Logo)]string // from top to bottom
 }
 
@@ -50,14 +52,14 @@ var (
 	light = palette{
 		page: "#ffffff", raised: "#f3f0eb", selected: "#e9e4dd", line: "#dcd5cc",
 		body: "#14181d", strong: "#0a1017", muted: "#4d4a46",
-		accent: "#9b1c1c", rule: "#b8453f", lit: "#c62a20",
+		accent: "#9b1c1c", rule: "#b8453f", lit: "#c62a20", ghost: "#6b6966",
 		logo: [...]string{"#0a1017", "#0a1017", "#c62a20", "#9b1c1c", "#6e1414"},
 	}
 	dark = palette{
-		page: "#0b0f14", raised: "#141b23", selected: "#26323f", line: "#3a4a59",
-		body: "#e6ebf0", strong: "#ffffff", muted: "#c4c9ce",
-		accent: "#e05549", rule: "#e05549", lit: "#ff8073",
-		logo: [...]string{"#ffffff", "#ffffff", "#e05549", "#b8453f", "#7a2f2b"},
+		page: "#101827", raised: "#182235", selected: "#2a3750", line: "#42506a",
+		body: "#d9d2c7", strong: "#e6dfd3", muted: "#b9b2a8",
+		accent: "#ec5a48", rule: "#ec5a48", lit: "#ff7b6b", ghost: "#9c9a96",
+		logo: [...]string{"#e6dfd3", "#e6dfd3", "#ec5a48", "#c62a20", "#9b1c1c"},
 	}
 )
 
@@ -74,6 +76,9 @@ type Theme struct {
 	Callout, Caution, Key, Match              lipgloss.Style
 	Selected, SelectedMuted, SelectedMark     lipgloss.Style
 	SelectedCode, Crumb, CrumbActive, Suggest lipgloss.Style
+
+	// SuggestCode is suggested text inside a command, on the code background.
+	SuggestCode lipgloss.Style
 }
 
 // New builds the styles for one scheme.
@@ -116,7 +121,8 @@ func New(isDark bool) Theme {
 		SelectedCode:  on(p.strong, p.selected),
 		Crumb:         on(p.muted, p.raised),
 		CrumbActive:   on("#ffffff", "#b8453f").Bold(true),
-		Suggest:       on(p.muted, p.page),
+		Suggest:       on(p.ghost, p.page),
+		SuggestCode:   on(p.ghost, p.raised),
 	}
 }
 

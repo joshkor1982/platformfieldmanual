@@ -90,6 +90,24 @@ Use `pfm search rotate certificates` to print matches and exit.
 Press `:` to go somewhere by name, `t` to change the theme or `?` for keyboard help.
 Press `Esc` while editing to restore the previous search.
 
+### Grey Suggestions
+
+While you type a command, `pfm` shows the rest of the closest command from the library in grey after the cursor. Type `helm up` in the search box, the `R` command box or after `:run`, and `grade --install <release> <repo>/<chart>` appears. Keep typing to ignore it.
+
+| Key | What it does |
+| --- | --- |
+| `tab` | Take the whole suggestion. Also `right` or `end` at the end of the line |
+| `ctrl+right` or `alt+f` | Take only its next word |
+| `ctrl+n` | Open the suggested next command for review |
+
+Suggestions come from the commands in this copy of the library. They prefer the manual you are reading, then commands you copied or ran in this session. Taking one only fills in text. If it has blanks, `pfm` asks for each value, shows any caution, and you still type `yes` before it runs.
+
+After a command finishes, one grey line under the page names the command to run next, such as `helm status web -n prod` after `helm upgrade`. The values you typed for matching blanks, such as the release, are already filled in. Press `ctrl+n` to review it, or ignore the line. It goes away when you leave the page. After a success, the next command is usually the following one in the same topic of the manual. After a failure, a suggestion appears only when a rule has one. While you type, a value you give in place of a blank does not end the grey text: after `kubectl logs web-1` and a space, the rest of the command is offered. A table of rules in `internal/library/next_rules.go` overrides that for common cases, with one answer after success and another after a failure.
+
+Type `:suggest off` to turn suggestions off and `:suggest on` to turn them back on. The choice is saved. With `NO_COLOR` set, grey text would look typed, so the suggestion appears at the bottom right instead of after the cursor.
+
+The split shell (`F2`) shows no suggestions. What you type there goes straight to Bash, and `pfm` does not know which line ran or how it ended.
+
 ### Language
 
 Run `pfm languages` to list the language codes. Press `L` inside pfm, filter with `/` or move with the arrow keys, then press `enter` to save. Press `esc` to cancel. You can also save a code directly with `:lang hi` or `:lang en`. Use `--lang` for one session. With no saved choice, pfm uses the first nonempty value of `LC_ALL`, `LC_MESSAGES` and `LANG`. Regional settings such as `pt_BR.UTF-8` select their base language. Unsupported settings use English.
@@ -153,13 +171,13 @@ The exit status is 0 when something matched, 1 when nothing did, and 2 for a mis
 | `internal/markdown` | Markdown to terminal text |
 | `internal/theme` | The site's colors, copied from `src/styles/pro.css` |
 | `internal/ui` | The screens and keys |
-| `internal/config` | Saved language and theme |
+| `internal/config` | Saved language, theme and suggestions setting |
 | `internal/locale` | Languages, translated prompts, search phrases and warnings |
 | `docs/adr` | Why it works this way, and the design requirements a change must meet |
 
 In `internal/ui`, `app.go` handles keys and navigation. `chrome.go` draws the frame, header and footer. The start screen, lists, reader and command editor live in `start.go`, `table.go`, `reader.go` and `runner.go`.
 
-The command editor uses `review.go` to check what fits on screen and `session.go` to run a single command. The interactive shell uses `pane.go` for the process and `transcript.go` for the text view. The text and JSON renderers live in `print.go`.
+The command editor uses `review.go` to check what fits on screen and `session.go` to run a single command. `suggest.go` draws the grey suggestions. `internal/library/complete.go` finds them, and `internal/library/next.go` with its rules in `next_rules.go` picks the next command. The interactive shell uses `pane.go` for the process and `transcript.go` for the text view. The text and JSON renderers live in `print.go`.
 
 Read [the design requirements](docs/adr/0001-one-calm-offline-screen-for-finding-and-running-commands.md) before you change a screen.
 

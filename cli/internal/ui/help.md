@@ -38,6 +38,16 @@ Fill each blank with one value. Edit the full line for spaces and shell syntax. 
 
 Commands reviewed with `r` or `R` run in a separate shell. Use the pane below to keep changes from `cd` and `export`.
 
+## Grey Suggestions
+
+| Key | What it does |
+| --- | --- |
+| `tab` | Take the grey suggestion. `right` and `end` also take it at the end of the line |
+| `ctrl+right` `alt+f` | Take only its next word |
+| `ctrl+n` | Review the next command shown in grey after a command runs |
+
+As you type in the search box, the `R` command box or after `:run`, the rest of a matching command from the library appears in grey. Keep typing to ignore it. Taking it only fills in text: you still fill each blank, read any caution and type `yes`. Type `:suggest off` to turn suggestions off, and `:suggest on` to bring them back.
+
 ## Work Beside the Manual
 
 On macOS and Linux, press `F2` or `Ctrl+G` to open a shell below the manual. Type a command and press `enter` to run it immediately with your permissions. Press the same shortcut to switch back and search while the command runs. The shell keeps its directory, variables and output. Use `pgup` and `pgdn` to scroll, `Ctrl+C` to interrupt a command and `exit` to close the shell.
@@ -66,6 +76,7 @@ On any platform, press uppercase `R` or type `:run echo hello` for one command. 
 | `:tools yaml` | Tools that mention yaml |
 | `:theme light` | Light colors. Also `dark` and `auto`, which follows your terminal |
 | `:lang ja` | 日本語. Use `:lang en` for English |
+| `:suggest off` | No grey suggestions. `:suggest on` brings them back |
 | `:quit` | Out |
 
 Press `t` to switch between light, dark and auto. Press `L` to choose a language, `/` to filter by name or code, then `enter` to save. Both choices are saved. For one session, use `pfm --lang ja` or `pfm --lang en`. Manuals and commands remain in English.

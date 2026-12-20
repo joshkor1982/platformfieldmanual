@@ -50,6 +50,14 @@ type Options struct {
 	SaveLanguage func(locale.Language) error
 	Manual       *library.Manual // open this manual first
 	Search       string          // or start with this search
+
+	// HideSuggestions turns off grey suggestions: completions while typing a
+	// command and the next command after one runs.
+	HideSuggestions bool
+	SaveSuggestions func(on bool) error
+	// NoColor means the terminal shows no color, as NO_COLOR asks. Grey text
+	// would look typed, so suggestions move to the line at the bottom.
+	NoColor bool
 }
 
 // App is the Bubble Tea model.
@@ -65,6 +73,11 @@ type App struct {
 	prompt        prompt
 	flash         flash
 	shell         *pane
+
+	suggest    bool
+	used       []*library.Command // copied or run this session, newest last
+	lastManual *library.Manual
+	next       *nextHint
 }
 
 type flash struct {
@@ -77,7 +90,7 @@ type flashDone int
 
 // New builds the app on its first screen.
 func New(lib *library.Library, opts Options) *App {
-	a := &App{lib: lib, opts: opts, mode: opts.Mode, dark: true}
+	a := &App{lib: lib, opts: opts, mode: opts.Mode, dark: true, suggest: !opts.HideSuggestions}
 	a.stack = []screen{newStart(lib)}
 	switch {
 	case opts.Manual != nil:
@@ -109,6 +122,9 @@ func (a *App) restyle() {
 func (a *App) top() screen { return a.stack[len(a.stack)-1] }
 
 func (a *App) push(s screen) {
+	if r, ok := s.(*runner); ok && r.complete == nil {
+		r.complete, r.inline = a.complete, !a.opts.NoColor
+	}
 	a.stack = append(a.stack, s)
 	a.relayout()
 }
@@ -222,6 +238,9 @@ func (a *App) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if key == "ctrl+c" {
 		return a.quit()
+	}
+	if key == nextKey && a.nextVisible() {
+		return a.takeNext()
 	}
 	if a.prompt.active() {
 		return a.promptKey(msg)

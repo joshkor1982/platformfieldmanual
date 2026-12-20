@@ -358,8 +358,15 @@ func (r *reader) useCommand(a *App, run bool) tea.Cmd {
 	}
 	label, warning := r.about(r.pick)
 	text := r.doc.Commands[r.pick].Text
+	var source *library.Command
+	if r.pick < len(r.manual.More) {
+		source = r.manual.More[r.pick]
+	}
+	a.remember(source)
 	if run {
-		a.push(newRunner(text, label, warning))
+		run := newRunner(text, label, warning)
+		run.source = source
+		a.push(run)
 		return nil
 	}
 	return copyText(text, warning)

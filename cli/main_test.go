@@ -302,3 +302,25 @@ func TestLanguageListAndExamples(t *testing.T) {
 		}
 	}
 }
+
+// The suggestions switch is saved with the other settings, and NO_COLOR
+// moves suggestions out of the line being typed.
+func TestSuggestionsPreference(t *testing.T) {
+	isolatedSettings(t)
+	t.Setenv("NO_COLOR", "")
+	opts := preferences(options{lang: locale.English}, config.Config{Theme: theme.Dark})
+	if opts.HideSuggestions || opts.NoColor {
+		t.Fatalf("suggestions start hidden or without color: %+v", opts)
+	}
+	if err := opts.SaveSuggestions(false); err != nil {
+		t.Fatal(err)
+	}
+	got, err := config.Load()
+	if err != nil || got.SuggestionsOn() || got.Theme != theme.Dark {
+		t.Fatalf("off switch not saved with the theme: %+v (%v)", got, err)
+	}
+	t.Setenv("NO_COLOR", "1")
+	if opts = preferences(options{lang: locale.English}, got); !opts.HideSuggestions || !opts.NoColor {
+		t.Fatalf("saved switch or NO_COLOR ignored: %+v", opts)
+	}
+}

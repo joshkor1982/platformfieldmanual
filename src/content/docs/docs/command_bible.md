@@ -10,9 +10,9 @@ Download the [Command Bible PDF](/field-manuals/command_bible.pdf) for offline u
 
 ## About This Manual
 
-This manual is the library with the prose taken out: 3,993 everyday commands from 133 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest. On the site the book is split into 5 volumes, so that each page stays small enough for a phone. The PDF and the EPUB above hold all of them.
+This manual is the library with the prose taken out: 4,719 everyday commands from 133 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest. On the site the book is split into 5 volumes, so that each page stays small enough for a phone. The PDF and the EPUB above hold all of them.
 
-Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.13.1, verified against those manuals on 2026-12-18. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
+Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.14.0, verified against those manuals on 2026-12-20. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
 
 ## What Each Entry Gives You
 
@@ -38,11 +38,11 @@ Each volume holds whole shelves of the library. Pick the volume by the kind of w
 
 | Volume | Shelves | Commands | Offline |
 | --- | --- | --- | --- |
-| [Volume 1: Clusters, Containers and Networks](/docs/command_bible_volume_1/) | Start Here; Orchestration and Management; Runtime; Networking | 868 | [PDF](/field-manuals/command_bible_volume_1.pdf), [EPUB](/field-manuals/epub/command_bible_volume_1.epub) |
-| [Volume 2: Machines, Provisioning and Identity](/docs/command_bible_volume_2/) | Hardware; Provisioning; Identity and Access | 915 | [PDF](/field-manuals/command_bible_volume_2.pdf), [EPUB](/field-manuals/epub/command_bible_volume_2.epub) |
+| [Volume 1: Clusters, Containers and Networks](/docs/command_bible_volume_1/) | Start Here; Orchestration and Management; Runtime; Networking | 1,293 | [PDF](/field-manuals/command_bible_volume_1.pdf), [EPUB](/field-manuals/epub/command_bible_volume_1.epub) |
+| [Volume 2: Machines, Provisioning and Identity](/docs/command_bible_volume_2/) | Hardware; Provisioning; Identity and Access | 998 | [PDF](/field-manuals/command_bible_volume_2.pdf), [EPUB](/field-manuals/epub/command_bible_volume_2.epub) |
 | [Volume 3: Security, Delivery and Cloud](/docs/command_bible_volume_3/) | Policy and Scanning; App Definition and Delivery; Cloud Providers | 1,007 | [PDF](/field-manuals/command_bible_volume_3.pdf), [EPUB](/field-manuals/epub/command_bible_volume_3.epub) |
 | [Volume 4: Data, Messaging and Observability](/docs/command_bible_volume_4/) | Data and Storage; Streaming and Messaging; Observability and Analysis | 350 | [PDF](/field-manuals/command_bible_volume_4.pdf), [EPUB](/field-manuals/epub/command_bible_volume_4.epub) |
-| [Volume 5: Languages, the Shell and Practice](/docs/command_bible_volume_5/) | Languages and Scripting; Linux and the Shell; Engineering Practice; AI and Agents | 853 | [PDF](/field-manuals/command_bible_volume_5.pdf), [EPUB](/field-manuals/epub/command_bible_volume_5.epub) |
+| [Volume 5: Languages, the Shell and Practice](/docs/command_bible_volume_5/) | Languages and Scripting; Linux and the Shell; Engineering Practice; AI and Agents | 1,071 | [PDF](/field-manuals/command_bible_volume_5.pdf), [EPUB](/field-manuals/epub/command_bible_volume_5.epub) |
 
 ### Find a Tool
 

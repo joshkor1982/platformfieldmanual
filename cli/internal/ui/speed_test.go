@@ -48,3 +48,34 @@ func TestTypingIsFast(t *testing.T) {
 		}
 	}
 }
+
+// Grey suggestions are looked up on every key and drawn with every frame, in
+// the search box and in the command box, so they must not slow typing.
+func TestSuggestionsAreFast(t *testing.T) {
+	if testing.Short() {
+		t.Skip("the race detector makes everything slow")
+	}
+	const limit = 150 * time.Millisecond
+	for name, open := range map[string][]string{"search": {"s"}, "command box": {"R"}, "go to": {":", "run "}} {
+		for _, line := range []string{"helm upgrade --install web", "kubectl rollout status deployment/web", "zz qq nothing like this"} {
+			a := begin(t, Options{})
+			a.lib.Warm()
+			press(a, open...)
+			slowest, total, at := time.Duration(0), time.Duration(0), ""
+			for _, r := range line {
+				began := time.Now()
+				press(a, string(r))
+				a.render()
+				took := time.Since(began)
+				total += took
+				if took > slowest {
+					slowest, at = took, string(r)
+				}
+			}
+			t.Logf("%-11s %-40q slowest key %q %v, mean %v", name, line, at, slowest.Round(10*time.Microsecond), (total / time.Duration(len(line))).Round(10*time.Microsecond))
+			if slowest > limit {
+				t.Errorf("%s, %q: key %q took %v", name, line, at, slowest)
+			}
+		}
+	}
+}
