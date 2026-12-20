@@ -10,11 +10,11 @@ Download the [UDS PDF](/field-manuals/uds.pdf) for offline use, the [EPUB](/fiel
 
 ## About This Manual
 
-This manual covers UDS (Unified Defense Stack), the open source delivery platform maintained by Defense Unicorns, from the operator's chair: deploying UDS Core and application bundles, plugging an application into the platform, handling admission policy, signing what you ship, and operating the platform. It leaves out the commercial add-ons and the private `unicorn` image flavor, the CLI and operator source code, and the alpha Next bundle format beyond a summary. Read [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/), and [the Zarf manual](/docs/zarf/) first: every UDS bundle is a set of Zarf packages, and most packages carry Helm charts. To stand up a lab now, go to [Deploy UDS Core on a Lab Cluster](#deploy-uds-core-on-a-lab-cluster); when a deploy or a pod fails, go to [When It Breaks](#when-it-breaks).
+This manual covers UDS (Unified Defense Stack), the open source delivery platform maintained by Defense Unicorns, from the operator's chair: deploying UDS Core and application bundles, plugging an application into the platform, handling admission policy, signing what you ship, and operating the platform. It leaves out the commercial add-ons and the private `unicorn` image flavor, the CLI and operator source code, and the alpha Next bundle format beyond a summary. Read [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/), and [the Zarf manual](/docs/zarf/) first: every UDS bundle is a set of Zarf packages, and most packages carry Helm charts. To stand up a lab now, go to [Deploy UDS Core on a Lab Cluster](#deploy-uds-core-on-a-lab-cluster); when a deploy or a pod fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every command, flag, and field was checked on 2026-12-12 against the official documentation at [docs.defenseunicorns.com](https://docs.defenseunicorns.com/), the v0.43.0 and v1.19.0 repository tags, and the published OCI artifacts. The manual was written against **UDS CLI 0.43.0** and **UDS Core 1.19.0** (both published on GitHub on 2026-12-08), with the **Zarf v1.1.0** library and **Maru 0.7.0** task runner that UDS CLI 0.43.0 embeds. UDS is not a CNCF project: neither UDS nor Pepr appears on the CNCF landscape, where Defense Unicorns is listed as a member company. UDS Core and UDS CLI are licensed AGPL-3.0-or-later, with a commercial license also offered. The name history, the UDS Portal and Envoy Gateway components, and the bundle signing details were updated 2026-12-14 against the UDS Core 1.19.0 and UDS CLI 0.43.0 source. The `$` is the shell prompt; do not type it.
 
-## What It Is
+## Purpose and Scope
 
 A Kubernetes platform is never one application. A secure cluster needs a service mesh, an identity provider, an admission policy engine, logging, metrics, runtime detection, and backup, and then your workloads on top, each with its own configuration and all of them in a specific order. In a disconnected network (often called an air-gapped network, because no cable connects it to the internet), every one of those pieces must also be carried in as files, because nothing can be pulled from the internet at deploy time.
 
@@ -537,7 +537,7 @@ $ uds zarf tools kubectl get package podinfo -n podinfo
 
 When the status reads `Ready`, `https://podinfo.uds.dev` serves the page with the banner text you set at deploy. The monitor entry only produces scrapes when the monitoring layer is present, as in the demo bundle.
 
-### How Networking Works on UDS Core
+### UDS Core Package Network Policy
 
 Every namespace that has a `Package` gets a default-deny network policy, and Istio denies ingress unless something allows it. Traffic flows only where a `Package` declares it, which keeps every application's external dependencies written down in one reviewable place.
 
@@ -583,7 +583,7 @@ Keycloak is the platform's identity provider and can federate to an external one
 
 Keycloak's realm, theme, plugins, and certificate truststore come from **UDS Identity Config**, a separate project that builds the Keycloak configuration image UDS Core's identity layer consumes. Its README states that it is not designed or supported for use outside UDS. When the default realm does not fit, customize it through its documented options; do not reuse it with a standalone Keycloak.
 
-### What You Get Without Asking
+### Automatic Behavior From UDS Core Layers
 
 When the corresponding layers are installed, as in the full `k3d-core-demo` bundle or the `core` package, some platform behavior needs no `Package` entry. The slim lab bundle installs only the base and identity layers, so none of the following exists there; deploy the demo bundle, as [Deploy UDS Core on a Lab Cluster](#deploy-uds-core-on-a-lab-cluster) shows, to see it.
 
@@ -844,7 +844,7 @@ $ uds zarf tools clear-cache
 
 The UDS Policy Engine sits in front of every workload the cluster admits. It is a Pepr module: a mutating webhook that fills in safe defaults, followed by a validating webhook that rejects what it cannot fix. [The Pepr manual](/docs/pepr/) explains the framework; this section covers what the engine enforces and how to grant an exception.
 
-### What It Changes and What It Rejects
+### Admission Policy Mutations and Rejections
 
 Mutations run first. When a pod leaves the setting unset, the engine sets `allowPrivilegeEscalation: false`, sets `runAsNonRoot: true` with `runAsUser`, `runAsGroup`, and `fsGroup` defaulting to `1000` (override these with the `uds/user`, `uds/group`, and `uds/fsgroup` pod labels), and sets `capabilities.drop: ["ALL"]` on every container. This is why a pod with no security context deploys without errors but runs as user ID (UID) 1000.
 
@@ -1585,7 +1585,7 @@ $ uds pull oci://registry.example.test/bundles/platform:0.2.0 -o ./transfer
 
 Carry the tarball, the `uds` binary for the target architecture, your `uds-config.yaml`, and the public keys you verify with into the disconnected network, with checksums, as [the Moving Data manual](/docs/moving_data/) describes. Inside the disconnected network, `uds deploy` installs everything from the file with no network access: the bundle's Zarf init package sets up the in-cluster registry, and every later package pushes its images there. Two details often cause failures. Build the bundle for the target's architecture with `-a amd64` or `-a arm64`, and plan how keyless verification will work without the public transparency log before you leave the network.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Check in this order: confirm the kubeconfig context, inspect the artifact without a cluster (`uds inspect <bundle>`), then read the deploy output. UDS deploys one package at a time in order, so the output names the package that failed. `uds logs` prints the log of the most recent CLI operation:
 

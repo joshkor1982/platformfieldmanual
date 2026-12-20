@@ -10,11 +10,11 @@ Download the [Kubescape PDF](/field-manuals/kubescape.pdf) for offline use, the 
 
 ## About This Manual
 
-This manual covers Kubescape, a scanner that checks Kubernetes clusters, manifests, Helm charts, and container images for security problems and scores them against named compliance standards. It covers the command-line tool (CLI) and the in-cluster Kubescape Operator. It leaves out the commercial dashboard from ARMO, the company that started Kubescape, except for the one setting that connects to it. It also leaves out the runtime detection and remediation features (both off by default) and general Kubernetes RBAC (role-based access control) and admission concepts, which [the Kubernetes Security manual](/docs/kubernetes_security/) owns. For a first scan, start at [Install the Kubescape CLI](#install-the-kubescape-cli). For a CI (continuous integration) gate, go to [Score Compliance and Gate a Pipeline](#score-compliance-and-gate-a-pipeline). For a failure, go to [When It Breaks](#when-it-breaks). The CLI sections need a kubeconfig or a folder of manifests; the operator sections need a lab cluster and `kubectl`.
+This manual covers Kubescape, a scanner that checks Kubernetes clusters, manifests, Helm charts, and container images for security problems and scores them against named compliance standards. It covers the command-line tool (CLI) and the in-cluster Kubescape Operator. It leaves out the commercial dashboard from ARMO, the company that started Kubescape, except for the one setting that connects to it. It also leaves out the runtime detection and remediation features (both off by default) and general Kubernetes RBAC (role-based access control) and admission concepts, which [the Kubernetes Security manual](/docs/kubernetes_security/) owns. For a first scan, start at [Install the Kubescape CLI](#install-the-kubescape-cli). For a CI (continuous integration) gate, go to [Score Compliance and Gate a Pipeline](#score-compliance-and-gate-a-pipeline). For a failure, go to [Failure Modes and Fixes](#failure-modes-and-fixes). The CLI sections need a kubeconfig or a folder of manifests; the operator sections need a lab cluster and `kubectl`.
 
 This manual was written against **Kubescape CLI v4.0.21** (released 2026-11-13) and the **`kubescape-operator` Helm chart v1.42.0** (app version 1.42.0, released 2026-11-06), which installs component images `kubescape:v4.0.20`, `kubevuln:v0.3.578`, `node-agent:v0.3.310`, `operator:v0.2.209`, `storage:v0.0.382`, and `synchronizer:v0.0.175`. The commands, flags, framework names, and custom resources were checked against the official Kubescape and ARMO documentation and the `kubescape/kubescape`, `kubescape/regolibrary`, and `kubescape/helm-charts` repositories on 2026-12-12.
 
-## What It Is
+## Purpose and Scope
 
 Kubescape is an open source security scanner for Kubernetes. It reads Kubernetes objects, live in a cluster or as YAML files, checks them against a set of rules, and reports what is wrong and how serious it is. It also scans container images for known vulnerabilities.
 
@@ -579,7 +579,7 @@ To check what a service account can do, ask the API server. This example checks 
 $ kubectl auth can-i delete networkpolicies --as system:serviceaccount:kubescape:operator -A
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts with what you see, then gives the likely causes, the command that tells them apart, and the fix. CLI problems come first, then operator problems.
 

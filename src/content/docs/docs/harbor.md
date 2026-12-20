@@ -10,11 +10,11 @@ Download the [Harbor PDF](/field-manuals/harbor.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual covers running Harbor as a private registry: installing it with Helm or the offline installer, securing it with TLS and single sign-on, dividing it into projects, pushing to it from CI (continuous integration) pipelines, replicating between sites, scanning and signing what it holds, reclaiming disk, backing it up, and repairing it when pulls or pushes fail. It leaves out P2P preheat (loading images ahead of time into peer-to-peer distribution tools), webhooks, and building Harbor from source. You should know how to push and pull images with [Docker](/docs/docker/) or [Podman](/docs/podman/), and, for the Kubernetes install, how to run [Helm](/docs/helm/). For a new install, start at [Deploy Harbor](#deploy-harbor). For a failing pull or push, go to [When It Breaks](#when-it-breaks). For a disconnected site, read [Replication and Proxy Cache](#replication-and-proxy-cache) and [Feed the Scanner on a Disconnected Host](#feed-the-scanner-on-a-disconnected-host).
+This manual covers running Harbor as a private registry: installing it with Helm or the offline installer, securing it with TLS and single sign-on, dividing it into projects, pushing to it from CI (continuous integration) pipelines, replicating between sites, scanning and signing what it holds, reclaiming disk, backing it up, and repairing it when pulls or pushes fail. It leaves out P2P preheat (loading images ahead of time into peer-to-peer distribution tools), webhooks, and building Harbor from source. You should know how to push and pull images with [Docker](/docs/docker/) or [Podman](/docs/podman/), and, for the Kubernetes install, how to run [Helm](/docs/helm/). For a new install, start at [Deploy Harbor](#deploy-harbor). For a failing pull or push, go to [Failure Modes and Fixes](#failure-modes-and-fixes). For a disconnected site, read [Replication and Proxy Cache](#replication-and-proxy-cache) and [Feed the Scanner on a Disconnected Host](#feed-the-scanner-on-a-disconnected-host).
 
 It was written against **Harbor v2.16.0** (released 2026-11-10), with notes where the maintenance line **v2.15.5** (released 2026-11-12) differs, and against the Helm chart **v1.20.0** (released 2026-12-09), the first chart that installs Harbor v2.16.0. Every command, flag, and configuration key was checked against the official documentation at [goharbor.io/docs/2.16.0](https://goharbor.io/docs/2.16.0/), the v2.16.0 API specification and source templates, and the chart's `values.yaml` on 2026-12-12.
 
-## What It Is
+## Purpose and Scope
 
 Harbor is an open source container registry and a graduated Cloud Native Computing Foundation (CNCF) project. A plain registry stores images and answers pulls. Harbor wraps one (the CNCF Distribution registry) with what a shared, long-lived registry needs: access control, quotas, vulnerability scanning, signature enforcement, retention, garbage collection, replication, and an audit log. It stores any OCI artifact (content packaged in the Open Container Initiative format that registries speak), so Helm charts, signatures, and SBOMs (software bills of materials, lists of the packages inside an image) live beside images.
 
@@ -926,7 +926,7 @@ $ curl -s -u admin:<password> 'https://registry.example.test/api/v2.0/audit-logs
 
 Three API details cause most scripting errors. A repository name that contains a slash must be URL-encoded twice when it appears in the path, so `tools/app` becomes `tools%252Fapp`. List calls return 10 items by default; pass `page_size` and follow the `Link` header or `X-Total-Count`. Booleans and numbers in `configurations` and project `metadata` are often quoted strings; the API accepts both.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry is named for the symptom you see. It gives the likely causes in order, the command that tells them apart, and the fix. If you do not know which component failed, start with [Harbor Reports Unhealthy or the Portal Does Not Load](#harbor-reports-unhealthy-or-the-portal-does-not-load).
 

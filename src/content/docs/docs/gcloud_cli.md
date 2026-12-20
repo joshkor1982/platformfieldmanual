@@ -10,11 +10,11 @@ Download the [Google Cloud CLI PDF](/field-manuals/gcloud_cli.pdf) for offline u
 
 ## About This Manual
 
-This manual teaches the Google Cloud CLI as a tool: the `gcloud` command, its companions `gcloud storage` and `bq`, and the status of the older `gsutil`. You learn to install and pin it, sign in safely, keep accounts and projects apart, find commands, shape output for scripts, and read its errors. It does not teach Google Cloud services; [the Google Cloud manual](/docs/gcp/) covers projects, IAM and the services, and this manual links there for concepts. You need a shell ([the Bash manual](/docs/bash/)) and, for the JSON examples, `jq` ([the jq and yq manual](/docs/jq_yq/)). If a command is failing now, go to [When It Breaks](#when-it-breaks).
+This manual teaches the Google Cloud CLI as a tool: the `gcloud` command, its companions `gcloud storage` and `bq`, and the status of the older `gsutil`. You learn to install and pin it, sign in safely, keep accounts and projects apart, find commands, shape output for scripts, and read its errors. It does not teach Google Cloud services; [the Google Cloud manual](/docs/gcp/) covers projects, IAM and the services, and this manual links there for concepts. You need a shell ([the Bash manual](/docs/bash/)) and, for the JSON examples, `jq` ([the jq and yq manual](/docs/jq_yq/)). If a command is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked against docs.cloud.google.com and the Google Cloud CLI release notes on 2026-12-17, and written against **Google Cloud CLI 596.0.0**, released 2026-12-15, the newest release on that date. The configuration, filter and format examples were run against a local install of release 582.0.0 with an empty configuration directory and no signed-in account, so no output here comes from a real project. Replace `example-project` with your own project ID. The [AWS CLI manual](/docs/aws_cli/) and the [Azure CLI manual](/docs/azure_cli/) cover the other two clouds the same way.
 
-## What It Is
+## Purpose and Scope
 
 The Google Cloud CLI is a set of command-line tools that call Google Cloud's APIs (application programming interfaces) for you. Every Google Cloud service exposes an HTTPS API, such as `compute.googleapis.com` for Compute Engine. When you run `gcloud compute instances list`, the CLI works out which project and account to use, gets an OAuth 2.0 access token (a bearer credential that lasts one hour by default), sends HTTPS requests to the API, and prints the result. A `curl` call with the same token could do the same; the CLI builds the requests for you.
 
@@ -47,7 +47,7 @@ The figure follows one command from your shell to the API and back.
   <figcaption>gcloud resolves settings, then a credential, then calls the API. Terraform and client libraries take a separate path through Application Default Credentials.</figcaption>
 </figure>
 
-## How `gcloud` Decides What to Use
+## Property and Credential Resolution Order
 
 Most surprises come from a setting or credential you forgot you had. Two separate orders decide them.
 
@@ -363,7 +363,7 @@ $ gcloud iam workload-identity-pools providers list --workload-identity-pool=ci-
 
 `--cred-file` also accepts a service account key, and older guides use `gcloud auth activate-service-account --key-file`. Use a key only where federation is impossible, keep it in a secret manager, and rotate it.
 
-### Where Credentials Live
+### Credential File Locations
 
 Everything sits in the configuration directory: `~/.config/gcloud` on Linux and macOS, `%APPDATA%\gcloud` on Windows, or the directory in `CLOUDSDK_CONFIG`.
 
@@ -1086,9 +1086,9 @@ $ gcloud config set api_endpoint_overrides/storage https://storage-example.p.goo
 
 **Government and sovereign clouds.** Google runs no separate government partition. Assured Workloads folders, including the FedRAMP and Impact Level packages, live in the ordinary cloud and use the same CLI; the controls apply to the folder, not the tool. Google Cloud Dedicated, the partner-operated sovereign offering, is a separate **universe** with its own API domain in place of `googleapis.com`. Set `core/universe_domain` to the domain the operator gives you (or pass `--universe-domain` to `install.sh` for the whole installation) and sign in with the workforce login configuration they provide. [The Google Cloud manual](/docs/gcp/#government-and-sovereign-clouds) describes the offerings.
 
-## When It Breaks
+## Failure Modes and Fixes
 
-Read the line that starts with `ERROR: (gcloud.<command>)`: the part in parentheses names the command that failed, and the rest usually says which check refused it. [The Google Cloud manual](/docs/gcp/#when-it-breaks) covers service-side errors such as quota, IAM and networking.
+Read the line that starts with `ERROR: (gcloud.<command>)`: the part in parentheses names the command that failed, and the rest usually says which check refused it. [The Google Cloud manual](/docs/gcp/#failure-modes-and-fixes) covers service-side errors such as quota, IAM and networking.
 
 ### The Required Property Is Not Set
 

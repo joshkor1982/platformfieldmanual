@@ -10,11 +10,11 @@ Download the [Argo CD PDF](/field-manuals/argocd.pdf) for offline use, the [EPUB
 
 ## About This Manual
 
-This manual covers running Argo CD from the `argocd` command-line interface (CLI): a minimal install, connecting repositories and clusters, creating and syncing Applications, reading diffs and health, rolling back, limiting teams with projects, backing up, and fixing the failures you meet most. It does not cover high-availability sizing, Argo Rollouts or the source hydrator. It is for engineers who already deploy with `kubectl` and keep manifests in Git; if you do not, start with [the Kubernetes manual](/docs/kubernetes/) and [the Git manual](/docs/git/). To install, go to [Deploy Argo CD](#deploy-argo-cd). To ship a change, go to [Sync Applications](#sync-applications). To undo a bad deploy, go to [Roll Back a Bad Deploy](#roll-back-a-bad-deploy). When something fails, go to [When It Breaks](#when-it-breaks).
+This manual covers running Argo CD from the `argocd` command-line interface (CLI): a minimal install, connecting repositories and clusters, creating and syncing Applications, reading diffs and health, rolling back, limiting teams with projects, backing up, and fixing the failures you meet most. It does not cover high-availability sizing, Argo Rollouts or the source hydrator. It is for engineers who already deploy with `kubectl` and keep manifests in Git; if you do not, start with [the Kubernetes manual](/docs/kubernetes/) and [the Git manual](/docs/git/). To install, go to [Deploy Argo CD](#deploy-argo-cd). To ship a change, go to [Sync Applications](#sync-applications). To undo a bad deploy, go to [Roll Back a Bad Deploy](#roll-back-a-bad-deploy). When something fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked against the official Argo CD documentation on 2026-12-12 and written against **Argo CD 3.6**, using the newest patch on that date, 3.6.6, and the community Helm chart `argo/argo-cd` **10.20.9**, whose `appVersion` matches 3.6.6. The examples assume a Kubernetes cluster and the `kubectl` and `argocd` CLIs. In the examples, `<app>` is an Application name, `<project>` a project name, `<namespace>` a Kubernetes namespace, `<sha>` a Git commit hash, and `argocd.example.test` stands in for your Argo CD server.
 
-## What Argo CD Is
+## Argo CD Architecture and Terminology
 
 Argo CD is a GitOps controller for Kubernetes. GitOps is a way of running systems in which the desired state lives as declarative files in a version-controlled source such as Git. A software agent running beside the system pulls that state and keeps moving the live system toward it. The OpenGitOps project states this as four principles: declarative, versioned and immutable, pulled automatically, and continuously reconciled. In practice, a change to production is a commit, and undoing it is a revert.
 
@@ -779,7 +779,7 @@ $ helm upgrade argocd argo/argo-cd --version <chart-version> --namespace argocd 
 
 Then run `kubectl get pods -n argocd` and wait until every Pod is `Running` again, and update the CLI to the same release.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts with the symptom you see, then gives the cause, the command that confirms it, and the fix.
 

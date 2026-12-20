@@ -10,11 +10,11 @@ Download the [CI/CD Pipelines PDF](/field-manuals/pipelines.pdf) for offline use
 
 ## About This Manual
 
-This manual explains CI/CD pipelines in terms that hold for every system, then covers two systems in depth: GitHub Actions, the CI/CD service built into GitHub, and Tekton, which runs pipelines as Kubernetes objects on your own cluster. To write your first workflow, start at [Actions: Write a First Workflow](#actions-write-a-first-workflow), and check it before you push with [Actions: Check Workflow Files Before You Push](#actions-check-workflow-files-before-you-push). If a run failed, go to [Actions: Debug a Failed Run](#actions-debug-a-failed-run) or [Tekton: Debug a Failed TaskRun](#tekton-debug-a-failed-taskrun), then to [When It Breaks](#when-it-breaks), which lists failures by the symptom you see.
+This manual explains CI/CD pipelines in terms that hold for every system, then covers two systems in depth: GitHub Actions, the CI/CD service built into GitHub, and Tekton, which runs pipelines as Kubernetes objects on your own cluster. To write your first workflow, start at [Actions: Write a First Workflow](#actions-write-a-first-workflow), and check it before you push with [Actions: Check Workflow Files Before You Push](#actions-check-workflow-files-before-you-push). If a run failed, go to [Actions: Debug a Failed Run](#actions-debug-a-failed-run) or [Tekton: Debug a Failed TaskRun](#tekton-debug-a-failed-taskrun), then to [Failure Modes and Fixes](#failure-modes-and-fixes), which lists failures by the symptom you see.
 
 GitLab CI/CD uses the same concepts and has its own manual, [the GitLab manual](/docs/gitlab/). What tests belong in which stage is in [the Testing manual](/docs/testing/), code review is in [the Reviewing Pull Requests manual](/docs/pr_review/), and deploying from Git with a GitOps controller is in [the Argo CD manual](/docs/argocd/) and [the Flux manual](/docs/flux/). The Tekton sections assume a working cluster and `kubectl` ([the Kubernetes manual](/docs/kubernetes/)). The manual was checked against the official GitHub and Tekton documentation on 2026-12-12. It was written against GitHub Actions as documented on that date, with the action versions listed in [Actions: Use and Pin Common Actions](#actions-use-and-pin-common-actions) and **GitHub CLI (`gh`) 2.106.1**, released 2026-12-04. It covers **Tekton Pipelines v1.19.0**, released 2026-11-30, and the long-term support release **v1.18.0**, released 2026-10-29, both on the stable `tekton.dev/v1` API, with **`tkn` 0.47.1**, released 2026-12-04. [Deploy Self-Hosted Actions Runners](#deploy-self-hosted-actions-runners) pins the two Helm charts of actions-runner-controller at version **0.15.1**. In examples, `<owner>/<repo>` is a GitHub repository and `registry.example.com` is a container registry.
 
-## What It Is
+## Purpose and Scope
 
 **Continuous integration** (CI) means every change pushed to a shared repository is built and tested automatically, so a broken change is caught within minutes of the push. **Continuous delivery** (CD) extends that: a change that passes is packaged and made ready to deploy. With **continuous deployment**, the change is also deployed without a human step. A **pipeline** is the automation that does this work: a defined set of jobs that runs when something happens in the repository.
 
@@ -798,7 +798,7 @@ Turn on step debug output for every run:
 $ gh variable set ACTIONS_STEP_DEBUG --body true
 ```
 
-If the failure matches a symptom in [When It Breaks](#when-it-breaks), go there for the cause and fix.
+If the failure matches a symptom in [Failure Modes and Fixes](#failure-modes-and-fixes), go there for the cause and fix.
 
 ### Measure How Often a Workflow Fails
 
@@ -1055,7 +1055,7 @@ Read one step's log straight from its container:
 $ kubectl logs <pod> -c step-compile -n <namespace>
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts with the symptom you see, then gives the likely causes, the command that tells them apart, and the fix. GitHub Actions entries come first, then Tekton.
 

@@ -10,11 +10,11 @@ Download the [Linux and systemd PDF](/field-manuals/linux_systemd.pdf) for offli
 
 ## About This Manual
 
-This manual covers day-to-day administration of a Linux host that runs systemd: reading system state, running services and timers, querying the journal, and working with processes, disks, users, packages, and performance counters. It is for an engineer who can use a shell and now has to keep a server healthy. Shell syntax and the text tools you pipe these commands into live in [the Shell and Coreutils manual](/docs/shell_coreutils/); locking a host down lives in [the Linux Hardening manual](/docs/linux_hardening/); network diagnosis beyond the basics lives in [the Networking manual](/docs/networking/). If a host is in trouble now, run [System State at a Glance](#system-state-at-a-glance) and then go to [When It Breaks](#when-it-breaks). To run your own program as a service, read [Write a Service Unit](#write-a-service-unit).
+This manual covers day-to-day administration of a Linux host that runs systemd: reading system state, running services and timers, querying the journal, and working with processes, disks, users, packages, and performance counters. It is for an engineer who can use a shell and now has to keep a server healthy. Shell syntax and the text tools you pipe these commands into live in [the Shell and Coreutils manual](/docs/shell_coreutils/); locking a host down lives in [the Linux Hardening manual](/docs/linux_hardening/); network diagnosis beyond the basics lives in [the Networking manual](/docs/networking/). If a host is in trouble now, run [Quick Host Health Checks](#quick-host-health-checks) and then go to [Failure Modes and Fixes](#failure-modes-and-fixes). To run your own program as a service, read [Write a Service Unit](#write-a-service-unit).
 
 It covers the two distribution families you meet in the field. **Debian and Ubuntu** (Debian 13, Ubuntu 24.04 LTS and 26.04 LTS, where LTS means a long-term support release) use the apt and dpkg package tools; **Red Hat Enterprise Linux (RHEL) and Fedora** (RHEL 9 and 10, current Fedora) use dnf and rpm. Those releases ship systemd 252 (RHEL 9), 255 (Ubuntu 24.04), 257 (Debian 13 and RHEL 10), and 259 (Ubuntu 26.04); the current upstream release line is systemd 262. Every command here works on systemd 252 and later. Commands and defaults were checked against the systemd manual pages, the util-linux and procps manual pages, and the distribution release notes on 2026-12-09. Placeholders sit in angle brackets, and commands that need root are shown with `sudo`.
 
-## What It Is
+## Purpose and Scope
 
 A Linux server is the kernel plus a user space: the programs, libraries, and configuration that a distribution packages around it. Every running program is a **process**, and the kernel gives each one a number, its process ID (PID). On every mainstream distribution, the first program the kernel starts (PID 1) is **systemd**. It brings the machine up, starts every service in dependency order, restarts the ones that crash, and stops them cleanly at shutdown.
 
@@ -40,7 +40,7 @@ Two more systemd components appear throughout. **journald** collects log output 
   <figcaption>You never start a service process yourself: systemctl asks systemd, systemd starts the process in its own control group, and the output lands in the journal you read with journalctl. Files under /etc override the packaged unit files.</figcaption>
 </figure>
 
-## System State at a Glance
+## Quick Host Health Checks
 
 These checks tell you within a minute whether the host is short of CPU, memory, or disk. Run them before you touch any service.
 
@@ -1474,7 +1474,7 @@ $ nstat -az TcpRetransSegs
 
 The reading order in an incident: `vmstat` tells you which resource is at its limit, `iostat` or `pidstat` tells you which device or process, and `dmesg` tells you whether the hardware or kernel is reporting errors at the same time. Turning these checks into dashboards and alerts is covered in [the Prometheus manual](/docs/prometheus/).
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named by what you see. Each gives the likely causes, the command that tells them apart, and the fix.
 

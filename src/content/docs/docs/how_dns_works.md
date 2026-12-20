@@ -19,15 +19,15 @@ Download the [How DNS Works PDF](/field-manuals/how_dns_works.pdf) for offline u
 
 ## About This Manual
 
-This quick guide explains what happens when a program looks up a name: the servers involved, the records they return, the caches between them, DNS inside Kubernetes, private and secure DNS, and the failures you meet most. Running a DNS server belongs to [the CoreDNS manual](/docs/coredns/), and the host resolver commands to [Name Resolution in the Networking manual](/docs/networking/#name-resolution) and [the Linux and systemd manual](/docs/linux_systemd/#check-addresses-ports-and-dns). You need a shell with `dig`, and Docker for the lab. If a name fails right now, go to [When It Breaks](#when-it-breaks). To learn the path, read [What Happens When a Program Looks Up a Name](#what-happens-when-a-program-looks-up-a-name), then run [the lab](#deploy-a-dns-lab).
+This quick guide explains what happens when a program looks up a name: the servers involved, the records they return, the caches between them, DNS inside Kubernetes, private and secure DNS, and the failures you meet most. Running a DNS server belongs to [the CoreDNS manual](/docs/coredns/), and the host resolver commands to [Name Resolution in the Networking manual](/docs/networking/#name-resolution) and [the Linux and systemd manual](/docs/linux_systemd/#check-addresses-ports-and-dns). You need a shell with `dig`, and Docker for the lab. If a name fails right now, go to [Failure Modes and Fixes](#failure-modes-and-fixes). To learn the path, read [DNS Lookup Path From Application to Server](#dns-lookup-path-from-application-to-server), then run [the lab](#deploy-a-dns-lab).
 
 The protocol facts were checked against RFC 1034, 1035, 2308, 4033, 7858, 8484 and 8659, the IANA root servers page, and the Kubernetes v1.37 and CoreDNS documentation on 2026-12-13. The lab and the trace were run that day with **CoreDNS 1.15.0** (released 2026-10-21) and **dig 9.20.30** on Alpine 3.25.0.
 
-## Why This Exists
+## Background and Motivation
 
 Almost every connection starts with a name lookup, so a DNS fault looks like many other faults: a timeout, "host not found", a slow first request, or traffic that goes to an old server. DNS is a short chain of questions and caches. When you know each link, two or three commands tell you which one failed.
 
-## What Happens When a Program Looks Up a Name
+## DNS Lookup Path From Application to Server
 
 DNS (the Domain Name System) turns a name such as `www.example.org` into data a program needs, most often an IP address. No single server knows every name. Each part of the name belongs to a different set of servers, and a lookup asks them in turn, from the right end of the name to the left.
 
@@ -75,7 +75,7 @@ www.example.org.	300	IN	A	<address>
 
 Read it in four blocks: your resolver listed the 13 root servers, `a` to `m`; a root server referred `dig` to the `.org` servers; a `.org` server referred it to the `example.org` servers; one of those answered. The second column is the TTL. If no root list appears, your configured resolver did not return one, as some VPN (virtual private network) and container resolvers do not; name one that does with `dig +trace @<resolver> <name>`. The `@<resolver>` applies only to that first root lookup, because `dig` sends every later query to the authoritative servers directly. If the root list appears but the trace then stalls, look at the server it was asking next and check that this host may send DNS traffic directly to the internet.
 
-## Who Answers: Recursive and Authoritative Servers
+## Recursive and Authoritative Server Roles
 
 The lookup used two kinds of server, and much confusion comes from mixing them up. A **recursive resolver** answers any question for its clients by asking other servers and caching what it learns. An **authoritative server** answers only for the zones it holds, from its own data. In `dig` output, the `aa` (authoritative answer) flag means the server answered from its own data, and `ra` (recursion available) means it offers recursion.
 
@@ -134,7 +134,7 @@ Each record has a name, a TTL, a type and data. These are the types you meet in 
 | `PTR` | A name | Reverse lookups. `192.0.2.10` is looked up as `10.2.0.192.in-addr.arpa`, a zone the owner of the address block controls |
 | `CAA` | Certificate authority names | Which certificate authorities may issue certificates for the domain |
 
-A **CAA** (Certification Authority Authorization) record such as `example.org. IN CAA 0 issue "letsencrypt.org"` lets only that authority issue. Public certificate authorities must check CAA first, so a forgotten CAA record often explains a failed automated certificate request. The ACME (Automatic Certificate Management Environment) DNS-01 challenge, which proves control of a name with a TXT record at `_acme-challenge.<name>`, also depends on DNS. See [Using the DNS-01 Challenge](/docs/cert_manager/#using-the-dns-01-challenge), [How Caddy Proves It Controls a Name](/docs/caddy/#how-caddy-proves-it-controls-a-name), and [the TLS Certificates manual](/docs/tls_certificates/) for the certificates themselves.
+A **CAA** (Certification Authority Authorization) record such as `example.org. IN CAA 0 issue "letsencrypt.org"` lets only that authority issue. Public certificate authorities must check CAA first, so a forgotten CAA record often explains a failed automated certificate request. The ACME (Automatic Certificate Management Environment) DNS-01 challenge, which proves control of a name with a TXT record at `_acme-challenge.<name>`, also depends on DNS. See [Using the DNS-01 Challenge](/docs/cert_manager/#using-the-dns-01-challenge), [ACME Domain Validation Challenges](/docs/caddy/#acme-domain-validation-challenges), and [the TLS Certificates manual](/docs/tls_certificates/) for the certificates themselves.
 
 ### The CNAME Rules
 
@@ -256,7 +256,7 @@ $ nslookup www.example.org <resolver>
 
 Pods use the same chain, with the cluster DNS server, usually CoreDNS, as their recursive resolver. Two settings make pods different: a list of search domains, and `ndots`, which decides when the list is used.
 
-### What a Pod's `resolv.conf` Says
+### Pod `resolv.conf` Fields and Defaults
 
 The kubelet, the agent on each node, writes `/etc/resolv.conf` into each pod. With the default DNS policy, `ClusterFirst`, a pod in the `prod` namespace gets something like:
 
@@ -270,7 +270,7 @@ options ndots:5
 
 A Service `web` in namespace `prod` has the full name `web.prod.svc.cluster.local`, and CoreDNS answers it from the Kubernetes API. A pod in `prod` can ask for `web`, because the first search domain completes it. A pod in another namespace asks for `web.prod`. [Kubernetes Service Discovery](/docs/coredns/#kubernetes-service-discovery) lists every cluster record, and the [Kubernetes manual](/docs/kubernetes/#names-do-not-resolve-inside-pods) has the in-cluster checks.
 
-### Why `ndots:5` Multiplies Lookups
+### Effect of `ndots:5` on Lookup Volume
 
 `www.example.org` has two dots, fewer than five, so a pod in `prod` tries every search domain first. One lookup becomes four queries, and twice that when the pod asks for both A and AAAA records:
 
@@ -563,7 +563,7 @@ $ docker image rm dnsguide-dig:local
 
 The lab teaches; it is not a production design. A production DNS service needs at least two servers per zone, monitoring and a change process, as [the CoreDNS manual](/docs/coredns/) describes.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Find which link fails before you change anything: the application, the stub resolver, the recursive resolver or the authoritative servers. The `dig` status is the first clue. `NXDOMAIN` means a server says the name does not exist, `SERVFAIL` means the resolver could not get an answer, and a timeout means no server replied. [Split Name Resolution Into Two Tests](/docs/platform_triage/#split-name-resolution-into-two-tests) places these checks in a wider incident.
 
@@ -621,7 +621,7 @@ Query the resolver for the AAAA record. A fast A query and a slow AAAA query mea
 $ dig AAAA @<resolver> www.example.org
 ```
 
-Remove or repair the unreachable resolver, and reduce search list queries as in [Why `ndots:5` Multiplies Lookups](#why-ndots5-multiplies-lookups). To separate the record type from the transport, repeat the same query with `dig -4` and `dig -6` against a resolver reachable over both, and check DNS filtering and resolver logs. For AAAA timeouts, fix the firewall or device that drops them; as a stopgap on glibc hosts, `options single-request-reopen` in `resolv.conf` sends the A and AAAA queries one after the other.
+Remove or repair the unreachable resolver, and reduce search list queries as in [Effect of `ndots:5` on Lookup Volume](#effect-of-ndots5-on-lookup-volume). To separate the record type from the transport, repeat the same query with `dig -4` and `dig -6` against a resolver reachable over both, and check DNS filtering and resolver logs. For AAAA timeouts, fix the firewall or device that drops them; as a stopgap on glibc hosts, `options single-request-reopen` in `resolv.conf` sends the A and AAAA queries one after the other.
 
 ### SERVFAIL for a Name That Should Work
 

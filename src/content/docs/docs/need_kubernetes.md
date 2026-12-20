@@ -29,15 +29,15 @@ Download the [Do You Need Kubernetes? PDF](/field-manuals/need_kubernetes.pdf) f
 
 ## About This Manual
 
-This manual covers what a Kubernetes cluster costs to own, five alternatives, when Kubernetes is the right answer, how to keep a later move cheap, and how to record the decision. It does not teach Kubernetes; [the Kubernetes manual](/docs/kubernetes/) does that, and [the Platform Engineering manual](/docs/platform_engineering/) covers platform strategy. There is nothing to deploy here. To set up what you choose, use the deploy sections of [the Docker](/docs/docker/#deploy-docker), [Podman](/docs/podman/#deploy-podman), [Kubernetes](/docs/kubernetes/#deploy-a-workload) and [Bare Metal and Hypervisors](/docs/bare_metal_hypervisors/#deploy-cluster-api) manuals. If you must answer today, use the checklist above, then read [What Kubernetes Really Costs](#what-kubernetes-really-costs). If an earlier choice is causing pain now, start at [When It Breaks](#when-it-breaks).
+This manual covers what a Kubernetes cluster costs to own, five alternatives, when Kubernetes is the right answer, how to keep a later move cheap, and how to record the decision. It does not teach Kubernetes; [the Kubernetes manual](/docs/kubernetes/) does that, and [the Platform Engineering manual](/docs/platform_engineering/) covers platform strategy. There is nothing to deploy here. To set up what you choose, use the deploy sections of [the Docker](/docs/docker/#deploy-docker), [Podman](/docs/podman/#deploy-podman), [Kubernetes](/docs/kubernetes/#deploy-a-workload) and [Bare Metal and Hypervisors](/docs/bare_metal_hypervisors/#deploy-cluster-api) manuals. If you must answer today, use the checklist above, then read [Total Cost of Running Kubernetes](#total-cost-of-running-kubernetes). If an earlier choice is causing pain now, start at [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against **Kubernetes 1.37** (newest patch 1.37.4, released 2026-12-08), **K3s v1.37.3+k3s1**, **Nomad 2.1.1** (released 2026-10-29), **Podman 6.2.1** and **Kompose 1.39.0** (released 2026-11-24). Release dates, support windows, licenses and defaults were checked against the official project pages on 2026-12-13. Support dates move with every release, so check the release pages before you act on one.
 
-## Why This Exists
+## Common Kubernetes Adoption Failures
 
 Most manuals in this library assume Kubernetes. They do not ask whether a system should run on it at all. Two failures are common. A small team adopts Kubernetes for a handful of services and spends more time on the cluster than on the product. Another team keeps everything on one hand-built server, and one disk failure stops the business. Neither is a failure of the tool. Both are decisions made without counting the cost, or without a point at which to decide again.
 
-## What Kubernetes Really Costs
+## Total Cost of Running Kubernetes
 
 Kubernetes runs containers across a group of machines called a cluster. The control plane stores the desired state and acts on it: the API server, the scheduler that places work on machines, the controllers that repair drift, and etcd, the database that holds all cluster state. The nodes are the machines that run your containers. Kubernetes is free open source software. Its cost is the work to keep a cluster current, secure and recoverable, and that work is about the same for three services as for three hundred.
 
@@ -150,7 +150,7 @@ K3s is still Kubernetes, with the same release cadence and upgrade arithmetic. W
 | K3s per site | 1 to a few per site | Yes, while the server and spare capacity remain; local volumes can pin a workload. Control plane HA with embedded etcd needs at least 3 servers | Yes, one cluster per site | Kubernetes cadence |
 | Full Kubernetes | Many | Yes | The majority side keeps changing state; isolated sites need their own clusters to stay autonomous | Cluster and every add-on |
 
-## When Kubernetes Is the Right Answer
+## Kubernetes Adoption Criteria
 
 This manual is not an argument against Kubernetes. For many systems it is the best choice, and its costs are worth paying. Kubernetes is the right answer when several of these are true:
 
@@ -298,7 +298,7 @@ Test the smallest option that meets each site's capacity, availability
 and staffing needs, then record the new decision.
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry gives the likely cause, how to tell causes apart, and the fix.
 

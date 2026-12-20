@@ -20,7 +20,7 @@ export const CATEGORIES = [
     key: 'orchestration',
     title: 'Orchestration and Management',
     blurb: 'Kubernetes and everything that schedules, routes and connects workloads.',
-    slugs: ['kubernetes', 'kubernetes_security', 'multi_tenancy', 'helm', 'istio', 'etcd', 'linkerd', 'keda', 'cluster_autoscaling', 'kubevirt'],
+    slugs: ['kubernetes', 'kubernetes_resources', 'kubernetes_security', 'multi_tenancy', 'helm', 'istio', 'etcd', 'linkerd', 'keda', 'cluster_autoscaling', 'kubevirt'],
   },
   {
     key: 'runtime',

@@ -14,7 +14,7 @@ A software factory is the standardized, automated system that turns a code chang
 
 Read it when you design delivery for an organization, check an existing toolchain for gaps, or explain to a leader how the parts connect.
 
-## What a Software Factory Is
+## Software Factory Definition: Build and Run Planes
 
 Two ideas get confused, so separate them. A **golden path** takes one change from commit to signed artifact, deployment and verification; the [Golden Path to Production Field Manual](/docs/golden_path/) follows that sequence. A **software factory** supplies the shared tools, policies and operating practices that make the path repeatable across teams: the stations, the technology at each, and the rules that run across all of them.
 
@@ -49,7 +49,7 @@ Every factory needs these functions. The technology column gives common, open ch
 
 The build plane's job is to turn source into one artifact you can trust, and to attach the evidence that proves it. In order: a change lands on the trunk through a pull request; CI builds it once and runs the tests; a scanner checks it for known vulnerabilities and a tool writes a software bill of materials, the list of everything inside; the artifact is signed and the scan and build facts are attached as attestations; and the signed artifact lands in the registry, named by its content digest, not a mutable tag.
 
-The output is not just a container. It is a container plus a signature plus a bill of materials plus a provenance statement, all addressable by one digest. That bundle is what the run plane is allowed to deploy, and nothing that lacks it gets through.
+The output is a container with a signature, a bill of materials and a provenance statement, all addressable by one digest. That bundle is what the run plane is allowed to deploy, and nothing that lacks it gets through.
 
 ## The Run Plane Delivers and Watches It
 
@@ -89,7 +89,7 @@ You do not stand up eleven tools in a quarter, and you should not try. Build the
 
 Each step is usable on its own, and each makes the next one worth more. A factory that stops after step 2 still delivers; it just delivers without proof.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### The Factory Signs Artifacts Nobody Verifies
 

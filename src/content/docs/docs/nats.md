@@ -14,11 +14,11 @@ This manual is for an engineer who runs NATS servers from a shell, not for clien
 
 The manual was written against **NATS Server 2.15.3**, released 2026-11-11, and **NATS CLI 0.5.2**, released 2026-11-18, and checked against the official NATS documentation on 2026-12-12. The server (`nats-server`) and the command-line tool (`nats`) are separate programs with separate version numbers; pin both. The Deploy NATS section was checked against NATS Helm chart **2.15.3**, which installs NATS Server 2.15.3 by default, and the `nats:2.15.3-alpine` container image.
 
-- New to NATS? Read [What It Is](#what-it-is), then work through the lab from [Install the Server and CLI](#install-the-server-and-cli).
+- New to NATS? Read [Purpose and Scope](#purpose-and-scope), then work through the lab from [Install the Server and CLI](#install-the-server-and-cli).
 - Putting a server into service? Go to [Deploy NATS](#deploy-nats), then [Secure Subjects and Operations](#secure-subjects-and-operations).
-- Something failing now? Go to [When It Breaks](#when-it-breaks).
+- Something failing now? Go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-## What It Is
+## Purpose and Scope
 
 NATS is a messaging system built around one small server binary. Clients connect to a server and publish messages to **subjects**, dot-separated names such as `site-a.sensor-1.readings`. Each dot-separated part is a **token**, so that subject has three tokens. Other clients subscribe to subjects, with wildcards: `*` matches exactly one token, and `>` matches one or more tokens at the end. For example, `site-a.*.readings` matches `site-a.sensor-1.readings`, and `site-a.>` matches every subject that starts with `site-a.`. The server routes each message to the current subscribers.
 
@@ -715,7 +715,7 @@ Two server limits also affect design. Since NATS 2.15, each stream allows at mos
 
 The numbers that matter in operation are the server's `/healthz` and `/jsz` (JetStream usage) monitoring endpoints, and for each consumer its pending messages and outstanding acknowledgements from `nats consumer info`. [The Observability manual](/docs/observability/) and [the Prometheus manual](/docs/prometheus/) cover turning them into alerts.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below starts with what you see, then the likely causes, the command that tells them apart, and the fix. The commands use the lab address `127.0.0.1`; replace it with your server's address or a forwarded port.
 

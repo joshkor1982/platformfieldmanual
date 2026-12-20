@@ -14,11 +14,11 @@ This manual is a quick-reference catalog. Each card names one platform pattern (
 
 It is for engineers who design, review or repair a shared platform. If you are reviewing a design, go to [Use This Catalog in a Design Review](#use-this-catalog-in-a-design-review). The cards cite the CNCF Platforms White Paper v1.0 and the CNCF Platform Engineering Maturity Model v1.0 (CNCF is the Cloud Native Computing Foundation), OpenGitOps v1.0.0, and SLSA v1.2 (Supply-chain Levels for Software Artifacts). Every source was checked against its published page on 2026-12-13.
 
-## Why This Exists
+## Background and Motivation
 
 Most platform failures are not new. The same mistakes appear in many organizations, and each one starts with a good intention: a team wants control, speed, safety or a modern tool. The principles that prevent them are spread across many manuals in this library. This catalog puts them in one place, in one shape, so you can match what you see today to a known name and a known fix in a few minutes.
 
-## What Patterns and Anti-Patterns Are
+## Pattern and Anti-Pattern Definitions
 
 A pattern is a proven answer to a problem that keeps coming back. An anti-pattern is an answer that looks reasonable and makes the problem worse. For example, "promote the same image digest from test to production" is a pattern; "rebuild the image for each environment" is the anti-pattern it replaces.
 
@@ -157,7 +157,7 @@ These patterns decide what the platform is for and whom it serves. Get them wron
 
 **When not to use it.** A throwaway prototype with a written end date.
 
-**Learn more.** [Exit Cost and the Maintenance Tail](/docs/platform_engineering/#exit-cost-and-the-maintenance-tail) and [How to Pair Day to Day](/docs/software_teams/#how-to-pair-day-to-day).
+**Learn more.** [Exit Cost and the Maintenance Tail](/docs/platform_engineering/#exit-cost-and-the-maintenance-tail) and [Daily Pair Programming Practices](/docs/software_teams/#daily-pair-programming-practices).
 
 ### Ask Senior Engineers to Break the Design
 
@@ -845,7 +845,7 @@ These anti-patterns add tools faster than the team can run them.
 
 **The pattern to use instead.** [Boring Technology](#boring-technology).
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Applying a catalog can fail too. Each entry gives the cause, the check and the fix.
 

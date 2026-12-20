@@ -10,11 +10,11 @@ Download the [Backstage PDF](/field-manuals/backstage.pdf) for offline use, the 
 
 ## About This Manual
 
-This manual covers Backstage from the terminal: the software catalog and its `catalog-info.yaml` files, Software Templates that create a new service and add it to the catalog, TechDocs for documentation kept next to the code, plugins, sign-in tied to catalog ownership, and the operations that keep a running Backstage healthy (upgrades, database backups, and running disconnected). It does not teach writing a custom plugin, SAML or LDAP sign-in, or Red Hat Developer Hub, which packages Backstage with its own dynamic plugin system. Read [the Platform Engineering manual](/docs/platform_engineering/) first for what an internal developer platform is and why a team builds one. You need Node.js, Yarn, Docker, and either `kubectl` or Docker Compose; [the Git manual](/docs/git/) covers the Git repositories that hold every `catalog-info.yaml` here. To stand up a first instance, go to [Deploy Backstage](#deploy-backstage). To fix a running one, go to [When It Breaks](#when-it-breaks).
+This manual covers Backstage from the terminal: the software catalog and its `catalog-info.yaml` files, Software Templates that create a new service and add it to the catalog, TechDocs for documentation kept next to the code, plugins, sign-in tied to catalog ownership, and the operations that keep a running Backstage healthy (upgrades, database backups, and running disconnected). It does not teach writing a custom plugin, SAML or LDAP sign-in, or Red Hat Developer Hub, which packages Backstage with its own dynamic plugin system. Read [the Platform Engineering manual](/docs/platform_engineering/) first for what an internal developer platform is and why a team builds one. You need Node.js, Yarn, Docker, and either `kubectl` or Docker Compose; [the Git manual](/docs/git/) covers the Git repositories that hold every `catalog-info.yaml` here. To stand up a first instance, go to [Deploy Backstage](#deploy-backstage). To fix a running one, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 The commands, configuration keys and versions in this manual were checked against the official Backstage documentation and GitHub releases on 2026-12-12. It was written against **Backstage 1.57.0** (released 2026-11-17), the **`@backstage/create-app` 0.9.4** scaffolding tool, and the community **`backstage/backstage`** Helm chart **2.12.0**. Backstage is a Cloud Native Computing Foundation (CNCF) **Incubating** project: it entered the CNCF Sandbox in September 2020, moved to Incubating on 2022-03-15, and had not graduated when [cncf.io's project page](https://www.cncf.io/projects/backstage/) was checked on 2026-12-12. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders such as `<app-name>`.
 
-## What It Is
+## Purpose and Scope
 
 A platform team that runs Kubernetes, a CI system, a service mesh and a dozen other tools gives its engineers a dozen places to look for three answers: who owns this service, what does it depend on, and where are its docs. Backstage is an open source framework for building one internal web portal that answers those questions. Spotify built it and gave it to the CNCF, where it is developed today.
 
@@ -885,7 +885,7 @@ The Backstage documentation does not describe running without network access, bu
 
 To avoid the image pull, install the `mkdocs-techdocs-core` Python package into your own backend image and set `generator.runIn: local`. The cost is that you must keep Python and MkDocs patched inside an image that otherwise only runs Node.js. Pair it with `publisher.type: local` and a persistent volume, because the local publisher otherwise keeps generated pages only in the pod's temporary filesystem, and they are lost when the pod restarts.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### A New `catalog-info.yaml` Never Shows Up
 

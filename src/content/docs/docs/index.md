@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 144 field manuals, one page per tool."
+description: "The online edition of all 145 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 144 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 145 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) lists all 144 manuals in reading order, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) lists all 145 manuals in reading order, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Start Here
 
@@ -39,6 +39,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) lists
 | Manual | Covers | Online | PDF | EPUB |
 | --- | --- | --- | --- | --- |
 | Kubernetes | The core Kubernetes objects and kubectl: install, contexts, reading and changing objects, rollouts, debugging pods and nodes, and cluster triage by symptom | [Read](/docs/kubernetes/) | [Download](/field-manuals/kubernetes.pdf) | [Download](/field-manuals/epub/kubernetes.epub) |
+| Kubernetes Resource Types | A catalog of the built-in Kubernetes resource types: what each one is for, when to choose it over its nearest neighbor, a minimal YAML manifest, and the command that shows its full field reference | [Read](/docs/kubernetes_resources/) |  |  |
 | Kubernetes Security | Who may do what, and what a pod may do: authentication, RBAC, service accounts, Pod Security Admission, NetworkPolicy, audit logging and control plane hardening, by command | [Read](/docs/kubernetes_security/) | [Download](/field-manuals/kubernetes_security.pdf) | [Download](/field-manuals/epub/kubernetes_security.epub) |
 | Multi-Tenancy | Share one Kubernetes cluster between teams or customers: build a tenant boundary from namespaces, RBAC, quotas, network policy and Pod Security, add Capsule or vCluster when namespaces are not enough, and prove that one tenant cannot see, change or starve another | [Read](/docs/multi_tenancy/) | [Download](/field-manuals/multi_tenancy.pdf) | [Download](/field-manuals/epub/multi_tenancy.epub) |
 | Helm | Install, upgrade, render, roll back, and debug Helm charts and releases with the Helm 4 CLI | [Read](/docs/helm/) | [Download](/field-manuals/helm.pdf) | [Download](/field-manuals/epub/helm.epub) |

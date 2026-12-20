@@ -19,8 +19,8 @@ const CORNER = 0.09;           // corner radius on the opening side
 
 // The same colors as the covers on the shelves: warm white by day, navy by night, white pages.
 const THEMES = {
-  light: { cover: '#f5f1eb', page: '#ffffff', line: '#cfc7bb', logo: '/pfm-logo-ink.png', ink: '#0a1017', shadow: '#3a2a20', shadowAlpha: 0.34 },
-  dark: { cover: '#22304a', page: '#f4f2ee', line: '#b9b3a9', logo: '/pfm-logo-new.png', ink: '#e6dfd3', shadow: '#000000', shadowAlpha: 0.6 },
+  light: { cover: '#f5f1eb', worn: '#d9cfbf', page: '#ffffff', line: '#cfc7bb', logo: '/pfm-logo-ink.png', ink: '#0a1017', shadow: '#3a2a20', shadowAlpha: 0.34 },
+  dark: { cover: '#22304a', worn: '#44536f', page: '#f4f2ee', line: '#b9b3a9', logo: '/pfm-logo-new.png', ink: '#e6dfd3', shadow: '#000000', shadowAlpha: 0.6 },
 };
 
 // Centre line of the case seen from above: front cover, hinge, spine, hinge, back cover.
@@ -110,14 +110,31 @@ const LIGHT = `
     float key = max(dot(n, normalize(vec3(-0.4, 0.55, 0.9))), 0.0), fill = 0.5 + 0.5 * n.y;
     return 0.72 + 0.33 * key + 0.04 * fill;
   }`;
+// The cover is bookcloth: a fine weave, with the edges and corners rubbed a
+// little smooth by handling.
 const CASE_FRAGMENT = `
-  uniform vec3 uCover; varying vec3 vN, vP, vL; ${LIGHT}
+  uniform vec3 uCover, uWorn; varying vec3 vN, vP, vL; ${LIGHT}
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  float cloud(vec2 p) { return 0.5 * noise(p) + 0.3 * noise(p * 2.3) + 0.2 * noise(p * 5.1); }
   void main() {
     vec3 v = normalize(cameraPosition - vP), n = toward(vN, v);
     // the groove beside the spine, where a hard cover folds
     float groove = exp(-pow((vL.x + ${(W / 2 - 0.17).toFixed(3)}) / 0.028, 2.0)) * step(0.1, abs(vL.z));
     float k = min(lit(n) * (1.0 - 0.13 * groove), 1.0);
-    gl_FragColor = vec4(uCover * pow(vec3(k), vec3(0.93, 1.0, 1.1)), 1.0); // matte: no shine, and shade runs warm, like paper
+    bool face = abs(vL.z) > 0.1;                       // a cover, not the spine
+    vec2 q = face ? vL.xy : vec2(vL.z * 3.0 + 9.0, vL.y);
+    float weave = 0.5 + 0.5 * sin(q.x * 190.0) * sin(q.y * 190.0);
+    float weaveFade = 1.0 - smoothstep(0.2, 0.9, fwidth(q.x * 190.0)); // far away the threads blur out
+    // edges and corners handled a little smoother than the middle
+    float ex = ${(W / 2).toFixed(3)} - abs(vL.x), ey = ${(H / 2).toFixed(3)} - abs(vL.y);
+    float rub = smoothstep(0.1, 0.0, min(ex, ey)) * (0.6 + 0.4 * cloud(q * 6.0));
+    vec3 cloth = uCover * (1.0 - 0.05 * weave * weaveFade);
+    cloth = mix(cloth, uWorn, 0.22 * rub);
+    gl_FragColor = vec4(cloth * pow(vec3(k), vec3(0.93, 1.0, 1.1)), 1.0); // matte: no shine, and shade runs warm, like paper
   }`;
 const PAGES_FRAGMENT = `
   uniform vec3 uPage, uLine; varying vec3 vN, vP, vL; ${LIGHT}
@@ -191,7 +208,7 @@ export async function createGlassBook(canvas) {
     return mesh;
   };
 
-  const cover = shader(SOLID_VERTEX, CASE_FRAGMENT, { uCover: new Color() }, DoubleSide, {});
+  const cover = shader(SOLID_VERTEX, CASE_FRAGMENT, { uCover: new Color(), uWorn: new Color() }, DoubleSide, {});
   const pages = shader(SOLID_VERTEX, PAGES_FRAGMENT, { uPage: new Color(), uLine: new Color() }, DoubleSide, {});
   add(book, caseGeometry(), cover, 1);
   add(book, pagesGeometry(), pages, 1);
@@ -224,7 +241,7 @@ export async function createGlassBook(canvas) {
   return {
     setTheme(name) {
       const t = THEMES[name] ?? THEMES.light;
-      cover.uniforms.uCover.value.set(t.cover);
+      cover.uniforms.uCover.value.set(t.cover); cover.uniforms.uWorn.value.set(t.worn);
       pages.uniforms.uPage.value.set(t.page); pages.uniforms.uLine.value.set(t.line);
       for (const { uniforms: u } of printed) { u.uMap.value = marks[name] ?? marks.light; u.uInk.value.set(t.ink); }
       shadow.uniforms.uColor.value.set(t.shadow); shadow.uniforms.uAlpha.value = t.shadowAlpha;
@@ -244,6 +261,13 @@ export async function createGlassBook(canvas) {
       book.rotation.y = yaw;
       tilt.rotation.x = 0.14 + 0.25 * Math.sin(t * 0.43);
       tilt.rotation.z = -0.07 + 0.11 * Math.sin(t * 0.31);
+      shadow.uniforms.uWidth.value = Math.abs(Math.cos(yaw)) * W + Math.abs(Math.sin(yaw)) * 0.55;
+    },
+    // one fixed view, for a book that stands still: turn, lean back, lean sideways
+    stand(yaw, back, lean) {
+      book.rotation.y = yaw;
+      tilt.rotation.x = back;
+      tilt.rotation.z = lean;
       shadow.uniforms.uWidth.value = Math.abs(Math.cos(yaw)) * W + Math.abs(Math.sin(yaw)) * 0.55;
     },
     render() { renderer.render(scene, camera); },

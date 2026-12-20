@@ -12,9 +12,9 @@ Download the [Platform Engineering PDF](/field-manuals/platform_engineering.pdf)
 
 This manual covers platform engineering as a discipline: what an internal platform is, how to run it as a product (support, documentation, new policy gates, coaching), how to scope the platform team, how to layer it so you can upgrade and repair it, how declarative convergence and day-2 operations keep it healthy, how to decide whether to build, buy or adopt a capability, and how to measure the result. It does not teach a single tool. The tool manuals do that, starting with [the Kubernetes manual](/docs/kubernetes/). [The CNCF Landscape manual](/docs/cncf_landscape/) maps the open source projects of the CNCF (Cloud Native Computing Foundation) that you choose between. [The Software Teams manual](/docs/software_teams/) owns team structure, agile practice and the DORA delivery metrics that this manual uses (DORA, DevOps Research and Assessment, is a research program that studies how software teams deliver).
 
-It is for engineers who build or run a shared platform for other teams, or who are about to. There is no version to pin, so the manual uses mostly checklists and decision tables: run them against your own platform and read the result the way you read command output. The research figures and foundation documents cited here (the CNCF Platforms White Paper v1.0, the CNCF Platform Engineering Maturity Model v1.0 and the 2025 DORA report) were checked against their published sources on 2026-12-09. Where to start: to plan a platform, read [What a Platform Is](#what-a-platform-is) and [Platform as a Product](#platform-as-a-product). To roll out a new security or compliance check, go to [Add a New Gate Without Breaking Teams](#add-a-new-gate-without-breaking-teams). To choose between a tool, a vendor and your own code, go to [Build, Buy, or Adopt](#build-buy-or-adopt). When the platform is in trouble, go to [When It Breaks](#when-it-breaks). Before a launch, run the checklist in [Quick Reference](#quick-reference).
+It is for engineers who build or run a shared platform for other teams, or who are about to. There is no version to pin, so the manual uses mostly checklists and decision tables: run them against your own platform and read the result the way you read command output. The research figures and foundation documents cited here (the CNCF Platforms White Paper v1.0, the CNCF Platform Engineering Maturity Model v1.0 and the 2025 DORA report) were checked against their published sources on 2026-12-09. Where to start: to plan a platform, read [Platform Definition and Core Attributes](#platform-definition-and-core-attributes) and [Platform as a Product](#platform-as-a-product). To roll out a new security or compliance check, go to [Add a New Gate Without Breaking Teams](#add-a-new-gate-without-breaking-teams). To choose between a tool, a vendor and your own code, go to [Build, Buy, or Adopt](#build-buy-or-adopt). When the platform is in trouble, go to [Failure Modes and Fixes](#failure-modes-and-fixes). Before a launch, run the checklist in [Quick Reference](#quick-reference).
 
-## What a Platform Is
+## Platform Definition and Core Attributes
 
 A platform is a set of capabilities, offered through stable interfaces, that lets other engineers build and run software without understanding the substrate (the machines, networks and services underneath). The CNCF Platforms White Paper defines it in one line: "an integrated collection of capabilities defined and presented according to the needs of the platform's users." Three ideas in that definition matter most.
 
@@ -32,7 +32,7 @@ The white paper lists seven attributes of a good platform: it is run as a produc
   <figcaption>The application team only ever calls the golden path, the platform's supported, ready-made route; the pipeline, registry and cluster behind it can change without changing anything the team wrote. The same path that gives the team speed leaves the evidence the auditor needs, and the exit to the team's own tooling stays open.</figcaption>
 </figure>
 
-### What a Platform Is Not
+### Patterns Mistaken for a Platform
 
 Some setups look like a platform but do not work like one. Use this table to recognize them in your own organization.
 
@@ -51,7 +51,7 @@ The thinnest viable platform, a term from the book *Team Topologies*, is the sma
 
 Every platform sits on another platform. The cloud or bare metal is a platform for your infrastructure layer, the infrastructure is a platform for the cluster, the cluster is a platform for the golden paths, and the golden paths are a platform for the applications. A golden path is the supported, ready-made route for a common job, such as creating a new service; [Golden Paths, Not Mandates](#golden-paths-not-mandates) covers it. "The platform" is relative: it is whatever layer you own and offer to the layer above. [Layer the Platform](#layer-the-platform) covers layering in depth.
 
-## Where the Job Came From
+## Platform Engineering Role Lineage
 
 Platform engineering is the newest name for an old job. Each generation of the job kept what came before and added one idea. The history tells you what a platform team is for, and helps you tell a real platform from an operations department with a new name.
 
@@ -214,7 +214,7 @@ A platform team must know exactly what it owns, because outages often start in p
 
 State what the platform guarantees (the node is patched, the certificate renews, the pipeline signs the artifact) and what the user still owns (the application's correctness, its data schema, its dependency choices). If the boundary is not written down, each side assumes the other side handles the work in between.
 
-### What the Platform Must Never Own
+### Boundaries of Platform Ownership
 
 An application's business logic, its data model and its user-facing SLO target belong to the team that owns the service. The platform provides the means to define and measure an SLO (a service level objective, the target for a measured indicator such as "99.9 percent of requests succeed"); it does not set the target. A platform that takes over application decisions becomes a bottleneck that every product change waits on.
 
@@ -627,7 +627,7 @@ Apply the test. Differentiation: the orchestrator does not make the team differe
 The decision: do not adopt the orchestrator on edge nodes; use the host service manager with declared units, container images pinned by digest (the content hash of one exact image), and upgrades that install the new version beside the old one and then switch to it. Revisit when a node needs to run more than about fifteen workloads, when workloads must move between nodes, or when the team grows past six. That last line makes the decision honest: not "the orchestrator is bad," but "it solves problems we do not have yet, at a cost we would pay every day."
 :::
 
-## How to Measure a Platform
+## Platform Effectiveness Metrics
 
 With the platform built and sourced, the last question is whether it is working. Measure what happens to the platform's users first, then the team's own health. Every measure below misleads when you read it alone; pair it with the measure that catches the error.
 
@@ -683,7 +683,7 @@ The CNCF Platform Engineering Maturity Model (v1.0, from the Platforms working g
 
 If you can measure only one thing, measure the time it takes an engineer who has never touched the platform to take a new service from an empty repository to a verified production deploy, following only the documentation, with nobody helping. That single journey tests scaffolding, pipeline, identity, secrets, observability, documentation and your error messages at once. Run it quarterly with someone new, and write down every place they stopped. That list is your roadmap.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 A platform often fails as a practice before it fails as software. Each entry names the symptom the way you would notice it, then gives the cause, the check that confirms it, and the fix.
 

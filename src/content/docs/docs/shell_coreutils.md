@@ -10,11 +10,11 @@ Download the [Shell and Coreutils PDF](/field-manuals/shell_coreutils.pdf) for o
 
 ## About This Manual
 
-Use this manual to read and compose Bash command lines, handle exit statuses and process text with GNU tools. The examples assume Bash and identify the macOS differences that matter. For a failing command, start with [When It Breaks](#when-it-breaks).
+Use this manual to read and compose Bash command lines, handle exit statuses and process text with GNU tools. The examples assume Bash and identify the macOS differences that matter. For a failing command, start with [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Commands were checked against the GNU manuals on 2026-12-09, and the behaviors described were run against GNU tools on Debian and against BSD tools on macOS. The reference releases are **Bash 5.3** (released 2025-07-05), **GNU coreutils 9.12** (2026-09-14), **GNU grep 3.12** (2025-04-10), **GNU sed 4.10** (2026-04-21), **gawk 5.4.2** (2026-11-16), and **GNU findutils 4.11.0** (2026-07-11). Every flag shown also works on the older GNU releases in current long-term-support distributions, and on Bash 4.0 and later unless a section says otherwise. Placeholders sit in angle brackets: `<file>` is a path, `<pattern>` is a regular expression, `<cmd>` is any command.
 
-## What It Is
+## Purpose and Scope
 
 A **shell** is the program that reads the commands you type, expands them, and runs them. Bash is the reference shell on Linux servers and in most scripts. It is not the only one: macOS uses zsh as its login shell and ships an old Bash 3.2, and `/bin/sh` on Debian and Ubuntu is dash, a smaller shell that runs POSIX scripts but rejects Bash features. POSIX is the standard that defines the common core of Unix shells and tools; a script that uses only POSIX features runs in any of them. The examples here assume Bash.
 
@@ -664,7 +664,7 @@ timeout=30
 ' app.ini
 ```
 
-The same rule applies to `i` (insert before) and `c` (change the line). When an edit needs this kind of logic on both systems, `perl -pe` behaves the same everywhere; [the Perl manual](/docs/perl/#do-text-surgery-with-one-liners) has insert, delete and multi-line recipes.
+The same rule applies to `i` (insert before) and `c` (change the line). When an edit needs this kind of logic on both systems, `perl -pe` behaves the same everywhere; [the Perl manual](/docs/perl/#edit-files-in-place-with-one-liners) has insert, delete and multi-line recipes.
 
 ## Work With Columns Using `awk`
 
@@ -1492,7 +1492,7 @@ To run a Linux script unchanged on a Mac, install the GNU tools with Homebrew an
 $ PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH" ./build.sh
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from the error or behavior you see, then gives the cause, the command that confirms it, and the fix.
 

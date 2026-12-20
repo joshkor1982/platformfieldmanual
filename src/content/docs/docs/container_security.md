@@ -15,11 +15,11 @@ This manual takes a service from source to a signed container image and a deploy
 - To pick a base image, go to [Choosing a Base Image](#choosing-a-base-image).
 - To take one service from source to a signed, admitted deployment, follow [Deploy a Hardened Image](#deploy-a-hardened-image).
 - Before a security review, work through [The Hardening Checklist](#the-hardening-checklist).
-- If a pod is denied or a scan fails, go to [When It Breaks](#when-it-breaks).
+- If a pod is denied or a scan fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Vendor access and licensing terms, image tags, flags and policy fields were checked against official sources on 2026-12-12. It was written against **Syft 1.57.2** (released 2026-11-16), **Grype 0.122.1** (2026-11-18), **Trivy 0.77.0** (2026-12-01), **cosign 3.1.6** (2026-11-25), **Kyverno 1.20.0** with Helm chart 3.10.0 (2026-11-12), **Kubernetes 1.37**, **Go 1.27.5** and the distroless `static-debian13` image. Image access terms changed in 2025 and 2026 and keep changing, so recheck a vendor's terms before you build a program on them. The `$` is the shell prompt; do not type it. The example registry is `registry.example.test`.
 
-## What It Is
+## Purpose and Scope
 
 A container image is a stack of filesystem layers plus a small configuration document: the user to run as, the entrypoint, environment variables and labels. When you build a service, most of those layers are not yours. A typical image carries four things:
 
@@ -67,7 +67,7 @@ Two points cause the most confusion in assessments. First, a hardened image is e
 
 Iron Bank is the US Department of Defense (DoD) repository of hardened container images, run by Platform One, the DoD's DevSecOps program (DevSecOps: development, security and operations in one delivery pipeline). Its documentation describes more than 1,000 hardened vendor and open source images, and its services have distinct names you will see everywhere:
 
-| Service | What It Is |
+| Service | Purpose and Scope |
 | --- | --- |
 | Iron Bank (`ironbank.dso.mil`) | The catalog site listing images and their scan reports |
 | Repo1 (`repo1.dso.mil`) | The public GitLab that holds every hardening repository and the build pipeline |
@@ -159,7 +159,7 @@ UBI comes in four variants: `ubi` (full `dnf`), `ubi-minimal` (`microdnf`), `ubi
 
 Two more bases appear in reviews. `scratch` is the empty image: the smallest possible base for a static binary, but you copy in CA certificates and time zone data yourself. Alpine is small but uses musl instead of glibc, so choose it only when your stack is tested on musl. Software built and tested only against glibc can behave differently on musl.
 
-### Access at a Glance
+### Base Image Access and Licensing Summary
 
 | Source | Cost to Pull | Account | Version Tags | FIPS Images |
 | --- | --- | --- | --- | --- |
@@ -178,8 +178,8 @@ A hardened base protects you only if your own build keeps it that way. Most fail
 
 - **Multi-stage builds.** Compile in a build stage, then copy only the artifact into a minimal runtime stage, so compilers and package caches never ship.
 - **Smallest runtime that works.** `scratch` or distroless `static` for a static binary; distroless `base` or `cc`, a Chainguard or DHI runtime image, or `ubi-micro` for a dynamic one.
-- **A numeric non-root user.** Set `USER 65532:65532`, not `USER nonroot`: Kubernetes `runAsNonRoot` cannot prove a user name is not root, so the kubelet refuses to start the container ([When It Breaks](#container-will-not-start-image-has-a-non-numeric-user)).
-- **No shell or package manager at runtime.** An attacker finds no `sh`, `curl` or `apt` to build on. The cost is debugging, covered in [When It Breaks](#exec-fails-because-the-image-has-no-shell).
+- **A numeric non-root user.** Set `USER 65532:65532`, not `USER nonroot`: Kubernetes `runAsNonRoot` cannot prove a user name is not root, so the kubelet refuses to start the container ([Failure Modes and Fixes](#container-will-not-start-image-has-a-non-numeric-user)).
+- **No shell or package manager at runtime.** An attacker finds no `sh`, `curl` or `apt` to build on. The cost is debugging, covered in [Failure Modes and Fixes](#exec-fails-because-the-image-has-no-shell).
 - **Pin by digest.** A tag is a movable pointer; a digest (`sha256:...`, the hash of the image manifest) names exact content. Write both, `FROM golang:1.27.5-trixie@sha256:<digest>`, and pair every pin with a bot (Renovate or Dependabot) that opens a reviewed change when the tag moves. A pin that nobody updates keeps the old packages and collects findings as they age.
 - **Base as a build argument.** Pass the base as an `ARG`, as Iron Bank requires, so a pipeline can swap in a mirror without editing the Dockerfile.
 - **No `ADD`, and a `.dockerignore`.** `ADD` fetches URLs and unpacks archives; use `COPY`, and exclude `.git`, keys and build output from the context.
@@ -430,7 +430,7 @@ Print the reference by digest. Everything from here on uses this value, never th
 $ docker image inspect registry.example.test/apps/hello:1.0.0 --format '{{index .RepoDigests 0}}'
 ```
 
-Create a signing key pair; cosign prompts for a passphrase and writes `cosign.key` (the private key, which you keep secret) and `cosign.pub` (the public key, which verifiers use). For anything beyond a lab, keep the private key in a KMS (key management service) instead of a file, as [the Cosign manual](/docs/cosign/#where-to-keep-the-private-key) explains:
+Create a signing key pair; cosign prompts for a passphrase and writes `cosign.key` (the private key, which you keep secret) and `cosign.pub` (the public key, which verifiers use). For anything beyond a lab, keep the private key in a KMS (key management service) instead of a file, as [the Cosign manual](/docs/cosign/#private-key-storage-options) explains:
 
 ```console
 $ cosign generate-key-pair
@@ -897,7 +897,7 @@ This table brings the earlier sections together. Find the row that matches your 
 | Validated cryptography is required | UBI, Iron Bank FIPS-friendly bases, Chainguard FIPS or DHI FIPS | Match the module to your CMVP evidence |
 | Disconnected site | Any of the above, mirrored by digest with signatures and SBOMs | Choose the source whose evidence your reviewer accepts |
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### Exec Fails Because the Image Has No Shell
 

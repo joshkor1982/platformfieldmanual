@@ -14,7 +14,7 @@ This manual builds and operates a Kubernetes platform for GPU model serving. It 
 
 Everything here was checked against official documentation and release pages on 2026-12-12, against Kubernetes 1.37, the **NVIDIA GPU Operator v26.7.3** (2026-11-17, bundling device plugin v0.20.2 and DCGM Exporter 4.9.0), **vLLM v0.35.0** (2026-12-08), **KServe v0.21.0**, **llm-d v1.1.0**, the **Gateway API Inference Extension v1.6.2**, **KEDA 2.21.1**, **Kueue 0.21.1**, **Kubeflow Trainer 2.4.0**, **KubeRay 1.8.0**, **pgvector 1.0.0** on **CloudNativePG 1.31.0**, **Qdrant 1.20.3** and Sigstore **`model-signing` 1.1.1**. On the Cloud Native Computing Foundation (CNCF) maturity ladder (sandbox, incubating, graduated), checked on cncf.io the same day, KServe is **incubating** (since 2025-09-29), llm-d is **sandbox** (since 2026-03-12), and Kubeflow and KEDA are **graduated**. The `$` is the shell prompt; do not type it.
 
-## What It Is
+## Purpose and Scope
 
 A generative AI platform is the set of cluster services that turns "a team wants a model" into an endpoint with an owner, a quota, a dashboard and an upgrade path. A model's **weights** are its learned numbers, stored as files of many gigabytes. **Inference** is running the model on a request to produce an answer, and a **model server** is the program that loads the weights onto a GPU and answers inference requests over HTTP. Without a platform, each team rents a GPU machine, downloads weights from the internet and hands out an address. That works until the second team arrives, the machine reboots, or the network has no internet.
 
@@ -502,7 +502,7 @@ These steps are a lab starting point. For production, run replicas on more than 
 
 With a stack running, the next job is controlling which workloads land on which GPUs and how many share one.
 
-### How a Pod Gets a GPU
+### GPU Allocation to a Pod
 
 Kubernetes does not know what a GPU is. A **device plugin**, a node agent from the hardware vendor, tells the kubelet how many devices of type `nvidia.com/gpu` the node has, and the kubelet publishes that count as an **extended resource**. A pod requesting `nvidia.com/gpu: 1` schedules only where one is unallocated. Extended resources are whole integers: no half GPUs, no overcommit.
 
@@ -751,7 +751,7 @@ $ sudo nvidia-smi -pl <watts>
 
 Watch `DCGM_FI_DEV_GPU_TEMP_CELSIUS` and `DCGM_FI_DEV_BOARD_POWER_WATTS` (see [GPU Metrics From DCGM Exporter](#gpu-metrics-from-dcgm-exporter)). A GPU that gets too hot or reaches its power cap lowers its own clock speed, and the symptom is slower answers with no error anywhere. [Answers Get Slower With No Error](#answers-get-slower-with-no-error) shows how to confirm it.
 
-### When a Cluster Is More Than You Need
+### Single-Host Versus Cluster Deployment Decision
 
 Everything else in this manual assumes Kubernetes. For one machine you own, a cluster often adds more work than it saves. One host running one or two models for one team is a good fit for the Docker Compose setup in [With Docker Compose](#with-docker-compose), or a local runtime from [the LLMs and Agents manual](/docs/llms_agents/#run-models-locally).
 
@@ -1321,7 +1321,7 @@ Each layer has its own release schedule, and each upgrade can break something di
 - **KServe and llm-d.** Upgrade CRD charts first and watch for API version changes.
 - **Models.** A new version is a new digest and signature; canary it and keep the old one deployable.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from what you see, lists the likely causes with the most common first, gives the command that tells the causes apart, and ends with the fix. The examples use the names from the deploy section: the `llm` namespace and `qwen` Deployment for vLLM, and the `models` namespace for KServe. Change them to match yours.
 

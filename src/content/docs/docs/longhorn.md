@@ -12,9 +12,9 @@ Download the [Longhorn PDF](/field-manuals/longhorn.pdf) for offline use, the [E
 
 This manual covers Longhorn with its default V1 data engine: preparing nodes, installing with Helm, provisioning, growing and sharing volumes, taking snapshots, sending backups to an external backup target, scheduling them, restoring into a new volume, draining nodes, and testing node failure, upgrades and air-gapped installs. It leaves out V2 data engine tuning and the internals of ReadWriteMany volumes. It is for engineers who run stateful workloads on clusters they operate. You need working knowledge of [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/) and Linux hosts ([the Linux and systemd manual](/docs/linux_systemd/)). Backup principles (the 3-2-1 rule, recovery objectives, restore drills) belong to [the Backup and Recovery manual](/docs/backup_recovery/), and backing up Kubernetes objects belongs to [the Velero manual](/docs/velero/).
 
-For a new install, start at [Prepare the Nodes](#prepare-the-nodes). For a volume that is broken right now, go to [When It Breaks](#when-it-breaks). Commands, settings and defaults were checked, most recently on 2026-12-12, against the documentation and Helm chart for **Longhorn v1.13.0**, the current release, published 2026-09-29. It requires Kubernetes v1.34 or later. Patch releases for older lines shipped since then: v1.12.2 on 2026-11-09 and v1.10.5 on 2026-11-27.
+For a new install, start at [Prepare the Nodes](#prepare-the-nodes). For a volume that is broken right now, go to [Failure Modes and Fixes](#failure-modes-and-fixes). Commands, settings and defaults were checked, most recently on 2026-12-12, against the documentation and Helm chart for **Longhorn v1.13.0**, the current release, published 2026-09-29. It requires Kubernetes v1.34 or later. Patch releases for older lines shipped since then: v1.12.2 on 2026-11-09 and v1.10.5 on 2026-11-27.
 
-## What It Is
+## Purpose and Scope
 
 Longhorn is distributed block storage for Kubernetes, built from the local disks of your own nodes. It is a Cloud Native Computing Foundation (CNCF) project. Kubernetes asks for storage with a PersistentVolumeClaim (PVC), a StorageClass picks the provisioner, and the Container Storage Interface (CSI) driver `driver.longhorn.io` turns that request into a Longhorn volume. CSI is the standard plug-in interface that lets Kubernetes use a storage system without code for that system in Kubernetes itself.
 
@@ -865,7 +865,7 @@ $ helm upgrade longhorn longhorn/longhorn --namespace longhorn-system --version 
 
 The manager upgrade does not upgrade running volume engines. Upgrade them afterwards, per volume through the UI, or automatically by setting `concurrent-automatic-engine-upgrade-per-node-limit` above its default of `0`, which disables automatic engine upgrades. Wait for every volume to return to `healthy` between steps. Keep the Longhorn upgrade separate from Kubernetes, operating system and disk changes, so that you can tell which change caused a problem.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start with evidence, not deletion. Collect PVC events, Longhorn volume conditions and replica state before you change anything; a destructive action can remove the last good copy.
 

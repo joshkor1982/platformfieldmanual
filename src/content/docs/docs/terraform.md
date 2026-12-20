@@ -12,9 +12,9 @@ Download the [Terraform PDF](/field-manuals/terraform.pdf) for offline use, the 
 
 This manual covers the Terraform command line in daily work: installing it, the init, plan and apply cycle, variables and outputs, state and how to repair it, drift and state locks, workspaces, managing a Helm release from Terraform, providers on a disconnected network, and the failures you meet most. It also covers OpenTofu, the open source fork, and says where the two differ. It leaves out writing providers, HCP Terraform, and Terraform Stacks. You need a shell, an account on the platform you provision (the [AWS manual](/docs/aws/) explains the vocabulary of the most common one), and your configuration in version control (see [the Git manual](/docs/git/)).
 
-It was checked against official documentation on 2026-12-09. It was written against **Terraform 1.17** (1.17.3, released 2026-12-02) and **OpenTofu 1.13** (1.13.11, released 2026-11-30). The [Manage a Helm Release From Terraform](#manage-a-helm-release-from-terraform) section pins the [`hashicorp/helm` provider](https://registry.terraform.io/providers/hashicorp/helm/latest) version 3.3.0, checked against the provider's own releases on 2026-12-12. Recent features carry the version that introduced them. Placeholders sit in angle brackets; `<addr>` is a resource address, defined in the next section. If a run failed, go to [When It Breaks](#when-it-breaks). If you are new to Terraform, read [What It Is](#what-it-is) and then [Plan and Apply](#plan-and-apply). For the commands you use every day, go to [Quick Reference](#quick-reference).
+It was checked against official documentation on 2026-12-09. It was written against **Terraform 1.17** (1.17.3, released 2026-12-02) and **OpenTofu 1.13** (1.13.11, released 2026-11-30). The [Manage a Helm Release From Terraform](#manage-a-helm-release-from-terraform) section pins the [`hashicorp/helm` provider](https://registry.terraform.io/providers/hashicorp/helm/latest) version 3.3.0, checked against the provider's own releases on 2026-12-12. Recent features carry the version that introduced them. Placeholders sit in angle brackets; `<addr>` is a resource address, defined in the next section. If a run failed, go to [Failure Modes and Fixes](#failure-modes-and-fixes). If you are new to Terraform, read [Purpose and Scope](#purpose-and-scope) and then [Plan and Apply](#plan-and-apply). For the commands you use every day, go to [Quick Reference](#quick-reference).
 
-## What It Is
+## Purpose and Scope
 
 Terraform is an infrastructure as code tool. You describe the infrastructure you want (networks, virtual machines, DNS records, storage buckets, firewall rules) in text files, and Terraform calls the platform's API to make the real infrastructure match. The files use HCL, the HashiCorp Configuration Language, and end in `.tf`.
 
@@ -51,7 +51,7 @@ The figure shows how these parts meet in one plan and apply.
 
 The figure shows one `terraform apply` run that plans and applies in one go. When you save a plan for review, plan and apply are separate runs, and each takes and releases the lock on its own. `terraform plan -out` writes the plan file and releases the lock. During review nothing holds the lock, so another run can change the state. `terraform apply` with the plan file takes the lock again, checks that the state has not changed since the plan, and only then executes it. If concurrent runs must be excluded for the whole sequence, serialize plan, review and apply in CI; [Apply Says the Saved Plan Is Stale](#apply-says-the-saved-plan-is-stale) shows what happens when they are not.
 
-### Where It Sits: Terraform Provisions, Ansible Configures
+### Terraform and Ansible Division of Labor
 
 Terraform and Ansible split the work. **Terraform provisions**: it creates and deletes the things a platform API exposes, such as the machine, its disk, its network and its DNS name. **Ansible configures**: it logs into the machine Terraform made and manages what runs inside it, such as packages, files, users and services. The [Ansible manual](/docs/ansible/) covers that half.
 
@@ -987,7 +987,7 @@ $ terraform workspace delete -force staging
 
 Once several people and pipelines share one state, two problems appear. The state stops matching the real infrastructure, which is called drift. And two runs try to write the same state at the same time, which is called lock contention. This section shows how to detect each one, how to recover, and how to arrange state so both happen less often.
 
-### What Drift Is
+### Infrastructure Drift Definition
 
 Drift is any difference between the real infrastructure and what the state records. It happens when someone changes an object outside Terraform: an engineer edits a firewall rule in the cloud console, an autoscaler changes an instance count, or another tool adds a tag. For example, the state says a security group allows port 443 only, and someone adds port 22 by hand. The next `terraform plan` refreshes the state, sees port 22, and proposes to remove it. Nobody asked for that change in code, so the plan surprises the reviewer.
 
@@ -1029,7 +1029,7 @@ Every drift report needs a decision: does the real infrastructure win, or does t
 - **The real infrastructure wins** when the change was correct and must stay, such as an emergency firewall rule. Update the configuration to match it first. Then run `terraform plan` and confirm it reports no changes for that object.
 - **Record the change in state only** when you want the state to show the real values before the code catches up. Run `terraform apply -refresh-only`, as [Plan Shows Changes Nobody Made](#plan-shows-changes-nobody-made) shows. The next normal plan still proposes to undo the change until the code matches.
 
-### When `ignore_changes` Helps and When It Hides a Problem
+### Appropriate and Risky Uses of `ignore_changes`
 
 The `lifecycle` block's `ignore_changes` argument tells Terraform to ignore differences in the listed attributes when it plans an update. Terraform still uses those attributes when it creates the object. `ignore_changes = all` ignores every attribute, so Terraform creates and destroys the object but never updates it.
 
@@ -1048,7 +1048,7 @@ resource "aws_autoscaling_group" "web" {
 
 `ignore_changes` is a warning sign when it covers an attribute that a person changes by hand. Each new entry then hides drift instead of fixing its cause, and the code no longer describes the real object. If a list grows every month, or if it contains `all`, find out who changes those attributes and move that work into code or into the system that owns it.
 
-### How State Locking Works
+### State Locking Mechanism
 
 A state lock is a marker that says "one run is writing this state now". Terraform takes the lock automatically for `plan`, `apply`, the `state` commands and every other operation that could write state, and releases it when the operation ends. A second run that finds the lock fails at once with `Error acquiring the state lock`, unless you add `-lock-timeout`, which makes it wait. Without the lock, two runs could each write their own version of the state, and the second write would lose the first run's changes.
 
@@ -1098,7 +1098,7 @@ To read a stuck DynamoDB lock directly, fetch its item. Replace the bucket and k
 $ aws dynamodb get-item --table-name <lock-table> --key '{"LockID": {"S": "example-tfstate/network/terraform.tfstate"}}'
 ```
 
-### When It Is Safe to Release a Lock by Hand
+### Release a State Lock by Hand Safely
 
 `terraform force-unlock` removes a lock from the backend. It does not touch the infrastructure or the state contents. The Terraform documentation says to use it only to release your own lock when automatic release failed, because releasing a lock that a live run holds lets two runs write the state at once.
 
@@ -1620,7 +1620,7 @@ $ tofu providers mirror -platform=linux_amd64 /opt/tofu/providers
 
 The CLI configuration from [Provider Lock Files and Offline Mirrors](#provider-lock-files-and-offline-mirrors) then points at this directory, with `registry.opentofu.org/*/*` in both patterns.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named for what you see. The most common failures come first.
 
@@ -1640,7 +1640,7 @@ Release the dead lock using the ID from the error:
 $ terraform force-unlock <lock-id>
 ```
 
-[When It Is Safe to Release a Lock by Hand](#when-it-is-safe-to-release-a-lock-by-hand) lists the checks to make first, and [How State Locking Works](#how-state-locking-works) shows where each backend keeps its lock. If locks collide every day, split the state as [Split State to Reduce Contention](#split-state-to-reduce-contention) describes.
+[Release a State Lock by Hand Safely](#release-a-state-lock-by-hand-safely) lists the checks to make first, and [State Locking Mechanism](#state-locking-mechanism) shows where each backend keeps its lock. If locks collide every day, split the state as [Split State to Reduce Contention](#split-state-to-reduce-contention) describes.
 
 ### Plan Shows Changes Nobody Made
 

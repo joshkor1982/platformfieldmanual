@@ -14,7 +14,7 @@ This manual shows how to turn a team's written rules (style guides, `CONTRIBUTIN
 
 The setup was written against **pre-commit 4.7.0**, **pre-commit-hooks 6.0.0**, **Gitleaks 8.30.1**, **actionlint 1.7.12**, **shellcheck-py 0.11.0.1**, **Conftest 0.71.1** (which embeds OPA 1.21.1), and the GitHub Actions `actions/checkout` 7.0.1 and `actions/setup-python` 7.1.0. The output in the deploy section comes from running these versions in a test repository. GitHub and GitLab feature names, plan limits and API fields were checked against their official documentation on 2026-12-12. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-## What It Is
+## Purpose and Scope
 
 An engineering standard is a rule a team agrees to follow, such as "never commit secrets" or "every CI job sets a timeout". An executable standard is the same rule with a program attached that checks it and stops a change that breaks it. This section explains why the difference matters and defines the words the rest of the manual uses.
 
@@ -130,7 +130,7 @@ Some rules cannot be checked by a program that only matches patterns: "error mes
 
 A semantic check that blocks good changes trains people to ignore or bypass it, and that habit spreads to the deterministic checks too.
 
-## Where Each Check Runs
+## Check Enforcement Layers and Guarantees
 
 A check has to run somewhere, and each place gives a different guarantee. Local hooks are fast but optional. CI is the gate. The repository host makes the gate unavoidable. The platform enforces rules that code in the repository cannot. The figure after the table follows one change through all four.
 
@@ -967,7 +967,7 @@ Coding agents produce changes faster than people can read them, so the checks ca
 - **Never let an agent approve or merge its own work.** Require approval from someone other than the last person to push (the ruleset's `require_last_push_approval`), and give the agent a token that cannot merge. [The LLMs and Agents manual](/docs/llms_agents/#least-privilege-is-the-control-that-holds) explains why a written request does not hold against a confused or manipulated agent, and [the Harnesses manual](/docs/agent_harnesses/) and [the MCP manual](/docs/mcp_agents/) cover tool permissions.
 - **Read the test diff first.** When an agent's pull request touches tests, review those changes before the code. A test whose expected values changed in the same commit as the code it tests needs a stated reason.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### An Agent Deleted or Weakened a Failing Test
 

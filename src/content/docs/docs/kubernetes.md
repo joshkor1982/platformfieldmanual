@@ -14,7 +14,7 @@ Use `kubectl` to inspect, deploy and troubleshoot workloads on an existing Kuber
 
 It was written against **Kubernetes v1.37**; the newest patch on 2026-12-09 is v1.37.4, released 2026-12-08. The supported release lines on that date are v1.35, v1.36 and v1.37, and v1.38 is planned for 2026-12-16. `kubectl` works against a control plane within one minor version in either direction, so a v1.37 client talks to v1.36, v1.37 and v1.38 clusters. Commands were checked against the official `kubectl` reference and release notes, most recently on 2026-12-12, and version-dependent behavior is flagged inline.
 
-## What It Is
+## Purpose and Scope
 
 Kubernetes runs containers across a group of machines and keeps them running. You tell it what you want, for example "three copies of this web image, reachable on port 80", and it works continuously to make the cluster match. If a container crashes or a machine dies, Kubernetes notices the difference between what you asked for and what exists and starts a replacement. This loop of comparing desired state with actual state and closing the gap is called reconciliation, and it is the idea behind everything else in this manual.
 
@@ -33,7 +33,7 @@ The figure shows who connects to whom: every arrow ends at the API server, excep
 
 You never start a container directly. You create **objects**, records in the API that describe what you want, and controllers act on them. Every object has a kind and metadata: a name, usually a **namespace** (a named group of objects, used to separate teams or apps), and optional **labels** (key-value tags used to select groups of objects). Many objects, including the workload kinds, also have a `spec` that you write and a `status` that Kubernetes writes. Other kinds use different fields; for example, a ConfigMap stores its configuration under `data` or `binaryData`. Run `kubectl explain` on the kind you are editing to see its fields.
 
-| Object | What It Is |
+| Object | Purpose and Scope |
 | --- | --- |
 | Pod | One or more containers that share a network address and run on one node. The smallest thing Kubernetes runs. |
 | Deployment | Keeps a set number of identical pods running and replaces them gradually when you change the image. It does this through a ReplicaSet, one per version of the pod template. |
@@ -1307,7 +1307,7 @@ $ kubectl wait --for=condition=Established crd/<crd-name> --timeout=60s
 
 ## Debug a Pod
 
-When a pod misbehaves, you read its logs, run commands inside it, reach it over a forwarded port, or attach a debug container with the tools the image lacks. Work in that order, because each step costs more than the one before. If you do not yet know which pod is the problem, start at [When It Breaks](#when-it-breaks).
+When a pod misbehaves, you read its logs, run commands inside it, reach it over a forwarded port, or attach a debug container with the tools the image lacks. Work in that order, because each step costs more than the one before. If you do not yet know which pod is the problem, start at [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Print a container's log:
 
@@ -1984,7 +1984,7 @@ Check which mode kube-proxy runs in:
 $ kubectl -n kube-system get configmap kube-proxy -o jsonpath='{.data.config\.conf}' | grep 'mode:'
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 This section lists the failures you meet most, named by what you see. When something is broken and you know nothing yet, run these three commands in order, then go to the entry that matches the status you see. For a method that covers the whole platform (hosts, DNS, TLS, storage), see [the Platform Triage manual](/docs/platform_triage/).
 

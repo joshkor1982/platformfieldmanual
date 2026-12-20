@@ -10,11 +10,11 @@ Download the [Ansible PDF](/field-manuals/ansible.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers the Ansible you use at a shell: installing it, project configuration, inventory, ad hoc commands, writing and running playbooks, bringing a freshly installed machine under management, variables, vault, collections on a disconnected network, managing a Helm release from a playbook, linting, upgrades, debugging, and the failures you meet most. It leaves out writing your own modules and Ansible Automation Platform (the commercial web console that runs Ansible for a team). You need SSH access to the machines you manage (see [the SSH manual](/docs/ssh/)) and your playbooks in version control (see [the Git manual](/docs/git/)). If you are new to Ansible, read [What It Is](#what-it-is), then [Install](#install) and [Inventory](#inventory). If a run failed, go to [When It Breaks](#when-it-breaks), where each entry is named by the error you see. For a command you used before, go to [Quick Reference](#quick-reference).
+This manual covers the Ansible you use at a shell: installing it, project configuration, inventory, ad hoc commands, writing and running playbooks, bringing a freshly installed machine under management, variables, vault, collections on a disconnected network, managing a Helm release from a playbook, linting, upgrades, debugging, and the failures you meet most. It leaves out writing your own modules and Ansible Automation Platform (the commercial web console that runs Ansible for a team). You need SSH access to the machines you manage (see [the SSH manual](/docs/ssh/)) and your playbooks in version control (see [the Git manual](/docs/git/)). If you are new to Ansible, read [Purpose and Scope](#purpose-and-scope), then [Install](#install) and [Inventory](#inventory). If a run failed, go to [Failure Modes and Fixes](#failure-modes-and-fixes), where each entry is named by the error you see. For a command you used before, go to [Quick Reference](#quick-reference).
 
 It was written against **ansible-core 2.22** (2.22.1, released 2026-11-30), the **Ansible 15** community package (15.1.0, released 2026-12-01), **ansible-lint 26.11.1** (2026-11-25) and **Molecule 26.12.0** (2026-12-02), and checked against their official documentation on 2026-12-09. The Manage a Helm Release From Ansible section pins the **kubernetes.core 7.0.0** collection, checked against the Galaxy collection index on 2026-12-12. Nearly every command here works unchanged on older ansible-core releases; [Upgrading ansible-core](#upgrading-ansible-core) lists the changes that break older playbooks. Placeholders sit in angle brackets: `<pattern>` is a host pattern such as `all`, a group name, or `web*`, and `<host>` is one inventory host. Examples pass an inventory file named `inventory.ini` with `-i`; drop the flag where `ansible.cfg` already names your inventory.
 
-## What It Is
+## Purpose and Scope
 
 Ansible is an agentless automation tool: it needs no program of its own running on the machines it manages. From one machine, the **control node**, it connects to each **managed node** over SSH, copies a small program (a **module**) to it, runs the module, collects the JSON result and removes the program. Nothing is installed or left running on the managed nodes beyond Python and an SSH server. The figure shows the connections one playbook run makes.
 
@@ -59,7 +59,7 @@ The terms the rest of this manual uses:
 
 **ansible-core** is the engine plus the `ansible.builtin` collection. The **ansible** community package is ansible-core plus a curated set of collections; Ansible 15 requires ansible-core 2.22.
 
-### Where It Sits: Terraform Provisions, Ansible Configures
+### Terraform and Ansible Division of Labor
 
 Ansible and Terraform split the work. **Terraform provisions**: it creates the machine, its disk, its network and its DNS name through the platform's API. **Ansible configures**: it logs into those machines and manages packages, files, users and services. The [Terraform manual](/docs/terraform/) covers the first half. Ansible has cloud modules that can create infrastructure too, but Terraform's state and plan make it the better tool for that job. Use Ansible for what runs inside the machine.
 
@@ -249,7 +249,7 @@ Test connectivity and the remote Python in one step:
 $ ansible all -i inventory.ini -m ansible.builtin.ping
 ```
 
-Each host that answers prints `SUCCESS` and `"ping": "pong"`. A host that fails prints `UNREACHABLE` or `FAILED`; see [When It Breaks](#when-it-breaks).
+Each host that answers prints `SUCCESS` and `"ping": "pong"`. A host that fails prints `UNREACHABLE` or `FAILED`; see [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Run a command without a shell, so Ansible does not interpret pipes or redirects. Ansible can still expand environment variables and `~` in the arguments; set `expand_argument_vars: false` on a playbook task when the arguments must stay literal:
 
@@ -993,7 +993,7 @@ Upgrade in this order:
 
 ## Debug a Failed Run
 
-When a run fails and the error message is not enough, these commands show the connection, the configuration in effect and the data a task received. [When It Breaks](#when-it-breaks), next, lists the common failures by their error message.
+When a run fails and the error message is not enough, these commands show the connection, the configuration in effect and the data a task received. [Failure Modes and Fixes](#failure-modes-and-fixes), next, lists the common failures by their error message.
 
 Show the full connection attempt, including the exact `ssh` command line:
 
@@ -1084,7 +1084,7 @@ Read the documentation of a plugin that is not a module, such as a lookup. `-t` 
 $ ansible-doc -t lookup ansible.builtin.file
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### Host Unreachable Over SSH
 

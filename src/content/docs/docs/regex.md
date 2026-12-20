@@ -10,11 +10,11 @@ Download the [Regex PDF](/field-manuals/regex.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-Use this manual to write, read and port the regular expressions you meet in platform work, from `grep` one-liners to validation code, and to keep a pattern from turning into an outage. You need a terminal and basic shell use; the shell examples share a small log fixture that [One-Liners by Tool](#one-liners-by-tool) builds. How each command-line tool reads files, edits in place and chains in a pipeline belongs to [the Shell and Coreutils manual](/docs/shell_coreutils/). If a pattern matches nothing, matches the wrong text or hangs, go to [When It Breaks](#when-it-breaks).
+Use this manual to write, read and port the regular expressions you meet in platform work, from `grep` one-liners to validation code, and to keep a pattern from turning into an outage. You need a terminal and basic shell use; the shell examples share a small log fixture that [One-Liners by Tool](#one-liners-by-tool) builds. How each command-line tool reads files, edits in place and chains in a pipeline belongs to [the Shell and Coreutils manual](/docs/shell_coreutils/). If a pattern matches nothing, matches the wrong text or hangs, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was checked on 2026-12-09 against each engine's own documentation: GNU grep 3.12 and GNU sed 4.10, the BSD `grep` and `sed` in macOS 26, PCRE2 10.49, Perl 5.44.0, Python 3.14 and 3.15, Node.js 24 and 26 (the Maintenance and Active LTS lines), Go 1.27, the Rust `regex` crate 1.13.2, ripgrep 16.0.0 and jq 1.8.2. Where a behavior belongs to one engine, the engine is named inline. Every shell example uses the fixture built in [One-Liners by Tool](#one-liners-by-tool) unless it builds its own.
 
-## What Regular Expressions Are
+## Regular Expressions and Their Flavors
 
 A regular expression, or **regex**, is a small pattern language for describing text. The pattern `status=5[0-9][0-9]` means "the letters `status=`, then a `5`, then any two digits", so it matches `status=500` and `status=503` in a log line and skips `status=200`. Most characters in a pattern match themselves. A few **metacharacters**, such as `.`, `*`, `[` and `(`, have special meanings that let one pattern describe many strings. The text the pattern runs against is the **subject**: a log line, a file, or a string in your program.
 
@@ -485,7 +485,7 @@ Both commands print the same three lines:
 
 In program code, the same idea is two matches joined with `and`, or one capture followed by an ordinary string comparison.
 
-## How the Flavors Differ
+## Regex Feature Support Across Flavors
 
 The sections above named the engine for each feature. This table collects those differences in one place, so you can check whether a pattern will work before you move it to another tool or language.
 
@@ -852,7 +852,7 @@ There is no `\1` or `$1` in a jq replacement. Name every group you plan to reuse
 
 Everything so far was about what a pattern matches. This section is about how long it takes. A regex on a backtracking engine is a program whose running time depends on the input. Most patterns run in time proportional to input length. Some run in time proportional to the square of the input. A few double their time with every added character. That last kind can stop a service, and an attacker who controls the input can trigger it on purpose. This attack is called ReDoS (regular expression denial of service).
 
-### Why Some Patterns Take Exponential Time
+### Exponential Time From Nested Quantifiers
 
 `(a+)+$` against a run of `a` characters followed by `!` can never match, because the `!` sits before the end. A person sees that at once. A backtracking engine proves it by trying every way to split the run of `a`s between the inner and the outer quantifier. A run of n characters splits `2^(n-1)` ways, so every added character doubles the work.
 
@@ -896,13 +896,13 @@ Then limit the damage for every pattern you have not reviewed. Reject input over
 
 The lasting fix is an RE2-class engine. It cannot backtrack exponentially, and it documents its time bound, which still grows with pattern size and input size and can differ between a single search and iterating over every match. Keep the input length limit in place, and check the guarantee of the API you call. Use Go or Rust's standard engines directly, ripgrep without `-P`, the `google-re2` bindings for Python, or the `re2` package for Node.js whenever the pattern runs against untrusted input. You give up the same features you give up for portability: backreferences and lookarounds.
 
-## When to Use a Parser Instead of a Regex
+## Parser Versus Regex Selection Criteria
 
 Some jobs look like pattern matching but need a parser. Nested structures (HTML, XML, JSON) cannot be matched by true regular expressions, because recognizing arbitrary nesting needs a stack, and a finite state machine has none. Backtracking engines can imitate it with recursion, but they still make poor parsers: the formats have rules (escaped quotes, CDATA sections, attribute quoting) that a pattern does not encode, and a malformed document can make a recursive pattern try exponentially many partial parses. Use the parser: `jq` or `json.loads()` for JSON, and an HTML or XML library for markup.
 
 Never make a security decision with a URL regex, such as an allowlist of redirect targets or a filter against server-side request forgery (SSRF, tricking a server into fetching a URL the attacker chose). Parsers and regexes disagree on inputs like `https://example.test@attacker.test/`, where the real host is `attacker.test`, and attackers use that disagreement. Parse the URL with your language's URL library and check the parsed host.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry below is named for what you see. Most use the `app.log` fixture from [One-Liners by Tool](#one-liners-by-tool).
 

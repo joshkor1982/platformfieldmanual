@@ -20,15 +20,15 @@ For the technical diagnosis, open [the Platform Triage manual](/docs/platform_tr
 
 ## About This Manual
 
-This manual covers the human side of a failure: how a team declares and runs an incident, keeps a timeline, finds the conditions that caused it, writes a postmortem, and makes sure the follow-up work gets done. It also covers blameless culture, the postmortem review meeting, and what incident numbers can and cannot tell you. It leaves the technical diagnosis to [the Platform Triage manual](/docs/platform_triage/), alert design to [the Observability manual](/docs/observability/), and rollback mechanics to [the Golden Path to Production manual](/docs/golden_path/#stage-10-roll-back) and [the Kubernetes manual](/docs/kubernetes/#roll-out-and-roll-back-a-change). It is for on-call engineers, team leads, and anyone asked to write or review a postmortem. If an incident is happening now, use the box above and then [Run an Incident](#run-an-incident). If you must write a postmortem today, go to [Write the Postmortem](#write-the-postmortem). If the same failure keeps coming back, start at [When It Breaks](#when-it-breaks).
+This manual covers the human side of a failure: how a team declares and runs an incident, keeps a timeline, finds the conditions that caused it, writes a postmortem, and makes sure the follow-up work gets done. It also covers blameless culture, the postmortem review meeting, and what incident numbers can and cannot tell you. It leaves the technical diagnosis to [the Platform Triage manual](/docs/platform_triage/), alert design to [the Observability manual](/docs/observability/), and rollback mechanics to [the Golden Path to Production manual](/docs/golden_path/#stage-10-roll-back) and [the Kubernetes manual](/docs/kubernetes/#roll-out-and-roll-back-a-change). It is for on-call engineers, team leads, and anyone asked to write or review a postmortem. If an incident is happening now, use the box above and then [Run an Incident](#run-an-incident). If you must write a postmortem today, go to [Write the Postmortem](#write-the-postmortem). If the same failure keeps coming back, start at [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 This manual describes a practice, not a piece of software, so there is no software version to pin. The roles, severity guidance and postmortem practices were checked against their published sources on 2026-12-13: the Google SRE book and workbook, the PagerDuty Incident Response and Howie guides, and the safety research listed in [Sources](#sources). The issue form in [Deploy the Incident Kit in a Repository](#deploy-the-incident-kit-in-a-repository) follows the GitHub issue forms syntax and was checked with check-jsonschema 0.40.0. Every example incident, system and name in this manual is invented.
 
-## Why This Exists
+## Common Failures Without an Incident Process
 
 Teams without a practiced incident process fail in the same ways. Ten people join a call and nobody leads, so three of them change the system at once. Customers report the outage on social media before anyone inside sends an update. The service recovers, but nobody can say what fixed it. A week later, the review asks "who did this?", the engineer involved stops talking, and the report ends with "human error, retrain staff." The action items sit in a backlog until the same failure happens again. A practiced process replaces each of these with a habit: one leader, one channel, steady updates, a written timeline, a search for conditions instead of culprits, and tracked fixes.
 
-## What Incidents and Postmortems Are
+## Incident and Postmortem Terminology
 
 An **incident** is an unplanned event that hurts users or puts them at risk, and that needs a coordinated response. A failed deploy that is rolled back in two minutes by the person who made it is usually not an incident. A database that will stop accepting writes in a few hours is one, even if no user has noticed yet.
 
@@ -222,7 +222,7 @@ Rules for the timeline:
 - **Record every change,** including restarts, scaling, configuration edits and feature flag changes, with the person who made it.
 - **Record decisions and their reasons.** "Did not delete WAL files: they are the only copy of unarchived changes" explains a choice the postmortem will ask about.
 
-### Why Memory Is Not Enough
+### Hindsight Bias in Incident Memory
 
 After a stressful night, people remember the order of events poorly. They also fill gaps with what makes sense now that they know the outcome. Richard Cook's "How Complex Systems Fail" calls this hindsight bias: knowing how it ended changes how people judge what responders should have seen. Within a day, "the alert fired and we found the problem" replaces "the alert fired, we looked at the wrong service for 40 minutes, and then a log line pointed us at the database." The second version is the one the postmortem needs. Write it down while it happens.
 
@@ -253,7 +253,7 @@ Rebuild the timeline soon. Kubernetes events expire after one hour by default, a
 
 With a timeline in hand, the review asks why the incident happened. This is the part most teams get wrong. The methods below help, and each has a failure mode you need to know.
 
-### Why "the Root Cause" Is Usually the Wrong Question
+### Contributing Factors Over a Single Root Cause
 
 The phrase "root cause" suggests that one event caused the incident and that removing it prevents a repeat. In modern systems this is rarely true. Richard Cook's "How Complex Systems Fail" states it plainly: "Post-accident attribution to a 'root cause' is fundamentally wrong." An incident needs several conditions at the same time. Each one alone was harmless or was handled.
 
@@ -366,7 +366,7 @@ The model gives the review a clear task: for each defense that the problem passe
 
 The methods above work only if people tell the truth about what they saw and did. That depends on what happens to them after they do.
 
-### What Blameless Means and Does Not Mean
+### Scope and Limits of Blameless Reviews
 
 A **blameless** review assumes, in the words of the Google SRE book, that "everyone involved in an incident had good intentions and did the right thing with the information they had." It looks for the conditions behind actions instead of a person to punish.
 
@@ -384,7 +384,7 @@ Blameful language has a cost. The Google SRE workbook notes that it makes engine
 
 You can see whether a team has it. Do people say "I ran that command" in the review, or do they wait to be asked? Does the person closest to the incident speak, or only the senior engineers? Do people report near misses that nobody else saw?
 
-### What Leaders Do to Keep Reviews Blameless
+### Leadership Actions That Sustain Blameless Reviews
 
 Blameless culture is set by what leaders do in the hour after an incident, not by a policy page. If you lead a team:
 
@@ -977,7 +977,7 @@ The Google SRE book notes that some teams keep incident documents outside the sy
 
 The steps above are a starting point for one team. Across an organization, keep one shared severity table and one template, and let teams add fields without removing any. [The Platform Engineering manual](/docs/platform_engineering/#runbooks-that-work-under-pressure) covers runbooks, and [Design Alerts People Can Act On](/docs/observability/#design-alerts-people-can-act-on) in the Observability manual covers the alerts that start most incidents.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Incident practice fails in recognizable ways. Each entry gives the symptom as you would notice it, the likely causes, how to confirm, and the fix.
 
@@ -1017,7 +1017,7 @@ $ gh issue list --label postmortem-action --state open --limit 1000 --json numbe
 
 **Check:** read the last three postmortems. Count contributing factors that name a person's action without the conditions behind it.
 
-**Fix:** rewrite those factors as conditions. Use the "how" questions from [Ask How and What Made Sense, Not Who](#ask-how-and-what-made-sense-not-who). Pick a facilitator who was not in the response. Leaders follow [What Leaders Do to Keep Reviews Blameless](#what-leaders-do-to-keep-reviews-blameless), and postmortems stay out of performance reviews.
+**Fix:** rewrite those factors as conditions. Use the "how" questions from [Ask How and What Made Sense, Not Who](#ask-how-and-what-made-sense-not-who). Pick a facilitator who was not in the response. Leaders follow [Leadership Actions That Sustain Blameless Reviews](#leadership-actions-that-sustain-blameless-reviews), and postmortems stay out of performance reviews.
 
 ### Postmortems Are Never Written
 

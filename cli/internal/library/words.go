@@ -24,9 +24,10 @@ var alike = groups(
 	"start run boot", "slow latency", "full space", "postgres postgresql", "image images", "lock locked", "crash crashloop crashloopbackoff",
 )
 
-// joined are pairs people type as two words and manuals write as one.
+// joined are phrases people type as several words and manuals write as one.
 var joined = strings.NewReplacer("clean up", "cleanup", "set up", "setup", "log in", "login", "sign in", "login",
-	"back up", "backup", "roll back", "rollback", "start up", "start", "shut down", "shutdown", "not ready", "notready", "crash loop", "crashloop")
+	"back up", "backup", "roll back", "rollback", "start up", "start", "shut down", "shutdown", "not ready", "notready", "crash loop", "crashloop",
+	"who am i", "identity") // the question people type; manuals file it under identity
 
 func set(s string) map[string]bool {
 	out := map[string]bool{}

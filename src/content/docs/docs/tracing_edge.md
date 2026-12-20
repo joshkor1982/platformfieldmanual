@@ -20,11 +20,11 @@ Download the [Tracing Across Brokers and Disconnected Sites PDF](/field-manuals/
 
 ## About This Manual
 
-This manual covers tracing through message brokers and tracing at a site with a slow or unreliable link. [The OpenTelemetry manual](/docs/opentelemetry/) owns SDKs, the Collector, `traceparent` over HTTP and sampling; [the Jaeger manual](/docs/jaeger/) owns the trace store; [the Observability manual](/docs/observability/) owns what to measure. Read the OpenTelemetry manual first. If a trace breaks at a broker, go to [Carry Trace Context in Message Headers](#carry-trace-context-in-message-headers). To build a site, go to [Deploy a Site Tracing Stack](#deploy-a-site-tracing-stack). If something is wrong now, go to [When It Breaks](#when-it-breaks).
+This manual covers tracing through message brokers and tracing at a site with a slow or unreliable link. [The OpenTelemetry manual](/docs/opentelemetry/) owns SDKs, the Collector, `traceparent` over HTTP and sampling; [the Jaeger manual](/docs/jaeger/) owns the trace store; [the Observability manual](/docs/observability/) owns what to measure. Read the OpenTelemetry manual first. If a trace breaks at a broker, go to [Carry Trace Context in Message Headers](#carry-trace-context-in-message-headers). To build a site, go to [Deploy a Site Tracing Stack](#deploy-a-site-tracing-stack). If something is wrong now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 The examples were run on 2026-12-14 with **OpenTelemetry Collector Contrib 0.167.0** (released 2026-12-11), **Jaeger 2.23.0**, **NATS Server 2.15.3**, the **OpenTelemetry Python SDK 1.46.1**, **nats-py 2.17.0** and **eclipse-zenoh 1.10.2**. The Helm example renders chart **`open-telemetry/opentelemetry-collector` 0.184.3**. Span names and attributes follow **OpenTelemetry semantic conventions v1.46.0**, released 2026-12-14. Every source was checked against official documentation on 2026-12-14. You need Docker with Compose, `curl` and [`jq`](/docs/jq_yq/).
 
-## What Changes When a Trace Crosses a Broker or a Link
+## Trace Context Challenges at a Broker or Weak Link
 
 A trace is a tree of spans, each one timed operation, that records one piece of work across services. Services join their spans by passing **trace context**: the trace ID, the calling span's ID, and flags. The W3C Trace Context standard writes it as one string:
 
@@ -54,7 +54,7 @@ This manual builds one site. A NATS broker carries orders between two services. 
 
 Every broker gets the same fix: the producer writes trace context into the message's metadata, and the consumer reads it. OpenTelemetry calls the metadata a **carrier**, and the code that writes (injects) and reads (extracts) it a **propagator**.
 
-### Where Each Broker Keeps Trace Context
+### Trace Context Fields by Broker Protocol
 
 | Broker | Metadata Field | Notes |
 | --- | --- | --- |
@@ -137,7 +137,7 @@ asyncio.run(main())
 provider.shutdown()  # flush spans before exit
 ```
 
-Save the consumer as `app/consumer.py`. It continues the trace for `orders.` subjects, which your own services publish, and starts a new trace for `partner.orders`, which stands for another organization. The subject split is a lab convention only: the lab broker has no authentication, so any client can publish to `orders.created`. [Do Not Trust Trace Context From Another Organization](#do-not-trust-trace-context-from-another-organization) shows how to make it a real boundary:
+Save the consumer as `app/consumer.py`. It continues the trace for `orders.` subjects, which your own services publish, and starts a new trace for `partner.orders`, which stands for another organization. The subject split is a lab convention only: the lab broker has no authentication, so any client can publish to `orders.created`. [Restart Trace Context at a Trust Boundary](#restart-trace-context-at-a-trust-boundary) shows how to make it a real boundary:
 
 ```python
 # consumer.py SECONDS: process orders; continue trusted traces, restart untrusted ones
@@ -209,7 +209,7 @@ carrier = json.loads(sample.attachment.to_string()) if sample.attachment else {}
 ctx = extract(carrier)
 ```
 
-### What the Header Costs on the Wire
+### Trace Context Header Overhead on the Wire
 
 On a slow link with small messages, the header is a real cost. In the lab's raw NATS protocol capture, the header block holding only `traceparent` was 82 bytes of a 174-byte message, 47 percent, because the payload was 92 bytes. `tracestate` can add up to 32 entries, and `baggage` grows with whatever services put in it. On constrained links, set `OTEL_PROPAGATORS=tracecontext` to drop the baggage propagator. That still sends `traceparent`, and `tracestate` too whenever the span carries one, so count those bytes in the link budget. If your policy requires removing `tracestate`, strip it explicitly at the boundary and test that it is gone.
 
@@ -844,7 +844,7 @@ A 12-hour outage queues 2,020 x 43,200 = 87.3 MB. When the link returns, new tra
 
 Tail sampling holds 40 traces per second x 10 seconds of `decision_wait`, about 400 traces, far below `num_traces: 20000`.
 
-## Do Not Trust Trace Context From Another Organization
+## Restart Trace Context at a Trust Boundary
 
 If your consumer continues a partner's trace context, a sender can merge unrelated work into one trace, force you to record everything with the sampled flag, and push `tracestate` and `baggage` into your services. The W3C Trace Context standard gives the answer: a service at the boundary of a secure network restarts the trace.
 
@@ -912,7 +912,7 @@ When you finish with the lab, remove it. This deletes the containers, the networ
 $ docker compose down -v
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 ### The Consumer Starts a New Trace for Every Message
 

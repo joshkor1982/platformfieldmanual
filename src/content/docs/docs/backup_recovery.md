@@ -12,9 +12,9 @@ Download the [Backup and Recovery PDF](/field-manuals/backup_recovery.pdf) for o
 
 This manual covers the rules that make a backup policy mean something, then the tools: restic as the worked example for host-level backup, `pg_dump`, `pg_restore` and WAL archiving for PostgreSQL, LVM and ZFS snapshots, and where Kubernetes fits. It owns backup principles for the series: the 3-2-1 rule, recovery objectives and restore drills. Kubernetes objects and volumes belong to [the Velero manual](/docs/velero/), Longhorn volume backups to [the Longhorn manual](/docs/longhorn/), etcd snapshots to [the etcd manual](/docs/etcd/), and pgBackRest to [the Databases manual](/docs/databases/). You need a Linux shell ([the Linux and systemd manual](/docs/linux_systemd/)) and, for the object storage examples, an S3-compatible bucket ([the Object Storage manual](/docs/object_storage/)).
 
-It was written against **restic 0.20.0**, released 2026-11-19, and PostgreSQL 19, released 2026-11-19. Every restic command shown also works on the 0.18 and 0.19 lines. Commands and defaults were checked against the official documentation on 2026-12-09. To back up a host, start at [restic End to End](#restic-end-to-end). To prove a backup works, go to [Testing Restores on a Schedule](#testing-restores-on-a-schedule). When a backup or restore fails, go to [When It Breaks](#when-it-breaks).
+It was written against **restic 0.20.0**, released 2026-11-19, and PostgreSQL 19, released 2026-11-19. Every restic command shown also works on the 0.18 and 0.19 lines. Commands and defaults were checked against the official documentation on 2026-12-09. To back up a host, start at [restic End to End](#restic-end-to-end). To prove a backup works, go to [Testing Restores on a Schedule](#testing-restores-on-a-schedule). When a backup or restore fails, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
-## What It Is
+## Purpose and Scope
 
 A backup is an independent copy of data that you can restore after the original is lost, damaged or encrypted by an attacker. Recovery is the process of getting a working service back from that copy, and it is the part that counts. For example, a nightly copy of a database to a bucket in another region is a backup. Restoring it onto a clean server, starting the application and confirming last night's orders are present is recovery.
 
@@ -50,7 +50,7 @@ All three produce "another copy", and confusing them leaves gaps that lose data.
 
 Copy-on-write means the snapshot shares blocks with the original and stores a block of its own only when the original changes, which is why it is fast to take and small at first.
 
-In short: replication keeps the service available, snapshots give fast local rollback, and backups let you recover from loss, provided a rehearsed restore shows the retained copies meet your recovery objectives. A database with three replicas and no backup loses all three copies to one `DELETE` with a wrong `WHERE` clause, because every replica applies the same delete.
+Replication keeps the service available, snapshots give fast local rollback, and backups let you recover from loss, provided a rehearsed restore shows the retained copies meet your recovery objectives. A database with three replicas and no backup loses all three copies to one `DELETE` with a wrong `WHERE` clause, because every replica applies the same delete.
 
 ### RPO and RTO
 
@@ -530,7 +530,7 @@ Record each drill in the same shape so you can compare them over time:
 | Data lost (measured RPO) | Under 1 minute |
 | Runbook fixes | Step 4 used an expired credential; restore host lacked the PostgreSQL 19 packages |
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts with what you see, then gives the likely causes, the command that tells them apart, and the fix.
 

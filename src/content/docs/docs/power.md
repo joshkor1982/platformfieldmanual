@@ -18,7 +18,7 @@ Every command, configuration key, default and shipping limit was checked against
 You are not an electrician, and this manual does not make you one. Anything behind a wall plate, inside a breaker panel, UPS or generator, or wired to a battery bank larger than a portable unit is work for a qualified electrician under local code. This manual teaches you to plan, measure, plug in and monitor safely, and to know when to call one.
 :::
 
-## What It Is
+## Purpose and Scope
 
 Every computer turns electrical energy into computation and heat. Between the wall and the processor sits a chain: the utility or a generator, a breaker, a socket, a cord, often a UPS (uninterruptible power supply, a battery that carries the load through an outage) and a PDU (power distribution unit, a rack power strip), and the power supply unit (PSU) in each device, which turns alternating current (AC) into the low-voltage direct current (DC) the electronics use. A failure anywhere in the chain stops the machine, and an abrupt stop can corrupt a filesystem, a database or a cluster's quorum (the majority of members a cluster needs to keep working).
 
@@ -249,7 +249,7 @@ Grid power at many field sites, and nearly all generator power, is "dirty": volt
 | Frequency drift | Generators slow under sudden load and speed up when it drops. | Online double-conversion UPS |
 | Distortion and noise | The waveform is not a clean sine wave, and some supplies and UPSes reject it. | Online UPS, pure sine wave inverter, larger generator |
 
-### Why Generators Trip Line-Interactive UPSes
+### UPS Transfers to Battery on Generator Power
 
 A line-interactive UPS goes to battery when input voltage or frequency leaves its acceptance window. A small or loosely regulated generator wanders outside that window as the load changes, so the UPS flips between battery and line and drains the battery while the generator runs fine. Fix it, in order of preference, with an online double-conversion UPS, a larger and better-regulated generator, or the UPS's low-sensitivity or wide-input setting. Compare the generator's frequency regulation with the UPS's input range before you pair them, and size the generator generously above the UPS following both vendors' guidance. Connecting a generator to building wiring needs a transfer switch so it can never feed the utility lines: an electrician's job every time.
 
@@ -333,7 +333,7 @@ Call an electrician when a socket tests wrong, a breaker or RCD trips repeatedly
 
 A UPS buys minutes, and what you do with them decides whether the site comes back cleanly. This section designs the shutdown and the recovery; [Deploy NUT and Power Monitoring](#deploy-nut-and-power-monitoring) turns the design into configuration.
 
-### How NUT Coordinates a Shutdown
+### NUT Shutdown Sequence and Roles
 
 Network UPS Tools (NUT) is open-source software that watches a UPS and shuts hosts down in order. It has three layers:
 
@@ -989,7 +989,7 @@ Example: 10,000 mAh at 3.7 V = 10 Ah x 3.7 V = 37 Wh
 
 Tape exposed terminals or bag each spare, and keep spares and power banks with you if a carry-on is checked at the gate.
 
-### What to Pack
+### Power Kit Packing Checklist
 
 - C13 and C19 cords with the destination's plugs, and C13-to-C14 jumpers.
 - A plug-in power meter and a socket tester for the destination's socket type.
@@ -998,7 +998,7 @@ Tape exposed terminals or bag each spare, and keep spares and power banks with y
 - Spare UPS batteries only when you can ship them legally and the site can store them cool.
 - A printed First Moves table and the site's shutdown order.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry gives the symptom, likely causes in order, the command that tells them apart, and the fix. Commands use the UPS `rack-ups` and the primary at `192.0.2.10`.
 

@@ -10,11 +10,11 @@ Download the [Git PDF](/field-manuals/git.pdf) for offline use, the [EPUB](/fiel
 
 ## About This Manual
 
-This manual covers the Git command line you use every day and the commands you need to recover from mistakes: setup and commit signing, the daily commit loop, branches, remotes, merge and rebase, reading and searching history, undoing changes, stash, bisect, tags, worktrees and recovery, plus shallow, sparse and offline copies, cherry-picks and patch files, and finding large files in history. It is for an engineer who is comfortable in a shell and wants exact commands that work with no network. Hosting platforms are in [the GitLab manual](/docs/gitlab/), automated builds in [the CI/CD Pipelines manual](/docs/pipelines/), and code review in [the Reviewing Pull Requests manual](/docs/pr_review/). If you push over SSH, set up a key first with [the SSH manual](/docs/ssh/). If something went wrong, start at [When It Breaks](#when-it-breaks). For everyday commands, read [The Daily Loop](#the-daily-loop) and keep [Quick Reference](#quick-reference) open.
+This manual covers the Git command line you use every day and the commands you need to recover from mistakes: setup and commit signing, the daily commit loop, branches, remotes, merge and rebase, reading and searching history, undoing changes, stash, bisect, tags, worktrees and recovery, plus shallow, sparse and offline copies, cherry-picks and patch files, and finding large files in history. It is for an engineer who is comfortable in a shell and wants exact commands that work with no network. Hosting platforms are in [the GitLab manual](/docs/gitlab/), automated builds in [the CI/CD Pipelines manual](/docs/pipelines/), and code review in [the Reviewing Pull Requests manual](/docs/pr_review/). If you push over SSH, set up a key first with [the SSH manual](/docs/ssh/). If something went wrong, start at [Failure Modes and Fixes](#failure-modes-and-fixes). For everyday commands, read [The Daily Loop](#the-daily-loop) and keep [Quick Reference](#quick-reference) open.
 
 The manual was checked against the official documentation at git-scm.com on 2026-12-09 and written against **Git 2.56.1**, released 2026-10-26. Everything works on Git 2.40 or later unless a section names a newer version. Git 3.0 has no release date yet; when it ships, new repositories default to a branch named `main`, SHA-256 object names and the reftable reference format (branch and tag names stored in binary table files under `.git/reftable/` instead of one small file per name), and existing repositories keep working as they are. Placeholders sit in angle brackets, such as `<branch>`, `<sha>`, `<path>`, `<remote>` and `<tag>`. Replace each one with your own value.
 
-## What It Is
+## Purpose and Scope
 
 Git is a version control system: it records snapshots of a set of files over time, so you can see what changed, when, by whom and why, and go back to any earlier state. Git is distributed: a normal full clone holds the repository's fetched history and objects locally, so you can commit, branch, read the log and recover mistakes with no server at all. Shallow clones omit older history, and partial clones may fetch omitted objects on demand. Before you rely on these workflows offline, prepare a full clone and initialize any submodules you need. After that, the network matters only when you exchange work with another copy.
 
@@ -2010,11 +2010,11 @@ Delete every unreachable object now:
 $ git gc --prune=now
 ```
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry starts from the message or situation you see, then gives the cause and the fix.
 
-### I Pushed a Bad Commit
+### Revert or Rewrite a Pushed Bad Commit
 
 The commit is on the remote and others may already have it. Prefer a revert, which adds a new commit that undoes it. Rewrite history only if the team agrees.
 
@@ -2058,7 +2058,7 @@ Then overwrite the remote safely:
 $ git push --force-with-lease origin <branch>
 ```
 
-### I Committed to the Wrong Branch
+### Move a Commit to the Correct Branch
 
 You made a commit on the wrong branch and have not pushed it.
 
@@ -2096,7 +2096,7 @@ Remove it from the wrong branch:
 $ git reset --hard HEAD~1
 ```
 
-### I Committed a Secret
+### Remove a Secret From a Commit
 
 A password, token or key is in a commit. What to do depends on whether you pushed it.
 
@@ -2316,7 +2316,7 @@ $ gpgconf --kill gpg-agent
 
 Other causes, in order: `user.signingkey` names a key that is not in your keyring (check with `gpg --list-secret-keys --keyid-format=long`), or the key has expired. With SSH signing, check that `user.signingkey` points at a file that exists and, when it names a public key, that `ssh-add -l` lists the matching private key in a running agent; load it with `ssh-add <private-key-path>`.
 
-### I Reset Hard to the Wrong Commit
+### Undo a Hard Reset to the Wrong Commit
 
 You ran `reset --hard` to the wrong place. The reflog still records the old tip.
 

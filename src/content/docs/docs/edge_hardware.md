@@ -10,11 +10,11 @@ Download the [Edge Hardware PDF](/field-manuals/edge_hardware.pdf) for offline u
 
 ## About This Manual
 
-Choose, image, deploy and recover small computers at remote sites. This manual covers single-board computers in the Raspberry Pi class, GPU edge boards in the NVIDIA Jetson class, mini PCs and fanless industrial boxes, and rugged short-depth servers, including their storage, power, networking and K3s enrollment. It is for platform engineers who buy, build, ship and support these devices. Other manuals own the neighboring topics: [Linux Hardening](/docs/linux_hardening/) and [Node Hardening](/docs/node_hardening/), [Kubernetes](/docs/kubernetes/), [Networking](/docs/networking/) and [Network Switches](/docs/network_switches/), rack server BMCs in [Servers and Out-of-Band Management](/docs/servers_oob/), site power in [Power](/docs/power/), tunnels in [WireGuard](/docs/wireguard/), and packaging for disconnected sites in [Zarf](/docs/zarf/). Read the Networking and Kubernetes manuals first if those topics are new. If a device is failing now, go to [When It Breaks](#when-it-breaks).
+Choose, image, deploy and recover small computers at remote sites. This manual covers single-board computers in the Raspberry Pi class, GPU edge boards in the NVIDIA Jetson class, mini PCs and fanless industrial boxes, and rugged short-depth servers, including their storage, power, networking and K3s enrollment. It is for platform engineers who buy, build, ship and support these devices. Other manuals own the neighboring topics: [Linux Hardening](/docs/linux_hardening/) and [Node Hardening](/docs/node_hardening/), [Kubernetes](/docs/kubernetes/), [Networking](/docs/networking/) and [Network Switches](/docs/network_switches/), rack server BMCs in [Servers and Out-of-Band Management](/docs/servers_oob/), site power in [Power](/docs/power/), tunnels in [WireGuard](/docs/wireguard/), and packaging for disconnected sites in [Zarf](/docs/zarf/). Read the Networking and Kubernetes manuals first if those topics are new. If a device is failing now, go to [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every version, flag and default was checked against vendor and project documentation on 2026-12-12. It was written against **K3s v1.37.3+k3s1** (released 2026-12-02, the current `stable` channel), **Node Feature Discovery v0.20.1** with Helm chart **0.20.1** (released 2026-10-23), **Raspberry Pi Imager 2.0.12** (released 2026-10-08), **JetPack 7.2.2 with Jetson Linux 39.2.2**, and the images `quay.io/prometheus/node-exporter:v1.13.1` and `eclipse-mosquitto:2.1.4-alpine`. K3s is a CNCF Sandbox project, accepted on 2020-08-19; Node Feature Discovery is a Kubernetes SIGs project, not a separate CNCF project. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-## What It Is
+## Purpose and Scope
 
 Edge hardware is any computer that runs where the work happens instead of in a data center: a sensor gateway on a pole, an inference box in a vehicle, a small server at a remote site. The software is often the same as in a cloud. What changes is everything around it: nobody is on site, power fails without warning, the link is slow or down, and the box sits in heat, dust and vibration where someone could take it.
 
@@ -155,7 +155,7 @@ A filesystem that survives a power cut still needs the box to come back. This se
 
 ### Ride Through Brownouts With a UPS
 
-A brownout is a voltage dip short of an outage, enough to reset an SBC or corrupt a write. An uninterruptible power supply (UPS) bridges short dips and gives time for a clean shutdown in a long outage; small DC UPS units fit SBCs and routers. Network UPS Tools (NUT) reads the UPS over USB or the network, and its `upsmon` service shuts the host down on low battery. [The Power manual](/docs/power/#how-nut-coordinates-a-shutdown) covers UPS sizing and a coordinated shutdown across several hosts. Ask NUT for the status:
+A brownout is a voltage dip short of an outage, enough to reset an SBC or corrupt a write. An uninterruptible power supply (UPS) bridges short dips and gives time for a clean shutdown in a long outage; small DC UPS units fit SBCs and routers. Network UPS Tools (NUT) reads the UPS over USB or the network, and its `upsmon` service shuts the host down on low battery. [The Power manual](/docs/power/#nut-shutdown-sequence-and-roles) covers UPS sizing and a coordinated shutdown across several hosts. Ask NUT for the status:
 
 ```console
 $ upsc <ups-name>@localhost ups.status
@@ -1151,7 +1151,7 @@ Treat debug interfaces as root access: a console with automatic login hands a sh
 
 Keep an inventory tying each serial number to its node name, credentials and keys. When a device goes missing, delete its Kubernetes node, revoke its tunnel peer, and rotate every credential it held. On K3s, rotate the join token on a server with `k3s token rotate`; every server, and every agent that joined with the old token, must then restart with the new one. TPM-bound disk encryption with Secure Boot is what keeps the stolen disk unreadable.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry is named for what you see. It gives the symptom, the likely causes in order, the command that tells them apart, and the fix. Power and storage failures come first, then heat, flashing and the network, then the cluster.
 

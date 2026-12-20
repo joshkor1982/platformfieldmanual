@@ -10,17 +10,17 @@ Download the [Envoy PDF](/field-manuals/envoy.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual runs Envoy as a standalone proxy from a static configuration file. It covers deployment, the listener, route and cluster model, TLS, the admin interface, access logs and stats, health checks, circuit breakers and outlier detection, and the failures you meet most. You need a Linux or container host, `curl`, and `openssl` for the TLS example. It leaves out writing your own dynamic configuration (xDS) control plane and Envoy as a service mesh sidecar, which [the Istio Field Manual](/docs/istio/) covers for Istio. [When to Move to Envoy Gateway](#when-to-move-to-envoy-gateway) introduces Envoy Gateway, the Kubernetes Gateway API implementation built on Envoy, and [Choosing Envoy](#choosing-envoy) compares Envoy with the [nginx](/docs/nginx/), [HAProxy](/docs/haproxy/) and [Traefik](/docs/traefik/) proxies. To get a proxy running, start at [Deploy Envoy](#deploy-envoy); to find out why requests fail, start at [When It Breaks](#when-it-breaks).
+This manual runs Envoy as a standalone proxy from a static configuration file. It covers deployment, the listener, route and cluster model, TLS, the admin interface, access logs and stats, health checks, circuit breakers and outlier detection, and the failures you meet most. You need a Linux or container host, `curl`, and `openssl` for the TLS example. It leaves out writing your own dynamic configuration (xDS) control plane and Envoy as a service mesh sidecar, which [the Istio Field Manual](/docs/istio/) covers for Istio. [Envoy Gateway Selection Criteria](#envoy-gateway-selection-criteria) introduces Envoy Gateway, the Kubernetes Gateway API implementation built on Envoy, and [Choosing Envoy](#choosing-envoy) compares Envoy with the [nginx](/docs/nginx/), [HAProxy](/docs/haproxy/) and [Traefik](/docs/traefik/) proxies. To get a proxy running, start at [Deploy Envoy](#deploy-envoy); to find out why requests fail, start at [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 Every configuration field, default and command was checked against the official Envoy documentation on 2026-12-12. The manual was written against **Envoy 1.40.2** (released 2026-10-27), the current release in the 1.40 line. On the check date the 1.37, 1.38 and 1.39 lines were also supported. Envoy has been a Cloud Native Computing Foundation (CNCF) **graduated** project since 2018-11-28. Graduated is the highest of the foundation's three maturity levels (sandbox, incubating, graduated). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-## What It Is
+## Purpose and Scope
 
 Envoy is a proxy for TCP and HTTP traffic. It sits between clients and your services: clients connect to Envoy, and Envoy forwards each request to a backend. Envoy is built to take its configuration as structured data through an API, not as a line-oriented text file. Lyft built it so that every service talked through one proxy instead of a mix of load balancers and client libraries, and released it as open source. Because its configuration is structured data, other projects can generate it. That is why Envoy runs underneath Istio's sidecar, Envoy Gateway, and other projects that need a proxy they can program.
 
 A concrete example: a request arrives on a **listener** bound to port 10000. The listener runs the connection through a chain of **filters**. For HTTP, the main filter is the HTTP connection manager. It parses the request, matches it against a **route**, and hands it to a **cluster**. A cluster is a named group of upstream addresses, called **endpoints**, and the cluster's load balancer picks one endpoint for each request. ("Upstream" means the backend side; "downstream" means the client side.) The same four objects appear in every Envoy, from a single sidecar to a large edge fleet:
 
-| Object | What It Is |
+| Object | Purpose and Scope |
 | --- | --- |
 | Listener | A bound address and port, and the filter chain every connection on it runs through. |
 | Filter chain | An ordered list of filters; for HTTP, typically the HTTP connection manager, which parses requests and applies routing. |
@@ -44,7 +44,7 @@ Envoy also has an **admin interface**. It is a plain HTTP server on its own port
 
 ## Deploy Envoy
 
-Envoy is a single binary with no database and no need for Kubernetes API access, so it runs standalone under Docker Compose or as a plain Kubernetes Deployment. This manual gives no Helm path, because the Envoy project publishes no Helm chart for plain Envoy. Its only official chart, [`envoyproxy/gateway-helm`](https://gateway.envoyproxy.io/docs/install/install-helm/), installs the Envoy Gateway control plane described in [When to Move to Envoy Gateway](#when-to-move-to-envoy-gateway). That chart does not give you a standalone proxy you configure directly.
+Envoy is a single binary with no database and no need for Kubernetes API access, so it runs standalone under Docker Compose or as a plain Kubernetes Deployment. This manual gives no Helm path, because the Envoy project publishes no Helm chart for plain Envoy. Its only official chart, [`envoyproxy/gateway-helm`](https://gateway.envoyproxy.io/docs/install/install-helm/), installs the Envoy Gateway control plane described in [Envoy Gateway Selection Criteria](#envoy-gateway-selection-criteria). That chart does not give you a standalone proxy you configure directly.
 
 Both deploy paths below use the same configuration file. Save this as `envoy.yaml`. It serves a fixed `ok` response on `/healthz` and proxies everything else to an upstream Service on port 8080. The admin interface binds to loopback only:
 
@@ -390,7 +390,7 @@ A `-` in place of the flag means Envoy saw nothing wrong. These are the flags yo
 | `UT` | Upstream request timeout: the route timeout (15 seconds by default) expired | 504 |
 | `NR` | No route found: no virtual host or route matched the request | 404 |
 
-Read the log with `kubectl -n field-envoy logs <pod-name>` on Kubernetes or `docker compose logs envoy` under Compose. Envoy buffers access log output and writes it out every 10 seconds by default (the `--file-flush-interval-msec` flag), so a new line can take up to 10 seconds to appear. [When It Breaks](#when-it-breaks) maps each common flag to its cause and fix.
+Read the log with `kubectl -n field-envoy logs <pod-name>` on Kubernetes or `docker compose logs envoy` under Compose. Envoy buffers access log output and writes it out every 10 seconds by default (the `--file-flush-interval-msec` flag), so a new line can take up to 10 seconds to appear. [Failure Modes and Fixes](#failure-modes-and-fixes) maps each common flag to its cause and fix.
 
 ## Split Traffic Between Two Clusters
 
@@ -457,7 +457,7 @@ Two flags control how long the handover takes. `--drain-time-s` (default 600 sec
 
 Hot restart suits a host or VM that runs Envoy directly, where nothing else prevents a listening gap. On Kubernetes, use the rolling update the Deployment already gives you: a new pod joins the Service's endpoints once its readiness probe passes, before an old pod is removed, so something is always listening. There is no wrapper script or shared memory to operate. Use hot restart only outside Kubernetes, and only when a short listening gap on every change is a real problem.
 
-## When to Move to Envoy Gateway
+## Envoy Gateway Selection Criteria
 
 Hand-editing listeners, routes and clusters works for a handful of Envoy instances whose configuration changes rarely. It stops working when routes must come from Kubernetes resources that application teams change throughout the day. The [Kubernetes Gateway API](https://gateway-api.sigs.k8s.io/) and Envoy Gateway solve that problem together.
 
@@ -471,7 +471,7 @@ $ helm install eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.1 -n e
 
 Choose Envoy Gateway over hand-written Envoy configuration when routing decisions belong to application teams through Kubernetes resources, not to whoever edits the proxy's file, and when routes change so often that a restart for every change slows you down. Keep plain Envoy, as this manual teaches it, for a small number of proxies whose configuration changes on your schedule.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Start with the access log's response flag ([Read Access Logs and Response Flags](#read-access-logs-and-response-flags)) and the admin interface. Most failures below show a distinct flag.
 

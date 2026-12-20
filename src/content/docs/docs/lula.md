@@ -14,7 +14,7 @@ This manual covers Lula, the open-source compliance-as-code tool maintained by D
 
 Every version, command and flag was checked against both repositories, their release pages and the npm registry on 2026-12-12, and the Lula 1 examples were run with the v0.16.0 binary against local files. The manual was written against **the current Lula 0.9.5** (npm package `lula2`, released 2026-02-23; the last commit on `main` is from 2026-09-24), which needs **Node.js 22.20 or later**, and **Lula 1 v0.16.0** (released 2025-01-31, the last release), which reads and writes **OSCAL 1.1.3**. An earlier npm name for the current Lula, `lula-next`, stopped at 0.0.2 in August 2025; install `lula2`. Both projects are licensed Apache-2.0, and neither is a CNCF (Cloud Native Computing Foundation) project. The `$` is the shell prompt; do not type it.
 
-## What It Is
+## Purpose and Scope
 
 A **control** is one security requirement that a system must meet. Most US Government systems use the controls in NIST SP 800-53, which have IDs such as `SC-8` (Transmission Confidentiality and Integrity). The letters name the control family, here `SC` for System and Communications Protection.
 
@@ -264,7 +264,7 @@ Know these limits before you rely on `crawl`:
 - In version 0.9.5 it reads one page of the pull request's changed-file list, which the GitHub API sizes at 30 files by default. Annotated files beyond the first 30 are not checked.
 - It reports changes but does not exit nonzero on them. The review state, not the job status, is the signal.
 
-## How Lula 1 Checks a Control
+## Lula 1 Component Definition and Validation Files
 
 This section and the four after it cover Lula 1, the maintenance-mode tool. Use it when you need automated, OSCAL-native evidence that a running system still meets its controls. Pin v0.16.0, which is the last release.
 
@@ -424,7 +424,7 @@ Keep a passing and a failing resources file next to each validation, and run bot
 
 **Drift** is a change that makes a running system stop meeting a control it met before. Catching drift is the job Lula 1 exists for, and teams often wire it up wrong. This walk-through uses the file-domain example, so it needs no cluster.
 
-Put `component.yaml` and `validation.yaml` from [How Lula 1 Checks a Control](#how-lula-1-checks-a-control) in one directory, and start with TLS disabled. Save this as `config.yaml`:
+Put `component.yaml` and `validation.yaml` from [Lula 1 Component Definition and Validation Files](#lula-1-component-definition-and-validation-files) in one directory, and start with TLS disabled. Save this as `config.yaml`:
 
 ```yaml
 transport:
@@ -558,7 +558,7 @@ Carry `npm-cache` across and run the same offline install inside. The command is
 
 The `crawl` command needs the GitHub API, so it does not work without GitHub access.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Most Lula problems come from mixing up the two tools, the OSCAL version, or what each command's exit code means. The entries follow the order you meet the tools: install and start, the current Lula, then Lula 1.
 

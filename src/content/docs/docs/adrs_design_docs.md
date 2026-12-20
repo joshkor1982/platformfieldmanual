@@ -26,11 +26,11 @@ Consequences: Reports agree. User interfaces convert to local time for display.
 
 ## About This Manual
 
-This manual shows you how to record technical decisions in architecture decision records (ADRs) and design docs, compare options, reach a decision as a team, and keep the records true. It ends with a template, a check script and a GitHub Actions job. It leaves out reviewing a pull request against ADRs ([the PR Review manual](/docs/pr_review/#check-the-decision-records)), turning a decision into an enforced check ([the Executable Standards manual](/docs/executable_standards/)), the build, buy or adopt choice ([the Platform Engineering manual](/docs/platform_engineering/#build-buy-or-adopt)), and team practice in general ([the Software Teams manual](/docs/software_teams/)). You need everyday Git ([the Git manual](/docs/git/)). For a template, go to [Write an ADR](#write-an-adr); for the CI check, [Deploy ADRs in a Repository](#deploy-adrs-in-a-repository); if the same argument keeps coming back, [When It Breaks](#when-it-breaks).
+This manual shows you how to record technical decisions in architecture decision records (ADRs) and design docs, compare options, reach a decision as a team, and keep the records true. It ends with a template, a check script and a GitHub Actions job. It leaves out reviewing a pull request against ADRs ([the PR Review manual](/docs/pr_review/#check-the-decision-records)), turning a decision into an enforced check ([the Executable Standards manual](/docs/executable_standards/)), the build, buy or adopt choice ([the Platform Engineering manual](/docs/platform_engineering/#build-buy-or-adopt)), and team practice in general ([the Software Teams manual](/docs/software_teams/)). You need everyday Git ([the Git manual](/docs/git/)). For a template, go to [Write an ADR](#write-an-adr); for the CI check, [Deploy ADRs in a Repository](#deploy-adrs-in-a-repository); if the same argument keeps coming back, [Failure Modes and Fixes](#failure-modes-and-fixes).
 
 It was written against Michael Nygard's original ADR format (2011), **MADR 4.0.0** (released 2024-09-17), **adr-tools 3.0.0** (released 2018-07-25), **actionlint 1.7.12** and the GitHub Action **actions/checkout v7.0.1**. The check script needs only Python 3. Formats, licenses, tool status and the guidance cited here were checked against official sources on 2026-12-13.
 
-## What an ADR Is and Why Teams Need One
+## ADR Definition and Value
 
 An architecture decision record is a short text file that records one technical decision: the situation, the choice, and what follows from it. It lives in the repository next to the code it explains. A system's ADRs together form its decision log.
 
@@ -188,7 +188,7 @@ Nygard named four statuses; MADR and the AWS guidance add rejected. The figure s
   <figcaption>After Accepted, each change touches only the status line, never the decision text. To find the decision in force, follow Superseded to the ADR it names.</figcaption>
 </figure>
 
-### Why You Supersede Instead of Editing
+### ADR Supersession Rule
 
 Once an ADR is accepted, do not change its context, decision or consequences. Write a new ADR that supersedes it, and change only the old one's status line. In Nygard's words: "It's still relevant to know that it was the decision, but is no longer the decision." AWS calls accepted ADRs immutable; Microsoft calls the log append-only.
 
@@ -228,7 +228,7 @@ Keep `docs/adr/README.md` as an index of every ADR, its title and its status. Ge
 
 Some work is too large for one ADR: a new service, a migration, a change that touches many teams. A design doc is a written proposal for that work. Reviewers read it to find problems while changes are still cheap.
 
-### What Goes in a Design Doc
+### Design Doc Structure and Length
 
 Malte Ubl's description of Google's design doc practice lists context and scope, goals and non-goals, the design, alternatives considered, and cross-cutting concerns such as security, privacy and observability. Add open questions and the list of decisions the design produced:
 
@@ -237,7 +237,7 @@ Malte Ubl's description of Google's design doc practice lists context and scope,
 
 Length follows the work. The same source puts larger projects at about 10 to 20 pages, suggests a one-to-three-page mini design doc for smaller changes, and says to skip the doc when the solution is not in doubt.
 
-### How a Design Doc Relates to Its ADRs
+### Design Doc and ADR Relationship
 
 A design doc explores; an ADR decides. When a question in the doc is settled, record it as an ADR and list it in the doc's Decisions section. After the work ships, the design doc drifts out of date, while the ADRs stay current, because each change of mind gets a new ADR. Read the ADRs for what holds now, and the design doc for how the team got there.
 
@@ -658,7 +658,7 @@ Create an ADR that supersedes ADR 2. The new file gets a "Supercedes" link and A
 $ adr new -s 2 Use SQLite for the registry
 ```
 
-Two behaviors to know: its built-in template marks every new ADR `Accepted` (the house template writes `Proposed`), and `-s` removes only an `Accepted` status from the old ADR ([When It Breaks](#an-old-adr-still-says-proposed-after-adr-new--s)).
+Two behaviors to know: its built-in template marks every new ADR `Accepted` (the house template writes `Proposed`), and `-s` removes only an `Accepted` status from the old ADR ([Failure Modes and Fixes](#an-old-adr-still-says-proposed-after-adr-new--s)).
 
 The MADR project ships templates, not a command-line tool. Copy them from the MADR repository; it is dual-licensed `MIT OR CC0-1.0`, so they fit any repository, and it ships a markdownlint configuration for linting Markdown style in CI.
 
@@ -666,7 +666,7 @@ The MADR project ships templates, not a command-line tool. Copy them from the MA
 
 A template does not make decisions; people do, and the process must be light enough that they use it.
 
-### Who Writes, Who Reviews, Who Decides
+### ADR Author, Reviewer and Decider Roles
 
 - **The author** is the person closest to the problem. They write the ADR as `Proposed` and own it until it is decided. AWS calls this person the ADR owner.
 - **Reviewers** are the people the decision affects, plus one person per constraint it touches, such as security. Review happens in the ADR's pull request.
@@ -712,7 +712,7 @@ Once a year, read the index top to bottom. For each accepted ADR, search for its
 - **Documents so long nobody reads them.** An ADR is one or two pages. Microsoft's guidance agrees: the decision must stand alone, with longer material linked.
 - **Design docs used as a gate on every change.** Teams stop proposing changes or hide them in other work. Require a design doc only for work that is hard to reverse or crosses teams, and timebox its review.
 
-## When It Breaks
+## Failure Modes and Fixes
 
 Each entry gives the likely cause, how to tell causes apart, and the fix.
 
