@@ -1,0 +1,210 @@
+{
+  "title": "Longhorn",
+  "cards": [
+    {
+      "name": "replica",
+      "group": "core concepts",
+      "answer": "A full copy of a volume's data kept on one node.",
+      "note": "Every write reaches every replica before Longhorn reports it complete, so each copy is current. Losing one node costs one replica, the others keep serving, and Longhorn rebuilds the lost copy on another node."
+    },
+    {
+      "name": "engine",
+      "group": "core concepts",
+      "answer": "The process that presents a volume to its pod as a block device.",
+      "note": "The engine runs on the same node as the pod it serves, never elsewhere in the cluster. After a node failure, a new engine starts only once Kubernetes lets the volume attach on another node."
+    },
+    {
+      "name": "snapshot",
+      "group": "core concepts",
+      "answer": "A point in time copy of a volume kept inside its own replicas.",
+      "note": "A snapshot dies with the volume's replicas, since it never leaves the cluster. Snapshots are cheap enough to take often, and Longhorn builds every backup from one."
+    },
+    {
+      "name": "backup",
+      "group": "core concepts",
+      "answer": "A snapshot copied out to a storage target outside the running cluster.",
+      "note": "A backup is the only one of the three copies that survives losing the cluster, the nodes, or the volume. Proving a backup works means restoring it into a new volume and comparing a checksum, not only watching the upload finish."
+    },
+    {
+      "name": "claim, or PVC",
+      "group": "Longhorn resources",
+      "answer": "An app's request for storage of a stated size, filled through a storage class.",
+      "note": "PVC stands for PersistentVolumeClaim, the Kubernetes object an app files to ask for storage. A claim that reads Bound has a volume, but that alone does not prove every replica is healthy."
+    },
+    {
+      "name": "StorageClass",
+      "group": "Longhorn resources",
+      "answer": "Names the system, such as Longhorn, that fills a claim, plus the options it uses.",
+      "note": "A StorageClass picks the provisioner and sets options such as the replica count and what happens to data when someone deletes a claim. Longhorn's Helm chart creates one named longhorn and makes it the cluster default."
+    },
+    {
+      "name": "numberOfReplicas",
+      "group": "settings",
+      "answer": "The StorageClass parameter that sets how many separate node copies to keep.",
+      "note": "Three is the default, so one node can fail and the volume keeps two working copies while Longhorn rebuilds the third. Lowering it to clear a scheduling error removes the redundancy you asked for instead of fixing the cause."
+    },
+    {
+      "name": "reclaimPolicy Retain",
+      "group": "settings",
+      "answer": "Leaves the Longhorn volume and its data in place after someone deletes its claim.",
+      "note": "The chart's default longhorn class uses Delete, so deleting a claim there also deletes the volume and its data. Retain turns a mistaken delete into a recoverable one, at the cost of cleaning up unused volumes yourself."
+    },
+    {
+      "name": "backup target",
+      "group": "Longhorn resources",
+      "answer": "Storage outside the cluster, such as an S3 bucket, where Longhorn sends its off-cluster copies.",
+      "note": "Longhorn alone manages everything written to the backup target, so an outside retention rule that deletes objects on its own breaks the incremental backup chain. Replicating the backup target to a second, separate location is the safe way to get an immutable copy."
+    },
+    {
+      "name": "RecurringJob",
+      "group": "Longhorn resources",
+      "answer": "A task that takes snapshots or backups on a timetable, such as every night.",
+      "note": "A RecurringJob applies to volumes by a shared group name, such as default, or by a label placed on one volume directly. The job skips a detached volume unless you turn on the allow-recurring-job-while-volume-detached setting."
+    },
+    {
+      "name": "volume degraded or faulted",
+      "group": "failure modes",
+      "answer": "Means fewer healthy replicas exist than the volume requested, or none at all.",
+      "note": "A degraded volume with at least one healthy replica usually rebuilds automatically once a node with free space is available. Restore a faulted volume with no trustworthy replica left from backup rather than patching it by hand."
+    },
+    {
+      "name": "PVC stays pending",
+      "group": "failure modes",
+      "answer": "Usually means no eligible node currently has enough schedulable free disk space.",
+      "note": "A wrong StorageClass name, or no node able to place every requested replica, are the other usual causes. A Bound claim does not prove every requested replica of that volume exists yet, since allow-volume-creation-with-degraded-availability lets a claim bind while the volume stays degraded."
+    },
+    {
+      "name": "storage-minimal-available-percentage",
+      "group": "settings",
+      "answer": "The share of free disk, 25 percent by default, below which new replicas stop landing.",
+      "note": "The default of 25 percent keeps room for a rebuild to land after a node or disk fails. Lowering it to work around a full disk fills that room now and leaves nowhere to rebuild later."
+    },
+    {
+      "name": "node drain hangs on longhorn pods",
+      "group": "failure modes",
+      "answer": "Usually means that node holds the only healthy copy of some volume.",
+      "note": "A volume attached manually through the Longhorn UI, rather than by a pod, can block the drain the same way. Changing node-drain-policy to always-allow finishes the drain immediately but risks real data loss."
+    },
+    {
+      "name": "node-drain-policy",
+      "group": "settings",
+      "answer": "Decides whether emptying a node for maintenance waits while it holds a volume's last good copy.",
+      "note": "The default, block-if-contains-last-replica, blocks a drain rather than letting the single remaining good replica of a volume go offline. The slower block-for-eviction choice instead moves that replica to another node first, copying real data before the drain proceeds."
+    },
+    {
+      "name": "SystemBackup",
+      "group": "Longhorn resources",
+      "answer": "One saved copy of Longhorn's whole setup: its volumes, settings and resources together.",
+      "note": "A SystemBackup taken before an upgrade lets you restore Longhorn's whole configuration, since Longhorn blocks downgrades. It needs the same default backup target that ordinary volume backups use."
+    },
+    {
+      "name": "replicas across a slow link",
+      "group": "core concepts",
+      "answer": "Every write must wait for the distant copy, so the whole volume gets sluggish.",
+      "note": "Replication is synchronous, so a replica in another site puts that link's delay into every write. Keep replicas inside one site and use backups to a remote target for copies elsewhere."
+    },
+    {
+      "name": "volume attaches but the pod cannot mount it",
+      "group": "failure modes",
+      "answer": "Usually means a separate multipath daemon claimed the block device first.",
+      "note": "multipathd, the Linux multipath daemon, grabs the same device Kubernetes expected to mount, which produces the already mounted or mount point busy error. Disabling multipathd, or excluding Longhorn devices from it in /etc/multipath.conf, clears the conflict."
+    },
+    {
+      "name": "pod stuck after a node failure",
+      "group": "failure modes",
+      "answer": "Usually means the dead machine still holds the volume and never confirmed it stopped writing.",
+      "note": "Kubernetes refuses to let a new pod write to the volume until it can confirm the old writer stopped. Once you confirm the node is powered off, force-delete the stuck old pod to clear the wait."
+    },
+    {
+      "name": "data path",
+      "group": "core concepts",
+      "answer": "The dedicated, deliberately mounted disk location where replica data lives.",
+      "note": "A disk that fails to mount at boot turns the data path into an ordinary directory on the root file system. Every replica then fills that same root disk, which the dedicated mount exists to prevent.",
+      "level": "advanced"
+    },
+    {
+      "name": "V1 data engine",
+      "group": "data engines and access",
+      "answer": "The default code path that serves a volume over iSCSI from disks with a file system.",
+      "note": "V1 carries disk commands over iSCSI, so every V1 node needs open-iscsi, a running iscsid daemon and the iscsi_tcp module. A node missing any of them cannot attach a volume, even though Longhorn installs cleanly.",
+      "level": "advanced"
+    },
+    {
+      "name": "instance manager",
+      "group": "Longhorn resources",
+      "answer": "The pod on a node that runs a volume's engine and replica processes.",
+      "note": "The default node-drain-policy blocks a drain that tries to evict an instance manager pod holding the only healthy replica of a volume. Deleting that pod by force takes the replica offline instead of moving it.",
+      "level": "advanced"
+    },
+    {
+      "name": "VolumeSnapshotClass",
+      "group": "Longhorn resources",
+      "answer": "Tells Kubernetes which driver, and which kind of copy, a request means.",
+      "note": "Its type parameter decides whether a VolumeSnapshot becomes an in-cluster snapshot (snap) or a backup on the backup target (bak). Longhorn typically needs two VolumeSnapshotClass objects so you can request either kind of copy by name.",
+      "level": "advanced"
+    },
+    {
+      "name": "growing a Longhorn volume that is running out of space",
+      "group": "settings",
+      "answer": "Raise the claim's storage request; its class must set allowVolumeExpansion to true.",
+      "note": "Check that the claim's CAPACITY shows the new size and that df inside the pod shows the file system grew. Growth goes one way only, because a Longhorn volume cannot shrink.",
+      "level": "advanced"
+    },
+    {
+      "name": "disk fills up",
+      "group": "failure modes",
+      "answer": "Usually means accumulated snapshots, rebuild traffic, or a data path that never mounted.",
+      "note": "Compare the mounted source of /var/lib/longhorn with the dedicated disk to spot a failed mount. Never lower storage-minimal-available-percentage to work around this, since that threshold leaves room for rebuilds.",
+      "level": "advanced"
+    },
+    {
+      "name": "backups stop or the target shows unavailable",
+      "group": "failure modes",
+      "answer": "Usually means wrong credentials, an untrusted certificate, or a path style versus virtual hosted style mismatch.",
+      "note": "An outside retention rule that deleted objects Longhorn still needed can cause the same symptom. Test reachability from inside the cluster, because a laptop may trust certificates and reach networks the nodes cannot.",
+      "level": "advanced"
+    },
+    {
+      "name": "ReadWriteMany volume",
+      "group": "data engines and access",
+      "answer": "A volume that one NFSv4 server inside the cluster shares read-write across several nodes.",
+      "note": "Losing the node that runs the share manager pod makes every connected client wait through a 90-second lock recovery period before service returns. Every node that mounts an RWX volume needs the NFSv4 client installed first.",
+      "level": "advanced"
+    },
+    {
+      "name": "share manager pod",
+      "group": "data engines and access",
+      "answer": "The one pod that serves a shared volume's data across several nodes.",
+      "note": "The share manager pod runs on exactly one node at a time, named share-manager-<volume-name>, so that node becomes the volume's point of failure. A typo in its nfsOptions mount string only shows up as a failed mount later, since Longhorn does not check the string in advance.",
+      "level": "advanced"
+    },
+    {
+      "name": "replica-replenishment-wait-interval",
+      "group": "settings",
+      "answer": "How long Longhorn waits before building a brand new replica from scratch.",
+      "note": "The default is 600 seconds, because reusing a returning replica's data is faster than copying every block across the network. Longhorn reuses a replica that comes back inside the wait instead of rebuilding it from scratch.",
+      "level": "advanced"
+    },
+    {
+      "name": "nodeDownPodDeletionPolicy",
+      "group": "settings",
+      "answer": "Decides whether Longhorn force deletes pods still stuck on a node marked down.",
+      "note": "Turn it on only where a node marked down cannot still be writing, since a NotReady node may only have lost its network. It covers pods a StatefulSet or Deployment manages, never a bare pod with no controller to recreate it.",
+      "level": "advanced"
+    },
+    {
+      "name": "running volumes after a Longhorn manager upgrade",
+      "group": "settings",
+      "answer": "They keep their old engine until you upgrade each volume, or an automatic per-node limit does.",
+      "note": "The setting concurrent-automatic-engine-upgrade-per-node-limit defaults to 0, which turns automatic engine upgrades off. Wait for every volume to return to healthy before moving on to the next step.",
+      "level": "advanced"
+    },
+    {
+      "name": "V2 data engine",
+      "group": "data engines and access",
+      "answer": "A newer code path built on a user space library that drives disks directly.",
+      "note": "V2 needs Linux kernel 6.7 or later, reserved huge pages, a dedicated CPU core per node and block type disks. Its prerequisites and failure behavior differ enough that advice written for V1 does not carry over.",
+      "level": "advanced"
+    }
+  ]
+}

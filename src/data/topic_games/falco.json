@@ -1,0 +1,629 @@
+{
+  "order": [
+    {
+      "title": "One Event Through Falco",
+      "steps": [
+        "A process in a workload makes a system call such as execve or connect",
+        "The kernel driver copies the call into a ring buffer shared with Falco, without blocking it",
+        "Falco reads the event from the buffer in userspace and evaluates it against its rules",
+        "A matching rule fires and Falco writes one alert to its outputs",
+        "The HTTP output posts the alert as JSON to Falcosidekick on port 2801",
+        "Falcosidekick forwards the alert to its configured destinations"
+      ],
+      "why": "Each step hands the event to the next: the driver only copies it, Falco only evaluates what the driver copied, and nothing downstream sees an alert until a rule in that evaluation step matches."
+    },
+    {
+      "title": "Tune a Loud Rule Down to a Readable Count",
+      "steps": [
+        "Run for a week with json_output true and ship every alert to a log store",
+        "Count alerts by rule, then by container image within the top rule",
+        "For each top pair, decide whether it is expected, a misconfigured workload, or a real finding",
+        "Add exception values for expected pairs, fix the workload, or route the finding",
+        "Reload the rules and count again until one person can read the daily count"
+      ],
+      "why": "You cannot choose between an exception, a workload fix and a routed finding for a pair you have not counted and judged. The loop only ends once a fresh count shows the earlier changes worked."
+    },
+    {
+      "title": "Write and Prove a Custom Rule",
+      "steps": [
+        "Write the list, macro and rule in a file under /etc/falco/rules.d",
+        "Validate it with falco -V, naming the stable rules file before your own",
+        "Load the whole configured collection with falco --dry-run",
+        "Restart Falco so it loads the new file",
+        "Perform the real action in a scratch Pod while you watch the Falco logs",
+        "Confirm the alert appears with the output fields you chose"
+      ],
+      "why": "Your file reuses stable macros, so it only validates with the stable file named first, and the dry run then proves the full collection loads together. Trust a rule only once you have seen it fire on the real action, which needs the running Falco to have loaded it."
+    },
+    {
+      "title": "Prove the Whole Alert Path With event-generator test",
+      "steps": [
+        "Point Falco's http_output.url at http://localhost:8080/",
+        "Run sudo event-generator test syscall",
+        "event-generator performs each suspicious action on the host",
+        "The driver captures the system calls and a stable rule matches",
+        "Falco posts the alert to the HTTP server event-generator hosts",
+        "event-generator reports which actions produced their matching alert"
+      ],
+      "why": "The tool can only check for alerts that reach its own server, so Falco's output must point there before the test starts. Each later step depends on the one before: no system calls means no match, and no match means Falco posts nothing to check.",
+      "level": "advanced"
+    },
+    {
+      "title": "Upgrade Falco Without Losing Local Changes",
+      "steps": [
+        "Read the release notes and changelog for every version you skip, and list removed keys and drivers",
+        "Fix each removed key or driver in your config.d drop-in, and pin a rules release the new engine supports",
+        "Upgrade the package, or run helm upgrade with the new chart version",
+        "Prove the configuration and rules load with falco --dry-run",
+        "Watch the health endpoint and run event-generator to confirm detection still works"
+      ],
+      "why": "You can only fix the removals you have found, and you must install the new binary before a dry run can prove it loads your files. Only a running Falco can answer health checks and catch event-generator's actions, so that proof comes last.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Alerts Show in the Falco Log but Never Reach Slack",
+      "stages": [
+        {
+          "evidence": "Falco's own log shows alerts firing. The Slack\nchannel never gets a message.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Send a test alert to Falcosidekick directly",
+              true,
+              "curl -X POST http://localhost:2801/test splits the path in two at once. If the destination gets the test alert, the problem sits between Falco and Falcosidekick instead."
+            ],
+            [
+              "Restart the Falcosidekick Pod and retry",
+              false,
+              "Restarting does not tell you which half of the path is broken."
+            ],
+            [
+              "Lower minimumpriority on every output",
+              false,
+              "That is one of several possible fixes; applying it before you know the cause can hide a different problem."
+            ],
+            [
+              "Create a new Slack webhook and swap it in",
+              false,
+              "That guesses the webhook is the cause before you have split the path to find out."
+            ]
+          ]
+        },
+        {
+          "evidence": "The test alert never reaches Slack. The\nFalcosidekick log shows one send attempt for the\nslack output, ending in an error naming the webhook\nURL.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "A wrong URL or token in the Slack output",
+              true,
+              "The Falcosidekick log already names the Slack output's send as the failure, so the fix sits in that output's URL, token or network path."
+            ],
+            [
+              "http_output.enabled is false on Falco",
+              false,
+              "The test alert went straight to Falcosidekick's own test endpoint, bypassing Falco's http_output, so this would not explain the failure."
+            ],
+            [
+              "json_output is set to false on Falco",
+              false,
+              "The test alert did not come from Falco at all, so Falco's output settings are not in this path."
+            ],
+            [
+              "Falco's outputs queue is dropping the alerts",
+              false,
+              "A queue drop shows as a rising metric on Falco's side, not as a logged send error inside Falcosidekick naming the webhook."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Correct the Slack URL or token, then retest",
+              true,
+              "The log showed this output's send failing, so fix its URL or token and rerun the same test alert to confirm the loop is closed."
+            ],
+            [
+              "Point http_output.url at Falcosidekick:2801",
+              false,
+              "That fixes the Falco-to-Falcosidekick leg, which the synthetic test already proved was not the broken half."
+            ],
+            [
+              "Raise the Slack output's minimumpriority",
+              false,
+              "Raising the priority filter narrows what gets sent; it does not fix a send that is failing outright."
+            ],
+            [
+              "Move the webhook URL into a Kubernetes Secret",
+              false,
+              "Keeping it in a Secret is good practice, but a wrong URL or token fails the same way from a Secret."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Falco Runs and Loads Rules, but Nothing Ever Fires",
+      "stages": [
+        {
+          "evidence": "The log says rules loaded. event-generator produces\nno alert at all, not even one.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Whether Falco's event counter is rising",
+              true,
+              "Curl the metrics endpoint for falcosecurity_scap_n_evts_total. It tells you whether Falco sees any events at all, which splits the problem in two before you guess at a rule."
+            ],
+            [
+              "Add more custom rules to see if any fire",
+              false,
+              "Adding rules does not tell you whether the engine is receiving events in the first place."
+            ],
+            [
+              "Run falco -L to confirm the rules loaded",
+              false,
+              "The log already says the rules loaded. Listing them again does not show whether any event reaches the engine."
+            ],
+            [
+              "Uninstall and redeploy the Helm chart",
+              false,
+              "That resets configuration without first telling you whether the problem is the driver, the rules, or the output."
+            ]
+          ]
+        },
+        {
+          "evidence": "The counter stays at zero, and engine.kind reads\nnodriver in the running configuration.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "No kernel driver is loaded on this node",
+              true,
+              "nodriver is the plugins-only setting: no kernel driver loads, so no system call ever reaches the engine, which matches a counter stuck at zero."
+            ],
+            [
+              "The priority threshold discards every alert",
+              false,
+              "A discarded alert still counts as an event Falco processed; the counter here never rises at all."
+            ],
+            [
+              "Every output channel in falco.yaml is off",
+              false,
+              "A disabled output stops alerts from leaving Falco; it does not stop the event counter from rising."
+            ],
+            [
+              "rules.d overrides disabled every rule",
+              false,
+              "A disabled rule stops that rule from matching; it does not stop Falco from counting the events it reads."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed for this node.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Set engine.kind to a real kernel driver",
+              true,
+              "The node needs system calls, so set engine.kind to modern_ebpf, or kmod on an older kernel, instead of the plugins-only nodriver."
+            ],
+            [
+              "Lower the priority in falco.yaml",
+              false,
+              "That would matter only once events are reaching the engine, which they are not."
+            ],
+            [
+              "Turn on stdout_output so alerts show",
+              false,
+              "An output destination has nothing to deliver when no event ever reaches the engine."
+            ],
+            [
+              "Remove overrides that disable rules",
+              false,
+              "Overrides only matter for rules the engine evaluates; the engine evaluates nothing here at all."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Falco Pods Restart in a Loop on Some Nodes",
+      "stages": [
+        {
+          "evidence": "kubectl get pods -n falco shows CrashLoopBackOff on\na subset of nodes, not every node.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Describe the pod to see why it was killed",
+              true,
+              "kubectl describe pod -n falco <pod> shows which container failed and whether the kernel's out-of-memory killer was involved, before you chase a specific fix."
+            ],
+            [
+              "Raise resources.limits.memory on every node",
+              false,
+              "That may fix an OOM cause while missing a different one, such as a rules load error or a blocked registry pull."
+            ],
+            [
+              "Delete the DaemonSet and install it again",
+              false,
+              "Installing again does not tell you why this specific subset of nodes is failing."
+            ],
+            [
+              "Taint the failing nodes to keep Falco off",
+              false,
+              "Excluding the nodes gives up the visibility Falco is there to provide, without fixing the cause."
+            ]
+          ]
+        },
+        {
+          "evidence": "describe pod shows the main falco container as\nOOMKilled, only on nodes with the most CPUs.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "buf_size_preset too big for many-core nodes",
+              true,
+              "Larger buffers and more CPUs sharing them use more memory, and the chart's default 1 Gi limit is too small for that combination."
+            ],
+            [
+              "A customRules file has a YAML or schema fault",
+              false,
+              "A rules load error shows as a specific error in the log, not as OOMKilled, and would affect every node the same way, not only the busiest ones."
+            ],
+            [
+              "The container runtime socket is misplaced",
+              false,
+              "A missing socket shows as a placeholder in container fields on alerts, not as the kernel killing the process for memory."
+            ],
+            [
+              "ghcr.io is unreachable from this cluster",
+              false,
+              "A blocked registry pull times out the falcoctl-artifact-install init container; it does not OOM-kill the main falco container."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed for these nodes.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Raise the memory limit or lower buf_size_preset",
+              true,
+              "Large buffers on many-core nodes need more memory than the default limit, so raise resources.limits.memory for this node pool or make the buffers smaller."
+            ],
+            [
+              "Pin falcoctl's rules artifact to an older release",
+              false,
+              "That addresses a rules-engine version mismatch, not a memory limit problem."
+            ],
+            [
+              "Add the runtime socket path to the CRI sockets",
+              false,
+              "That fixes missing container metadata on alerts, not a container being OOM-killed."
+            ],
+            [
+              "Switch driver.kind to kmod on these nodes",
+              false,
+              "The kernel module still uses buffers sized by its own presets and does not avoid the buffer-versus-memory tradeoff; it does not fix this symptom."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "The Driver Fails to Load on One Node",
+      "stages": [
+        {
+          "evidence": "On one node, the falco-driver-loader init container\nfails and the Pod never reaches Running.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "kubectl logs <pod> -c falco-driver-loader",
+              true,
+              "kubectl logs -n falco <pod> -c falco-driver-loader shows the loader's own log, which names the part of the driver load that failed and so which cause you are looking at."
+            ],
+            [
+              "ls /sys/kernel/btf/vmlinux on the node",
+              false,
+              "This confirms one specific cause, a missing BTF, but you read the loader log first to find out which cause you are even looking at."
+            ],
+            [
+              "sudo rmmod falco on the failing node",
+              false,
+              "Removing a module you have not confirmed is the problem risks taking down a working driver on another node."
+            ],
+            [
+              "kubectl delete pod to force a retry",
+              false,
+              "Restarting the Pod repeats the same failure without telling you why it failed."
+            ]
+          ]
+        },
+        {
+          "evidence": "The loader log ends with a long dump of eBPF\ninstructions, right after it tries the modern probe.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "The kernel's verifier refused the probe",
+              true,
+              "A long dump of eBPF instructions right after the modern probe loads is what a verifier failure looks like: the kernel read the program and refused it."
+            ],
+            [
+              "The kernel has no BTF type information",
+              false,
+              "A missing BTF type fails before the probe loads at all; it would not produce a dump of the program's instructions."
+            ],
+            [
+              "No prebuilt module for this kernel release",
+              false,
+              "That cause belongs to the kernel module download path, not to the modern eBPF probe this node tried to load."
+            ],
+            [
+              "A stale module from an old install",
+              false,
+              "A leftover module conflicts with loading a new one; nothing here points at a prior install on this node."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed for this node.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Fall back to kmod and report uname -r",
+              true,
+              "A verifier failure is a kernel-specific problem with the probe program itself. Record uname -r, report it to the project, and run the kernel module on this node until the project fixes the probe upstream."
+            ],
+            [
+              "Raise buf_size_preset for more room",
+              false,
+              "Buffer size changes how many events Falco drops under load. The verifier refuses the program itself, whatever the buffer size."
+            ],
+            [
+              "Run sudo rmmod falco and restart the Pod",
+              false,
+              "Unloading fixes a stale module left from an earlier version. The refused program is the modern probe, so the same refusal repeats on restart."
+            ],
+            [
+              "Set driver.kind to modern_ebpf explicitly",
+              false,
+              "That names the probe this kernel already refused, so the loader tries the same program and fails the same way."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Compose File That Drops the Capability the Probe Needs",
+      "context": "To narrow the container's privileges, a teammate swapped one capability. Now docker compose up starts Falco, it exits within seconds, and docker compose logs falco shows a bpf() permission error.",
+      "lines": [
+        "services:",
+        "  falco:",
+        "    image: falcosecurity/falco:0.45.2",
+        "    cap_drop:",
+        "      - ALL",
+        "    cap_add:",
+        "      - NET_ADMIN",
+        "      - SYS_RESOURCE",
+        "      - SYS_PTRACE",
+        "    volumes:",
+        "      - /sys/kernel/tracing:/sys/kernel/tracing:ro",
+        "      - /proc:/host/proc:ro",
+        "      - /etc:/host/etc:ro",
+        "    restart: unless-stopped"
+      ],
+      "bad": 6,
+      "why": "The modern eBPF probe needs CAP_BPF and CAP_PERFMON to load, and this file drops every capability first. SYS_ADMIN stands in for both, but NET_ADMIN grants neither, so the bpf() call fails and Falco exits.",
+      "fix": "      - SYS_ADMIN"
+    },
+    {
+      "title": "A values.yaml That Fails to Start on 0.45",
+      "context": "The Falco Pods never start; the driver loader log says the legacy probe was removed.",
+      "lines": [
+        "driver:",
+        "  kind: ebpf",
+        "  modernEbpf:",
+        "    leastPrivileged: true",
+        "collectors:",
+        "  kubernetes:",
+        "    enabled: true",
+        "tty: true",
+        "falcosidekick:",
+        "  enabled: false"
+      ],
+      "bad": 1,
+      "why": "Falco 0.44 removed the legacy ebpf probe. A configuration that still names it fails to start, on a release that ships only modern_ebpf, kmod, replay, and nodriver.",
+      "fix": "  kind: modern_ebpf"
+    },
+    {
+      "title": "A Macro That Never Matches Any Build Tool",
+      "context": "The custom rule for build tools never fires, even when make or go runs inside a container.",
+      "lines": [
+        "- required_engine_version: 0.57.0",
+        "- list: build_tools",
+        "  items: [make, cmake, ninja, go, cargo]",
+        "- macro: spawned_build_tool",
+        "  condition: (evt.type in (execve, execveat) and",
+        "    proc.name = build_tools)",
+        "- rule: Build Tool Executed in Production Container",
+        "  condition: spawned_build_tool and container",
+        "  priority: WARNING"
+      ],
+      "bad": 5,
+      "why": "proc.name = build_tools compares one field to a list with equality, which never matches. The in operator tests a field against every value in a list.",
+      "fix": "    proc.name in (build_tools))"
+    },
+    {
+      "title": "A Tuning File That Breaks the Rule It Tunes",
+      "context": "Falco refuses to load rules.d/tuning.yaml with a syntax error at the start of this rule's condition. The goal was to keep the upstream rule and skip two GitOps namespaces.",
+      "lines": [
+        "# rules.d/tuning.yaml: loads after falco_rules.yaml",
+        "# Skip the GitOps controllers that call the API on purpose.",
+        "- rule: Contact K8S API Server From Container",
+        "  condition: and not k8s.ns.name in (argocd, flux-system)",
+        "  override:",
+        "    condition: replace"
+      ],
+      "bad": 5,
+      "why": "replace throws away the upstream condition and keeps only this fragment, and a condition cannot start with and. append pastes the fragment onto the original condition, which is what narrowing a rule needs.",
+      "fix": "    condition: append",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check Falco's health through its embedded web server, on the default port.",
+      "base": [
+        "curl",
+        "http://127.0.0.1:8765/healthz"
+      ],
+      "flags": [],
+      "extras": [
+        "-X POST",
+        "http://127.0.0.1:8765/metrics",
+        "http://localhost:2801/test"
+      ],
+      "why": "A healthy Falco answers this path with a short JSON status; it is the same check the Compose healthcheck and the Kubernetes probes use."
+    },
+    {
+      "prompt": "You added a rules file and want to see whether its rule is among the rules Falco loaded. Print every loaded rule.",
+      "base": [
+        "falco"
+      ],
+      "flags": [
+        "-L"
+      ],
+      "extras": [
+        "--dry-run",
+        "--version",
+        "-V",
+        "--list"
+      ],
+      "why": "-L lists every loaded rule with its description. --list prints the fields a condition can use, and --dry-run only proves the rules load."
+    },
+    {
+      "prompt": "Load the whole configured rules collection and confirm it starts, without processing any events.",
+      "base": [
+        "falco"
+      ],
+      "flags": [
+        "--dry-run"
+      ],
+      "extras": [
+        "-V",
+        "--list",
+        "-L",
+        "-M 60"
+      ],
+      "why": "--dry-run loads every configured file and rule, which is what you want to prove before you trust a new configuration on a live node."
+    },
+    {
+      "prompt": "Falco logs show alerts, but Slack gets nothing. Post a test alert straight to Falcosidekick to find which half of the path is broken.",
+      "base": [
+        "curl",
+        "http://localhost:2801/test"
+      ],
+      "flags": [
+        "-X POST"
+      ],
+      "extras": [
+        "-X GET",
+        "-X PUT",
+        "http://127.0.0.1:8765/test"
+      ],
+      "why": "The test endpoint on Falcosidekick's port 2801 takes a POST and sends one alert to every output. If it arrives, Falco is not sending; if it does not, the Falcosidekick log names the failing output."
+    },
+    {
+      "prompt": "A rule you are writing needs the parent process name, and you do not know the field. Print every field a condition or output can use.",
+      "base": [
+        "falco"
+      ],
+      "flags": [
+        "--list"
+      ],
+      "extras": [
+        "-L",
+        "-i",
+        "--list-events",
+        "-V"
+      ],
+      "why": "--list is the field reference. -L lists the loaded rules, and -i lists the system calls Falco ignores, so neither tells you a field name.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Switch the running driver to the kernel module for one run only, without editing any file.",
+      "base": [
+        "falco"
+      ],
+      "flags": [
+        "-o engine.kind=kmod"
+      ],
+      "extras": [
+        "--dry-run",
+        "-V",
+        "-r",
+        "-M 60"
+      ],
+      "why": "-o overrides a single configuration key for this run; engine.kind is the key that selects the driver.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Validate a custom rules file together with the stable rules it depends on.",
+      "base": [
+        "falco"
+      ],
+      "flags": [
+        "-V /etc/falco/falco_rules.yaml",
+        "-V ./rules.d/build_tools.yaml"
+      ],
+      "extras": [
+        "--dry-run",
+        "-r",
+        "--list",
+        "-L"
+      ],
+      "why": "A file that reuses macros or lists from the stable rules needs the stable file named first in the same validation pass, or the check fails on a macro it cannot find.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Download or build the kernel module for the kernel this host is running.",
+      "base": [
+        "falcoctl",
+        "driver",
+        "install"
+      ],
+      "flags": [],
+      "extras": [
+        "falcoctl driver config",
+        "falcoctl driver printenv",
+        "helm install",
+        "falco -V"
+      ],
+      "why": "install is the subcommand that fetches a prebuilt module first and falls back to a local DKMS build, for the kernel falcoctl detects on this host.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "On a disposable lab node, act out only the write-below-/etc behavior to prove that one rule fires, and remove the container afterward.",
+      "tiles": [
+        "docker run",
+        "-it",
+        "--rm",
+        "falcosecurity/event-generator",
+        "run",
+        "syscall.WriteBelowEtc"
+      ],
+      "extras": [
+        "-d",
+        "test",
+        "--loop"
+      ],
+      "why": "run performs the action and names one behavior to act out; --rm removes the container when it exits. Leave out --loop, since an unattended loop keeps changing files on the host.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,209 @@
+{
+  "title": "Container Security",
+  "cards": [
+    {
+      "name": "Shared kernel threat",
+      "group": "Threat model categories",
+      "answer": "One bug in the host's core, reachable from a container, takes over the host",
+      "note": "Every container on a host makes system calls into the same kernel, the core of the operating system, so no container is fully separate. The system call filter, dropped privileges and kernel patching answer this threat."
+    },
+    {
+      "name": "Risky settings threat",
+      "group": "Threat model categories",
+      "answer": "A privileged flag or host mount gives a container access to the host",
+      "note": "Far more often than a runtime bug, settings such as the privileged flag, host mounts or host namespaces hand the container real host access. Reviewing those flags and running rootless answer this threat."
+    },
+    {
+      "name": "Supply chain threat",
+      "group": "Threat model categories",
+      "answer": "A tampered base or vulnerable library rides along inside what you run",
+      "note": "Whatever you pull and run, including a tag that now points at different content than before, becomes part of your own risk. Hardened bases, digest pins, scanning and signing all exist to answer this threat."
+    },
+    {
+      "name": "Engine access threat",
+      "group": "Threat model categories",
+      "answer": "Anyone who reaches the socket can start containers with any flag",
+      "note": "Starting a container with chosen settings, such as the host's root folder mounted, is control of the whole host, so the socket is a path to root. A read-only mount of the socket does not help, because it limits the file, not the API."
+    },
+    {
+      "name": "Small base image",
+      "group": "Build hardening practices",
+      "answer": "Fewer packages inside means fewer vulnerability reports to triage later",
+      "note": "A full Debian or Ubuntu base brings hundreds of packages your service never calls, while a minimal base brings a handful. The base image decides most of your scan results, so choosing it is the biggest single fix."
+    },
+    {
+      "name": "Multi-stage build",
+      "group": "Build hardening practices",
+      "answer": "Compiles with full tools, then copies only the finished app forward",
+      "note": "A full toolchain and its package caches exist only in the stage that compiles the code, never in the stage that ships. This keeps a compiler or a build dependency out of the running container."
+    },
+    {
+      "name": "Digest pin",
+      "group": "Build hardening practices",
+      "answer": "Names an image by its exact content hash, not a movable tag",
+      "note": "A tag is only a pointer that can move to different content at any time without any warning to whoever pulls it. A bot that opens a reviewed change whenever the base gets a new digest keeps the pin from going stale."
+    },
+    {
+      "name": "Numeric non-root user",
+      "group": "Build hardening practices",
+      "answer": "Sets the running user to a specific id instead of a name",
+      "note": "Kubernetes cannot prove that a user name is not root, so it refuses to start a container that only names its user. Writing USER 65532:65532 in the Dockerfile lets that check pass and the container start."
+    },
+    {
+      "name": "Read-only root filesystem",
+      "group": "Runtime hardening controls",
+      "answer": "Stops anything from changing the container's files while it runs",
+      "note": "A service that needs scratch space gets a separate writable mount for that one path. Everything else inside the container stays as built, so an attacker has no easy place to plant files."
+    },
+    {
+      "name": "Dropped capabilities",
+      "group": "Runtime hardening controls",
+      "answer": "Removes every special kernel power the process does not need",
+      "note": "Linux splits root's power into about forty capabilities, and a web server on port 8080 as an ordinary user needs none of them. Drop all of them, then add back by name only what the workload proves it needs."
+    },
+    {
+      "name": "No privilege escalation",
+      "group": "Runtime hardening controls",
+      "answer": "Stops a process from gaining more rights than it started with",
+      "note": "A setuid binary, a program that runs with its owner's rights, can raise a process to root even under a non-root user. Setting allowPrivilegeEscalation to false, or no-new-privileges in Docker, blocks that path."
+    },
+    {
+      "name": "System call filter, or seccomp",
+      "group": "Runtime hardening controls",
+      "answer": "Limits which kernel calls a container can make",
+      "note": "Docker's default profile blocks around 44 of more than 300 calls at almost no cost. Keep it on everywhere; in Kubernetes set the seccomp profile type to RuntimeDefault, and treat unconfined like a privileged container."
+    },
+    {
+      "name": "SBOM",
+      "group": "Evidence and signing concepts",
+      "answer": "A machine-readable inventory of every package inside an image",
+      "note": "Each entry lists a package, its version, its license and the identifier a scanner matches against published advisories. A scanner reads this list to find known vulnerabilities, so a nightly job can rescan without pulling the image."
+    },
+    {
+      "name": "Image digest",
+      "group": "Evidence and signing concepts",
+      "answer": "A fingerprint that always names the same exact bytes",
+      "note": "A tag such as 1.0.0 can move to different content, but a digest changes if a single byte changes. That is why you pin bases by digest and sign the digest, not the tag."
+    },
+    {
+      "name": "Image signature",
+      "group": "Evidence and signing concepts",
+      "answer": "Proves a trusted key or identity approved this exact digest",
+      "note": "The cluster or pipeline checks it at deploy time and refuses any image whose check fails. It belongs to one digest, so rebuilding under the same tag leaves the new digest unsigned."
+    },
+    {
+      "name": "Vulnerability scanner",
+      "group": "Evidence and signing concepts",
+      "answer": "Matches an image's package list against published vulnerability records",
+      "note": "Start by failing builds only on high and critical findings that have a released fix, then tighten. An outdated vulnerability database hides real findings, so keep the scanner's data current."
+    },
+    {
+      "name": "exec reports sh not found",
+      "group": "Common errors",
+      "answer": "Expected in a minimal image; attach a debug container to look inside",
+      "note": "Distroless and similar runtime images ship no shell on purpose, so an attacker has nothing to land in. An ephemeral debug container brings a shell and tools without changing the running image."
+    },
+    {
+      "name": "Read-only file system error",
+      "group": "Common errors",
+      "answer": "The app writes inside the image; mount a small scratch volume at that path",
+      "note": "Read the previous container logs to find the path, usually /tmp, a cache or a PID file. Mount a size-bounded emptyDir there and leave the rest of the filesystem read-only."
+    },
+    {
+      "name": "CreateContainerConfigError with a non-numeric user",
+      "group": "Common errors",
+      "answer": "The image names its user; set USER 65532:65532 in the Dockerfile",
+      "note": "The kubelet cannot map a user name to a user ID, so it cannot prove the container is not root and refuses to start it. A similar message, image will run as root, means the image sets no USER at all."
+    },
+    {
+      "name": "Findings grow on an unchanged image",
+      "group": "Common errors",
+      "answer": "Its packages aged; rebuild weekly on a fresh base and rescan",
+      "note": "An image that scans clean today collects findings as new advisories name its packages. Iron Bank's deadline is to fix critical findings within 15 days and high ones within 35."
+    },
+    {
+      "name": "Pod Security restricted profile",
+      "group": "Runtime hardening controls",
+      "answer": "A built-in check that rejects a pod with risky security settings",
+      "note": "It requires a non-root user, dropped capabilities, no privilege escalation and a seccomp profile, while the baseline profile still admits a root pod. It does not check where an image came from, so you still need a signature policy.",
+      "level": "advanced"
+    },
+    {
+      "name": "Attestation",
+      "group": "Evidence and signing concepts",
+      "answer": "A signed statement that ties a specific fact to one digest",
+      "note": "An attestation goes further than a plain signature, which only proves a trusted party approved the bytes, by also stating what is true about them. One digest can carry several attestations at once, covering its SBOM, its build provenance and its VEX notes together.",
+      "level": "advanced"
+    },
+    {
+      "name": "Distroless",
+      "group": "Base image sources",
+      "answer": "Chosen for a static binary or simple service that needs no shell at all",
+      "note": "Distroless publishes only four rolling tags rather than any version tags, so you must pin a specific build by its exact digest instead. The variant with a shell added exists only for troubleshooting and never belongs in a running service.",
+      "level": "advanced"
+    },
+    {
+      "name": "Secret mount",
+      "group": "Build hardening practices",
+      "answer": "Passes a credential into a build without writing it to history",
+      "note": "A value passed through an ordinary build argument or copy instruction stays visible forever in the finished image's own history. This mechanism keeps that same credential out of every layer so nobody can later extract it from the image.",
+      "level": "advanced"
+    },
+    {
+      "name": "Transparency log",
+      "group": "Evidence and signing concepts",
+      "answer": "A public, append-only record that anyone can audit for signatures",
+      "note": "cosign v3 requires a log entry by default, so anyone auditing the log sees every signing event. A disconnected site cannot reach the public log, so it signs without one and verifies with the log check turned off.",
+      "level": "advanced"
+    },
+    {
+      "name": "VEX statement",
+      "group": "Evidence and signing concepts",
+      "answer": "A signed claim that a found vulnerability does not affect a product",
+      "note": "Unlike a private internal note, a VEX statement ships alongside the image so a scanner can apply it automatically. A vendor often publishes a VEX statement for its own base image, so read it before you write your own.",
+      "level": "advanced"
+    },
+    {
+      "name": "Reproducible build",
+      "group": "Build hardening practices",
+      "answer": "Produces the identical digest from the identical inputs every time",
+      "note": "Stripped paths, pinned build identifiers and a fixed timestamp all work together so a second party can rebuild and get the exact same result. That matching result is what lets someone else confirm an image came from the claimed source.",
+      "level": "advanced"
+    },
+    {
+      "name": "SLSA provenance",
+      "group": "Evidence and signing concepts",
+      "answer": "A signed record of how and from what source a build ran",
+      "note": "SLSA provenance grades the build platform itself on a set of levels, rising from an easily forged claim up to a fully hardened platform. A document at a high level can still describe the wrong builder, so check its content before you trust it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Red Hat UBI",
+      "group": "Base image sources",
+      "answer": "Chosen for Red Hat hosts or OpenShift, where support and FIPS come through the host",
+      "note": "Anyone can use and redistribute UBI on any platform without a subscription, though support still requires one. It comes in four variants, and ubi-micro carries no package manager at all, which keeps the scan surface small.",
+      "level": "advanced"
+    },
+    {
+      "name": "Docker Hardened Images",
+      "group": "Base image sources",
+      "answer": "Chosen for free minimal Debian or Alpine images that keep version tags",
+      "note": "Each one ships with a software inventory, a graded build record and signed statements about which findings do not apply, all under one free community tier. A paid subscription only adds things like FIPS variants and a faster promise on fixing critical findings.",
+      "level": "advanced"
+    },
+    {
+      "name": "Chainguard Images",
+      "group": "Base image sources",
+      "answer": "Chosen for minimal images built from source on the open Wolfi distribution",
+      "note": "The free public catalog serves only the newest build of each image, tagged for rolling use rather than a specific version. You need a paid plan to pull a pinned version tag or to reach the separate catalog built for FIPS.",
+      "level": "advanced"
+    },
+    {
+      "name": "Iron Bank",
+      "group": "Base image sources",
+      "answer": "Chosen by a DoD program that needs accreditation evidence shipped with each image",
+      "note": "A contributor submits a Dockerfile and a manifest of checksummed downloads, and a pipeline builds it offline, scans it and publishes findings before signing it. Iron Bank judges each image against a fixed severity clock that sets how fast the contributor must justify or fix a finding.",
+      "level": "advanced"
+    }
+  ]
+}

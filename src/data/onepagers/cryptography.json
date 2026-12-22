@@ -1,0 +1,100 @@
+{
+  "title": "Cryptography",
+  "one_line": "Cryptography is the math that lets computers keep data secret, detect changes to it, and prove who sent it, without trusting the network in between.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Security question", "Building block", "Pass or fail"] },
+      "bullets": [
+        "Every secure web page, login and software update relies on it.",
+        "It turns doubt about a change into a check that passes or fails.",
+        "You rarely build it yourself, but you choose and configure it."
+      ]
+    },
+    {
+      "title": "Three Different Jobs",
+      "diagram": { "kind": "set", "nodes": ["Hashing", "Encryption", "Signing"] },
+      "bullets": [
+        "Hashing makes a fingerprint that changes if the data changes.",
+        "Encryption scrambles data so only someone with the key can read it.",
+        "Signing proves who sent the data and that nobody changed it."
+      ]
+    },
+    {
+      "title": "Two Kinds of Keys",
+      "diagram": { "kind": "set", "nodes": ["One shared key", "Key pair"] },
+      "bullets": [
+        "A shared key locks and unlocks, and both sides must keep it secret.",
+        "A key pair has a secret private half and a shareable public half.",
+        "Shared keys are fast; key pairs solve how strangers start talking."
+      ]
+    },
+    {
+      "title": "Hybrid Encryption",
+      "diagram": { "kind": "flow", "nodes": ["Agree a fresh key", "Encrypt the data", "Send it"] },
+      "bullets": [
+        "Key pairs are slow, so they only set up a fresh shared key.",
+        "The fast shared key then encrypts the actual data.",
+        "Secure web connections, VPNs and file encryption all work this way."
+      ]
+    },
+    {
+      "title": "Certificates Name a Key",
+      "diagram": { "kind": "flow", "nodes": ["Public key", "Certificate", "Trusted issuer"] },
+      "bullets": [
+        "A certificate is a signed note tying a public key to a name.",
+        "You trust it because an issuer you already trust signed it.",
+        "A valid certificate proves identity, never permission to do anything."
+      ]
+    },
+    {
+      "title": "Minimum Key Strength",
+      "diagram": { "kind": "stack", "container": "Same 128-bit strength", "nodes": ["AES-128 key", "RSA 3072-bit key", "256-bit curve key"] },
+      "bullets": [
+        "Bits measure strength: the work an attacker must do.",
+        "These three key sizes all give about 128 bits of strength.",
+        "Treat 128 bits as the minimum for anything you design now."
+      ]
+    },
+    {
+      "title": "Limits of Cryptography",
+      "diagram": { "kind": "set", "nodes": ["Keep service up", "Protect a hacked end", "Grant permission", "Stop replays"] },
+      "bullets": [
+        "A hacked computer at either end sees the data unencrypted.",
+        "Encryption hides content, not who talked, when, or how much.",
+        "A signed message copied and resent tomorrow still checks out."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["FAILED checksum", "bad decrypt", "Missing issuer", "Reused number"] },
+      "bullets": [
+        "sha256sum -c says FAILED: download again, then check the signed checksum list.",
+        "bad decrypt with the right password: the -iter or -pbkdf2 options differ.",
+        "unable to get local issuer certificate: the server sent no intermediate certificate."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Pick the Right Tool",
+    "items": [
+      "Need to detect accidental changes: compare a hash.",
+      "Need to keep data secret: encrypt it.",
+      "Need to prove who sent it: sign it, with Ed25519 by default.",
+      "Need to check a webhook or API request: use HMAC, a keyed hash.",
+      "Need to store passwords: Argon2id with 19 MiB memory and 2 iterations.",
+      "Need bulk encryption: use AES-GCM or ChaCha20-Poly1305.",
+      "Need a random key or token: use the OS generator, never rand()."
+    ],
+    "note": "Each tool proves one thing; real protocols like TLS combine several."
+  },
+  "nuggets": [
+    "Checksums beside a download prove nothing unless the list is signed.",
+    "A number used once must never repeat under the same key.",
+    "Pick encryption modes that also detect tampering.",
+    "Future quantum computers can decrypt recorded traffic later.",
+    "NIST deprecates RSA and elliptic curves after 2030, disallows after 2035.",
+    "One graphics card tries billions of fast hashes each second."
+  ],
+  "remember": "First decide what you need proven, then pick the tool that proves it."
+}

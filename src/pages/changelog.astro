@@ -1,4 +1,5 @@
 ---
+import GamesLogo from '../components/GamesLogo.astro';
 // The changelog: every edition of the library, newest first, from CHANGELOG.md.
 import '../styles/fonts.css';
 import '../styles/pro.css';
@@ -19,6 +20,7 @@ const { lang, t: tr } = pageLanguage(Astro.url);
     <SiteNav />
     <main id="main">
       <div class="page changelog" lang="en">
+        <GamesLogo word="CHANGELOG" />
         {lang !== 'en' && <p lang={lang} class="band-sub">{tr('This content is in English.')}</p>}
         <Content />
         <p class="changelog-feed">Follow new editions with the <a href="/changelog.xml">RSS feed</a>, or watch releases on <a href="https://github.com/joshkor1982/platformfieldmanual/releases" rel="noopener">GitHub</a>.</p>

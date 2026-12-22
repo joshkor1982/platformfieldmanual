@@ -1,0 +1,208 @@
+{
+  "title": "Knative",
+  "cards": [
+    {
+      "name": "Service",
+      "group": "Serving objects",
+      "answer": "The object you write directly; it holds the image, settings and the live traffic split.",
+      "note": "Knative creates a Configuration and a Route from it, both with the same name. kubectl calls it ksvc so it does not clash with a plain Kubernetes Service."
+    },
+    {
+      "name": "Revision",
+      "group": "Serving objects",
+      "answer": "A permanent snapshot of one past state that never changes once created.",
+      "note": "Each one gets its own separate Deployment underneath, so it can scale independently of every other snapshot. Keeping old ones around, scaled to zero, is what makes a fast rollback possible without rebuilding anything."
+    },
+    {
+      "name": "Route",
+      "group": "Serving objects",
+      "answer": "Decides which Revisions of a workload currently receive incoming traffic.",
+      "note": "Route works separately from Configuration, so traffic can move to a different Revision without rebuilding anything. Percentages assigned across a Route's targets must add up to the whole, or Knative rejects the update."
+    },
+    {
+      "name": "Configuration",
+      "group": "Serving objects",
+      "answer": "The desired state for the current version, copied from a Service's own template.",
+      "note": "It updates automatically alongside the Service, so you rarely edit it directly by hand. Each change here creates a brand new Revision, a permanent snapshot of this desired state."
+    },
+    {
+      "name": "cold start",
+      "group": "Serving internals and scaling concepts",
+      "answer": "The wait between a request arriving with zero pods and one being ready.",
+      "note": "A large uncached image, a slow readiness check or slow application startup can each stretch this wait longer. Keeping at least one pod running removes the cold start, at the cost of one pod sitting idle."
+    },
+    {
+      "name": "activator",
+      "group": "Serving internals and scaling concepts",
+      "answer": "Holds an incoming request until a pod exists for a Revision with none running.",
+      "note": "The activator asks the autoscaler to start a pod and then forwards the held request once that pod is ready. The activator can also buffer a sudden burst of requests arriving while a Revision still has no pods."
+    },
+    {
+      "name": "autoscaler",
+      "group": "Serving internals and scaling concepts",
+      "answer": "Decides how many pods a Revision needs based on recent request concurrency.",
+      "note": "The autoscaler reads concurrency numbers that queue-proxy reports from inside each running pod. After a full stable window with no traffic, the autoscaler scales a Revision all the way down to zero."
+    },
+    {
+      "name": "stable window",
+      "group": "Serving internals and scaling concepts",
+      "answer": "The 60 seconds of recent traffic the autoscaler averages before it scales a Revision.",
+      "note": "A Revision drops to zero pods only after a full window, 60 seconds by default, passes with no traffic. A health check or probe that calls inside every window keeps a pod alive forever."
+    },
+    {
+      "name": "min-scale",
+      "group": "autoscaling annotations",
+      "answer": "Sets the fewest pods a Revision may run while it is serving traffic.",
+      "note": "Setting min-scale above zero removes the cold start, at the cost of at least one idle pod. Leaving min-scale at zero is what allows a Revision to reach no running pods."
+    },
+    {
+      "name": "max-scale",
+      "group": "autoscaling annotations",
+      "answer": "Sets the most pods a single Revision is ever allowed to reach.",
+      "note": "Left unset, the autoscaler never caps the Revision's pod count. A workload with a hard downstream limit, such as a database connection pool, needs max-scale set to that limit."
+    },
+    {
+      "name": "target",
+      "group": "autoscaling annotations",
+      "answer": "Sets the soft number of requests each pod aims to handle at once, 100 by default.",
+      "note": "The autoscaler adds pods to keep average concurrency near this number across every pod of the Revision. A target utilization percentage then decides how close to this number a pod gets before the autoscaler adds more."
+    },
+    {
+      "name": "initial-scale",
+      "group": "autoscaling annotations",
+      "answer": "Sets how many pods a brand new Revision starts with before autoscaling begins.",
+      "note": "The autoscaler only takes over adjusting the pod count once this starting number is already in place. initial-scale's default starts a brand new Revision with exactly one pod before any scaling decision runs."
+    },
+    {
+      "name": "percent: 0 with a tag",
+      "group": "rolling out a Revision",
+      "answer": "Lets you test a new Revision before it receives any live traffic.",
+      "note": "The tagged hostname reaches the Revision while the main URL sends it nothing. Once tests pass, raise its share in steps and keep every split adding up to 100."
+    },
+    {
+      "name": "tag on a traffic target",
+      "group": "rolling out a Revision",
+      "answer": "Gives one Revision its own hostname that keeps working whatever the split becomes.",
+      "note": "Knative builds the hostname from the tag and the route name, such as canary-hello.pfm-knative.example.com for the canary tag. Smoke tests reach that Revision directly while the main URL keeps the agreed split."
+    },
+    {
+      "name": "latestRevision: true",
+      "group": "rolling out a Revision",
+      "answer": "Sends that share of traffic to the newest ready Revision automatically.",
+      "note": "Every template change then goes live as soon as its Revision is ready. Name targets with revisionName instead when a rollout must wait for a deliberate traffic edit."
+    },
+    {
+      "name": "a change to spec.traffic alone",
+      "group": "rolling out a Revision",
+      "answer": "Moves traffic between existing Revisions without creating a new Revision.",
+      "note": "Only a change to spec.template, such as the image or an annotation, creates a Revision. That is why a rollback is a traffic edit pointing at an old Revision, not a rebuild."
+    },
+    {
+      "name": "Broker",
+      "group": "Eventing objects",
+      "answer": "Receives events from producers and forwards each one to matching subscribers.",
+      "note": "Broker needs a channel implementation installed behind it before Broker can ever report ready. A Trigger decides which consumer receives each event Broker forwards."
+    },
+    {
+      "name": "Trigger",
+      "group": "Eventing objects",
+      "answer": "Subscribes one consumer to events on a broker that match a filter.",
+      "note": "A Trigger's filter compares whole attribute strings exactly and never matches a pattern or a partial value. A missing filter matches every event, so an unfiltered Trigger is the fastest way to see everything flowing through."
+    },
+    {
+      "name": "Source",
+      "group": "Eventing objects",
+      "answer": "Produces events from outside the system and sends them on to a destination.",
+      "note": "A few Sources ship inside the core release and work right after install, while others live in their own separate repositories. Check a particular Source's own repository before assuming it shipped with the core release."
+    },
+    {
+      "name": "PingSource",
+      "group": "Eventing objects",
+      "answer": "Sends a scheduled event on a cron timer, with no outside system involved.",
+      "note": "PingSource ships inside the core release and is ready to use as soon as that release is installed. Use PingSource to test an event path end to end before wiring up a real producer."
+    },
+    {
+      "name": "the smallest useful pod count is zero",
+      "group": "choosing Knative",
+      "answer": "Use Knative Serving, whose activator wakes a Revision from no pods.",
+      "note": "Idle or bursty workloads pay nothing while quiet and accept an occasional cold start. That trade is what justifies the extra objects and controllers Knative brings."
+    },
+    {
+      "name": "the smallest useful pod count is one",
+      "group": "choosing Knative",
+      "answer": "Use a Deployment with an HPA, which does the job with less to run.",
+      "note": "A Deployment with one ready replica never wakes the whole service from zero. Knative's Revision and activator model adds a control plane without saving anything in that case."
+    },
+    {
+      "name": "work arrives from a queue, not as HTTP",
+      "group": "choosing Knative",
+      "answer": "Use KEDA, which scales an ordinary Deployment to zero on waiting backlog.",
+      "note": "Knative's activator holds HTTP requests, so it has nothing to hold when consumers pull from a queue. KEDA reads the queue depth instead and keeps the workload a plain Deployment."
+    },
+    {
+      "name": "nobody should run any infrastructure while idle",
+      "group": "choosing Knative",
+      "answer": "Use a managed function platform, since Knative's controllers run even at zero.",
+      "note": "With Knative you run the cluster, the networking layer and the controllers all the time, even when every Revision has no pods. Choose it when portability across clusters is worth running that yourself."
+    },
+    {
+      "name": "Service never scales to zero",
+      "group": "failure modes",
+      "answer": "Usually means something keeps sending requests, or a scaling setting holds a pod up.",
+      "note": "A health check, a monitoring probe or a scheduled source can each call inside every stable window. A min-scale annotation above zero, or scale to zero turned off cluster wide, holds a pod up the same way."
+    },
+    {
+      "name": "first request after idle is slow",
+      "group": "failure modes",
+      "answer": "Usually means a large image to pull, a long app startup, or a blocked network path.",
+      "note": "Comparing a cold request against a warm one, and reading the new pod's own startup events, tells the causes apart. A blocked path between the activator and the pod times out every cold request the same way regardless of image."
+    },
+    {
+      "name": "trigger never delivers an event",
+      "group": "failure modes",
+      "answer": "Usually means the broker is not ready, the filter is wrong, or the subscriber errors.",
+      "note": "Nothing reaches a subscriber behind a broker that has no working channel installed underneath it. When a subscriber answers every delivery with an error, the broker retries and then drops the event once retries run out."
+    },
+    {
+      "name": "Service shows READY Unknown or False",
+      "group": "failure modes",
+      "answer": "Usually means the image cannot be pulled, the container is failing, or the gateway is not programmed.",
+      "note": "Reading the Revision's own conditions underneath usually carries the real reason instead of the Service's own conditions. A gateway that never started leaves every Route unreachable even while every Revision underneath is perfectly healthy."
+    },
+    {
+      "name": "queue-proxy",
+      "group": "Serving internals and scaling concepts",
+      "answer": "A sidecar container that reports how many requests a pod is handling right now.",
+      "note": "queue-proxy sits in front of the application container inside every running pod and measures load for the autoscaler. queue-proxy also queues a request once a pod has already reached its own concurrency limit.",
+      "level": "advanced"
+    },
+    {
+      "name": "target-utilization-percentage",
+      "group": "autoscaling annotations",
+      "answer": "Sets how close to the soft target the autoscaler lets a pod get.",
+      "note": "A value below one hundred adds pods before any single pod reaches the configured target. target-utilization-percentage's default leaves headroom, so load spikes do not immediately overload every running pod.",
+      "level": "advanced"
+    },
+    {
+      "name": "ApiServerSource",
+      "group": "Eventing objects",
+      "answer": "Watches the Kubernetes API server and sends an event for each change to named resources.",
+      "note": "ApiServerSource needs a service account limited to reading and watching only the resource types it follows. One setting sends only a reference to each changed object, while another sends the whole object instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "requests return 404 at the gateway",
+      "group": "failure modes",
+      "answer": "Usually means the host header, the ingress class, or the route is not set correctly.",
+      "note": "A request header that does not match the hostname the route expects fails before reaching any application. An ingress class that names a layer nobody installed leaves the whole route waiting forever on nothing.",
+      "level": "advanced"
+    },
+    {
+      "name": "operator install never becomes ready",
+      "group": "failure modes",
+      "answer": "Usually means the requested version is not carried, or a networking layer failed.",
+      "note": "Naming a patch release the operator does not bundle inside its own image stops the whole install with nothing applied. Reading the custom resource's own status message, and the operator's own log, both carry the specific real reason.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "title": "TLS and Certificates",
+  "one_line": "TLS encrypts a connection and uses a certificate, a signed file tying a key to a name, to prove you reached the right server.",
+  "panels": [
+    {
+      "title": "Role of TLS",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Your browser", "Encrypted link", "The right server"]
+      },
+      "bullets": [
+        "TLS is the protocol behind HTTPS and most other encrypted connections.",
+        "It encrypts traffic and proves you reached the server you meant.",
+        "Certificates do the proving, and that is the part that breaks."
+      ]
+    },
+    {
+      "title": "Certificates Defined",
+      "diagram": {
+        "kind": "set",
+        "container": "Certificate",
+        "nodes": ["Public key", "Names it covers", "Valid dates", "Issuer signature"]
+      },
+      "bullets": [
+        "A certificate is a signed file tying a public key to names.",
+        "The server keeps the matching private key and never sends it.",
+        "A certificate authority, or CA, is whoever signs certificates."
+      ]
+    },
+    {
+      "title": "The Handshake",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Client hello", "Server sends cert", "Client checks", "Encrypted"]
+      },
+      "bullets": [
+        "The client's hello names the host it wants to reach.",
+        "The server signs part of the handshake to prove it holds the key.",
+        "If every check passes, both sides make session keys and start encrypting."
+      ]
+    },
+    {
+      "title": "The Chain of Trust",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Server cert", "Intermediate CA", "Root CA"]
+      },
+      "bullets": [
+        "Each certificate is signed by the one above it, up to a root.",
+        "The server must send its own certificate plus every intermediate one.",
+        "Probe what a server sends with openssl s_client -showcerts."
+      ]
+    },
+    {
+      "title": "The Trust Store",
+      "diagram": {
+        "kind": "set",
+        "container": "Trust Stores",
+        "nodes": ["Operating system", "Java", "Python"]
+      },
+      "bullets": [
+        "A trust store is the local list of root CAs a client trusts.",
+        "A private CA works only after you add its root to that list.",
+        "Some programs keep their own list, so curl and an app can disagree."
+      ]
+    },
+    {
+      "title": "Client Verification",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Every signature", "Dates", "Name in SAN list"]
+      },
+      "bullets": [
+        "Every signature up the chain must check out.",
+        "Today must fall between each certificate's start and expiry dates.",
+        "The host name must appear in the Subject Alternative Name, or SAN, list."
+      ]
+    },
+    {
+      "title": "Short Lifetimes",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["2026: 200 days", "2027: 100 days", "2029: 47 days"]
+      },
+      "bullets": [
+        "Public certificate lifetimes shrink on a fixed schedule through 2029.",
+        "A short lifetime limits the damage from one stolen key.",
+        "Short lifetimes only work when software renews certificates automatically."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Incomplete chain", "Wrong name", "Expired", "Not reloaded"]
+      },
+      "bullets": [
+        "unable to get local issuer certificate: the server sends an incomplete chain.",
+        "Hostname mismatch: the name you typed is missing from the SAN list.",
+        "New expiry on disk, old one served: the service never reloaded."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "openssl s_client -connect <host>:443", "does": "Probe a live server" },
+    { "code": "openssl x509 -in cert.pem -noout -text", "does": "Read every field" },
+    { "code": "openssl x509 -in cert.pem -noout -dates", "does": "Show validity dates" },
+    { "code": "openssl verify -CAfile ca.pem cert.pem", "does": "Check the chain" },
+    { "code": "openssl x509 -in cert.pem -noout -pubkey", "does": "Certificate's public key" },
+    { "code": "openssl pkey -in server.key -pubout", "does": "Private key's public half" }
+  ],
+  "nuggets": [
+    "A self-signed certificate suits a short test, nothing longer.",
+    "Browsers ignore a name that appears only in the Common Name.",
+    "Renew when a third of the lifetime is left.",
+    "Use TLS 1.3 wherever both ends support it.",
+    "ACME lets software request and renew certificates with no person.",
+    "Client certificates for mutual TLS now come from a private CA."
+  ],
+  "remember": "A certificate proves a name only when its chain reaches a root you trust."
+}

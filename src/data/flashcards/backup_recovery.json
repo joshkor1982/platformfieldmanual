@@ -1,0 +1,209 @@
+{
+  "title": "Backup and Recovery",
+  "cards": [
+    {
+      "name": "3-2-1 Rule",
+      "group": "Core Rules",
+      "answer": "keep three copies on two kinds of storage with one offsite",
+      "note": "Each separate part of the rule guards against one different kind of failure: a bad copy, a failed storage system or a lost entire site. Ransomware added a further requirement that at least one of the three copies also stays offline or immutable."
+    },
+    {
+      "name": "3-2-1-1-0 Rule",
+      "group": "Core Rules",
+      "answer": "adds one offline or immutable copy and zero errors in a tested restore",
+      "note": "The extra one guards against an attacker or ransomware that deletes every copy your daily credentials can reach. The zero means a restore was tested and the data checked, not only that the backup job ran."
+    },
+    {
+      "name": "RPO",
+      "group": "Core Rules",
+      "answer": "the most data a team can afford to lose, measured in time",
+      "note": "A nightly dump alone cannot meet a target measured in minutes, since the gap between dumps already exceeds it. Continuous archiving of every change can meet a tighter one, provided the newest archived change stays within that same window."
+    },
+    {
+      "name": "RTO",
+      "group": "Core Rules",
+      "answer": "the longest a team can afford to stay down before service returns",
+      "note": "Restoring many terabytes from a deep cold storage tier cannot meet a target measured in a few hours. A warm standby kept ready in advance can meet that same tight target instead."
+    },
+    {
+      "name": "Escrow",
+      "group": "Core Rules",
+      "answer": "a stored copy of a key kept apart from the systems it protects",
+      "note": "Every encryption key and repository password needs at least two separate offline copies, each with a record of who holds it. Losing the only copy sitting on the server being backed up means losing every one of its backups too."
+    },
+    {
+      "name": "Immutable Copy",
+      "group": "Core Rules",
+      "answer": "data no credential in normal daily use can change or delete before a set date",
+      "note": "One way to get an immutable copy locks an object version until a chosen retention date has passed. An immutable copy is the extra piece ransomware specifically forced backup practice to add on top of the 3-2-1 Rule."
+    },
+    {
+      "name": "Backup",
+      "group": "Backup Versus Replication Versus Snapshot",
+      "answer": "an independent copy on separate infrastructure that survives deletion, ransomware and site loss",
+      "note": "Its own retention history keeps an older version after a bad change spreads to every live copy. It still cannot recover anything changed after its newest recoverable point."
+    },
+    {
+      "name": "Replication",
+      "group": "Backup Versus Replication Versus Snapshot",
+      "answer": "a live synchronized copy that survives hardware loss but not your own mistakes",
+      "note": "A database with three replicas and no backup loses all three copies to one DELETE with a wrong WHERE clause. Use it for availability, never as the recovery plan."
+    },
+    {
+      "name": "Snapshot",
+      "group": "Backup Versus Replication Versus Snapshot",
+      "answer": "a point in time image for fast local rollback, lost with the system holding it",
+      "note": "Copy-on-write makes it quick to take and small at first, so it suits rolling back a bad change you notice soon. A snapshot kept on the same array it protects is useless once that array fails."
+    },
+    {
+      "name": "Copy-on-Write",
+      "group": "Backup Versus Replication Versus Snapshot",
+      "answer": "shares blocks with the original, storing a new one only on change",
+      "note": "Sharing blocks with the original is why a copy on write snapshot is fast to create and starts out taking almost no extra space. Over time, as more of the original changes, the space a copy on write snapshot consumes keeps growing."
+    },
+    {
+      "name": "restic Repository",
+      "group": "restic",
+      "answer": "the encrypted place that stores every backup for one or more hosts",
+      "note": "restic reads the repository location and credentials from environment variables, which keeps secrets out of shell history. restic keeps no copy of the repository password, so losing it loses every backup the repository holds."
+    },
+    {
+      "name": "restic Snapshot",
+      "group": "restic",
+      "answer": "a record of exactly which files were backed up at one moment",
+      "note": "Comparing two restic snapshots against each other is the fastest way to confirm a recent change was captured correctly. A restic snapshot is a separate idea from an LVM or a ZFS snapshot, despite sharing the same word."
+    },
+    {
+      "name": "restic restore",
+      "group": "restic",
+      "answer": "copies files from a chosen snapshot back into a target directory",
+      "note": "Restore into an empty directory such as /tmp/restore-test first, so a wrong pick overwrites nothing live. The --include option limits it to one path, such as a single config file."
+    },
+    {
+      "name": "restic check",
+      "group": "restic",
+      "answer": "verifies a repository's own structure before a restore ever needs it",
+      "note": "A separate read data option goes further and reads every stored block back rather than only checking structure. Because that fuller read downloads the whole repository, spreading it across the week works better than running it nightly."
+    },
+    {
+      "name": "restic forget",
+      "group": "restic",
+      "answer": "removes old snapshot records according to a stated retention policy",
+      "note": "Run alone, restic forget frees no space, since the data blocks those records once pointed at stay behind. restic prune still has to run afterward to remove whatever blocks nothing left in the repository references."
+    },
+    {
+      "name": "restic prune",
+      "group": "restic",
+      "answer": "removes the data blocks that no remaining snapshot still references",
+      "note": "Pairing restic prune with restic forget in one command is the normal way the two run together nightly. Running restic prune while a backup might still be in progress risks removing data that backup still needs."
+    },
+    {
+      "name": "Restore Drill",
+      "group": "Restores and Drills",
+      "answer": "a scheduled rehearsal that proves a backup can be restored",
+      "note": "Run on a clean host using only what already sits in escrow, never the live credentials already present on the machine under test. A schedule that merely runs and a checksum that merely matches only prove a process ran, never that recovery itself works."
+    },
+    {
+      "name": "Clean Host",
+      "group": "Restores and Drills",
+      "answer": "a machine that never held the live credentials, used to test a restore",
+      "note": "Restoring onto the surviving server with the credentials already on it proves only half the path. A fresh machine using only what sits in escrow shows the backup would survive losing that server too."
+    },
+    {
+      "name": "Full Restore Time",
+      "group": "Restores and Drills",
+      "answer": "usually far longer than a nightly backup, since every block is read back",
+      "note": "After the first run, a nightly backup uploads only what changed, while a full restore downloads everything, often from a slower storage tier. Time a restore of the full dataset before you trust the written RTO."
+    },
+    {
+      "name": "Green Backup Dashboard",
+      "group": "Restores and Drills",
+      "answer": "proves the job ran, not that recovery works",
+      "note": "A schedule that runs and a checksummed upload prove only that a process ran. The only proof of recovery is a restore that is timed, written down and repeated on a calendar, quarterly at least for each critical dataset."
+    },
+    {
+      "name": "Crash-Consistent",
+      "group": "Core Rules",
+      "answer": "captured the same way pulling the power cord out suddenly would",
+      "note": "A database recovers from such a copy by replaying its own log, as after a power cut, but only if every volume it uses was captured at the same instant. A plain volume snapshot with no database coordination is this kind of copy.",
+      "level": "advanced"
+    },
+    {
+      "name": "restic Lock",
+      "group": "restic",
+      "answer": "a marker left behind that can block a later restic operation",
+      "note": "A restic lock is often left behind after a running backup job was killed partway through rather than finishing on its own. Removing every lock at once should never be done while some other restic process might still be using that repository.",
+      "level": "advanced"
+    },
+    {
+      "name": "pg_dump",
+      "group": "PostgreSQL Backup",
+      "answer": "exports a consistent logical copy of one database's own objects",
+      "note": "Moving the result to a newer major version works, while loading it back into an older one is never guaranteed to work. pg_dump suits a small database or a migration well, but dumping and restoring many terabytes this way takes hours.",
+      "level": "advanced"
+    },
+    {
+      "name": "WAL Archiving",
+      "group": "PostgreSQL Backup",
+      "answer": "continuously copies each finished log segment somewhere safe off the server",
+      "note": "Paired with a periodic full copy of the data directory, WAL archiving lets changes be replayed back to nearly any chosen moment. A segment only gets archived once it is complete, so a quiet server can leave recent changes sitting unarchived.",
+      "level": "advanced"
+    },
+    {
+      "name": "Base Backup",
+      "group": "PostgreSQL Backup",
+      "answer": "a full physical copy of the data directory taken periodically",
+      "note": "Point-in-time recovery starts from a base backup and replays archived WAL forward from it. A recent base backup shortens that replay, so restores finish sooner than replaying a long archived window.",
+      "level": "advanced"
+    },
+    {
+      "name": "Point-in-Time Recovery",
+      "group": "PostgreSQL Backup",
+      "answer": "replays archived changes up to any moment within the archived window",
+      "note": "A periodic full copy, together with every archived segment since, is what makes point in time recovery possible. A gap anywhere in that continuous archived chain stops a restore from reaching a target sitting past that gap.",
+      "level": "advanced"
+    },
+    {
+      "name": "archive_timeout",
+      "group": "PostgreSQL Backup",
+      "answer": "forces a log segment switch at least this often even when quiet",
+      "note": "Without archive_timeout set, a server with little write activity can leave an unfinished segment holding an entire hour of unarchived changes. Each forced switch archive_timeout triggers still archives a complete, full sized segment regardless of how little it holds.",
+      "level": "advanced"
+    },
+    {
+      "name": "LVM Snapshot",
+      "group": "Snapshots, Locks and Consistency",
+      "answer": "a copy on write image of one logical volume on Linux",
+      "note": "A reserved size given when an LVM snapshot is created sets how much changed data from the original it can absorb before failing. Once the original changes more than that reserved amount allows, the whole snapshot turns invalid and becomes impossible to repair.",
+      "level": "advanced"
+    },
+    {
+      "name": "fsfreeze",
+      "group": "Snapshots, Locks and Consistency",
+      "answer": "flushes and suspends writes to one file system during a snapshot",
+      "note": "On its own, fsfreeze never coordinates with a database running on top of that same frozen file system. A snapshot taken using fsfreeze still comes out crash consistent rather than application consistent.",
+      "level": "advanced"
+    },
+    {
+      "name": "Application-Consistent Backup",
+      "group": "Snapshots, Locks and Consistency",
+      "answer": "a copy coordinated with the application so it needs no crash recovery",
+      "note": "Reaching an application consistent backup means following a database's entire documented backup procedure, not calling its first step alone. A database aware backup tool built for that purpose can reach the same coordinated result automatically.",
+      "level": "advanced"
+    },
+    {
+      "name": "ZFS Send",
+      "group": "Snapshots, Locks and Consistency",
+      "answer": "turns one native file system snapshot into an independent remote copy",
+      "note": "Piped straight to a receiving command on another host over a plain encrypted connection, ZFS send is what makes a local snapshot offsite. Sending only the changes since an earlier snapshot keeps a daily routine built this way fast rather than resending an entire dataset each time.",
+      "level": "advanced"
+    },
+    {
+      "name": "S3 Object Lock",
+      "group": "Snapshots, Locks and Consistency",
+      "answer": "blocks an object version from deletion until a retention date passes",
+      "note": "In compliance mode, no user, including the account's root user, can delete the object version or shorten its retention. In governance mode, a principal with the s3:BypassGovernanceRetention permission can override the lock.",
+      "level": "advanced"
+    }
+  ]
+}

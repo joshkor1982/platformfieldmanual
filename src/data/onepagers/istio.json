@@ -1,0 +1,102 @@
+{
+  "title": "Istio",
+  "one_line": "Istio is a service mesh for Kubernetes that routes calls between your services through proxies it manages, so it encrypts, identifies and controls them without code changes.",
+  "panels": [
+    {
+      "title": "Role of Istio",
+      "diagram": { "kind": "flow", "nodes": ["Service A", "A's proxy", "B's proxy", "Service B"] },
+      "bullets": [
+        "With only a few services, a mesh often costs more than it saves.",
+        "Without a mesh, encrypting twenty services means changing twenty code bases.",
+        "Istio's proxies add encryption, identity and routing rules instead."
+      ]
+    },
+    {
+      "title": "Control and Data",
+      "diagram": {
+        "kind": "stack",
+        "container": "The Mesh",
+        "nodes": ["istiod (control)", "Proxies (data)", "Your workloads"],
+        "note": "Every proxy fetches its settings and certificate from istiod."
+      },
+      "bullets": [
+        "istiod turns your rules into settings and sends them to every proxy.",
+        "It also issues each workload a certificate that proves its identity.",
+        "The proxies, built on Envoy, carry the traffic itself."
+      ]
+    },
+    {
+      "title": "Two Ways to Join",
+      "diagram": { "kind": "set", "nodes": ["Sidecar: in each pod", "Ambient: per node"] },
+      "bullets": [
+        "Sidecar mode adds a proxy inside every pod, the unit Kubernetes runs.",
+        "Ambient mode uses one proxy per machine and needs no pod restarts.",
+        "You choose the mode per namespace, a named group of workloads."
+      ]
+    },
+    {
+      "title": "Joining the Mesh",
+      "diagram": { "kind": "flow", "nodes": ["Label namespace", "Proxy attached", "Calls encrypted"] },
+      "bullets": [
+        "Example: kubectl label namespace shop istio-injection=enabled enrolls shop.",
+        "In sidecar mode, restart pods so they receive the proxy.",
+        "Enrolled workloads then encrypt calls among themselves automatically."
+      ]
+    },
+    {
+      "title": "Mutual TLS",
+      "diagram": { "kind": "flow", "nodes": ["Permissive: both", "Enroll everything", "Strict: mTLS only"] },
+      "bullets": [
+        "Mutual TLS means both ends prove identity with certificates and encrypt.",
+        "The mesh starts permissive, accepting plain traffic while you migrate.",
+        "A STRICT policy then rejects any unencrypted call."
+      ]
+    },
+    {
+      "title": "Service Authorization",
+      "diagram": { "kind": "flow", "nodes": ["Caller identity", "Policy check", "Allow or deny"] },
+      "bullets": [
+        "Each workload's identity comes from its Kubernetes service account.",
+        "An authorization policy names which identities may reach a service.",
+        "Start from deny-all, but apply the allow rules first."
+      ]
+    },
+    {
+      "title": "Routing Traffic",
+      "diagram": { "kind": "flow", "nodes": ["Request", "Match path", "/api: version 2", "Else: version 1"] },
+      "bullets": [
+        "Route rules send requests to a version by path, with timeouts and retries.",
+        "The first matching rule wins, so order rules from narrow to broad.",
+        "In ambient mode, these rules need a waypoint proxy."
+      ]
+    },
+    {
+      "title": "Common Failures",
+      "diagram": { "kind": "set", "nodes": ["503: no endpoints", "Resets after STRICT", "Stale proxy", "No catch-all route"] },
+      "bullets": [
+        "Resets after STRICT mean a caller outside the mesh sends plaintext.",
+        "istioctl proxy-status shows proxies that missed the latest settings.",
+        "istioctl analyze catches configuration mistakes before they cause outages."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "istioctl x precheck", "does": "Check cluster before install" },
+    { "code": "kubectl label ns <ns> istio-injection=enabled", "does": "Enroll namespace, sidecars" },
+    { "code": "istioctl analyze -A", "does": "Find config mistakes" },
+    { "code": "istioctl proxy-status", "does": "Check proxies are synced" },
+    { "code": "istioctl version", "does": "Show all versions" },
+    { "code": "istioctl x describe pod <pod>.<ns>", "does": "Explain one pod's setup" },
+    { "code": "istioctl proxy-config route <pod>.<ns>", "does": "Read a proxy's routes" },
+    { "code": "istioctl ztunnel-config workloads", "does": "List ambient workloads" }
+  ],
+  "nuggets": [
+    "Each sidecar requests 100m CPU and 128Mi memory by default.",
+    "An empty authorization policy allows nothing in its namespace.",
+    "A route to a version with no matching pods returns 503.",
+    "End route rules with a catch-all, or unmatched requests get 404.",
+    "Istio does not replace Kubernetes NetworkPolicy; clusters often run both.",
+    "Access logs are off by default; turn them on to debug."
+  ],
+  "remember": "Enrolling encrypts traffic, but only a STRICT policy refuses plaintext."
+}

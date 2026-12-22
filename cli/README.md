@@ -5,8 +5,8 @@ your terminal. One file lets you search, read, copy and run commands offline.
 The interface follows your terminal’s light or dark theme.
 
 [Read the CLI manual](https://platformfieldmanual.com/docs/pfm_cli/) ·
-[PDF](https://platformfieldmanual.com/field-manuals/pfm_cli.pdf) ·
-[EPUB](https://platformfieldmanual.com/field-manuals/epub/pfm_cli.epub)
+[PDF](https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm_cli.pdf) ·
+[EPUB](https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm_cli.epub)
 
 The language picker, split shell and custom command editor require `pfm` 1.12.0
 or later. Run `pfm --version` to check your copy or [build it yourself](#build-it-yourself).

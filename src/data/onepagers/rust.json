@@ -1,0 +1,97 @@
+{
+  "title": "Rust",
+  "one_line": "Rust is a programming language for fast programs that must not crash, whose compiler checks memory and thread safety while it builds the program, before anything runs.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Write code", "Compiler checks", "Fast program"] },
+      "bullets": [
+        "Rust is a language for fast programs that must not crash.",
+        "Typical uses are network services, command line tools and edge devices.",
+        "Expect many compiler errors at first; Go is the gentler alternative."
+      ]
+    },
+    {
+      "title": "The Problem Solved",
+      "diagram": { "kind": "flow", "nodes": ["Memory bug", "Compiler refuses", "Fixed before ship"] },
+      "bullets": [
+        "Many crashes and security holes come from misused memory.",
+        "Rust's compiler checks memory and thread rules at build time.",
+        "Each compiler error is a bug stopped before it reached production."
+      ]
+    },
+    {
+      "title": "Ownership",
+      "diagram": { "kind": "flow", "nodes": ["Value created", "One owner", "Scope ends", "Freed at once"] },
+      "bullets": [
+        "Every value has exactly one owner at a time.",
+        "When the owner's block of code ends, the value is cleaned up.",
+        "Using a value after moving it fails: error[E0382] borrow of moved value."
+      ]
+    },
+    {
+      "title": "Borrowing",
+      "diagram": { "kind": "set", "nodes": ["Many readers", "Or one writer", "Never both"] },
+      "bullets": [
+        "Code can borrow a value briefly instead of taking ownership.",
+        "Many parts may read it, or one may change it, never both.",
+        "That rule stops two threads corrupting shared data, at build time."
+      ]
+    },
+    {
+      "title": "Every Case Handled",
+      "diagram": { "kind": "set", "nodes": ["Some or None", "Ok or Err", "match covers all"] },
+      "bullets": [
+        "Option replaces null: a value is either present or absent.",
+        "Result carries either a success value or an error.",
+        "A match must handle every case, so none slips through."
+      ]
+    },
+    {
+      "title": "The Everyday Tool",
+      "diagram": { "kind": "flow", "nodes": ["cargo check", "cargo clippy", "cargo test", "cargo build"] },
+      "bullets": [
+        "Cargo builds code, fetches libraries and runs tests in one tool.",
+        "cargo check confirms the code compiles, faster than a full build.",
+        "clippy flags code that compiles but is probably wrong."
+      ]
+    },
+    {
+      "title": "Async Services",
+      "diagram": { "kind": "flow", "nodes": ["Task waits", "Thread runs others", "Data arrives", "Task resumes"] },
+      "bullets": [
+        "Async code lets one thread serve thousands of waiting connections.",
+        "Tokio is the runtime most Rust services use to run it.",
+        "A task gives up its thread only when it pauses to wait."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["unwrap panics", "Stalled service", "Memory climbs"] },
+      "bullets": [
+        "Panic 'called Result::unwrap() on an Err value': return the error with ?.",
+        "Every task stalls at once: look for std::thread::sleep or blocking I/O.",
+        "Memory climbs under load: search the code for unbounded_channel."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "rustc --version", "does": "Confirm Rust is installed" },
+    { "code": "cargo new <project>", "does": "Start a new project" },
+    { "code": "cargo check", "does": "Check that it compiles" },
+    { "code": "cargo fmt", "does": "Format the code" },
+    { "code": "cargo clippy --all-targets -- -D warnings", "does": "Lint the way CI does" },
+    { "code": "cargo test", "does": "Run all tests" },
+    { "code": "cargo build --release", "does": "Build an optimized binary" },
+    { "code": "cargo audit", "does": "Scan for known flaws" }
+  ],
+  "nuggets": [
+    "Rust has no garbage collector, so it has no pauses.",
+    "Many readers or one writer, never both at once.",
+    "Keep unwrap for true invariants, never for I/O or parsing.",
+    "Move blocking work to spawn_blocking, never inside async code.",
+    "Bounded channels make a fast producer wait for a slow consumer.",
+    "Commit Cargo.lock for programs so every rebuild matches."
+  ],
+  "remember": "Rust's compiler refuses unsafe memory use, so each error it shows is a bug avoided."
+}

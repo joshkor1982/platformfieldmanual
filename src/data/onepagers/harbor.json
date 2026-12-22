@@ -1,0 +1,100 @@
+{
+  "title": "Harbor",
+  "one_line": "Harbor is a private registry, a shared store for container images, that adds access control, security scanning, signature checks and cleanup rules on top.",
+  "panels": [
+    {
+      "title": "Harbor Defined",
+      "diagram": { "kind": "flow", "nodes": ["Build image", "Push to Harbor", "Servers pull"] },
+      "bullets": [
+        "A container image packages an app with everything it needs to run.",
+        "A registry stores images so servers can download, or pull, them.",
+        "On a single cloud, its managed registry is less to run."
+      ]
+    },
+    {
+      "title": "Image Naming",
+      "diagram": { "kind": "flow", "nodes": ["Host", "Project", "Repository", "Tag"] },
+      "bullets": [
+        "In host/team/app:1.4.2, team is the project and 1.4.2 the tag.",
+        "A project groups repositories and carries every access and cleanup rule.",
+        "Pushes fail unless the project already exists."
+      ]
+    },
+    {
+      "title": "Tags and Digests",
+      "diagram": { "kind": "flow", "nodes": ["Tag: app:1.4.2", "points to", "Digest: exact bytes"] },
+      "bullets": [
+        "A digest is a fingerprint of exact image bytes and never changes.",
+        "A tag is a movable name unless an immutability rule freezes it.",
+        "Pull by digest in deployments to get the tested image."
+      ]
+    },
+    {
+      "title": "Push Permissions",
+      "diagram": { "kind": "set", "container": "Project Members", "nodes": ["Admin", "Maintainer", "Developer: push", "Guest: pull", "Robot account"] },
+      "bullets": [
+        "Each member gets a role; Developer and above can push.",
+        "A robot account is a login for pipelines, with listed permissions.",
+        "A robot expires after 30 days; then pulls fail with 401 Unauthorized."
+      ]
+    },
+    {
+      "title": "The Push Flow",
+      "diagram": { "kind": "flow", "nodes": ["Log in", "Push", "Rights checked", "Image stored"] },
+      "bullets": [
+        "Clients log in with a user or robot, then push or pull.",
+        "Harbor's core service checks permissions and issues a short-lived token.",
+        "The registry component then stores the image layers on disk."
+      ]
+    },
+    {
+      "title": "Scan and Sign",
+      "diagram": { "kind": "flow", "nodes": ["Push", "Trivy scans", "Signature checked", "Pull allowed"] },
+      "bullets": [
+        "Trivy, the built-in scanner, lists known security holes in each image.",
+        "Policy can block pulls of images that are unsigned or too vulnerable.",
+        "Sign by digest, because a tag can move after signing."
+      ]
+    },
+    {
+      "title": "Freeing Disk Space",
+      "diagram": { "kind": "flow", "nodes": ["Delete tag", "Space still used", "Run cleanup", "Space freed"] },
+      "bullets": [
+        "Deleting an image or tag frees nothing on disk by itself.",
+        "Garbage collection removes stored layers that no image still uses.",
+        "Run a dry run first; the real run deletes permanently."
+      ]
+    },
+    {
+      "title": "Backups and Copies",
+      "diagram": {
+        "kind": "stack",
+        "container": "Harbor's State",
+        "nodes": ["Database: names", "Storage: layers", "Config file"],
+        "note": "Back up all three, with Harbor in read-only mode first."
+      },
+      "bullets": [
+        "A backup missing the database leaves layers nobody can name.",
+        "Read-only mode stops pushes so the database and storage agree.",
+        "Replication copies images to another registry, such as a remote site."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "docker login <host>", "does": "Log in to Harbor" },
+    { "code": "docker tag app:1.4.2 <host>/team/app:1.4.2", "does": "Name it for a project" },
+    { "code": "docker push <host>/team/app:1.4.2", "does": "Upload the image" },
+    { "code": "docker pull <host>/<p>/<repo>@sha256:<digest>", "does": "Pull exact bytes" },
+    { "code": "crane digest <host>/<p>/<repo>:<tag>", "does": "Read a tag's digest" },
+    { "code": "curl -s https://<host>/api/v2.0/health", "does": "Check component health" }
+  ],
+  "nuggets": [
+    "x509 unknown authority on pull: the node lacks Harbor's CA.",
+    "Garbage collection skips layers uploaded in the last two hours.",
+    "Harbor stores signatures but never signs anything itself.",
+    "Harbor does not support replication between different Harbor versions.",
+    "Never let a pipeline robot manage project members.",
+    "Pushing an existing tag leaves the old image pullable by digest."
+  ],
+  "remember": "Deploy by digest, and back up the database and storage together."
+}

@@ -1,0 +1,702 @@
+{
+  "order": [
+    {
+      "title": "One Scan Job From Target to Exit Code",
+      "steps": [
+        "Trivy takes the target and lists the packages and files inside it",
+        "The scanners check that list against the downloaded flaw databases",
+        "Filters such as --severity and .trivyignore cut the findings down",
+        "Trivy writes a report",
+        "Trivy returns an exit code, which is 0 unless you set --exit-code"
+      ],
+      "why": "Each step works on what the step before it produced: the scanners need the list of packages and files, the filters need findings to cut down, and the exit code reflects only what survived the filters."
+    },
+    {
+      "title": "Handling a Leaked Cloud Key That Trivy Found",
+      "steps": [
+        "Read the finding to see which key and which file it names",
+        "Rotate the key: revoke it and issue a new one",
+        "Remove the key from the file and commit the change",
+        "Scan the source folder again to confirm the finding is gone"
+      ],
+      "why": "Anyone who read the repository may already hold the key, and it stays in Git history after you delete the file, so rotating it comes before cleanup. The rescan comes last because it checks the cleaned file."
+    },
+    {
+      "title": "Verifying the Binary Before Its First Run",
+      "steps": [
+        "Download the release archive and its signature bundle",
+        "Check the archive against the bundle with cosign verify-blob",
+        "Confirm the command prints Verified OK",
+        "Extract the binary from the archive",
+        "Install it on the PATH"
+      ],
+      "why": "cosign needs both files before it can check anything. Extracting or installing the binary before the check passes would run code nobody has confirmed came from the project's own release."
+    },
+    {
+      "title": "Scanning an Artifact Once and Deriving Every Other View",
+      "steps": [
+        "Scan the immutable artifact once, by digest, to a full JSON report with exit code 0",
+        "Keep the JSON report as a build artifact",
+        "Derive the report people and tools read from it with trivy convert",
+        "Gate on the same report with convert's own severity and ignore-policy flags"
+      ],
+      "why": "convert can only derive a view from a JSON report that already exists, and gating on it only gives a trustworthy verdict once that report has been kept rather than discarded or replaced by a second, fresh scan.",
+      "level": "advanced"
+    },
+    {
+      "title": "Mirroring the Databases Into an Airgap",
+      "steps": [
+        "On the connected side, pull the vulnerability DB archive with ORAS",
+        "Extract it into a db directory holding trivy.db and metadata.json",
+        "Move the two files to the offline host with an approved transfer method",
+        "Place them in the db directory of the offline host's cache",
+        "Scan with every network flag turned off"
+      ],
+      "why": "The files have to be pulled and extracted before there is anything to move, and the offline scan only works once those files already sit in the exact cache directory Trivy reads by default.",
+      "level": "advanced"
+    },
+    {
+      "title": "Refreshing the Vulnerability DB Before a Scan",
+      "steps": [
+        "Upstream rebuilds the vulnerability DB, which happens every six hours",
+        "The new build's metadata.json carries a NextUpdate time 24 hours after the build",
+        "A later scan reads the cached metadata.json and sees NextUpdate has passed",
+        "Trivy pulls a new copy from mirror.gcr.io, falling back to ghcr.io on 429 or 5xx",
+        "The new trivy.db and metadata.json replace the old ones in the cache",
+        "The scan matches the target's packages against the fresh database"
+      ],
+      "why": "Trivy only downloads when the cached copy says it is due, so the NextUpdate time in the copy it already holds decides whether a scan refreshes. That is also why --skip-db-update on an offline host freezes findings at whatever copy was carried in.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The Pipeline Passes Although the Scan Shows Findings",
+      "stages": [
+        {
+          "evidence": "CI job: green.\nThe Trivy step's table lists 3 CRITICAL findings.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Run the step's command by hand, then echo $?",
+              true,
+              "Only the exit code can fail a job. Printing it shows whether Trivy itself reported a failure."
+            ],
+            [
+              "Refresh the flaw database and run the step again",
+              false,
+              "A newer database changes which findings appear. These findings already appear, so freshness is not why the job passed."
+            ],
+            [
+              "Rerun the whole pipeline without any changes",
+              false,
+              "The same job with the same command gives the same green result and explains nothing."
+            ],
+            [
+              "Add --ignore-unfixed to the Trivy step's flags",
+              false,
+              "That hides more findings. It cannot make a job fail that already passes with findings showing."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ trivy image --severity HIGH,CRITICAL registry.example.test/app:1.4.2\n... 3 CRITICAL rows ...\n$ echo $?\n0",
+          "ask": "Findings in the table and exit 0. What does that tell you.",
+          "options": [
+            [
+              "The command never asks Trivy to fail on findings",
+              true,
+              "Trivy exits 0 even with findings until you set an exit code, so this command can never fail the job."
+            ],
+            [
+              "The severity filter hid the CRITICAL rows",
+              false,
+              "The CRITICAL rows are in the table, so the filter kept them."
+            ],
+            [
+              "The database is too old to know about them",
+              false,
+              "Trivy found and listed the flaws, so the database knows about them."
+            ],
+            [
+              "The findings have no fix yet, so they do not count",
+              false,
+              "Without --ignore-unfixed every finding counts, fixed or not. The missing piece is the exit code."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: the scan step sets no exit code.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Add --exit-code 1 to the scan step's command",
+              true,
+              "With --exit-code 1, any finding left after the filters makes Trivy exit 1, and the job fails."
+            ],
+            [
+              "Drop --severity so every finding shows in the table",
+              false,
+              "More rows in the table still give exit 0. Showing findings and failing on them are separate settings."
+            ],
+            [
+              "Switch the report to JSON for the CI step",
+              false,
+              "The format changes how findings are written, not the exit code."
+            ],
+            [
+              "Move the Trivy step to the end of the job",
+              false,
+              "Its position does not matter while it always exits 0."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Database Download Fails With HTTP 429",
+      "stages": [
+        {
+          "evidence": "40 CI jobs start at once.\n$ trivy image registry.example.test/app:1.4.2\nFATAL failed to download vulnerability DB\n... 429 Too Many Requests",
+          "ask": "What does the 429 tell you.",
+          "options": [
+            [
+              "The registry is limiting how often you download",
+              true,
+              "HTTP 429 means too many requests. The registry answered, so the network works; it is refusing because of how often it is asked."
+            ],
+            [
+              "The runner has no network path out to the internet",
+              false,
+              "A 429 is a reply from the registry, so the request got there. No network would give a connection error instead."
+            ],
+            [
+              "The database file on the disk is half written",
+              false,
+              "The download never produced a file. A damaged file shows a different error when Trivy reads it."
+            ],
+            [
+              "The image name in the scan command has a typo",
+              false,
+              "The failure is the database download, which happens before Trivy looks for the image."
+            ]
+          ]
+        },
+        {
+          "evidence": "The CI config sets no cache for Trivy.\nEvery job starts with an empty $HOME/.cache/trivy.",
+          "ask": "Why does every job download the database.",
+          "options": [
+            [
+              "Each job starts empty, so each fetches its own copy",
+              true,
+              "With no cache carried between jobs, 40 jobs mean 40 downloads at once, which is what trips the limit."
+            ],
+            [
+              "The database changes in between each of the 40 jobs",
+              false,
+              "Upstream rebuilds the database every 6 hours, not every few seconds. All 40 jobs would want the same copy."
+            ],
+            [
+              "Trivy downloads the database twice per scan",
+              false,
+              "Trivy downloads once when its cached copy is missing or due. Here the copy is missing in every job."
+            ],
+            [
+              "The image is too large for a single download",
+              false,
+              "Image size has nothing to do with the database download, which fails first."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: 40 jobs each download the database at the same moment.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Cache the Trivy directory between jobs, or use a mirror",
+              true,
+              "A cached copy means most jobs download nothing, and a mirror you run takes the load off the public registry."
+            ],
+            [
+              "Set GITHUB_TOKEN so the registry raises the limit",
+              false,
+              "A token does not raise the limit for the database download, so the jobs keep tripping it."
+            ],
+            [
+              "Retry every failed job until the download works",
+              false,
+              "Retries add more requests to a registry that is already refusing them."
+            ],
+            [
+              "Add --skip-db-update to every job in the pipeline",
+              false,
+              "With an empty cache there is no database to use, so the scans have nothing to check against."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Cache Is Locked by Another Process",
+      "stages": [
+        {
+          "evidence": "$ trivy image registry.example.test/app:1.4.2\nFATAL cache may be in use by another process",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Look for another Trivy process on the same --cache-dir",
+              true,
+              "The image scan cache is a BoltDB file that only one process may hold open, so the other process holding it is the direct cause to confirm."
+            ],
+            [
+              "Wipe the vulnerability database and then fetch it again",
+              false,
+              "A damaged database gives a different error when Trivy reads it, not a lock message about another process."
+            ],
+            [
+              "Raise --timeout to 15 minutes for this one scan",
+              false,
+              "A longer timeout does not release a lock another process is holding on the same file."
+            ],
+            [
+              "Install a different Trivy release on the host",
+              false,
+              "Nothing about the binary is in question. Two processes want one cache file."
+            ]
+          ]
+        },
+        {
+          "evidence": "ps shows two trivy image processes running at once,\nboth using the default $HOME/.cache/trivy.",
+          "ask": "What does this confirm.",
+          "options": [
+            [
+              "Two scans share one BoltDB cache file",
+              true,
+              "Two processes on the same cache directory at the same time is exactly the collision this lock error reports."
+            ],
+            [
+              "The second scan targets a different image",
+              false,
+              "Which image each process scans does not matter. The conflict is over the cache file both opened."
+            ],
+            [
+              "The first of the two scans already finished",
+              false,
+              "Both processes are running at the same time, so the first has not finished."
+            ],
+            [
+              "The host has run out of free disk space",
+              false,
+              "Nothing shows a disk problem. The failure is a lock on one file, not a failed write."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: two processes contending for the same cache file.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Use --cache-backend memory, or one --cache-dir each",
+              true,
+              "Either option removes the shared file that both processes were trying to hold open at once."
+            ],
+            [
+              "Run the two scans one after another by hand each time",
+              false,
+              "That works around one incident; the next parallel CI jobs hit the same lock."
+            ],
+            [
+              "Delete the whole cache directory before every new scan",
+              false,
+              "Two processes still collide on the new file, and Trivy loses layer results it could reuse."
+            ],
+            [
+              "Pin Trivy to one exact version on the scan host",
+              false,
+              "The lock comes from the BoltDB cache file, which every version uses."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "The Gate Sets --exit-code 1 but Still Passes",
+      "stages": [
+        {
+          "evidence": "CI job: green.\nGate step: trivy image --exit-code 1 --severity HIGH,CRITICAL <image>\nSecurity tab: 3 CRITICAL findings listed.",
+          "ask": "What do you run first.",
+          "options": [
+            [
+              "The gate by hand, with --show-suppressed added",
+              true,
+              "--show-suppressed prints any findings an ignore file or VEX document hid, which is the next likely cause once the exit code is set."
+            ],
+            [
+              "The gate again after a fresh database download",
+              false,
+              "A newer database changes which findings appear. The Security tab already shows them, so freshness is not the cause."
+            ],
+            [
+              "The whole pipeline again, with no changes made",
+              false,
+              "The same job gives the same green result and explains nothing."
+            ],
+            [
+              "A cleanup that deletes the Security tab findings",
+              false,
+              "Removing the findings from the dashboard does not change what the gate enforces."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ trivy image --exit-code 1 --severity HIGH,CRITICAL --show-suppressed <image>\n... Suppressed Findings table lists the 3 CRITICAL CVEs ...\n$ echo $?\n0",
+          "ask": "What does this confirm.",
+          "options": [
+            [
+              "An ignore file or VEX document hides the 3 CVEs",
+              true,
+              "The suppressed table names the same CVEs, so an ignore source hid them before the exit code was decided."
+            ],
+            [
+              "The pipeline's gate step never sets --exit-code",
+              false,
+              "This hand run sets --exit-code 1 and still exits 0, because the findings are suppressed."
+            ],
+            [
+              "The severity filter leaves the 3 CVEs out of scope",
+              false,
+              "The filter includes CRITICAL, and the suppressed table still lists them, so severity is not what hides them."
+            ],
+            [
+              "The 3 CVEs have status affected with no fix yet",
+              false,
+              "Without --ignore-unfixed an unfixed finding shows in the main table, not the suppressed one."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: a .trivyignore in the checkout suppresses the findings.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Load ignores only from config the pipeline owns",
+              true,
+              "Trivy reads .trivyignore from the working directory. If the change under review can edit that file, it can switch off its own gate."
+            ],
+            [
+              "Lower the severity threshold so it includes MEDIUM",
+              false,
+              "The findings are already inside the gated range. A lower threshold does not undo what an ignore file hides."
+            ],
+            [
+              "Add --ignore-unfixed to the gate step's flags",
+              false,
+              "That drops findings with no fix. An ignore file hides these, not their fix status."
+            ],
+            [
+              "Switch the gate's report format over to SARIF",
+              false,
+              "The output format does not change which findings an ignore file suppresses."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Gate Configuration That Never Fails",
+      "context": "The pipeline is green every run, even when the JSON report lists CRITICAL findings.",
+      "lines": [
+        "severity:",
+        "  - HIGH",
+        "  - CRITICAL",
+        "exit-code: 0",
+        "vulnerability:",
+        "  ignore-unfixed: true",
+        "scan:",
+        "  scanners:",
+        "    - vuln",
+        "    - secret"
+      ],
+      "bad": 3,
+      "why": "exit-code: 0 tells Trivy to always exit successfully no matter what it finds. The severity filter still narrows what is reported, but nothing in this file fails the pipeline until you set exit-code to a nonzero value.",
+      "fix": "exit-code: 1"
+    },
+    {
+      "title": "A Gate That Fails on the Wrong Severity",
+      "context": "The team wants the build to fail on HIGH and CRITICAL findings that have a fix. Builds fail on fixable LOW findings and pass with fixable HIGH ones.",
+      "lines": [
+        "# trivy.yaml owned by the pipeline",
+        "exit-code: 1",
+        "severity:",
+        "  - LOW",
+        "  - CRITICAL",
+        "vulnerability:",
+        "  ignore-unfixed: true",
+        "scan:",
+        "  scanners:",
+        "    - vuln"
+      ],
+      "bad": 3,
+      "why": "The severity list decides which findings count toward the exit code. LOW is in the list and HIGH is not, so the gate fails on minor findings and lets serious ones through.",
+      "fix": "  - HIGH"
+    },
+    {
+      "title": "A Gate That Scans a Tag Instead of the Built Image",
+      "context": "The gate passed, but the image that reached the cluster had a CRITICAL flaw. Another build pushed a new image to the same tag between the scan and the deploy.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "IMAGE=registry.example.test/app",
+        "DIGEST=$(cat build/digest.txt)",
+        "trivy image --download-db-only",
+        "trivy image --exit-code 1 --severity HIGH,CRITICAL \\",
+        "  --ignore-unfixed \"$IMAGE:latest\"",
+        "kubectl set image deployment/app app=\"$IMAGE@$DIGEST\""
+      ],
+      "bad": 6,
+      "why": "A tag can move to a new image at any time, so the scan judged whatever latest pointed at then. The deploy uses the digest, the image's fixed fingerprint, so the gate must scan that same digest.",
+      "fix": "  --ignore-unfixed \"$IMAGE@$DIGEST\""
+    },
+    {
+      "title": "An Ignore Scoped to the Wrong Package",
+      "context": "The team accepted CVE-2024-12345 in libssl3 as not reachable and recorded it in .trivyignore.yaml. Scans run with --ignorefile still report CVE-2024-12345 in libssl3.",
+      "lines": [
+        "vulnerabilities:",
+        "  - id: CVE-2024-12345",
+        "    purls:",
+        "      - \"pkg:deb/debian/libcrypto3\"",
+        "    expired_at: 2027-01-31",
+        "    statement: Not reachable; TLS is terminated upstream",
+        "misconfigurations:",
+        "  - id: AVD-DS-0002",
+        "    paths:",
+        "      - \"build/Dockerfile.tools\""
+      ],
+      "bad": 3,
+      "why": "purls limits the ignore to the packages it names. This entry names libcrypto3, so the libssl3 finding stays, and the entry would hide a libcrypto3 finding under the same ID although nobody reviewed it.",
+      "fix": "      - \"pkg:deb/debian/libssl3\"",
+      "level": "advanced"
+    },
+    {
+      "title": "An Allow Rule That Excuses Every File",
+      "context": "A real AWS key committed outside the test fixtures directory never shows up in scan results.",
+      "lines": [
+        "enable-builtin-rules:",
+        "  - aws-access-key-id",
+        "  - aws-secret-access-key",
+        "  - github-pat",
+        "  - private-key",
+        "allow-rules:",
+        "  - id: test-fixtures",
+        "    description: synthetic keys used by the test suite",
+        "    path: ^.*"
+      ],
+      "bad": 8,
+      "why": "path: ^.* matches every file in the scan, not only the test fixtures directory. The allow rule meant to excuse synthetic keys under testdata/ ends up excusing a real key anywhere else in the tree too.",
+      "fix": "    path: ^testdata/",
+      "level": "advanced"
+    },
+    {
+      "title": "An Action Reference That the March 2026 Compromise Could Rewrite",
+      "context": "After the March 2026 attack force-pushed almost every trivy-action tag, a review flags one line of this step as able to run code nobody reviewed.",
+      "lines": [
+        "- name: Scan for the Security tab",
+        "  uses: aquasecurity/trivy-action@v0.36.0",
+        "  with:",
+        "    version: v0.77.0",
+        "    image-ref: app:${{ github.sha }}",
+        "    format: sarif",
+        "    output: trivy.sarif",
+        "    severity: HIGH,CRITICAL"
+      ],
+      "bad": 1,
+      "why": "A tag is a movable name, so a rewritten tag runs whatever the attacker pointed it at. A full commit SHA names one exact commit and cannot be moved, which is why SHA-pinned workflows stayed safe.",
+      "fix": "  uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Scan the image registry.example.test/app:1.4.2 and list only its HIGH and CRITICAL findings, without failing anything.",
+      "base": [
+        "trivy",
+        "image",
+        "registry.example.test/app:1.4.2"
+      ],
+      "flags": [
+        "--severity HIGH,CRITICAL"
+      ],
+      "extras": [
+        "--severity LOW,MEDIUM",
+        "--exit-code 1",
+        "fs"
+      ],
+      "why": "--severity keeps only the levels you name, so the table shows what matters first. With no exit code set, Trivy still exits 0."
+    },
+    {
+      "prompt": "Make the pipeline fail when registry.example.test/app:1.4.2 has any CRITICAL finding.",
+      "base": [
+        "trivy",
+        "image",
+        "registry.example.test/app:1.4.2"
+      ],
+      "flags": [
+        "--exit-code 1",
+        "--severity CRITICAL"
+      ],
+      "extras": [
+        "--exit-code 0",
+        "--severity LOW",
+        "--format json"
+      ],
+      "why": "Trivy exits 0 even with findings. --exit-code 1 makes any finding left after the --severity filter return 1, which fails the build."
+    },
+    {
+      "prompt": "Scan the image by digest, showing only HIGH and CRITICAL findings that already have a fix.",
+      "base": [
+        "trivy",
+        "image",
+        "registry.example.test/app@sha256:60c5764ec3a7ec414236999d1c72c8c39573d26bf77ffacd049ace7fe7d3d2d7"
+      ],
+      "flags": [
+        "--severity HIGH,CRITICAL",
+        "--ignore-unfixed"
+      ],
+      "extras": [
+        "--scanners license",
+        "--exit-code 1",
+        "--format json"
+      ],
+      "why": "--ignore-unfixed drops findings with no fix yet, so what remains is the work you can do today. The digest pins the exact artifact, so a moved tag cannot change the result."
+    },
+    {
+      "prompt": "Scan the current source folder for known flaws, risky settings and secrets, before any image is built.",
+      "base": [
+        "trivy",
+        "fs",
+        "."
+      ],
+      "flags": [
+        "--scanners vuln,misconfig,secret"
+      ],
+      "extras": [
+        "--scanners vuln",
+        "image",
+        "--severity CRITICAL"
+      ],
+      "why": "trivy fs reads the lock files and settings in a folder, and naming three scanners turns on flaw, setting and secret checks together."
+    },
+    {
+      "prompt": "Check the infrastructure files in ./deploy for risky settings, using the subcommand that does nothing else.",
+      "base": [
+        "trivy",
+        "config",
+        "./deploy"
+      ],
+      "flags": [],
+      "extras": [
+        "fs",
+        "image",
+        "./charts"
+      ],
+      "why": "trivy config checks files such as Terraform code, Dockerfiles and Kubernetes manifests against its rules for risky settings, and runs no other scanner."
+    },
+    {
+      "prompt": "Refresh Trivy's flaw database now, without scanning anything.",
+      "base": [
+        "trivy",
+        "image"
+      ],
+      "flags": [
+        "--download-db-only"
+      ],
+      "extras": [
+        "--skip-db-update",
+        "--severity CRITICAL",
+        "config"
+      ],
+      "why": "--download-db-only fetches the current database and stops. A pipeline runs it once to warm a shared cache, so each scan does not download its own copy."
+    },
+    {
+      "prompt": "Scan infrastructure code, rendering the Helm chart with your production values first.",
+      "base": [
+        "trivy",
+        "config",
+        "./charts/app"
+      ],
+      "flags": [
+        "--helm-values ./values-prod.yaml"
+      ],
+      "extras": [
+        "--helm-set image.tag=1.4.2",
+        "--tf-vars prod.tfvars",
+        "--k8s-version 1.31.0"
+      ],
+      "why": "--helm-values renders the chart with the overrides you deploy before the checks run, so the scanned artifact matches what reaches the cluster.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Re-render the saved JSON report as a table, gating on CRITICAL findings only.",
+      "base": [
+        "trivy",
+        "convert",
+        "report.json"
+      ],
+      "flags": [
+        "--format table",
+        "--severity CRITICAL",
+        "--exit-code 1"
+      ],
+      "extras": [
+        "--ignore-unfixed",
+        "image",
+        "--output report.sarif"
+      ],
+      "why": "convert reuses the one stored report instead of scanning again, so the gate's verdict always matches the report a reviewer already has in hand.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Scan the image with the YAML ignore file and list every finding it hid, so a reviewer can check each accepted risk.",
+      "base": [
+        "trivy",
+        "image",
+        "registry.example.test/app:1.4.2"
+      ],
+      "flags": [
+        "--ignorefile ./.trivyignore.yaml",
+        "--show-suppressed"
+      ],
+      "extras": [
+        "--ignore-unfixed",
+        "--exit-code 0",
+        "--ignorefile \"\""
+      ],
+      "why": "The YAML ignore file is experimental, so Trivy only reads it when named. --show-suppressed prints the hidden findings with their statements, so an ignore that no longer applies is visible.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "In CI, scan the checkout using the pipeline's own config file, and refuse the ignore and secret files the checkout carries.",
+      "base": [
+        "trivy",
+        "fs",
+        "."
+      ],
+      "flags": [
+        "--config /opt/ci/trivy.yaml",
+        "--ignorefile \"\"",
+        "--secret-config \"\""
+      ],
+      "extras": [
+        "--show-suppressed",
+        "--ignorefile .trivyignore",
+        "--skip-dirs"
+      ],
+      "why": "Trivy loads trivy.yaml, .trivyignore and trivy-secret.yaml from the working directory, which the change under review controls. Empty values refuse those files, so a merge request cannot switch off its own gate.",
+      "level": "advanced"
+    }
+  ]
+}

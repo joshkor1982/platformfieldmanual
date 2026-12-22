@@ -1,0 +1,249 @@
+{
+  "title": "Bare Metal and Hypervisors",
+  "cards": [
+    {
+      "name": "Hypervisor",
+      "group": "Core Concepts",
+      "answer": "software that runs virtual machines, often directly on hardware",
+      "note": "A type one hypervisor runs straight on the bare hardware rather than inside a host operating system. KVM is built directly into the Linux kernel, with QEMU emulating each virtual machine's own devices on top."
+    },
+    {
+      "name": "Hyperconverged",
+      "group": "Core Concepts",
+      "answer": "the same servers provide compute, storage and networking as one product",
+      "note": "Three servers running VMs while also pooling their disks into one replicated store is the pattern hyperconverged infrastructure describes. A disk belonging to any single VM then survives the complete loss of any one of those servers."
+    },
+    {
+      "name": "Quorum",
+      "group": "Core Concepts",
+      "answer": "the majority of voting members that must agree before a change",
+      "note": "Placing members so that losing any single host still leaves a majority is the rule that keeps a cluster usable after one failure. Each separate layer, the hypervisor cluster, Ceph and etcd among them, keeps its own members and its own quorum."
+    },
+    {
+      "name": "Failure Scope",
+      "group": "Core Concepts",
+      "answer": "how much of a system stops working when one part fails",
+      "note": "A server holding three separate control plane VMs at once has an entire control plane sitting inside one failure scope. Checking failure scope at every layer, not only one, catches a hidden single point of failure."
+    },
+    {
+      "name": "Declarative",
+      "group": "Core Concepts",
+      "answer": "writing down the result wanted rather than the steps to get there",
+      "note": "The program compares what you wrote with what exists and makes the changes that close the gap. OpenTofu does this only when you run it, while Cluster API keeps doing it and replaces a failed machine on its own."
+    },
+    {
+      "name": "OpenTofu",
+      "group": "Core Concepts",
+      "answer": "describes infrastructure in a configuration language, applied only when you run it",
+      "note": "A separate plan step shows what would change before an apply step makes that change happen. Long lived pieces that rarely change, such as networks, storage and templates, are the kind of thing OpenTofu suits best."
+    },
+    {
+      "name": "Proxmox VE",
+      "group": "Hypervisor and Virtualization Platforms",
+      "answer": "a Debian based platform that runs KVM machines and system containers",
+      "note": "Every Proxmox VE feature works without payment, since its underlying source code carries a fully open license. A paid tier on top only changes which package repository you can reach and what support response time you get."
+    },
+    {
+      "name": "vSphere",
+      "group": "Hypervisor and Virtualization Platforms",
+      "answer": "a commercial virtualization suite sold as per core subscription bundles",
+      "note": "Every processor core counts toward vSphere's license total, including any core that firmware has disabled. Existing older perpetual licenses still work, but they stop receiving updates once their support contract runs out."
+    },
+    {
+      "name": "MicroCloud",
+      "group": "Hypervisor and Virtualization Platforms",
+      "answer": "snap packages that join machines into one small hyperconverged cluster",
+      "note": "A single guided setup step installs the virtualization manager, a packaged Ceph and a packaged software defined network together across every machine. Production use of MicroCloud needs at least three machines, with four recommended for anything critical."
+    },
+    {
+      "name": "Harvester",
+      "group": "Hypervisor and Virtualization Platforms",
+      "answer": "an open source hyperconverged platform installed straight from an ISO image",
+      "note": "Harvester runs a Kubernetes distribution, a VM tool and a replicated storage system underneath its own interface, so every VM is itself a Kubernetes object. Harvester's documented minimums rule out running it on a laptop or inside nested virtualization for a meaningful evaluation."
+    },
+    {
+      "name": "libvirt",
+      "group": "Hypervisor and Virtualization Platforms",
+      "answer": "a library and daemon managing virtual machines on one Linux host",
+      "note": "On its own, libvirt has no cluster, no shared storage and no web interface, so a team has to add each of those pieces itself. Labs, CI runners and one or two standalone hosts are where libvirt fits best as a lighter weight option."
+    },
+    {
+      "name": "Incus",
+      "group": "Hypervisor and Virtualization Platforms",
+      "answer": "a community-run manager for system containers and VMs, with no vendor subscription",
+      "note": "It manages system containers and KVM VMs with the same model and subcommands as LXD. Pick it when you want that model under a permissive license, with support from the community instead of one vendor."
+    },
+    {
+      "name": "Immutable OS",
+      "group": "Node Operating Systems and Distributions",
+      "answer": "a system shipped as one whole read only image you replace, not patch",
+      "note": "Every node running the same immutable image ends up identical rather than slowly drifting apart from each other. An upgrade typically writes the new image to an unused partition and falls back automatically to the previous one if that boot fails."
+    },
+    {
+      "name": "Talos Linux",
+      "group": "Node Operating Systems and Distributions",
+      "answer": "an operating system built only to run Kubernetes, with no shell at all",
+      "note": "You configure Talos Linux through its own API instead of SSH, by applying a machine configuration written as YAML. Choosing Talos Linux fits best when every node only ever needs to run Kubernetes and nothing else."
+    },
+    {
+      "name": "k3s",
+      "group": "Node Operating Systems and Distributions",
+      "answer": "one small single binary distribution that can run from SQLite alone",
+      "note": "k3s's small footprint and minimal dependencies are why it suits an edge site or a small cluster well. An immutable image built by a tool such as Kairos often runs k3s from inside itself."
+    },
+    {
+      "name": "kubeadm",
+      "group": "Node Operating Systems and Distributions",
+      "answer": "the upstream tool that builds a cluster from packages you install yourself",
+      "note": "kubeadm serves as the default choice whenever Cluster API needs to turn a freshly created machine into a working node. General purpose nodes running a familiar distribution underneath are the fit kubeadm was built for."
+    },
+    {
+      "name": "Kairos",
+      "group": "Node Operating Systems and Distributions",
+      "answer": "turns an existing distribution into an immutable image you can run",
+      "note": "Unlike some other immutable options, Kairos still keeps a shell available, which helps when a node needs direct debugging. Kairos typically runs a lightweight Kubernetes distribution from inside that same image once a node first boots."
+    },
+    {
+      "name": "Ceph",
+      "group": "Storage and Networking on Owned Hardware",
+      "answer": "replicated block, file and object storage spread across several nodes",
+      "note": "On a hypervisor Ceph usually holds the VM disks, while inside Kubernetes an operator such as Rook runs it. It keeps accepting writes while its monitors hold a majority and every placement group keeps min_size copies."
+    },
+    {
+      "name": "Longhorn",
+      "group": "Storage and Networking on Owned Hardware",
+      "answer": "replicated block storage that runs directly inside a Kubernetes cluster",
+      "note": "Longhorn suits a cluster that needs replicated block volumes without running Ceph. A volume keeps serving while at least one healthy replica remains, so losing one node does not lose the data."
+    },
+    {
+      "name": "MetalLB",
+      "group": "Storage and Networking on Owned Hardware",
+      "answer": "assigns load balancer addresses from pools and announces them on the network",
+      "note": "Layer 2 mode announces a chosen address with ARP on the local network, while BGP mode announces it with the protocol routers use. Reserving MetalLB's address pool on the network keeps DHCP from handing out those same addresses."
+    },
+    {
+      "name": "One Replicated Storage Layer",
+      "group": "Storage and Networking on Owned Hardware",
+      "answer": "Ceph under the VMs and Longhorn inside them write every byte nine times",
+      "note": "Three copies at the hypervisor layer times three copies inside the guest multiplies every write. Pick one replicated layer, usually the lower one, and give pods volumes from it through its CSI driver."
+    },
+    {
+      "name": "Kubernetes on Bare Metal",
+      "group": "Choosing a Design",
+      "answer": "one or two large clusters that need direct hardware access and the fewest layers",
+      "note": "There is no hypervisor to patch, and GPUs and fast NICs need no passthrough. The cost is that replacing a node means reinstalling a server, which an immutable OS shortens."
+    },
+    {
+      "name": "Kubernetes in Hypervisor VMs",
+      "group": "Choosing a Design",
+      "answer": "several isolated clusters on few servers, with new nodes cloned in minutes",
+      "note": "Each cluster gets its own kernels and VMs, so production and a lab can share hardware. The cost is two layers to patch, and one server failure hits every VM on it, possibly in several clusters."
+    },
+    {
+      "name": "Nodes as VMs, Not LXC",
+      "group": "Choosing a Design",
+      "answer": "a container shares the host kernel, so node kernel settings would change the host",
+      "note": "A Kubernetes node needs its own kernel modules, sysctls and cgroup settings. In a VM those changes stay inside the guest, while in a system container they reach every other guest on the host."
+    },
+    {
+      "name": "Smallest Cluster That Survives a Host Loss",
+      "group": "Choosing a Design",
+      "answer": "three hosts at every voting layer, so two of three votes remain",
+      "note": "With two hosts, losing one leaves one vote of two, which is not a majority. Check the rule separately for the hypervisor cluster, the storage and the Kubernetes control plane, because each layer keeps its own votes."
+    },
+    {
+      "name": "QDevice",
+      "group": "Day 2 Operations",
+      "answer": "gives a two-node cluster a third vote so one host loss keeps quorum",
+      "note": "Without it, losing either host leaves one vote of two, which is not a majority, so the configuration store turns read-only. With it, the surviving host plus the external vote holds two of three."
+    },
+    {
+      "name": "Air-Gapped Mirroring",
+      "group": "Day 2 Operations",
+      "answer": "every layer downloads something by default, so each one needs a local mirror",
+      "note": "Hypervisor packages, node images, provider manifests and container images each reach the internet unless you point them at your own copies. Building a cluster on a network with no route out is the only real test."
+    },
+    {
+      "name": "Restoring One Control-Plane VM",
+      "group": "Day 2 Operations",
+      "answer": "fails in a running cluster because its etcd data is older than the other members",
+      "note": "The restored member cannot rejoin under its old identity, so you replace it as a new member instead. Restore etcd from a snapshot only when you rebuild the whole control plane."
+    },
+    {
+      "name": "Node Replacement",
+      "group": "Day 2 Operations",
+      "answer": "delete the failed machine's Cluster API object, and Cluster API builds and joins a fresh VM",
+      "note": "The controller sees one machine fewer than the spec asks for and creates a new VM to close the gap. A control-plane replacement joins etcd as a new member rather than reusing the old identity."
+    },
+    {
+      "name": "PCI Passthrough",
+      "group": "Core Concepts",
+      "answer": "gives one virtual machine direct exclusive use of a physical device",
+      "note": "The device belongs to that one VM, so no other VM on the host can share it. The VM is pinned to the host that holds the device and cannot migrate live, so you drain the node and stop it instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "min_size",
+      "group": "Storage and Networking on Owned Hardware",
+      "answer": "the fewest replicas that must be available for Ceph to accept writes",
+      "note": "With three replicas and min_size 2, losing one of three nodes keeps writes going, and losing two stops them until a node returns. Lowering it to 1 restores writes on a single copy that can be lost, so it is a last resort.",
+      "level": "advanced"
+    },
+    {
+      "name": "VLAN-aware Bridge",
+      "group": "Storage and Networking on Owned Hardware",
+      "answer": "a virtual switch on the host carrying several tagged networks at once",
+      "note": "Each VM interface attached to the bridge sets its own tag, while the physical switch port underneath must still allow every one of those tags through. Keeping the maximum packet size consistent across the bridge is what keeps a large transfer from suddenly stalling partway through.",
+      "level": "advanced"
+    },
+    {
+      "name": "pvecm expected 1",
+      "group": "Day 2 Operations",
+      "answer": "lowers the votes one host needs, safe only while the other hosts are powered off",
+      "note": "It lets a lone surviving host accept configuration changes again without quorum. If the other host is running, both halves can change the same VM, which is the split quorum exists to prevent.",
+      "level": "advanced"
+    },
+    {
+      "name": "HA Resource Affinity",
+      "group": "Day 2 Operations",
+      "answer": "keeps control-plane VMs on separate hosts so one host loss costs one etcd member",
+      "note": "Strict rules are mandatory, so HA never places two of those VMs together. With only three hosts, emptying one host for maintenance needs a fourth host or a planned shutdown of one VM.",
+      "level": "advanced"
+    },
+    {
+      "name": "Management Cluster",
+      "group": "Cluster API and OpenTofu",
+      "answer": "the cluster that runs the controllers which create other clusters",
+      "note": "A single small node running a lightweight distribution is already enough to serve as a management cluster in a lab. A management cluster then holds the definition of every other cluster it manages, so a production one deserves real backups of its own.",
+      "level": "advanced"
+    },
+    {
+      "name": "Workload Cluster",
+      "group": "Cluster API and OpenTofu",
+      "answer": "the actual cluster that a management cluster's controllers create",
+      "note": "Applying one cluster object and its related parts to the management cluster is what causes a workload cluster to come into existence. When one of a workload cluster's own machines fails a health check, Cluster API replaces that machine automatically, with nobody running a single command.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cluster API Provider",
+      "group": "Cluster API and OpenTofu",
+      "answer": "a plug-in handling one job in building a cluster through Cluster API",
+      "note": "A bootstrap provider turns a bare machine into an actual node, while a separate infrastructure provider instead creates that machine on one particular platform. Each one ships on its own schedule, separate from the shared core controllers it plugs into.",
+      "level": "advanced"
+    },
+    {
+      "name": "IPAM Provider",
+      "group": "Cluster API and OpenTofu",
+      "answer": "assigns a brand new node its own address without relying on DHCP",
+      "note": "It hands each new machine a static address from the range in NODE_IP_RANGES. When that range runs out, new machines wait in Provisioning until you widen it.",
+      "level": "advanced"
+    },
+    {
+      "name": "ProxmoxMachineTemplate",
+      "group": "Cluster API and OpenTofu",
+      "answer": "the object naming a cluster's own virtual machine size and source template",
+      "note": "A generated cluster file contains two separate ProxmoxMachineTemplate objects, one each for control plane and worker machines. Adding a pool setting underneath each one keeps every VM landing inside the pool a least privilege token was scoped to.",
+      "level": "advanced"
+    }
+  ]
+}

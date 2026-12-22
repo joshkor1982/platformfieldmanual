@@ -1,0 +1,197 @@
+{
+  "title": "KEDA",
+  "cards": [
+    {
+      "name": "why KEDA exists",
+      "group": "KEDA concepts",
+      "answer": "A plain HPA reads only CPU and memory and cannot scale a workload to zero.",
+      "note": "KEDA is the metrics adapter that feeds the HPA numbers such as queue lag, from dozens of sources. It also adds the step to zero and back that a plain HPA lacks."
+    },
+    {
+      "name": "ScaledObject",
+      "group": "KEDA concepts",
+      "answer": "Connects one or more triggers to an existing Deployment or similar scalable resource.",
+      "note": "KEDA creates a standard HPA behind the ScaledObject and only decides the move from zero to one replica. The HPA itself decides how many replicas to run between one and the configured maximum."
+    },
+    {
+      "name": "activation",
+      "group": "KEDA concepts",
+      "answer": "The move from zero replicas to one, which KEDA decides and the HPA never does.",
+      "note": "KEDA alone controls activation, while the HPA KEDA creates decides every replica count above one. With more than one trigger, the workload activates as soon as any single trigger reports work."
+    },
+    {
+      "name": "ScaledJob",
+      "group": "KEDA concepts",
+      "answer": "Connects triggers to a Job template instead of to a long running Deployment.",
+      "note": "KEDA creates one Job per unit of work and lets each Job run to completion, with no HPA and no cooldown. Use it for long tasks that must not stop when a Deployment scales down."
+    },
+    {
+      "name": "operator",
+      "group": "who does what",
+      "answer": "Watches ScaledObject and ScaledJob resources and creates the HPA behind each one.",
+      "note": "The operator checks every trigger on those resources and updates the HPA it manages as conditions change. The operator's logs are the first place to read when a trigger fails to connect."
+    },
+    {
+      "name": "Horizontal Pod Autoscaler",
+      "group": "who does what",
+      "answer": "Picks the replica count from one upward, using the numbers KEDA reports.",
+      "note": "KEDA creates a standard HPA behind each ScaledObject, named keda-hpa- plus the object's name. KEDA alone moves the workload from zero to one, and the HPA picks every count above that."
+    },
+    {
+      "name": "adding nodes",
+      "group": "who does what",
+      "answer": "Left to a cluster autoscaler; KEDA changes only how many pods run.",
+      "note": "The two work together without knowing about each other. Pods KEDA asks for that cannot be scheduled make the cluster autoscaler add nodes, and empty nodes go when KEDA scales down."
+    },
+    {
+      "name": "metrics server",
+      "group": "who does what",
+      "answer": "Answers external metrics requests so the HPA controller can read KEDA's values.",
+      "note": "The HPA controller reads every KEDA value through it, never from the event source directly. A metrics server that is down or unregistered leaves every KEDA HPA without a number."
+    },
+    {
+      "name": "admission webhook",
+      "group": "who does what",
+      "answer": "Checks a ScaledObject or ScaledJob when it is created or changed and rejects a bad one.",
+      "note": "It stops an invalid definition, such as a second object for a workload that already has an HPA, before the operator sees it. The core manifest bundle leaves it out, so only the CRD schema checks resources there."
+    },
+    {
+      "name": "minReplicaCount",
+      "group": "scaling fields",
+      "answer": "The fewest pods KEDA keeps running; zero lets the workload stop when idle.",
+      "note": "An API scaled on a gauge its own pods report never wakes again from zero, because no pod exists to raise the gauge. Keep one replica, or scale on a queue that exists without the pods."
+    },
+    {
+      "name": "maxReplicaCount",
+      "group": "scaling fields",
+      "answer": "Sets the highest replica count, or the most Jobs running at once.",
+      "note": "On a ScaledObject maxReplicaCount bounds the HPA's replica count, and on a ScaledJob maxReplicaCount bounds how many Jobs run together. A large backlog can fill this limit within a few polling checks."
+    },
+    {
+      "name": "pollingInterval",
+      "group": "scaling fields",
+      "answer": "How often KEDA checks a trigger source, every thirty seconds by default.",
+      "note": "A shorter interval reacts sooner to new work but queries the trigger source more often. The thirty second default is only a starting point, so set it from how quickly new work must start."
+    },
+    {
+      "name": "cooldownPeriod",
+      "group": "scaling fields",
+      "answer": "How long the trigger must stay quiet before KEDA takes the last replica away.",
+      "note": "It applies only to the final step to zero, so set it from how long the workload takes to start and become ready. The HPA handles every other scale-down on its own 300 second window."
+    },
+    {
+      "name": "lagThreshold",
+      "group": "scaling fields",
+      "answer": "The total lag across partitions that counts as one replica's worth of work.",
+      "note": "With a threshold of 50 and a total lag of 200, the HPA aims for 4 replicas, up to the maximum. A lower value adds replicas sooner for the same backlog."
+    },
+    {
+      "name": "fallback",
+      "group": "scaling fields",
+      "answer": "Holds a fixed replica count while a trigger source cannot be read at all.",
+      "note": "fallback activates after a set number of failed checks in a row and holds that count until the source answers again. fallback works only on a ScaledObject, never on a ScaledJob or on a CPU or memory trigger."
+    },
+    {
+      "name": "kafka trigger",
+      "group": "triggers and scaling sources",
+      "answer": "Scales a workload on a consumer group's lag on one topic.",
+      "note": "The kafka trigger reads the bootstrap servers, the consumer group and the topic name directly from the broker. By default KEDA does not scale a workload past the topic's partition count, because an extra replica would sit idle."
+    },
+    {
+      "name": "prometheus trigger",
+      "group": "triggers and scaling sources",
+      "answer": "Scales a workload on the number a metrics query returns, such as requests in flight.",
+      "note": "The query must return a single number, such as a gauge value or a derived ratio. A rate function belongs on a counter metric, and using it on a gauge returns a meaningless result."
+    },
+    {
+      "name": "combining multiple triggers",
+      "group": "triggers and scaling sources",
+      "answer": "Decides activation with any trigger being active, and replica count from the highest result.",
+      "note": "A workload starts as soon as one of its triggers reports work, even while every other trigger stays quiet. Scaling above one replica then follows whichever trigger currently demands the most replicas, not an average."
+    },
+    {
+      "name": "nats-jetstream trigger",
+      "group": "triggers and scaling sources",
+      "answer": "Scales a workload on a stream consumer's pending and unacknowledged message count.",
+      "note": "The nats-jetstream trigger reads these numbers from the NATS server's monitoring endpoint rather than through a normal client connection. It follows the same pattern as the kafka trigger, including lagThreshold."
+    },
+    {
+      "name": "ScaledObject exists but nothing scales",
+      "group": "failure modes",
+      "answer": "Usually means KEDA cannot read the trigger or the load has not crossed its activation point.",
+      "note": "A wrong address, topic, query or credential leaves the object not ready, while a quiet trigger leaves it ready but never active. Reading the object's conditions and the operator's log tells the two cases apart."
+    },
+    {
+      "name": "workload already managed by an HPA",
+      "group": "failure modes",
+      "answer": "Another autoscaler already owns this workload, and only one is allowed.",
+      "note": "The admission webhook rejects a second ScaledObject, or any ScaledObject for a workload that already has its own plain HPA. Delete the old HPA or merge the triggers into the one ScaledObject meant to own the workload."
+    },
+    {
+      "name": "replica count jumps on every sync",
+      "group": "failure modes",
+      "answer": "A fixed replicas value in Git overwrites the HPA's choice on every sync.",
+      "note": "Once KEDA manages a workload, the HPA it created owns the replica count. Remove the replicas field from the Deployment manifest so Argo CD or Flux stops writing it back."
+    },
+    {
+      "name": "ScaledObject stuck in Terminating",
+      "group": "failure modes",
+      "answer": "Happens when the object's cleanup marker waits for an operator that is no longer running.",
+      "note": "Someone most likely uninstalled KEDA before deleting its own objects, leaving the finalizer with nothing to clear it. Removing the finalizer by hand finishes the deletion but skips the operator's own cleanup for that object."
+    },
+    {
+      "name": "Kafka lag stays high after scaling up",
+      "group": "failure modes",
+      "answer": "Often means the topic has fewer partitions than the replica count the workload needs.",
+      "note": "Only one consumer in a group reads each partition, so replicas beyond the partition count sit idle by default. Adding partitions, raising the replica maximum, or checking for a slow consumer each address a different cause."
+    },
+    {
+      "name": "Deployment never scales back to zero",
+      "group": "failure modes",
+      "answer": "Usually means the minimum replica count, the cooldown or the trigger value is still holding it up.",
+      "note": "A minimum above zero, a cooldown that has not yet passed or a metric that never drops below its activation point can each keep the Deployment from scaling down. For Kafka specifically, a partition with no committed offset reports a small lag on its own."
+    },
+    {
+      "name": "unable to get external metric",
+      "group": "failure modes",
+      "answer": "Means the HPA cannot reach KEDA's metrics server to read a trigger's value.",
+      "note": "The metrics server may not be running, may not be registered with the API aggregation layer, or a network rule may block the path between them. Restarting the metrics server or opening that network path usually clears the error.",
+      "level": "advanced"
+    },
+    {
+      "name": "TriggerAuthentication",
+      "group": "KEDA concepts",
+      "answer": "Holds the credentials a trigger needs, read from a Kubernetes Secret.",
+      "note": "A ScaledObject or ScaledJob refers to a TriggerAuthentication by name, so the Secret itself never appears inside the trigger's own fields. TriggerAuthentication only works inside the namespace where you create it.",
+      "level": "advanced"
+    },
+    {
+      "name": "ClusterTriggerAuthentication",
+      "group": "KEDA concepts",
+      "answer": "Shares one set of trigger credentials across every namespace in the cluster.",
+      "note": "ClusterTriggerAuthentication holds the same fields as TriggerAuthentication but reads its Secret from the namespace where KEDA itself is installed. Use ClusterTriggerAuthentication when many teams query the same broker or monitoring server.",
+      "level": "advanced"
+    },
+    {
+      "name": "activationThreshold",
+      "group": "scaling fields",
+      "answer": "The value a query must exceed before KEDA wakes a workload from zero.",
+      "note": "threshold sets load per replica, while this sets the point where work starts at all. Keep it well below threshold, or the workload flips between zero and one near the boundary.",
+      "level": "advanced"
+    },
+    {
+      "name": "Deployment stays at zero after delete",
+      "group": "failure modes",
+      "answer": "KEDA lets go and leaves the workload at whatever count it held last.",
+      "note": "Nothing scales it back once KEDA lets go, unless restoreToOriginalReplicaCount is true. Check each workload's replica count after you delete its ScaledObject and scale it by hand.",
+      "level": "advanced"
+    },
+    {
+      "name": "operator Secret access",
+      "group": "who does what",
+      "answer": "By default the operator can read Secrets in every namespace of the cluster.",
+      "note": "watchNamespace narrows which namespaces the operator acts on but not what it can read. The chart setting restrict.secret limits Secret reads to KEDA's own namespace.",
+      "level": "advanced"
+    }
+  ]
+}

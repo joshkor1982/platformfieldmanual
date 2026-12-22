@@ -1,4 +1,9 @@
 ---
+import { book } from '../lib/downloads.mjs';
+import PageSafety from '../components/PageSafety.astro';
+import GamesLogo from '../components/GamesLogo.astro';
+import ShelfFilter from '../components/ShelfFilter.astro';
+import HeadStars from '../components/HeadStars.astro';
 // Every manual in the library, A to Z, each readable online or as a PDF.
 import '../styles/fonts.css';
 import '../styles/pro.css';
@@ -16,8 +21,8 @@ const shelf = modules
     return {
       url: m.url,
       short: m.title.replace(/\s*Field Manual$/, ''),
-      pdf: pdfs.includes(`${slug}.pdf`) ? `/field-manuals/${slug}.pdf` : null,
-      epub: epubs.includes(`${slug}.epub`) ? `/field-manuals/epub/${slug}.epub` : null,
+      pdf: book(`/field-manuals/${slug}.pdf`),
+      epub: book(`/field-manuals/epub/${slug}.epub`),
       cover: slug,
     };
   })
@@ -42,6 +47,7 @@ const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <PageSafety />
     <ThemeBoot />
     <title>{tr('All Manuals')} | Platform Field Manual</title>
     <meta name="description" content={tr('Every field manual in the library, A to Z.')} />
@@ -53,14 +59,16 @@ const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
     <SiteNav />
     <main id="main">
       <div class="page">
+        <GamesLogo word="MANUALS" />
         <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/library/')}>{tr('Library')}</a> <span>/</span> {tr('All Manuals')}</nav>
         <section class="band" aria-labelledby="allHeading" style="padding-top: 8px">
           <div class="band-head">
-            <h2 id="allHeading">{tr('All Manuals')}</h2>
+            <h1 id="allHeading">{tr('All Manuals')}</h1>
             <span class="rule" aria-hidden="true"></span>
-            <span class="band-link">{tr('{n} Manuals, A to Z').replace('{n}', String(shelf.length))}</span>
+            <HeadStars />
           </div>
           {lang !== 'en' && !core && <p class="band-sub">{tr('Manuals and downloads are in English unless marked otherwise.')}</p>}
+          <ShelfFilter label="Filter manuals by name" />
           <nav class="az-jump" aria-label={tr('Jump to a letter')}>
             {alphabet.map((l) => present.has(l)
               ? <a href={`#letter-${l}`}>{l}</a>
@@ -71,12 +79,12 @@ const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
               <div class="az-head">
                 <h3>{g.letter}</h3>
                 <span class="rule" aria-hidden="true"></span>
-                <span class="az-count">{count(g.books.length)}</span>
+                <HeadStars small />
               </div>
               <div class="shelf-grid">
                 {g.books.map((b) => (
                   <article class="vol">
-                    <a class="vol-cover" href={link(b.url)} aria-label={tr('Read the {name} Field Manual').replace('{name}', b.short)}>
+                    <a class="vol-cover" href={link(b.url)} tabindex="-1" aria-hidden="true">
                       <Cover slug={b.cover} loading={n++ < 12 ? 'eager' : 'lazy'} />
                     </a>
                     <h3>{b.short.replace(/ Volume (\d+)$/, ' Vol $1')}</h3>
@@ -125,7 +133,7 @@ const { lang, core, t: tr, link, count } = pageLanguage(Astro.url);
   }
   .az-jump a, .az-jump span {
     display: inline-flex; align-items: center; justify-content: center;
-    width: 34px; height: 34px; padding: 0 0 2px; border-radius: 8px;
+    width: 34px; height: 34px; padding: 0; border-radius: 8px;
     font-family: var(--font-display); font-weight: 600; font-size: 15px;
   }
   .az-jump a { text-decoration: none; }

@@ -1,0 +1,89 @@
+{
+  "title": "Generative AI on Kubernetes",
+  "one_line": "Generative AI on Kubernetes is the set of cluster services that runs AI models on shared GPUs and gives each team a dependable endpoint to call.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Team app", "Gateway", "Model server", "Answer"] },
+      "bullets": [
+        "A model server loads a model onto a GPU and answers requests.",
+        "The platform gives each model an endpoint, an owner and a quota.",
+        "Without it, every team rents its own GPU box and downloads weights."
+      ]
+    },
+    {
+      "title": "AI Workload Differences",
+      "diagram": { "kind": "set", "container": "Four Differences", "nodes": ["Scarce GPUs", "Slow startup", "Load in tokens", "GPU memory limit"] },
+      "bullets": [
+        "Weights, the model's learned numbers, fill gigabytes and take minutes to load.",
+        "A token is a word piece; one answer may be 5 or 5,000.",
+        "Weights take fixed GPU memory; the rest holds per-request working memory."
+      ]
+    },
+    {
+      "title": "GPUs Are Whole",
+      "diagram": { "kind": "flow", "nodes": ["GPU Operator", "Node offers GPUs", "Pod gets one whole"] },
+      "bullets": [
+        "The GPU Operator installs drivers so nodes can offer their GPUs.",
+        "A pod requests nvidia.com/gpu: 1; there are no half GPUs.",
+        "Sharing one GPU between pods needs extra setup, such as partitioning."
+      ]
+    },
+    {
+      "title": "Serve With vLLM",
+      "diagram": { "kind": "flow", "nodes": ["Load weights", "Batch requests", "Stream tokens"] },
+      "bullets": [
+        "vLLM is a model server that batches many users onto one GPU.",
+        "New requests join the batch at every step, keeping the GPU busy.",
+        "Time to first token measures how long a user waits for output."
+      ]
+    },
+    {
+      "title": "Declare a Model",
+      "diagram": { "kind": "flow", "nodes": ["InferenceService", "KServe builds it", "Endpoint ready"] },
+      "bullets": [
+        "KServe lets you declare a model as one Kubernetes object.",
+        "It fetches the weights and creates the Deployment and Service itself.",
+        "Canary a new model version and keep the old one deployable."
+      ]
+    },
+    {
+      "title": "Route to Least Busy",
+      "diagram": { "kind": "flow", "nodes": ["Request", "Picker checks queues", "Least busy copy"] },
+      "bullets": [
+        "A plain Service spreads requests without seeing each copy's queue.",
+        "An inference gateway asks a picker which copy should answer.",
+        "The picker weighs queue depth and free cache for every request."
+      ]
+    },
+    {
+      "title": "Scale on Waiting Work",
+      "diagram": { "kind": "flow", "nodes": ["Requests wait", "KEDA sees queue", "Adds a replica"] },
+      "bullets": [
+        "CPU stays low while the GPU and its queue fill up.",
+        "KEDA, an autoscaler, adds replicas, say one per five waiting requests.",
+        "Scaling to zero frees a GPU, but the next request waits minutes."
+      ]
+    },
+    {
+      "title": "Cache the Weights",
+      "diagram": { "kind": "set", "container": "Weight Sources", "nodes": ["Internet download", "Cached volume", "Pre-pulled image"] },
+      "bullets": [
+        "Downloading weights at every startup is the slowest, most fragile path.",
+        "A cached volume or registry image cuts startup and works offline.",
+        "Pin a model by exact revision; a moved tag swaps it silently."
+      ]
+    }
+  ],
+  "nuggets": [
+    "One GPU host, one team: run vLLM with Docker Compose instead.",
+    "Pod restarts mid-load: give the startup probe longer than loading takes.",
+    "Pending with Insufficient nvidia.com/gpu: check the GPU Operator first.",
+    "A namespace quota caps how many GPUs one team can take.",
+    "A single-node volume cannot share cached weights across nodes.",
+    "Pin the serving engine by digest to avoid surprise upgrades.",
+    "Prefer safetensors; older pickle checkpoints can run code on load.",
+    "Keep one warm replica for anything a person waits on."
+  ],
+  "remember": "Scale on requests waiting, never on CPU; the GPU saturates first."
+}

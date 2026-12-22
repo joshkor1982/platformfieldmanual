@@ -1,0 +1,99 @@
+{
+  "title": "HAProxy",
+  "one_line": "HAProxy is a load balancer: one program that receives client connections and spreads them across a pool of servers, skipping any that fail health checks.",
+  "panels": [
+    {
+      "title": "HAProxy Defined",
+      "diagram": { "kind": "flow", "nodes": ["Clients", "HAProxy", "Server pool"] },
+      "bullets": [
+        "Clients connect to HAProxy, which passes each request to a server.",
+        "Several servers share the load, so one failure does not stop service.",
+        "Pick it for a dedicated balancer; nginx suits static files and caching."
+      ]
+    },
+    {
+      "title": "Frontends and Backends",
+      "diagram": {
+        "kind": "stack",
+        "container": "haproxy.cfg",
+        "nodes": ["defaults", "frontend", "backend", "server lines"],
+        "note": "Settings in defaults apply to every section below them."
+      },
+      "bullets": [
+        "A frontend listens on an address and picks which backend gets traffic.",
+        "A backend is a pool of servers plus the rule for choosing one.",
+        "Example pool line: server app1 192.0.2.11:8080 check."
+      ]
+    },
+    {
+      "title": "One Request's Path",
+      "diagram": { "kind": "flow", "nodes": ["Accept", "Match rules", "Pick server", "Forward, log"] },
+      "bullets": [
+        "Rules match host name or path, such as /api/, to pick a pool.",
+        "The pool's algorithm picks a server, taking turns by default.",
+        "One log line records time spent in each phase of the request."
+      ]
+    },
+    {
+      "title": "Health Checks",
+      "diagram": { "kind": "flow", "nodes": ["Check server", "Fails 3 times", "Marked down", "No traffic"] },
+      "bullets": [
+        "HAProxy probes each server every 2 seconds by default and skips failures.",
+        "A recovered server returns after it passes two checks in a row.",
+        "Point checks at a cheap readiness page, not every dependency."
+      ]
+    },
+    {
+      "title": "HTTP or TCP",
+      "diagram": { "kind": "set", "nodes": ["HTTP: web apps", "TCP: databases", "TCP: encrypted pass"] },
+      "bullets": [
+        "HTTP mode reads each request, so it can route by path.",
+        "TCP mode forwards bytes unread, for databases or encrypted traffic."
+      ]
+    },
+    {
+      "title": "Changing It Live",
+      "diagram": { "kind": "flow", "nodes": ["Runtime socket", "Drain server", "Sessions finish", "Maintenance"] },
+      "bullets": [
+        "A local control socket changes server state without a reload.",
+        "Draining stops new traffic to a server while current users finish.",
+        "Write live changes to the file, or the next reload drops them."
+      ]
+    },
+    {
+      "title": "Safe Reloads",
+      "diagram": { "kind": "flow", "nodes": ["Check config", "Reload", "New workers start", "Old ones drain"] },
+      "bullets": [
+        "Always check the configuration file before reloading.",
+        "A reload hands listening sockets to new workers, so clients see no gap.",
+        "Old workers finish their open connections, then exit."
+      ]
+    },
+    {
+      "title": "Reading Failures",
+      "diagram": { "kind": "set", "nodes": ["503: no server", "504: server slow", "502: bad reply"] },
+      "bullets": [
+        "503: no server could take it; run show stat for check results.",
+        "504: no reply in time; check the app before raising timeout server.",
+        "502 often means the server speaks TLS but its line lacks ssl."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "sudo haproxy -c -f /etc/haproxy/haproxy.cfg", "does": "Check the configuration" },
+    { "code": "sudo systemctl reload haproxy", "does": "Reload without dropping" },
+    { "code": "systemctl cat haproxy", "does": "Show how it reloads" },
+    { "code": "haproxy -vv", "does": "Show version and features" },
+    { "code": "haproxy -db -f <file>", "does": "Run in the foreground" },
+    { "code": "echo 'show stat'|socat stdio unix-connect:<s>", "does": "Show server status" }
+  ],
+  "nuggets": [
+    "A termination code points at a phase, not the root cause.",
+    "If nginx already serves you well, keep it; switching rarely pays.",
+    "Clients can forge X-Forwarded-For, the header carrying their address.",
+    "Each instance counts rate limits alone, so two instances allow double.",
+    "Never drain the last healthy server in a pool.",
+    "A deep health check can mark every server down at once."
+  ],
+  "remember": "Check the config before every reload, and read the log before restarting."
+}

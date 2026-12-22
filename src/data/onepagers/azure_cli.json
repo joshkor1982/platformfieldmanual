@@ -1,0 +1,125 @@
+{
+  "title": "Azure CLI",
+  "one_line": "The Azure CLI is a program, az, that lets you manage Microsoft's Azure cloud from a terminal by turning commands into authenticated web requests.",
+  "panels": [
+    {
+      "title": "Role of the CLI",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["You type az", "Token attached", "Azure API", "JSON printed"]
+      },
+      "bullets": [
+        "Azure is Microsoft's rented cloud, controlled through web APIs.",
+        "az turns each command into an authenticated request to those APIs.",
+        "It runs the same way on Linux, macOS and Windows."
+      ]
+    },
+    {
+      "title": "Subscriptions and Groups",
+      "diagram": {
+        "kind": "stack",
+        "container": "Tenant",
+        "nodes": ["Subscription", "Resource group", "Resource"],
+        "note": "A tenant is your organization's directory of users and apps."
+      },
+      "bullets": [
+        "A subscription holds resources and receives the bill.",
+        "A resource group, such as rg-lab, holds resources deleted together.",
+        "Most commands act inside exactly one subscription at a time."
+      ]
+    },
+    {
+      "title": "Sign-In Identities",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Person", "Service principal", "Managed identity"]
+      },
+      "bullets": [
+        "People sign in with az login and must pass multifactor sign-in.",
+        "A service principal is the identity a script or pipeline uses.",
+        "Azure creates a managed identity for a resource; you never see its secret."
+      ]
+    },
+    {
+      "title": "The Active Subscription",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["az login", "Pick subscription", "Commands use it"]
+      },
+      "bullets": [
+        "One sign-in sees many subscriptions, but commands use the active one.",
+        "az account set changes it for every terminal sharing your settings.",
+        "--subscription on one command overrides it and changes nothing saved."
+      ]
+    },
+    {
+      "title": "The Config Folder",
+      "diagram": {
+        "kind": "stack",
+        "container": "Config folder",
+        "nodes": ["Sign-ins", "Active subscription", "Token cache", "Settings"],
+        "note": "Point AZURE_CONFIG_DIR elsewhere for a separate, signed-out CLI."
+      },
+      "bullets": [
+        "The folder is ~/.azure unless AZURE_CONFIG_DIR names another.",
+        "A separate folder per environment keeps prod and dev from mixing."
+      ]
+    },
+    {
+      "title": "Failed Commands",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Run az login", "Subscription missing", "Not authorized"]
+      },
+      "bullets": [
+        "Please run az login: this shell reads a different config folder.",
+        "Subscription does not exist: run az account list --refresh.",
+        "Storage not authorized: Owner cannot read blobs; add a data role."
+      ]
+    },
+    {
+      "title": "Preview, Then Change",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["what-if preview", "Read the changes", "Deploy"]
+      },
+      "bullets": [
+        "what-if lists what a deployment would create, change or delete.",
+        "An empty what-if list is not proof that nothing changes.",
+        "A CanNotDelete lock blocks deletion by anyone until removed."
+      ]
+    },
+    {
+      "title": "Shape the Output",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["JSON reply", "--query filters", "--output formats"]
+      },
+      "bullets": [
+        "--query picks fields from the reply on your machine.",
+        "--output table is for reading; tsv is for scripts."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "az login", "does": "Sign in" },
+    { "code": "az account show", "does": "Show active subscription" },
+    { "code": "az account list --refresh --output table", "does": "List subscriptions you see" },
+    { "code": "az account set --subscription <id>", "does": "Switch subscription" },
+    { "code": "az group list --subscription <id>", "does": "List resource groups" },
+    { "code": "az find \"<keywords>\"", "does": "Search for a command" },
+    { "code": "az group create -n rg-lab -l westeurope", "does": "Create a resource group" },
+    { "code": "az logout", "does": "Sign out" }
+  ],
+  "nuggets": [
+    "Azure PowerShell suits teams that live in PowerShell; az suits shells.",
+    "Declare many resources in Terraform or Bicep; keep az for checks.",
+    "In scripts, use subscription IDs, never names.",
+    "Old username and password scripts fail under mandatory multifactor sign-in.",
+    "Deleting a resource group deletes everything inside it.",
+    "Most resource types have no recycle bin after deletion.",
+    "az does not sign in from AZURE_CLIENT_SECRET variables.",
+    "Pin the CLI version in automation; it changes monthly."
+  ],
+  "remember": "Run az account show before anything destructive."
+}

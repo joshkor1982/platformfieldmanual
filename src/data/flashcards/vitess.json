@@ -1,0 +1,219 @@
+{
+  "title": "Vitess",
+  "cards": [
+    {
+      "name": "Vitess",
+      "group": "The Basics",
+      "answer": "Spreads one MySQL database across many servers behind one MySQL-speaking proxy",
+      "note": "One MySQL server can take only so many writes and rows. Splitting by hand means rewriting every query, and this layer does the splitting so most queries need no change."
+    },
+    {
+      "name": "Shard",
+      "group": "The Basics",
+      "answer": "One group of MySQL servers that holds part of a keyspace's rows",
+      "note": "Each one has a primary that takes writes and replicas that copy it. Its name is the number range it owns, such as -80 or 80-."
+    },
+    {
+      "name": "Keyspace",
+      "group": "The Basics",
+      "answer": "The logical database an application names, which may span several shards",
+      "note": "The application uses it like a plain MySQL database name. An unsharded one keeps every row on one set of servers, while a sharded one splits its rows across several shards."
+    },
+    {
+      "name": "Tablet",
+      "group": "The Basics",
+      "answer": "One MySQL server plus a small agent that controls it",
+      "note": "Each one has a type, such as primary or replica, and a name such as zone1-0000000100. Only the primary accepts writes, and you can promote a replica to replace it."
+    },
+    {
+      "name": "vtgate",
+      "group": "The Basics",
+      "answer": "Receives every query and sends it to the shard or shards that hold the rows",
+      "note": "It speaks MySQL and listens on port 3306, so most applications keep their usual driver and queries. It holds no data, so you add vtgate pods for client load, not for storage."
+    },
+    {
+      "name": "Topology service",
+      "group": "The Basics",
+      "answer": "A shared map of which keyspaces and shards exist and which tablet is primary",
+      "note": "vtgate reads it to learn where each shard lives, and it also stores the routing rules. On Kubernetes it is usually an etcd cluster that the operator runs for you."
+    },
+    {
+      "name": "VSchema",
+      "group": "How Rows Find a Shard",
+      "answer": "A JSON routing file, one per keyspace, naming each table's split column",
+      "note": "vtgate routes every query from it. For each sharded table it names the column to split by and the hash function that turns that column into a number."
+    },
+    {
+      "name": "Primary vindex",
+      "group": "How Rows Find a Shard",
+      "answer": "The split column plus the hash function that decides each row's shard",
+      "note": "Every sharded table needs exactly one. Give related tables the same column, such as customer_id, so a customer's orders sit on the customer's shard."
+    },
+    {
+      "name": "Shard named -80",
+      "group": "How Rows Find a Shard",
+      "answer": "Owns the lower half of the hashed number range, every value below 0x80",
+      "note": "A shard's name is the number range it owns, written in hexadecimal. Its partner 80- owns the upper half, and a shard named - owns the whole range."
+    },
+    {
+      "name": "Scatter query",
+      "group": "How Rows Find a Shard",
+      "answer": "Goes to every shard because its filter does not name the split column",
+      "note": "vtgate has no single shard to send it to, so it asks them all and merges the results. It costs more as shards grow, so filter on the split column when the application knows it."
+    },
+    {
+      "name": "ApplyVSchema",
+      "group": "How Rows Find a Shard",
+      "answer": "Changes where future queries go, without moving any row already stored",
+      "note": "vtgate routes every query from the routing rules, so a change takes effect for new queries at once. Moving rows that already exist is the job of a copy workflow."
+    },
+    {
+      "name": "Vitess sequence",
+      "group": "How Rows Find a Shard",
+      "answer": "Hands out unique IDs for every shard from one shared counter",
+      "note": "MySQL AUTO_INCREMENT counts separately on each shard, so two shards would issue the same ID. The routing file points a table's ID column at a sequence instead."
+    },
+    {
+      "name": "vtctldclient GetVSchema",
+      "group": "Everyday Commands",
+      "answer": "Prints the routing rules a keyspace has in force right now",
+      "note": "Read it first when a query scatters, to see which column each table splits by. Like every vtctldclient command, it also takes --server with the admin address on port 15999."
+    },
+    {
+      "name": "ApplyVSchema --dry-run",
+      "group": "Everyday Commands",
+      "answer": "Prints the routing rules a change would produce, without saving them",
+      "note": "Run it before every routing change to catch a typo or a wrong column. Drop the flag only once the preview shows exactly what you meant."
+    },
+    {
+      "name": "vtctldclient GetShard",
+      "group": "Everyday Commands",
+      "answer": "Names the tablet that is the current primary, as the topology service records it",
+      "note": "Give it keyspace and shard, such as customer/-80. When writes to one shard fail and it shows no primary, check whether vtorc is running."
+    },
+    {
+      "name": "vtctldclient --server",
+      "group": "Everyday Commands",
+      "answer": "Tells the admin tool where its admin server listens, usually port 15999",
+      "note": "vtctld is the admin server that every vtctldclient command talks to. Without the right address the command cannot connect, whatever subcommand you run."
+    },
+    {
+      "name": "vtorc",
+      "group": "Failover and Durability",
+      "answer": "A watchdog that promotes a replica when a shard's primary fails",
+      "note": "Without it, a dead primary leaves the shard without one until someone promotes a replica by hand. Check it first when GetShard shows a shard with no primary."
+    },
+    {
+      "name": "Durability policy none",
+      "group": "Failover and Durability",
+      "answer": "Accepts losing recent writes when an emergency failover promotes a replica",
+      "note": "It is the default: the primary commits before any replica has the write. It suits a lab, not data you cannot afford to lose."
+    },
+    {
+      "name": "semi_sync",
+      "group": "Failover and Durability",
+      "answer": "Makes one replica confirm each write before the commit returns",
+      "note": "Every write a client saw committed already sits on a replica, so a failover can promote one without loss. Each shard needs enough caught-up replicas, or the policy can block a failover."
+    },
+    {
+      "name": "EmergencyReparentShard",
+      "group": "Failover and Durability",
+      "answer": "Promotes a replica while the primary is unreachable, at the risk of losing writes",
+      "note": "It cannot wait for the dead primary, so writes that never reached a replica are gone. Run it by hand only once you confirm the primary is dead."
+    },
+    {
+      "name": "Reshard",
+      "group": "Moving Data",
+      "answer": "Splits a keyspace's rows across more servers by copying, then keeping the copy current",
+      "note": "Use it when a keyspace outgrows its shards, for example splitting - into -80 and 80-. The application keeps running while the copy catches up."
+    },
+    {
+      "name": "VDiff",
+      "group": "Moving Data",
+      "answer": "Compares the copy with the source row by row before traffic moves",
+      "note": "It runs in the background, so a diff still running can show no mismatches only because it has not finished. Wait until it reports completed on every table."
+    },
+    {
+      "name": "switchtraffic",
+      "group": "Moving Data",
+      "answer": "Points reads and writes at the new copy while a way back stays open",
+      "note": "Run it only after VDiff finds no mismatches. If something looks wrong right after, reversetraffic sends traffic back to the source."
+    },
+    {
+      "name": "complete, the last step of a move",
+      "group": "Moving Data",
+      "answer": "Deletes the old copy and ends the workflow, with no way back",
+      "note": "After it runs, you can no longer send traffic back to the source. Run it only once VDiff and real traffic on the new copy have proven it correct."
+    },
+    {
+      "name": "rdonly tablet",
+      "group": "Failover and Durability",
+      "answer": "Serves batch reads and backups but can never become primary",
+      "note": "Keeping batch work on it spares the replica tablets that are failover candidates. A shard whose pools are all rdonly has nothing vtorc can promote.",
+      "level": "advanced"
+    },
+    {
+      "name": "PlannedReparentShard",
+      "group": "Failover and Durability",
+      "answer": "Moves the primary role to a chosen, caught-up replica without losing writes",
+      "note": "Use it for maintenance, or when no primary exists and you have confirmed which replica is safe. vtorc runs it too when a shard has no primary elected.",
+      "level": "advanced"
+    },
+    {
+      "name": "cross_cell",
+      "group": "Failover and Durability",
+      "answer": "Requires a replica in a different cell to confirm each write",
+      "note": "A cell is a group of servers that fail together, such as one data center. This policy keeps committed writes safe even when the primary's whole cell is lost.",
+      "level": "advanced"
+    },
+    {
+      "name": "MoveTables",
+      "group": "Moving Data",
+      "answer": "Copies chosen data into another keyspace, then streams changes until cutover",
+      "note": "Use it to split a busy table out of a shared keyspace into its own. The target keyspace must exist with running tablets before you create the workflow.",
+      "level": "advanced"
+    },
+    {
+      "name": "--on-ddl STOP",
+      "group": "Moving Data",
+      "answer": "Pauses the workflow whenever a schema change runs on the source",
+      "note": "It lets you apply the change to the target yourself, where the IGNORE default would skip it. A workflow stuck in its copy phase may have paused this way without anyone noticing.",
+      "level": "advanced"
+    },
+    {
+      "name": "BackupShard",
+      "group": "Backups and Restore",
+      "answer": "Copies the most current non-primary tablet so writes keep flowing",
+      "note": "The primary keeps serving while Vitess copies a replica. Schedule it with the operator's backup.schedules field, and check each run with GetBackups.",
+      "level": "advanced"
+    },
+    {
+      "name": "builtin backup engine",
+      "group": "Backups and Restore",
+      "answer": "Stops MySQL on the tablet being backed up and copies its data files",
+      "note": "It is the default and needs nothing extra, but that tablet pauses for the whole copy. Switch to xtrabackup once a workload cannot accept the pause.",
+      "level": "advanced"
+    },
+    {
+      "name": "xtrabackup engine",
+      "group": "Backups and Restore",
+      "answer": "Takes an online copy with a Percona tool while MySQL keeps running",
+      "note": "Choose it once the builtin engine's pause is unacceptable. A restoring tablet uses whichever engine made the backup, so older builtin backups still restore.",
+      "level": "advanced"
+    },
+    {
+      "name": "RestoreFromBackup",
+      "group": "Backups and Restore",
+      "answer": "Overwrites an existing tablet's data with a stored copy, on command",
+      "note": "It stops MySQL and replaces the data directory, so never point it at the primary. Without --backup-timestamp it picks the latest backup.",
+      "level": "advanced"
+    },
+    {
+      "name": "--restore-from-backup",
+      "group": "Backups and Restore",
+      "answer": "Makes a new, empty tablet load its shard's newest stored copy at startup",
+      "note": "The operator sets it on every vttablet once backups are configured, so replacing a broken tablet means letting the operator create a new one. The tablet restores for whatever keyspace and shard its init flags name.",
+      "level": "advanced"
+    }
+  ]
+}

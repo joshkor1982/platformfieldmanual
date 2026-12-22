@@ -1,0 +1,259 @@
+{
+  "title": "jq and yq",
+  "cards": [
+    {
+      "name": "jq '.'",
+      "group": "Picking values",
+      "answer": "Prints the input unchanged, laid out with indentation so a person can read it.",
+      "note": "A lone dot is the identity filter, which passes its input straight through. Run it on a one-line API reply to see the structure before you write a real filter."
+    },
+    {
+      "name": ".name",
+      "group": "Picking values",
+      "answer": "Prints the value stored under one key of the input object.",
+      "note": "Given {\"name\":\"web\",\"replicas\":3}, the filter .replicas prints 3. Chain keys with more dots, as in .metadata.name, to reach a field nested inside another object."
+    },
+    {
+      "name": ".items[0]",
+      "group": "Picking values",
+      "answer": "Returns only the first element of the array, because counting starts at zero.",
+      "note": "Use .items[1] for the second element and so on. Reading one element is a quick way to look at a single record before you write a filter for all of them."
+    },
+    {
+      "name": ".items[]",
+      "group": "Picking values",
+      "answer": "Sends each array element on separately, so the next filter runs once per element.",
+      "note": "With .items[] | .metadata.name, jq prints one name for every item in the list. Forgetting the brackets on an array gives the error Cannot index array with string."
+    },
+    {
+      "name": "square brackets around a filter",
+      "group": "Picking values",
+      "answer": "Collect every result of the filter inside back into a single array.",
+      "note": "Without them, iterated results print as separate values that length or sort_by cannot treat as one list. Wrap the whole pipeline when the next step needs an array."
+    },
+    {
+      "name": "quoted key form",
+      "group": "Picking values",
+      "answer": "Reads a key that holds dots or slashes, which the short form misreads.",
+      "note": "Write a label key such as app.kubernetes.io/name as .[\"app.kubernetes.io/name\"]. In the short form jq reads each dot as a new step and the slash as division."
+    },
+    {
+      "name": "the pipe |",
+      "group": "Pipes and filters",
+      "answer": "Sends each result of the filter on its left into the filter on its right.",
+      "note": "It works like a shell pipe, but it passes JSON values instead of lines of text. In .items[] | .metadata.name, the name lookup runs once for each item."
+    },
+    {
+      "name": "select",
+      "group": "Pipes and filters",
+      "answer": "Passes a value through only when a condition is true, dropping the rest.",
+      "note": "select(.status == \"Running\") keeps only the records whose status is Running. Most queries put select right after .items[] to keep the matching records."
+    },
+    {
+      "name": "map",
+      "group": "Pipes and filters",
+      "answer": "Runs a filter on every element of an array and returns a new array.",
+      "note": "map(.name) turns a list of objects into a list of their names. map(f) is shorthand for [.[] | f], so the result stays one array that length can count."
+    },
+    {
+      "name": "{name: .metadata.name}",
+      "group": "Pipes and filters",
+      "answer": "Builds a new object that holds only the one field you chose.",
+      "note": "Building an object keeps the parts you need and drops the rest of a large record. Add more pairs, as in {name: .metadata.name, phase: .status.phase}, to keep several fields."
+    },
+    {
+      "name": "length",
+      "group": "Pipes and filters",
+      "answer": "Counts the elements of an array, the keys of an object or the characters of a string.",
+      "note": "[.items[] | select(.status == \"Failed\")] | length counts the failed records. It needs one array as input, so collect separate results with square brackets first."
+    },
+    {
+      "name": "-r",
+      "group": "jq output and input flags",
+      "answer": "Prints strings without their quotes, so a shell variable gets the bare value.",
+      "note": "By default jq prints a string as JSON with its quotes, and a variable that captures it keeps them. The flag -r, short for --raw-output, hands the next command web instead of \"web\"."
+    },
+    {
+      "name": "-c",
+      "group": "jq output and input flags",
+      "answer": "Prints each JSON value on one line, so grep and line counts see whole records.",
+      "note": "Default output spreads one object across many indented lines, so grep sees fragments. The flag -c, short for --compact-output, suits log pipelines that expect one record per line."
+    },
+    {
+      "name": "-e",
+      "group": "jq output and input flags",
+      "answer": "Makes jq exit non-zero when the result is false or null, so a script can branch.",
+      "note": "Without it jq exits 0 whatever it prints, so a script cannot tell true from false. The command jq -e '.items | length > 0' fails the step when the list is empty."
+    },
+    {
+      "name": "--arg",
+      "group": "jq output and input flags",
+      "answer": "Hands a shell string to the filter as a variable, so quotes in it stay harmless.",
+      "note": "Pasting \"$VALUE\" into the filter text breaks on the first quote it holds. With jq --arg name \"$VALUE\" the filter reads the value safely as $name."
+    },
+    {
+      "name": "--argjson",
+      "group": "jq output and input flags",
+      "answer": "Passes a shell value that keeps its type, so 5 arrives as a number.",
+      "note": "--arg always makes a string, so replicas would become \"5\" rather than 5. --argjson parses the value first, so numbers, booleans and objects keep their type."
+    },
+    {
+      "name": "yq '.spec.replicas' app.yaml",
+      "group": "yq basics",
+      "answer": "Prints one value from a YAML file and leaves the file unchanged.",
+      "note": "yq uses the same path style as jq, so each dot walks down one level of the YAML map. Here it prints 3 when the Deployment asks for three copies of its pod."
+    },
+    {
+      "name": "yq -i",
+      "group": "yq basics",
+      "answer": "Writes the edit back into the file instead of only printing the result.",
+      "note": "Without -i, yq prints the edited YAML and leaves the file untouched, which looks like success. With it yq saves the change and keeps most comments, so check git diff before you commit."
+    },
+    {
+      "name": "'.spec.replicas = 3'",
+      "group": "yq basics",
+      "answer": "Sets one field to a new value and leaves the other fields alone.",
+      "note": "In yq -i '.spec.replicas = 3' deployment.yaml the equals sign assigns and -i saves the result. Changing one field this way keeps the comments that a whole replaced block would lose."
+    },
+    {
+      "name": "yq --version",
+      "group": "yq basics",
+      "answer": "Shows which of the two programs called yq is installed on this machine.",
+      "note": "One yq is a Go program and the other a Python wrapper around jq, and their flags differ. The Go program prints a github.com/mikefarah/yq address and the wrapper does not."
+    },
+    {
+      "name": "yq -o=json",
+      "group": "yq basics",
+      "answer": "Converts YAML to the format jq and most APIs read, then prints it.",
+      "note": "The command yq -p=yaml -o=json '.' file.yaml reads YAML and writes the same data out for jq. Pipe that into jq when a script already uses jq filters."
+    },
+    {
+      "name": "jq prints null for a value",
+      "group": "failure modes",
+      "answer": "The filter names a field that does not exist at that path in the data.",
+      "note": "jq returns null for a missing key rather than an error, so a misspelled field looks like absent data. Listing the keys that exist on one record shows the real name."
+    },
+    {
+      "name": "Cannot index array with string",
+      "group": "failure modes",
+      "answer": "The filter asked a list for a field; add [] to step into its items.",
+      "note": "The filter .items.name fails because .items holds a list, not an object with a name key. Write .items[].name so jq looks up the name inside each element."
+    },
+    {
+      "name": "a JSON file emptied by its own edit",
+      "group": "failure modes",
+      "answer": "A shell redirect truncated the file before jq could read it.",
+      "note": "The shell opens and empties the redirect target before jq starts, so jq reads nothing. Write to a temporary file, check it with jq empty, then move it into place."
+    },
+    {
+      "name": "a version 1.10 read back as 1.1",
+      "group": "failure modes",
+      "answer": "The value was written without quotes, so YAML read it as a number.",
+      "note": "The edit yq -i '.image.tag = 1.10' writes tag: 1.10 with no quotes, and a reader drops the trailing zero. Quote it inside the filter, as in .image.tag = \"1.10\", to keep a string."
+    },
+    {
+      "name": "parse error invalid numeric literal",
+      "group": "failure modes",
+      "answer": "The text reaching jq is not JSON, such as an HTML error page from a proxy.",
+      "note": "A warning line printed before the JSON or single quotes in a file cause it too. Look at the first bytes of the raw input, and use curl -f so an HTTP error stops early."
+    },
+    {
+      "name": "sort_by",
+      "group": "Pipes and filters",
+      "answer": "Orders an array by a key computed from each element, lowest first.",
+      "note": "sort_by(f) runs the filter on each element to get its key, then orders the array by that key. Add reverse afterward for highest first, such as the newest records.",
+      "level": "advanced"
+    },
+    {
+      "name": "group_by",
+      "group": "Pipes and filters",
+      "answer": "Use it with map and length to count records that share each field value.",
+      "note": "group_by(f) sorts the array by the key, then gathers matching elements into inner arrays. Mapping length over those arrays gives a count per value, such as pods per node.",
+      "level": "advanced"
+    },
+    {
+      "name": "to_entries",
+      "group": "Pipes and filters",
+      "answer": "Use it to filter an object on its keys, then rebuild the object with from_entries.",
+      "note": "It turns an object into an array of key and value pairs that select can test. from_entries turns the pairs that survive back into a plain object.",
+      "level": "advanced"
+    },
+    {
+      "name": "alternative operator //",
+      "group": "Pipes and filters",
+      "answer": "Fills in a default value, but it also replaces a setting that is false.",
+      "note": "a // b outputs b whenever a is null or false, so a real false turns into the default. Use has(key) when you must tell a missing key from a false value.",
+      "level": "advanced"
+    },
+    {
+      "name": "--sort-keys",
+      "group": "More jq flags",
+      "answer": "Use it before diff so two files with a different key order compare equal.",
+      "note": "Key order in a JSON object carries no meaning, but diff compares text line by line. Sorting the keys of both files first leaves only the real changes in the diff.",
+      "level": "advanced"
+    },
+    {
+      "name": "--slurp",
+      "group": "More jq flags",
+      "answer": "Use it when an answer needs every record at once, such as a count or total.",
+      "note": "It reads every input value into one array and runs the filter once on it. That holds the whole input in memory, so a huge log needs a streaming total instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "--null-input",
+      "group": "More jq flags",
+      "answer": "Use it with reduce inputs to total a huge log without loading it all.",
+      "note": "The filter runs once with null as input, and inputs pulls each record as jq reads it. A running total then never holds the whole log the way slurp does.",
+      "level": "advanced"
+    },
+    {
+      "name": "--raw-input",
+      "group": "More jq flags",
+      "answer": "Use it to read plain lines of text, such as host names, instead of JSON.",
+      "note": "Each line becomes a JSON string rather than input jq tries to parse. With null input, [inputs] collects the lines into one array another tool can read.",
+      "level": "advanced"
+    },
+    {
+      "name": "select guard on kind",
+      "group": "yq basics",
+      "answer": "Use it in a file of several objects so an edit reaches only one of them.",
+      "note": "A plain path assignment runs on every document and creates any missing path, so a Service gains a containers block. select(.kind == \"Deployment\") limits the edit to the right object.",
+      "level": "advanced"
+    },
+    {
+      "name": "eval-all",
+      "group": "yq basics",
+      "answer": "Use it only when one document's result depends on another, as in a merge.",
+      "note": "The default command runs the filter on each document separately, which suits most edits. eval-all loads every document of every file first, so a filter can combine them.",
+      "level": "advanced"
+    },
+    {
+      "name": "explode",
+      "group": "yq basics",
+      "answer": "Use it to see the plain values a program receives after anchors and aliases.",
+      "note": "YAML anchors and merge keys let one block be reused in several places, which hides the final values. explode writes every shortcut out in full.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cannot index object with number",
+      "group": "failure modes",
+      "answer": "The filter expected an array where the data holds an object, or the reverse.",
+      "note": "Print the type at the step that fails to see which shape the data has. Add a question mark after the step only when some records lack that shape by design.",
+      "level": "advanced"
+    },
+    {
+      "name": "name/0 is not defined",
+      "group": "failure modes",
+      "answer": "A key with a dot, hyphen or slash was written in short form and read as operators.",
+      "note": "In .metadata.labels.app.kubernetes.io/name, jq reads the slash as division by a function called name, which does not exist. Quoting the key in brackets makes jq read it as text.",
+      "level": "advanced"
+    },
+    {
+      "name": "comments lost after a yq edit",
+      "group": "failure modes",
+      "answer": "An edit assigned a whole new map or list instead of changing one field.",
+      "note": "yq keeps the comments on nodes it modifies in place, but a replaced block takes its comments with it. Prefer field-level updates such as .spec.replicas = 3.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "title": "Software Teams",
+  "one_line": "A software team turns ideas into working software in short cycles, and the habits it follows day to day decide how fast and how safely it delivers.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Idea", "Small change", "Working software", "User feedback"] },
+      "bullets": [
+        "A software team turns ideas into working software in short cycles.",
+        "Most modern practice traces back to the 2001 Agile Manifesto.",
+        "The Manifesto fits on one page; read it before any summary."
+      ]
+    },
+    {
+      "title": "Small Batches Win",
+      "diagram": { "kind": "set", "nodes": ["Easy to review", "Easy to test", "Easy to undo"] },
+      "bullets": [
+        "Small changes are easier to review, test and roll back.",
+        "Feedback from working software beats any long range plan.",
+        "Research finds teams that ship more often also break less."
+      ]
+    },
+    {
+      "title": "Sharing One Codebase",
+      "diagram": { "kind": "flow", "nodes": ["Short branch", "Merge daily", "Shared trunk", "10 minute build"] },
+      "bullets": [
+        "Everyone merges small changes into one shared main line, the trunk.",
+        "An automatic build tests each merge in about ten minutes.",
+        "Branches that live for weeks hide conflicts until they grow large."
+      ]
+    },
+    {
+      "title": "Code Review",
+      "diagram": { "kind": "flow", "nodes": ["Change", "Teammate reads", "Feedback", "Merge"] },
+      "bullets": [
+        "A teammate reads each change before it joins the trunk.",
+        "Review spreads knowledge, so no part depends on one person.",
+        "Answer a review request within one business day."
+      ]
+    },
+    {
+      "title": "Organizing the Work",
+      "diagram": { "kind": "set", "nodes": ["Scrum: planned work", "Kanban: interrupts"] },
+      "bullets": [
+        "Scrum plans work in fixed cycles, called sprints, of a month or less.",
+        "Kanban pulls items across a board continuously, with no fixed cycle.",
+        "Kanban suits interrupt driven work like operations; Scrum suits planned work."
+      ]
+    },
+    {
+      "title": "Deploy, Then Release",
+      "diagram": { "kind": "flow", "nodes": ["Merge", "Deploy, flag off", "Flip the flag", "Users see it"] },
+      "bullets": [
+        "A feature flag is a switch that turns code on without redeploying.",
+        "Unfinished work can reach production switched off and release later.",
+        "Remove flags once done, or the code grows hard to follow."
+      ]
+    },
+    {
+      "title": "Measuring Delivery",
+      "diagram": { "kind": "set", "nodes": ["Lead time", "Deploy frequency", "Recovery time", "Change fail rate"] },
+      "bullets": [
+        "The DORA metrics track delivery speed and stability together.",
+        "Compare a team with its own history, never with other teams.",
+        "A number turned into a target stops measuring anything useful."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Busy, not finishing", "Inflated points", "One lone expert"] },
+      "bullets": [
+        "Everyone busy, little finished: cap work in progress below today's count.",
+        "Velocity, points per sprint, rises but nothing ships faster: points inflated.",
+        "Work stalls when one person is away: rotate pairs onto that code."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Core Practices",
+    "items": [
+      "Merge every change into the shared trunk at least once a day.",
+      "Keep the automatic build and tests under about ten minutes.",
+      "Keep changes small enough that a reviewer can read every line.",
+      "Fix or revert a broken trunk build within minutes.",
+      "Cap work in progress so items finish instead of waiting.",
+      "Report speed and stability together, never one alone.",
+      "Call a change done only when you monitor it and can roll it back.",
+      "Hold a retrospective and try one improvement before the next."
+    ]
+  },
+  "nuggets": [
+    "Scrum does not require velocity; forecast from items finished weekly.",
+    "12 in progress, 3 finished weekly: each takes 4 weeks.",
+    "Long release branches fit only software with several supported versions.",
+    "Measure teams and trends, never individual engineers.",
+    "Systems end up shaped like the teams that build them.",
+    "Agile values are comparisons, not absolute rules."
+  ],
+  "remember": "Small changes, merged daily and measured as a team, make delivery faster and safer."
+}

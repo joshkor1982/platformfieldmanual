@@ -1,0 +1,248 @@
+{
+  "title": "MCP Agents",
+  "cards": [
+    {
+      "name": "host",
+      "group": "roles and primitives",
+      "answer": "The application that owns the conversation and enforces tool call permissions.",
+      "note": "The host talks to the model and shows the user an approval prompt before any tool call runs. The model only ever asks for a call; the host and its servers are what act."
+    },
+    {
+      "name": "client",
+      "group": "roles and primitives",
+      "answer": "A connector inside the host, created separately for each connected server.",
+      "note": "One client per server keeps each server from seeing the conversation or another server's traffic. That separation is why a compromised server cannot read what the user told a different one."
+    },
+    {
+      "name": "server",
+      "group": "roles and primitives",
+      "answer": "The program that exposes tools, resources and prompts as its own capabilities.",
+      "note": "A server runs either as a local child process reached over pipes, or as a remote service reached over an HTTP endpoint. Either way the server never sees the model directly, since only the host and its client talk to the server."
+    },
+    {
+      "name": "tools primitive",
+      "group": "roles and primitives",
+      "answer": "A function the model decides to call, with a name, a description and a schema.",
+      "note": "The model decides when to call a tool based on reading the tool's own description and declared arguments. Treating that description as untrusted text matters, since the server, not you, wrote exactly what it says."
+    },
+    {
+      "name": "resources primitive",
+      "group": "roles and primitives",
+      "answer": "A read-only document, addressed by a URI, that the application attaches for the model.",
+      "note": "Unlike a tool, the host application, not the model, decides when to pull in a resource. A runbook reached by its own URI, such as runbook://billing, is one concrete example."
+    },
+    {
+      "name": "prompts primitive",
+      "group": "roles and primitives",
+      "answer": "A saved message template the user picks and runs, often as a slash command.",
+      "note": "The model picks tools, the application picks resources, and the user picks prompts. A command such as /triage billing starts a ready-made conversation about one service."
+    },
+    {
+      "name": "stdio transport",
+      "group": "transports and protocol",
+      "answer": "The host starts the server as a local program and talks to it through its input pipe.",
+      "note": "A stdio server's security boundary is the operating system process, running with whatever privileges launched it. The stdio transport suits one person on their own machine, since nothing here listens on an open network port."
+    },
+    {
+      "name": "Streamable HTTP transport",
+      "group": "transports and protocol",
+      "answer": "One web endpoint a shared or remote server answers on, with JSON or an event stream.",
+      "note": "Streamable HTTP fits a server several people or agents share, or one running somewhere other than the user's own laptop. Unlike stdio, Streamable HTTP can require per user authorization over the network."
+    },
+    {
+      "name": "an MCP message",
+      "group": "transports and protocol",
+      "answer": "A small JSON document carrying a method name, parameters and an ID.",
+      "note": "The format is JSON-RPC 2.0, and the ID pairs each response with the request it answers. A transport such as stdio or Streamable HTTP only decides how these documents travel."
+    },
+    {
+      "name": "what a local stdio server can reach",
+      "group": "transports and protocol",
+      "answer": "Everything its user can, since it runs with that user's full privileges.",
+      "note": "That includes files, SSH keys, cloud credentials and the network. Ask first whether it must run locally, and if it must, isolate it in a container with one scoped credential."
+    },
+    {
+      "name": "tool poisoning",
+      "group": "security concepts",
+      "answer": "Hidden instructions placed in a description the approving user never sees.",
+      "note": "The model still reads that full description as a legitimate instruction, regardless of what the host showed the user. Treating every tool definition as a reviewed, pinned artifact is the main defense against tool poisoning."
+    },
+    {
+      "name": "rug pull",
+      "group": "security concepts",
+      "answer": "A harmless description shown at approval time that later changes without notice.",
+      "note": "The protocol's own notifications/tools/list_changed feature lets a server make that later edit. Comparing the live tool definitions against a locked, previously approved copy is what catches a rug pull."
+    },
+    {
+      "name": "tool lock file",
+      "group": "security concepts",
+      "answer": "A saved copy of every approved definition, compared on each run to catch changes.",
+      "note": "Comparing the live definitions with the lock catches a changed description before anyone approves it again. Test it once by changing only a return type and confirming diff fails, which proves it covers outputSchema too."
+    },
+    {
+      "name": "indirect prompt injection via tools",
+      "group": "security concepts",
+      "answer": "Instructions hidden in a returned result, such as a ticket body, that the model then follows.",
+      "note": "A result pulled from an attacker influenced source, such as a ticket or a web page, can carry commands the model never expected. With several servers connected, one injected result can trigger a different server's write tool."
+    },
+    {
+      "name": "read_only_hint",
+      "group": "security concepts",
+      "answer": "A server's own claim that a tool changes nothing, which clients must not trust blindly.",
+      "note": "Annotations come from the server, the party you may be guarding against, so an untrusted server can mark a destructive tool harmless. Never skip human approval because of this hint on a server you did not write."
+    },
+    {
+      "name": "least privilege for tools",
+      "group": "security concepts",
+      "answer": "Granting only the narrow access one job needs, such as get_order rather than run_sql.",
+      "note": "A single broad tool, such as run_sql or shell, hands a fooled model your whole credential through one argument it controls. Splitting a read-only server from a write server, and limiting each one's scopes, is what bounds the damage."
+    },
+    {
+      "name": "resource server",
+      "group": "security concepts",
+      "answer": "The role an MCP endpoint plays: it checks a bearer token on every request.",
+      "note": "A resource server never signs anyone in and never issues a token, since that job belongs to a separate authorization server. The resource server's one job is checking whether the incoming bearer token was issued for it."
+    },
+    {
+      "name": "token passthrough",
+      "group": "security concepts",
+      "answer": "Forwarding the client's credential straight on to another API without checking it.",
+      "note": "Token passthrough skips the audience check and leaves downstream logs recording the wrong caller identity for every request. The specification forbids token passthrough, requiring a separate token scoped to that one downstream call instead."
+    },
+    {
+      "name": "lethal trifecta",
+      "group": "security concepts",
+      "answer": "A session holding untrusted content, private data and an outbound action at once.",
+      "note": "Injected text from the untrusted source can then make the model send the private data out. Give a session that reads untrusted content at most one of the other two, or require approval for every outbound action."
+    },
+    {
+      "name": "the client lists no tools",
+      "group": "failure modes",
+      "answer": "Usually a relative path or other mistake in the host config, or a server that exits at startup.",
+      "note": "Running the exact launch command through the Inspector tells a configuration problem apart from a crashing server. Once you know which it is, read what the server printed to stderr."
+    },
+    {
+      "group": "failure modes",
+      "name": "a stdio server shows a parse error in the host",
+      "answer": "Something besides the protocol, such as a banner or print, wrote to stdout.",
+      "note": "On stdio, stdout carries the JSON-RPC stream, so a wrapper's echo or an import-time print() corrupts it. Send that output to stderr or through the logging module."
+    },
+    {
+      "name": "other machines can call a local HTTP server",
+      "group": "failure modes",
+      "answer": "Means it listens on 0.0.0.0, every interface, instead of 127.0.0.1.",
+      "note": "A server bound to every interface answers anyone on the network, often with no TLS and no authorization. Bind a local server to 127.0.0.1 and put remote clients behind a TLS proxy."
+    },
+    {
+      "name": "a client reports unsupported protocol version",
+      "group": "failure modes",
+      "answer": "Means the client and server have no specification revision in common.",
+      "note": "The error's data.supported field lists every revision the server speaks, so upgrading whichever side is behind is the usual fix. Calling server/discover confirms the mismatch before changing anything else."
+    },
+    {
+      "name": "DNS rebinding protection",
+      "group": "transports and protocol",
+      "answer": "Checking the Host and Origin headers so a browser cannot reach a local server.",
+      "note": "A malicious web page can otherwise point a hostname it controls at the loopback address 127.0.0.1 and send that local server requests. Binding a local server only to 127.0.0.1, never to every interface, closes most of this attack path.",
+      "level": "advanced"
+    },
+    {
+      "name": "protocol session",
+      "group": "transports and protocol",
+      "answer": "State tied to one server process, removed in the current revision.",
+      "note": "Up to 2025-11-25 a session lived in one process, so every request in it had to reach the same replica through sticky load balancing. In 2026-07-28 there is no session, so any replica can serve any request.",
+      "level": "advanced"
+    },
+    {
+      "name": "server/discover",
+      "group": "transports and protocol",
+      "answer": "A method a client calls first to learn which protocol revisions a server speaks.",
+      "note": "A client may skip calling server/discover and handle a version mismatch error on the first request instead. Every server built for the 2026-07-28 revision must answer server/discover when asked.",
+      "level": "advanced"
+    },
+    {
+      "group": "security concepts",
+      "name": "collecting a secret through elicitation",
+      "answer": "Use URL mode, never a form, for passwords, keys, tokens or payments.",
+      "note": "Form-mode elicitation must never ask for passwords, API keys, tokens or payment details. URL mode sends the user to a page outside the MCP client, so the client never handles the secret.",
+      "level": "advanced"
+    },
+    {
+      "name": "resource parameter",
+      "group": "OAuth authorization flow",
+      "answer": "Names the exact server a requested token should be bound to, by its URI.",
+      "note": "Binding the token this way is what lets a server refuse a token issued for some other service. A different scheme, host or port is enough to cause an audience rejection, though the Python SDK ignores a trailing slash and letter case.",
+      "level": "advanced"
+    },
+    {
+      "name": "Protected Resource Metadata",
+      "group": "OAuth authorization flow",
+      "answer": "A document naming the authorization servers and scopes a server trusts.",
+      "note": "The WWW-Authenticate header in a 401 response points an unauthenticated client at Protected Resource Metadata. Reading Protected Resource Metadata first is how a client learns where to go to get a usable token.",
+      "level": "advanced"
+    },
+    {
+      "name": "PKCE",
+      "group": "OAuth authorization flow",
+      "answer": "A mechanism that stops a stolen authorization code from being reused elsewhere.",
+      "note": "PKCE runs as part of the authorization code flow the client carries out against the authorization server directly. Without PKCE, whoever intercepts a code in transit could redeem it.",
+      "level": "advanced"
+    },
+    {
+      "name": "confused deputy",
+      "group": "OAuth authorization flow",
+      "answer": "A trusted program tricked into using its own authority for an attacker instead.",
+      "note": "A proxy that reuses one static client identity while letting callers register freely is the case the MCP security guide describes. Collecting real consent for each caller and checking redirect URIs exactly is what closes that gap.",
+      "level": "advanced"
+    },
+    {
+      "group": "deployment and operations",
+      "name": "an MCP Registry listing",
+      "answer": "Proves who owns the namespace, not that the server's code is safe.",
+      "note": "The registry checks namespace and package ownership but does not scan code. Read the source and tool list in a disposable container, pin the version and digest, and lock the tool definitions before any model sees it.",
+      "level": "advanced"
+    },
+    {
+      "name": "NetworkPolicy egress deny",
+      "group": "deployment and operations",
+      "answer": "A rule that blocks every outbound connection a server does not need.",
+      "note": "Outbound access matters more for a tool server than most services, since it is the last step an attacker needs to send stolen data out. One limit remains: a pod can still always reach its own node regardless of a NetworkPolicy egress rule.",
+      "level": "advanced"
+    },
+    {
+      "name": "ToolHive operator",
+      "group": "deployment and operations",
+      "answer": "A Kubernetes controller that turns a custom resource into a server and its proxy.",
+      "note": "ToolHive also layers in authentication, a written Cedar authorization policy and audit logging in front of the running server. Running a ToolHive version below 1.0 means pinning its chart version and reading release notes before any upgrade.",
+      "level": "advanced"
+    },
+    {
+      "name": "request state sealing",
+      "group": "deployment and operations",
+      "answer": "A server signed value that lets a paused tool call safely resume later.",
+      "note": "Every replica needs the same signing key and the same server name, or another replica rejects a retry that lands on it. Request state sealing protects only the server's own carried state and never proves that a person saw the action.",
+      "level": "advanced"
+    },
+    {
+      "name": "a tool call fails with no reason given",
+      "group": "failure modes",
+      "answer": "Means the tool raised a plain exception instead of a structured, readable error.",
+      "note": "The server hides that exception's detail from the caller while still logging the full traceback on its own side. Raising a ToolError with a clear explanation instead lets the model correct itself next time.",
+      "level": "advanced"
+    },
+    {
+      "group": "failure modes",
+      "name": "agent pods time out but port-forward works",
+      "answer": "The agent namespace lacks the mcp-access label, so the NetworkPolicy drops it.",
+      "note": "kubectl port-forward bypasses the NetworkPolicy, so it proves only that the server runs. Check the namespace labels first, then the URL and port, then whether the Service has ready endpoints.",
+      "level": "advanced"
+    },
+    {
+      "group": "failure modes",
+      "name": "tool calls hang through a proxy but not directly",
+      "answer": "The proxy buffers the event stream, or an idle timeout closes it early.",
+      "note": "Compare a direct call with one through the proxy; a fast direct call puts the fault in the proxy. Turn off buffering for the MCP path, since in 2026-07-28 a closed stream cancels the request.",
+      "level": "advanced"
+    }
+  ]
+}

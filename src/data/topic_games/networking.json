@@ -1,0 +1,534 @@
+{
+  "order": [
+    {
+      "title": "The Connectivity Ladder",
+      "steps": [
+        "Ping the gateway",
+        "Ping the target",
+        "Trace the path",
+        "Test the port",
+        "Test the protocol"
+      ],
+      "why": "Each test only makes sense once the one before it has passed. Testing the protocol before confirming the target even answers wastes time chasing the wrong layer."
+    },
+    {
+      "title": "One Request's Trip to a Server",
+      "steps": [
+        "DNS turns portal.example.org into the address 10.20.30.40",
+        "The kernel sees 10.20.30.40 is off its subnet and picks the default gateway",
+        "TCP opens a connection to port 443 on 10.20.30.40",
+        "The client sends its HTTP request over that connection",
+        "The server program sends its reply back the same way"
+      ],
+      "why": "Each step needs what the step before it produced: the route lookup needs an address from DNS, the connection needs a route, and the request needs an open connection. The first step that fails names the layer to troubleshoot."
+    },
+    {
+      "title": "Fix a Host Stuck on a 169.254 Address",
+      "steps": [
+        "Spot the 169.254 address in the output of ip -br addr",
+        "Watch for DHCP requests and replies on the interface with tcpdump",
+        "Fix the DHCP server or the switch port's VLAN",
+        "Ask for a new DHCP lease",
+        "Confirm ip -br addr now shows a normal address"
+      ],
+      "why": "A 169.254 address says the DHCP request got no answer, and the capture shows whether requests leave and replies come back before you change anything. A new lease is only worth asking for once the server or the VLAN is fixed, and the last check proves it worked."
+    },
+    {
+      "title": "Apply a Netplan Change Without Losing the Session",
+      "steps": [
+        "Test the same change with ip first, to confirm it works",
+        "Check the netplan files for errors with generate",
+        "Apply the change on trial with try, which rolls back if you do not confirm",
+        "Apply the change for good with apply, once you know it works"
+      ],
+      "why": "try exists because a mistake can cut off the session you would use to fix it, so you prove the change works before you commit to it for good."
+    },
+    {
+      "title": "Find the MTU Black Hole",
+      "steps": [
+        "Run ip route get to see which interface the probe uses",
+        "Send don't-fragment pings of decreasing size until one passes",
+        "Add 28 bytes to the largest passing payload to get the path MTU",
+        "If you probed a tunnel peer's outer endpoint, subtract the tunnel's overhead",
+        "Set the interface or tunnel MTU to that value"
+      ],
+      "why": "The probe measures whatever path the route picks, so you confirm the interface first. The 28 bytes of IPv4 and ICMP headers turn the payload into a packet size, and only a measurement of the underlay path to the peer still needs the tunnel's own headers taken off before you set the MTU.",
+      "level": "advanced"
+    },
+    {
+      "title": "A Reply Finds Its Way Back Through a Masquerading Router",
+      "steps": [
+        "A device behind the router sends a packet with its private source address",
+        "The router's routing decision picks the uplink eth0 as the way out",
+        "The postrouting masquerade rule rewrites the source to eth0's own address",
+        "Conntrack records the original and translated addresses for this flow",
+        "The reply arrives addressed to eth0, and conntrack matches it to the flow",
+        "The router rewrites the destination back to the device and forwards it"
+      ],
+      "why": "Masquerade runs after the routing decision because it needs to know the outgoing interface whose address it borrows. The reply can only be sent back to the device because conntrack stored the mapping when the first packet went out.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Link Up but No Connectivity",
+      "stages": [
+        {
+          "evidence": "$ ip -br link\neth0             UP\n\n$ ping -c 3 10.0.0.1\n3 packets transmitted, 0 received, 100% packet loss",
+          "ask": "What do you check next?",
+          "options": [
+            [
+              "ip -br addr",
+              true,
+              "UP with no address, or an address in 169.254.0.0/16, means DHCP never completed. Confirm the host has a usable address before you chase anything past it."
+            ],
+            [
+              "sudo ss -ltn",
+              false,
+              "ss lists the programs listening on this host. Nothing yet shows the host can send a packet anywhere, so its listeners are not the question."
+            ],
+            [
+              "curl 10.0.0.1",
+              false,
+              "curl tests a web service on the gateway, a later rung of the ladder. The gateway does not answer ping yet, and the host's own address is still unchecked."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ ip -br addr\neth0             UP             169.254.53.12/16",
+          "ask": "What does the 169.254 address tell you?",
+          "options": [
+            [
+              "DHCP got no answer, so the host chose an address",
+              true,
+              "169.254.0.0/16 is the range a host falls back to when no DHCP server answers its request. It works only on the local link and gives no route to anything else."
+            ],
+            [
+              "The host has a normal address for this subnet",
+              false,
+              "169.254 addresses work only on the local link and were never meant to be the host's real address. This subnet's hosts use addresses such as 10.0.0.5."
+            ],
+            [
+              "The gateway 10.0.0.1 has crashed or lost power",
+              false,
+              "You have not reached the gateway yet. The host's own address is wrong, and that alone explains why nothing answers."
+            ],
+            [
+              "The DNS server cannot resolve any names",
+              false,
+              "The failed ping used an address, not a name, so DNS played no part. The host's own address is the problem here."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo tcpdump -ni eth0 port 67 or port 68\n(three DHCP requests sent, no replies seen in 30 seconds)",
+          "ask": "What is the cause, and what do you do?",
+          "options": [
+            [
+              "No DHCP server answers: fix it or the VLAN, then renew",
+              true,
+              "Requests with no replies mean the server never answers, whether because it is down or because the port sits in the wrong VLAN. Once that is fixed, renew the lease rather than waiting for the next reboot."
+            ],
+            [
+              "The host's network card is faulty, so swap in a new one",
+              false,
+              "The card is sending requests the capture can see. Nothing here points at the hardware."
+            ],
+            [
+              "DHCP is broken here, so give this host a static address",
+              false,
+              "That hides the real fault, a DHCP server or VLAN problem that will hit the next host on this port too."
+            ],
+            [
+              "The cable to the switch is damaged, so swap the cable",
+              false,
+              "The link is UP and the requests leave the host, so the cable carries them. The silence comes from the DHCP side."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Works by IP, Fails by Name",
+      "stages": [
+        {
+          "evidence": "$ curl http://10.0.0.5/\n(succeeds)\n\n$ curl http://portal.example.org/\ncurl: Could not resolve host: portal.example.org",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "resolvectl query portal.example.org",
+              true,
+              "This asks the local resolver the same question the failing curl asked. Comparing its answer with a direct query to the DNS server then tells you which side of the chain fails."
+            ],
+            [
+              "traceroute -n portal.example.org",
+              false,
+              "traceroute has to resolve the name before it sends anything, so it fails the same way and tells you nothing new."
+            ],
+            [
+              "openssl s_client -connect 10.0.0.5:443",
+              false,
+              "The request never got far enough to need TLS. Name resolution failed before any connection was attempted."
+            ],
+            [
+              "sudo ss -ltnp on the server 10.0.0.5",
+              false,
+              "The server already answered the request sent by address, so its listener works. The failure is on the client, turning the name into an address."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ resolvectl query portal.example.org\nportal.example.org: resolution failed\n\n$ dig +short @10.0.0.53 portal.example.org\n10.20.30.40",
+          "ask": "A direct query works and the local one fails. Where is the fault?",
+          "options": [
+            [
+              "On this host, in its local resolver or settings",
+              true,
+              "dig asked 10.0.0.53 directly and got an answer, so the server and the record are fine. resolvectl goes through the local resolver, so the difference must come from it or what it is set to ask."
+            ],
+            [
+              "On the DNS server 10.0.0.53, which has stopped",
+              false,
+              "The direct query to that same server returned an answer, so the server is working."
+            ],
+            [
+              "The record for portal.example.org is missing",
+              false,
+              "The direct query returned a real address for the name, so the record exists."
+            ],
+            [
+              "A firewall in the network blocks port 53",
+              false,
+              "The direct query over port 53 to that server already worked, so port 53 is open from this host."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ resolvectl dns eth0\nLink 2 (eth0): 10.0.0.99\n\nThe site's DNS server is 10.0.0.53. 10.0.0.99 was retired\nlast month.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Set eth0's DNS server to 10.0.0.53 where it is configured",
+              true,
+              "The local resolver forwards every query to the server listed for the link, and that is still the retired 10.0.0.99. Fix it where the network manager or DHCP sets it, then flush the cache of any failure it kept, and every lookup works again."
+            ],
+            [
+              "Run resolvectl flush-caches to clear old answers, then retest",
+              false,
+              "A flush clears old answers, but the next query still goes to 10.0.0.99, which no longer answers, so the failure comes straight back."
+            ],
+            [
+              "Point /etc/resolv.conf straight at 10.0.0.53 by hand",
+              false,
+              "That bypasses the local resolver for programs that read resolv.conf, but leaves the resolver itself pointed at the wrong server, and drops its cache for the whole host."
+            ],
+            [
+              "Add portal.example.org to /etc/hosts on this host",
+              false,
+              "That fixes one name and hides the fault. Every other name still fails, and the pinned address goes stale when the server moves."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Works on the Host, Refused From Elsewhere",
+      "stages": [
+        {
+          "evidence": "On the server:\n$ curl -s http://127.0.0.1:8080/healthz\nok\n\nFrom another machine:\n$ curl http://10.0.0.5:8080/healthz\ncurl: (7) Failed to connect to 10.0.0.5 port 8080 after 0 ms: Couldn't connect to server",
+          "ask": "What do you check first, on 10.0.0.5?",
+          "options": [
+            [
+              "Read the listen address with sudo ss -ltnp",
+              true,
+              "Refused means the packet reached 10.0.0.5 and nothing there accepted it on that address and port. The local address column shows which address the service listens on."
+            ],
+            [
+              "Raise the client's timeout and try once more",
+              false,
+              "Refused came back at once, so nothing timed out. A longer wait gets the same answer."
+            ],
+            [
+              "Look up the DNS record for the server's name",
+              false,
+              "The client connected by address, 10.0.0.5, so no name was looked up. DNS plays no part in this failure."
+            ],
+            [
+              "Trace the route from the client to 10.0.0.5",
+              false,
+              "Refused means the packet arrived and the host answered, so the path works. The question is on the host itself."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo ss -ltnp\nState   Recv-Q  Send-Q  Local Address:Port  Peer Address:Port  Process\nLISTEN  0       4096        127.0.0.1:8080       0.0.0.0:*      users:((\"app\",pid=812,fd=6))",
+          "ask": "What does the listen address tell you?",
+          "options": [
+            [
+              "It accepts only programs on this host",
+              true,
+              "127.0.0.1 is the loopback address, so the service accepts connections that start on this host and no others. That is why the local test works and the remote one is refused."
+            ],
+            [
+              "It accepts connections from any machine",
+              false,
+              "A service open to every machine shows 0.0.0.0:8080 or *:8080. This one shows 127.0.0.1."
+            ],
+            [
+              "A firewall is blocking port 8080",
+              false,
+              "Nothing here shows a firewall. The listen address alone explains the refusal."
+            ],
+            [
+              "The service is not running at all",
+              false,
+              "The LISTEN line and the process column show the service running. The address it listens on is the problem."
+            ]
+          ]
+        },
+        {
+          "evidence": "The service's settings file holds:\nlisten_address = 127.0.0.1\nport = 8080",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Listen on 0.0.0.0 or on 10.0.0.5, then retest",
+              true,
+              "Either address lets other machines connect: 0.0.0.0 covers every address on the host, and 10.0.0.5 only the service address. Restart the service so it reads the setting, then repeat the remote test."
+            ],
+            [
+              "Add a firewall rule that accepts port 8080",
+              false,
+              "The packet already reached the host and was refused because nothing listens for it on 10.0.0.5. A firewall rule changes nothing here."
+            ],
+            [
+              "Move the service from port 8080 to port 80",
+              false,
+              "The address is the problem, not the port. On port 80 and 127.0.0.1 it still refuses every other machine."
+            ],
+            [
+              "Tell clients to use 127.0.0.1:8080 instead",
+              false,
+              "On a client, 127.0.0.1 is the client itself, so the request never leaves that machine."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "New Connections Fail Under Load",
+      "stages": [
+        {
+          "evidence": "New connections fail now and then under load. Established\nconnections keep working.\n$ sudo dmesg | grep conntrack\nnf_conntrack: table full, dropping packet",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Compare the conntrack count to its limit",
+              true,
+              "The kernel log already named the cause. sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max shows how close to full the table is."
+            ],
+            [
+              "Check the application's thread pool size",
+              false,
+              "The kernel log points at a kernel-level tracking table, not at the application's own concurrency settings."
+            ],
+            [
+              "Reload the firewall rules to clear the table",
+              false,
+              "Reloading the rules does not grow a table that is already full, and it can briefly change which packets the host accepts."
+            ],
+            [
+              "Check DNS resolution from the clients",
+              false,
+              "Nothing in the symptom or the log points at name resolution. Established connections still work, which is not a DNS pattern."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max\nnet.netfilter.nf_conntrack_count = 131072\nnet.netfilter.nf_conntrack_max = 131072",
+          "ask": "What does this confirm?",
+          "options": [
+            [
+              "The table is full, so new flows get no entry",
+              true,
+              "Count equal to max is exactly what the dmesg message described: no room for a new connection's entry, so the kernel drops the packet that would have created one."
+            ],
+            [
+              "The table has room left for new flows",
+              false,
+              "The count equals the max. There is no room left."
+            ],
+            [
+              "Conntrack has crashed and stopped tracking flows",
+              false,
+              "The command returned normal values. Nothing here shows a crash, only a table at its limit."
+            ],
+            [
+              "Open connections are about to fail too",
+              false,
+              "Open connections already hold an entry in the table, so they keep working. Only a new flow needs a free entry, which is why the symptom hits new connections and not established ones."
+            ]
+          ]
+        },
+        {
+          "evidence": "The current limit is 131072 entries. The load that caused\nthis is expected to continue.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Raise nf_conntrack_max and make it permanent",
+              true,
+              "Set a value sized for the real load, such as double the current limit, and save it under /etc/sysctl.d/ so it survives a reboot. Each entry costs kernel memory, so size it on purpose rather than guessing high."
+            ],
+            [
+              "Lower the limit so old entries clear sooner",
+              false,
+              "A lower limit leaves even less room for new connections and makes the drops worse, not better."
+            ],
+            [
+              "Turn off connection tracking on this host",
+              false,
+              "That removes the stateful firewall and NAT behavior the host depends on, for every connection, not only the ones under load."
+            ],
+            [
+              "Reboot the host so the table starts empty",
+              false,
+              "The table clears on reboot, but it fills again at the same limit under the same load, so the drops come back."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Show every interface on this host with its state and addresses, one short line each.",
+      "tiles": ["ip", "-br", "addr"],
+      "extras": ["link", "-s", "route"],
+      "why": "-br prints one brief line per interface, and addr adds the addresses to the state. ip -br link would show the state but not the addresses."
+    },
+    {
+      "prompt": "Your laptop is 10.0.0.5 and its gateway is 10.0.0.1. Send exactly four pings to the gateway, then stop.",
+      "base": [
+        "ping",
+        "10.0.0.1"
+      ],
+      "flags": [
+        "-c 4"
+      ],
+      "extras": [
+        "-c 1",
+        "-W 4",
+        "10.0.0.5"
+      ],
+      "why": "-c sets the count, so ping stops after four replies or timeouts. The gateway is the first rung of the ladder: if it answers, the local link works."
+    },
+    {
+      "prompt": "Ask the kernel which gateway, interface and source address it would use to reach 10.20.30.40.",
+      "base": [
+        "ip",
+        "route",
+        "get",
+        "10.20.30.40"
+      ],
+      "flags": [],
+      "extras": [
+        "show",
+        "add",
+        "rule"
+      ],
+      "why": "route get asks the kernel directly which route it would choose, instead of making you read the whole table yourself."
+    },
+    {
+      "prompt": "Ask the DNS server 10.0.0.53 directly about portal.example.org, skipping the local resolver, and see the full reply with its status line.",
+      "base": [
+        "dig",
+        "@10.0.0.53",
+        "portal.example.org"
+      ],
+      "flags": [],
+      "extras": [
+        "+short",
+        "+trace",
+        "@127.0.0.53"
+      ],
+      "why": "The @ server argument sends the query straight to that DNS server, bypassing the local resolver on 127.0.0.53, its cache and any search domains. +short would hide the status line."
+    },
+    {
+      "prompt": "A client gets connection refused from this host on port 8080, though the team says the service runs. List the TCP listeners and the process behind each one.",
+      "base": [
+        "sudo",
+        "ss"
+      ],
+      "flags": [
+        "-ltnp"
+      ],
+      "extras": [
+        "-lunp",
+        "-tnp",
+        "-s"
+      ],
+      "why": "-ltnp lists listening TCP sockets with numeric ports and the owning process. The local address column then shows whether the service listens on 127.0.0.1 only or on every address."
+    },
+    {
+      "prompt": "Check whether a TCP connection to port 443 on 10.0.0.5 opens, without sending any data.",
+      "tiles": ["nc", "-zv", "10.0.0.5", "443"],
+      "extras": ["-zuv", "-lv", "53"],
+      "why": "-z connects without sending data and -v reports the result. Success means the handshake completed, refused means the host answered with no listener, and a timeout means something dropped the packet."
+    },
+    {
+      "prompt": "Capture the traffic in both directions between this host and 10.0.0.5 on eth0, with numeric addresses.",
+      "tiles": ["sudo", "tcpdump", "-ni eth0", "host 10.0.0.5"],
+      "extras": ["-ni lo", "dst 10.0.0.5", "net 10.0.0.0/24"],
+      "why": "-n skips name lookups and -i picks the interface. The host filter matches packets to or from 10.0.0.5, while dst would catch only one direction."
+    },
+    {
+      "prompt": "Send three pings to 10.20.30.40 that exactly fill a 1500-byte MTU and are not allowed to fragment, to test for an MTU black hole.",
+      "tiles": ["ping", "-c 3", "-M do", "-s 1472", "10.20.30.40"],
+      "extras": ["-s 1500", "-W 1", "-6"],
+      "why": "1472 bytes of payload plus 28 bytes of IPv4 and ICMP headers make a 1500-byte packet, and -M do forbids fragmenting it, so a link with a smaller MTU drops it instead of quietly splitting it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Add a static route to 10.20.0.0/16 through gateway 10.0.0.1 on eth0.",
+      "base": [
+        "sudo",
+        "ip",
+        "route",
+        "add",
+        "10.20.0.0/16",
+        "via",
+        "10.0.0.1",
+        "dev",
+        "eth0"
+      ],
+      "flags": [],
+      "extras": [
+        "replace",
+        "get",
+        "rule"
+      ],
+      "why": "via names the next router and dev names the outgoing interface, the same two fields route get prints back to you.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Replace the default route with one through 10.0.0.2, so there is never a moment without a default route.",
+      "base": [
+        "sudo",
+        "ip",
+        "route",
+        "replace",
+        "default",
+        "via",
+        "10.0.0.2"
+      ],
+      "flags": [],
+      "extras": [
+        "add",
+        "del",
+        "get"
+      ],
+      "why": "replace swaps the route in one step, unlike a delete followed by an add, which would leave a gap with no default route at all.",
+      "level": "advanced"
+    }
+  ]
+}

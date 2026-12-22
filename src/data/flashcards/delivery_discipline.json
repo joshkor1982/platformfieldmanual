@@ -1,0 +1,180 @@
+{
+  "title": "Delivery Discipline",
+  "cards": [
+    {
+      "name": "Continuous integration",
+      "group": "CI baseline items",
+      "answer": "Combining everyone's work into one main line often and safely",
+      "note": "It is about getting work together, and a team can do it while still shipping to production by hand. Merging at least daily, with tests before and after each merge, is the core of it."
+    },
+    {
+      "name": "Trunk-based development",
+      "group": "CI baseline items",
+      "answer": "Every change lands on one shared main line, with no long-lived branches",
+      "note": "Any branch cut from trunk returns within a day or two and you delete it the moment it merges back in. A branch that lives for weeks instead hides conflicts until one painful merge."
+    },
+    {
+      "name": "Daily integration",
+      "group": "CI baseline items",
+      "answer": "Each person's work reaches the main line at least once a day",
+      "note": "Where a required check is slow, small batches still merge as often as that slowest check allows, hidden behind a feature switch. The rule is against hidden divergence, not a fixed number of days."
+    },
+    {
+      "name": "Automated tests on merge",
+      "group": "CI baseline items",
+      "answer": "Checks that run a second time after a change joins everyone else's work",
+      "note": "A change can pass alone and still break once it lands beside everyone else's latest work on the trunk. Running the suite again at this point is what catches that kind of interaction."
+    },
+    {
+      "name": "Red main build stops work",
+      "group": "CI baseline items",
+      "answer": "Feature merges halt until the failing trunk passes its checks again",
+      "note": "An unrelated feature merge that continues through a failure shows the team does not enforce the rule, whatever any wiki claims. This is also the first habit teams drop when a deadline gets close."
+    },
+    {
+      "name": "Change ships with its proof",
+      "group": "CI baseline items",
+      "answer": "The test that would catch a failure goes in the same commit as the code",
+      "note": "Teams often never write tests promised for later, and a suite that no longer matches the code passes while proving nothing. Deciding what proof a change needs before writing it beats discovering the gap after a production failure."
+    },
+    {
+      "name": "Continuous delivery",
+      "group": "CD baseline items",
+      "answer": "Getting combined work to production safely, through one standard path",
+      "note": "A team can merge often and still ship by hand, which is integration without this. Every route to production goes through one pipeline that builds, tests and deploys the same way each time."
+    },
+    {
+      "name": "One pipeline",
+      "group": "CD baseline items",
+      "answer": "The single route every change takes to every environment",
+      "note": "The pipeline's verdict on whether something may ship is final, not something a person overrides. An absolute version of this rule breaks the day a disconnected site has no route back, so a written emergency path exists."
+    },
+    {
+      "name": "Immutable artifact",
+      "group": "CD baseline items",
+      "answer": "The one build that moves forward with no edits downstream",
+      "note": "The pipeline builds once and promotes that same digest through every environment. A tag that moves, or a rebuild per environment, breaks immutability even when nobody edits anything by hand."
+    },
+    {
+      "name": "Image digest",
+      "group": "CD baseline items",
+      "answer": "The exact fingerprint of a build's bytes, unlike a tag that can move",
+      "note": "Two environments showing the same one run the same artifact, even if their tags differ. A match proves the artifact is the same, not the configuration or runtime around it."
+    },
+    {
+      "name": "Configuration with the artifact",
+      "group": "CD baseline items",
+      "answer": "Settings that deploy together with the build instead of by hand",
+      "note": "Applying a setting by hand after the fact is exactly the drift this habit exists to prevent between environments. Recording both the artifact digest and the configuration revision together is what makes a deployment fully reproducible later."
+    },
+    {
+      "name": "Production-like environment",
+      "group": "CD baseline items",
+      "answer": "A place to test a change before it ever reaches real traffic",
+      "note": "Stating plainly what it represents and what it leaves out keeps a team from trusting it more than it deserves. A fleet of edge sites might need a canary slice of real production to exercise what this environment cannot reproduce."
+    },
+    {
+      "name": "Rollback on demand",
+      "group": "CD baseline items",
+      "answer": "Switching back to the prior version within seconds, not a rebuild",
+      "note": "It only holds if the old version can still read whatever data the new version already wrote. A green checkbox next to an irreversible migration is a false claim that fails at the worst possible moment."
+    },
+    {
+      "name": "Change-failure rate",
+      "group": "Risk and measurement concepts",
+      "answer": "How often a shipped change itself causes a production failure",
+      "note": "Measure change-failure rate alongside time to restore service, since improving one does not by itself improve the other. A pipeline that catches many failures before shipping can still leave change-failure rate high if deploys stay risky."
+    },
+    {
+      "name": "Time to restore service",
+      "group": "Risk and measurement concepts",
+      "answer": "How long it takes to recover once a failure happens",
+      "note": "Pairing prevention with a fast, practiced rollback is what keeps this number low once something does break. A team that only measures how often it fails, and never how fast it recovers, is missing half the picture."
+    },
+    {
+      "name": "Canary",
+      "group": "Risk and measurement concepts",
+      "answer": "A small slice of real traffic exposed to a change first",
+      "note": "A canary slice can exercise conditions a staging environment never fully reproduces, especially across a wide fleet of real edge sites. Alerts tied to what a real user would notice are what make a canary worth watching."
+    },
+    {
+      "name": "Break-glass path",
+      "group": "Risk and measurement concepts",
+      "answer": "A written, rehearsed procedure for the one day the pipeline is unreachable",
+      "note": "It differs from a rule that no human may ever deploy, which breaks the first time a disconnected site cannot reach the pipeline. The team still logs and reviews every use, so it never becomes a quiet habit."
+    },
+    {
+      "name": "Staged diff review",
+      "group": "Pre-publish checks",
+      "answer": "Reading exactly what the next commit will contain",
+      "note": "Run git diff --cached and read every added line, then search those lines for addresses and private names. A clean search proves only that the searched patterns are absent, so pair it with a secret scanner."
+    },
+    {
+      "name": "Gitleaks scan",
+      "group": "Pre-publish checks",
+      "answer": "Matches known token and key formats across commits or files",
+      "note": "Running it against commits not yet on the main branch catches a secret before it ever reaches a shared history. It exits with a nonzero status the moment it finds a match, which suits wiring it into an automated check."
+    },
+    {
+      "name": "Dry run",
+      "group": "Pre-publish checks",
+      "answer": "Asks a tool what it would do without doing it",
+      "note": "A terraform plan is the classic example, showing what would change before anything does. Every dry run has blind spots, so read a clean result as a prediction rather than a guarantee."
+    },
+    {
+      "name": "Local gate run",
+      "group": "Pre-publish checks",
+      "answer": "Running the pipeline's own checks on your machine before pushing",
+      "note": "A pass here does not prove the pipeline itself will also pass, since the runner's own tool versions and environment can differ. The pipeline stays the authority on whether a change is releasable."
+    },
+    {
+      "name": "Ansible check mode on a playbook of shell tasks",
+      "group": "Pre-publish checks",
+      "answer": "Predicts little, since check mode skips command and shell tasks",
+      "note": "Check mode skips tasks that run command or shell unless they set creates or removes. A clean check run on such a playbook proves almost nothing about the real run.",
+      "level": "advanced"
+    },
+    {
+      "name": "Checksum verification",
+      "group": "Proof-of-provenance commands",
+      "answer": "Confirming a downloaded file matches the hash its publisher listed",
+      "note": "A match alone proves the file is complete, but proves nothing about who wrote that checksum file. An attacker able to replace the download can as easily replace the checksum file beside it.",
+      "level": "advanced"
+    },
+    {
+      "name": "gpg --verify",
+      "group": "Proof-of-provenance commands",
+      "answer": "Checks an OpenPGP signature against the file it was made for",
+      "note": "A pass prints the publisher's own name alongside a clear statement that the signature itself is good. Checking the signer's key fingerprint before ever importing it is what keeps this check from trusting the wrong key.",
+      "level": "advanced"
+    },
+    {
+      "name": "git verify-commit",
+      "group": "Proof-of-provenance commands",
+      "answer": "Checks that the latest commit carries a valid signature",
+      "note": "A pass names the actual signing key and states plainly that the signature itself checks out as good. Running the matching tag command confirms the same thing for a release tag instead of a single commit.",
+      "level": "advanced"
+    },
+    {
+      "name": "cosign verify-blob",
+      "group": "Proof-of-provenance commands",
+      "answer": "Checks a signed file against a bundle and a named identity",
+      "note": "Naming both the exact identity and its issuer is what gives the check any real meaning. Any account could otherwise produce a technically valid signature of its own that still means nothing specific.",
+      "level": "advanced"
+    },
+    {
+      "name": "gh attestation verify",
+      "group": "Proof-of-provenance commands",
+      "answer": "Confirms a build in a named repository produced a file",
+      "note": "gh attestation verify checks the attestation a build system produced rather than only a signature someone attached by hand afterward. This is one more way to prove a downloaded file traces back to the exact source it claims.",
+      "level": "advanced"
+    },
+    {
+      "name": "go version -m",
+      "group": "Proof-of-provenance commands",
+      "answer": "Reads the embedded build information out of a Go binary",
+      "note": "go version -m's output names the Go version used, every module version pulled in, and the exact source revision it was built from. A flag inside that output reveals whether the binary came from an uncommitted working tree instead of a clean commit.",
+      "level": "advanced"
+    }
+  ]
+}

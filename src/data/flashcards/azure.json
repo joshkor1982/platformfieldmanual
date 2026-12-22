@@ -1,0 +1,233 @@
+{
+  "title": "Azure",
+  "cards": [
+    {
+      "name": "Tenant",
+      "group": "Account Structure and Governance",
+      "answer": "your organization's directory of people and apps, the root of identity",
+      "note": "One tenant can hold many subscriptions, and each subscription trusts exactly one tenant. The directory behind it is Microsoft Entra ID, which was called Azure Active Directory until 2023."
+    },
+    {
+      "name": "Subscription",
+      "group": "Account Structure and Governance",
+      "answer": "the billing and quota boundary, usually one per environment or team",
+      "note": "Commands run against one active subscription at a time, and az account show tells you which. A wrong active one causes many first errors, so check it before you change anything."
+    },
+    {
+      "name": "Resource Group",
+      "group": "Account Structure and Governance",
+      "answer": "a bundle of things you deploy and delete together, so deleting it removes them all",
+      "note": "Deploy and tear down related resources together this way, and check what is inside before a delete. It is neither a billing boundary nor a network boundary, only a deployment and lifecycle one."
+    },
+    {
+      "name": "Management Group",
+      "group": "Account Structure and Governance",
+      "answer": "organizes subscriptions into a tree for shared policy and access",
+      "note": "A Management Group sits between the tenant and its subscriptions, the way an account organization groups many accounts on another cloud. Attaching a policy or a role assignment here lets it apply across every subscription gathered underneath that group at once."
+    },
+    {
+      "name": "Tag",
+      "group": "Account Structure and Governance",
+      "answer": "a name and value pair such as Environment=Production, used to sort costs",
+      "note": "Tags never inherit from a resource group or subscription; an Azure Policy can copy them down if you want that. They are stored as plain text, so never put a secret in one."
+    },
+    {
+      "name": "Azure RBAC",
+      "group": "Account Structure and Governance",
+      "answer": "assigns a role to an identity at a chosen scope that inherits down",
+      "note": "A role granted at a subscription automatically reaches every resource group sitting below it, since assignments add up going downward. Azure RBAC grants access this way, but Azure Policy can still block an action regardless of any role."
+    },
+    {
+      "name": "Azure Policy",
+      "group": "Account Structure and Governance",
+      "answer": "denies a configuration no matter what role an identity holds",
+      "note": "A disallowed size or a region outside an approved list are exactly the kind of configuration Azure Policy is built to block. Azure Policy plays the same part here that a service control policy plays on one other cloud and an organization policy plays on another."
+    },
+    {
+      "name": "Resource Lock",
+      "group": "Account Structure and Governance",
+      "answer": "a control that blocks an action for everyone regardless of role",
+      "note": "CanNotDelete blocks deletion alone while allowing ordinary changes, and ReadOnly blocks changes as well. A Resource Lock only reaches control plane operations, so locking a storage account stops its own deletion but never protects the blobs sitting inside it."
+    },
+    {
+      "name": "Azure Virtual Machines",
+      "group": "Compute and Containers",
+      "answer": "rented servers you size by CPU and memory and run your own operating system on",
+      "note": "Managed platforms take patching and scaling off your hands, so a VM is the fallback rather than the default. Stopping one from inside its operating system keeps the compute charge running unless it is deallocated."
+    },
+    {
+      "name": "Azure Functions",
+      "group": "Compute and Containers",
+      "answer": "runs your code on a trigger such as an HTTP request, billed per use",
+      "note": "A trigger can be an HTTP request, a queue message, a schedule or a new file in storage, and there is no server for you to keep running. A cold start is the delay while a new instance starts to serve the first request."
+    },
+    {
+      "name": "Azure Spot Virtual Machines",
+      "group": "Compute and Containers",
+      "answer": "spare discounted capacity that can be reclaimed back with little warning",
+      "note": "A best effort warning up to thirty seconds ahead may or may not arrive before eviction happens, so recovery should never depend on it. Batch jobs and build runners that can resume suit Azure Spot Virtual Machines well, while a database never should run on them."
+    },
+    {
+      "name": "Virtual Machine Scale Sets",
+      "group": "Compute and Containers",
+      "answer": "adds and removes instances automatically to match load or a schedule",
+      "note": "Every instance comes from one shared configuration, so a new one matches the rest. That is what lets the fleet grow and shrink with load without anyone building machines by hand."
+    },
+    {
+      "name": "Azure Kubernetes Service",
+      "group": "Compute and Containers",
+      "answer": "managed container orchestration where Azure runs the control plane for you",
+      "note": "Node pools of ordinary virtual machines still have to be run and sized by the team operating the cluster itself. A pod inside an AKS cluster can reach other services as a managed identity instead of ever needing a stored credential of its own."
+    },
+    {
+      "name": "Storage Account",
+      "group": "Storage and Database",
+      "answer": "holds files and data under a name unique across all of Azure",
+      "note": "Almost every kind of storage lives inside one, each with its own redundancy setting and access keys. Its name becomes part of a public address, such as example001.blob.core.windows.net, so nobody else can use the same name."
+    },
+    {
+      "name": "Azure SQL Database",
+      "group": "Storage and Database",
+      "answer": "a managed relational database where Azure handles patching, backups and failover",
+      "note": "It runs the SQL Server engine as a managed service, provisioned or serverless. Azure Database for PostgreSQL and MySQL play the same role for those two engines."
+    },
+    {
+      "name": "Azure Managed Disks",
+      "group": "Storage and Database",
+      "answer": "block storage volumes attached to one virtual machine as its drive",
+      "note": "A database's data directory is the usual use. Pick a disk for low latency storage that one VM treats as its own, and a file share when several machines must see the same files."
+    },
+    {
+      "name": "Redundancy",
+      "group": "Storage and Database",
+      "answer": "decides which failure a storage account's data survives, from one rack to one region",
+      "note": "A copy kept only in the primary region's own data centers survives far less than one also mirrored into a paired region elsewhere. None of these redundancy settings is a backup on its own, since an unwanted delete still propagates to every copy the setting keeps."
+    },
+    {
+      "name": "VNet",
+      "group": "Networking",
+      "answer": "your own private network in one region, split into subnets and routes",
+      "note": "Peering lets one Virtual Network reach another directly on private addresses rather than crossing any public path at all. A subnet created inside a newer Virtual Network gets no outbound internet access until an explicit path is added."
+    },
+    {
+      "name": "Azure NAT Gateway",
+      "group": "Networking",
+      "answer": "gives a subnet outbound internet access through static public addresses",
+      "note": "No individual virtual machine inside a subnet using Azure NAT Gateway ever needs its own separate public address to reach the open internet. Nothing sitting out on the internet can ever open a brand new connection back in through that gateway uninvited."
+    },
+    {
+      "name": "Network Security Groups",
+      "group": "Networking",
+      "answer": "stateful allow and deny rules on a subnet or a VM's interface",
+      "note": "Because Network Security Groups are stateful, return traffic from an already allowed connection is let back through without its own matching rule. Two Network Security Groups can apply to one interface, one at the subnet and one at the interface, and both must agree to allow a connection."
+    },
+    {
+      "name": "Azure Private Link",
+      "group": "Networking",
+      "answer": "private access to one specific service through an endpoint in your network",
+      "note": "Azure Private Link puts a private endpoint in your VNet, so traffic to the service stays off the public internet. Use Azure Private Link to reach one service, not to join whole networks."
+    },
+    {
+      "name": "Availability Zone",
+      "group": "Regions and Cost",
+      "answer": "a separate group of data centers in one region with independent power",
+      "note": "Not every region has them, and not every service supports them, so check per region and per service. Traffic between them inside one region is free on Azure, unlike on AWS and Google Cloud."
+    },
+    {
+      "name": "Region Pair",
+      "group": "Regions and Cost",
+      "answer": "a second location in the same geography, with no automatic failover",
+      "note": "Geo-redundant storage copies data to the paired region, but a pair is an input to your recovery design, not a switch Azure flips for you. Many newer regions have no pair and rely on Availability Zones instead."
+    },
+    {
+      "name": "az vm deallocate",
+      "group": "Regions and Cost",
+      "answer": "stops a machine and releases its host, ending the compute charge",
+      "note": "A VM shut down from inside, or with az vm stop, keeps its place on the host and still bills for compute. Disks and public IP addresses bill in both states."
+    },
+    {
+      "name": "Orphaned Disk",
+      "group": "Regions and Cost",
+      "answer": "storage left behind after its VM is deleted, still billing in full",
+      "note": "Deleting a VM leaves its disks, network interfaces and public addresses unless they were set to delete with it. List unattached disks with az disk list and a query on diskState."
+    },
+    {
+      "name": "Budget Alert",
+      "group": "Regions and Cost",
+      "answer": "warns when actual or forecast spend crosses a threshold you set",
+      "note": "Cost Management budgets catch a surprise bill early instead of at the end of the month. Cost analysis then breaks the spend down by subscription, resource group or tag."
+    },
+    {
+      "name": "Activity Log",
+      "group": "Identity, Secrets and Observability",
+      "answer": "records who performed a control plane action and when it happened",
+      "note": "The Activity Log is the first place to look whenever the question being asked is who made a particular change. Kept free for ninety days by default, the Activity Log needs exporting to a workspace first if a team wants to keep it any longer."
+    },
+    {
+      "name": "Managed Identity",
+      "group": "Identity, Secrets and Observability",
+      "answer": "a sign-in Azure attaches to a resource and manages, with no stored secret",
+      "note": "A virtual machine, a function or an AKS workload can each carry a Managed Identity and sign in without anyone ever managing a credential by hand. Choosing Managed Identity instead of a service principal secret makes sense whenever the workload in question already runs inside the platform."
+    },
+    {
+      "name": "Service Principal",
+      "group": "Identity, Secrets and Observability",
+      "answer": "the identity an application or a pipeline uses to sign in",
+      "note": "A Service Principal signs in with a client secret or a certificate that a team itself must create and remember to rotate before it expires. An expired Service Principal secret is a common reason a pipeline that worked fine yesterday suddenly fails today with no code change at all."
+    },
+    {
+      "name": "Azure Key Vault",
+      "group": "Identity, Secrets and Observability",
+      "answer": "stores keys, certificates and secrets together in a single service",
+      "note": "Reading what sits inside Azure Key Vault needs a separate data plane role, since owning or managing the vault itself grants no access to its contents. Where some other clouds split keys and secrets into two separate products, Azure Key Vault does both jobs at once."
+    },
+    {
+      "name": "Azure Monitor",
+      "group": "Identity, Secrets and Observability",
+      "answer": "the umbrella name for the platform's metrics, logs and alerts",
+      "note": "Each resource needs a diagnostic setting before its resource logs reach a workspace or other destination. Without one, those logs go nowhere, which is why a first outage often finds no logs to read."
+    },
+    {
+      "name": "Azure Container Apps",
+      "group": "Compute and Containers",
+      "answer": "serverless app hosting from an image, scaling down to zero when idle",
+      "note": "You hand Azure Container Apps an image, and it runs the container, scales automatically and bills only for the compute used. Services and jobs that do not need a full cluster underneath them are exactly what Azure Container Apps suits best.",
+      "level": "advanced"
+    },
+    {
+      "name": "Azure Dedicated Host",
+      "group": "Compute and Containers",
+      "answer": "a physical server reserved only for your own virtual machines",
+      "note": "Software licensed by a physical core, or a compliance rule that forbids sharing hardware with other customers, is the usual reason to reach for an Azure Dedicated Host. Nobody else's workload ever lands on the same underlying physical machine this way.",
+      "level": "advanced"
+    },
+    {
+      "name": "Archive tier",
+      "group": "Storage and Database",
+      "answer": "the coldest blob storage level, offline until rehydrated before it can be read",
+      "note": "Bringing a blob back online can take up to fifteen hours at standard priority, though a smaller blob can finish sooner at a higher priority instead. Data should sit in the Archive tier for a minimum stretch of time, since pulling it out earlier triggers its own extra fee.",
+      "level": "advanced"
+    },
+    {
+      "name": "Azure Cosmos DB",
+      "group": "Storage and Database",
+      "answer": "managed NoSQL offering several APIs and a choice of consistency levels",
+      "note": "An application needing fast reads spread across several regions at once is exactly the kind of workload Azure Cosmos DB was built to serve well. Choosing among Azure Cosmos DB's five separate consistency levels trades how current a read is against how quickly it can return.",
+      "level": "advanced"
+    },
+    {
+      "name": "Azure Front Door",
+      "group": "Networking",
+      "answer": "a global entry point combining caching, load balancing and a firewall",
+      "note": "Origins sitting in one region or spread across many can all be fronted by Azure Front Door at once. Azure Front Door took over the job Azure CDN used to do, before Azure CDN stopped accepting new resources.",
+      "level": "advanced"
+    },
+    {
+      "name": "Azure ExpressRoute",
+      "group": "Networking",
+      "answer": "a private dedicated link from your own site into the platform",
+      "note": "Traffic sent across Azure ExpressRoute never touches the public internet at any point along the way between the two ends. A virtual private network that is not fast or stable enough, or a compliance rule, is the usual reason a team reaches for ExpressRoute instead.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,213 @@
+{
+  "title": "Kubescape",
+  "cards": [
+    {
+      "name": "control",
+      "group": "core concepts",
+      "answer": "One rule a scan checks, such as no container running as user ID 0.",
+      "note": "Each one has an ID such as C-0005 and reports which resources pass or fail it. One rule can belong to several frameworks, such as NSA and CIS."
+    },
+    {
+      "name": "framework",
+      "group": "core concepts",
+      "answer": "A named, versioned set of controls taken from one published standard.",
+      "note": "Scan one named set when you owe someone a result against that standard, and record its version. A passing scan is evidence for the controls it checked, not proof of full compliance."
+    },
+    {
+      "name": "configuration scanning",
+      "group": "core concepts",
+      "answer": "Asks whether an object is built safely, such as whether it runs privileged.",
+      "note": "It works on live objects and on manifests, charts and Git repositories before anything is deployed. It cannot tell you whether a package inside the image has a known CVE."
+    },
+    {
+      "name": "vulnerability scanning",
+      "group": "core concepts",
+      "answer": "Asks whether a package installed in an image has a published CVE.",
+      "note": "Kubescape builds a package list for the image and matches it against Grype's vulnerability data. A well configured Pod can still run an image full of known flaws."
+    },
+    {
+      "name": "framework compliance score",
+      "group": "core concepts",
+      "answer": "The average pass rate across one standard's controls, reported as one number.",
+      "note": "If 8 of 10 Deployments pass a control, that control scores 80, and the framework averages its controls. A pipeline fails the build when the number drops below --compliance-threshold."
+    },
+    {
+      "name": "Kubescape versus Kyverno",
+      "group": "core concepts",
+      "answer": "One reports problems after objects exist, the other refuses them at admission.",
+      "note": "Kubescape scans on demand or on a schedule and blocks nothing apart from one optional webhook. A team that must refuse privileged Pods before they exist needs an admission controller such as Kyverno."
+    },
+    {
+      "name": "SecurityException",
+      "group": "core concepts",
+      "answer": "An in-cluster waiver with an author, a reason and usually an expiry date.",
+      "note": "The operator honors it on every scan only while the riskAcceptance capability is on. Kubernetes cannot compare expiresAt with the clock, so an expired one looks valid until the next scan."
+    },
+    {
+      "name": "kubescape scan with no target",
+      "group": "scanning from the CLI",
+      "answer": "Examines the cluster behind the current kubeconfig context, not a local folder.",
+      "note": "That is why the first step is kubectl config current-context. A report full of namespaces you do not recognize means the scan went to another cluster."
+    },
+    {
+      "name": "scanning a manifest folder",
+      "group": "scanning from the CLI",
+      "answer": "Catches a misconfiguration during review, before the object reaches any cluster.",
+      "note": "Kubescape renders a folder with a Chart.yaml with its values and scans it like helm template output. It skips every control that needs cluster state, such as Secret data or kubelet settings, so scan the cluster after deploying too."
+    },
+    {
+      "name": "scan control with -v",
+      "group": "scanning from the CLI",
+      "answer": "Checks one rule by ID and lists every resource, passing ones included.",
+      "note": "Use it while you fix one finding, so you watch the resource move from failed to passed. It is faster than rerunning a whole framework after each change."
+    },
+    {
+      "name": "download artifacts",
+      "group": "scanning from the CLI",
+      "answer": "Saves the frameworks and controls on a connected machine for a disconnected scan.",
+      "note": "Copy the folder across and run kubescape scan --use-artifacts-from so the CLI does not try to fetch definitions. Image vulnerability data follows its own offline path through a local Grype database."
+    },
+    {
+      "name": "Kubescape CLI",
+      "group": "running Kubescape",
+      "answer": "Runs one check on demand, prints a report and quits, keeping nothing afterward.",
+      "note": "Run it by hand or from a pipeline step when you want a result now. Tracking a cluster over time, with results kept between runs, needs the operator instead."
+    },
+    {
+      "name": "Kubescape Operator",
+      "group": "running Kubescape",
+      "answer": "Scans on a schedule and on change, and keeps every result as a cluster object.",
+      "note": "You read its results with kubectl get, such as workloadconfigurationscans and vulnerabilitymanifests. The CLI, by contrast, prints a report and keeps nothing in the cluster."
+    },
+    {
+      "name": "kubectl get workloadconfigurationscans",
+      "group": "running Kubescape",
+      "answer": "Reads the operator's stored findings for each app as ordinary cluster objects.",
+      "note": "The operator writes one result object per workload, so kubectl and anything else that reads the API can see them. A server error here usually means the operator's storage component is not ready, not that no scan ran."
+    },
+    {
+      "name": "node-agent",
+      "group": "running Kubescape",
+      "answer": "Runs on every machine in the cluster and collects host data for kubelet and kernel controls.",
+      "note": "In v4 the CLI deploys nothing to a node, so without the operator those controls show as skipped. The DaemonSet's DESIRED count covers only eligible nodes, so compare it with the full node list."
+    },
+    {
+      "name": "exit code 1",
+      "group": "CI gate flags",
+      "answer": "Tells the pipeline the scan's gate failed, so the build stops at that step.",
+      "note": "A gated scan exits 0 when it passes and 1 when a threshold is crossed. The pipeline reads only that number, never the report, so a step that cannot fail is no gate."
+    },
+    {
+      "name": "--compliance-threshold",
+      "group": "CI gate flags",
+      "answer": "Fails the run when the framework or control score drops below your number.",
+      "note": "It works only with scan framework, scan control, or a scan using --view resource or --view control. A bare kubescape scan ignores it and exits 0 whatever it finds."
+    },
+    {
+      "name": "--severity-threshold",
+      "group": "CI gate flags",
+      "answer": "Fails the run when any finding is rated at the chosen level, such as high, or above.",
+      "note": "Kubescape checks it against the full report before any display filter, so no output format can hide a finding from it. It works in every scan view, unlike the score threshold."
+    },
+    {
+      "name": "two runs in one pipeline",
+      "group": "CI gate flags",
+      "answer": "The first saves the full report, and the second gates the build on its exit code.",
+      "note": "The report run keeps the evidence even when the build fails, for upload as SARIF or JUnit. The gate run carries the threshold flag, and the pipeline reads only its exit code."
+    },
+    {
+      "name": "unknown namespaces in the report",
+      "group": "failure modes",
+      "answer": "The check ran against another cluster; pass --kube-context to pick the right one.",
+      "note": "A cluster scan uses whichever cluster the current kubectl context points at. Naming the context on the command line makes a pipeline step reach the same cluster every time."
+    },
+    {
+      "name": "a gate that always passes",
+      "group": "failure modes",
+      "answer": "The step runs a bare scan, which ignores the threshold; scan a named framework instead.",
+      "note": "A bare kubescape scan prints its report and exits 0 whatever the score. The score threshold takes effect with scan framework or scan control, so name one in the gate step."
+    },
+    {
+      "name": "an image scan says unauthorized",
+      "group": "failure modes",
+      "answer": "The machine running the check has no registry login for that private repository.",
+      "note": "Public images still scan, which points away from the network. Pass -u and -p, and scan images that need different credentials in separate runs, since one set covers the whole run."
+    },
+    {
+      "name": "node checks always skipped",
+      "group": "failure modes",
+      "answer": "Host data was never collected, usually because the operator's per-machine agent is not installed.",
+      "note": "The CLI reads kubelet and kernel data only from objects the operator writes on each node. On a cluster without the operator, every one of those controls reports as skipped."
+    },
+    {
+      "name": "an exception stops working after a month",
+      "group": "exceptions and upgrades",
+      "answer": "It expired, riskAcceptance is off, or its match block misses the resource.",
+      "note": "Check the expiry first, since it explains a change over time with no edit. Then confirm the capability in the running release values and compare the match block with the real image reference.",
+      "level": "advanced"
+    },
+    {
+      "name": "--fail-on-kev",
+      "group": "CI gate flags",
+      "answer": "Fails an image scan on any flaw that attackers are known to be exploiting.",
+      "note": "It reads the Known Exploited Vulnerabilities catalog that CISA publishes, which ranks by real attacks rather than published severity. A medium severity flaw on that list can fail the build when a severity gate would pass it.",
+      "level": "advanced"
+    },
+    {
+      "name": "--epss-threshold",
+      "group": "CI gate flags",
+      "answer": "Fails an image scan when a flaw's predicted exploit chance meets your value.",
+      "note": "EPSS estimates the chance of exploitation in the next 30 days, so 0.1 means 10 percent. A lower value fails on more flaws, because more of them clear the lower bar.",
+      "level": "advanced"
+    },
+    {
+      "name": "CLI exceptions file",
+      "group": "exceptions and upgrades",
+      "answer": "Waives a control or CVE only for the one scan run that passes it.",
+      "note": "It lives on the machine that runs the scan, so the cluster and later runs never see it. A waived CVE also stops counting toward the KEV and EPSS gates, so check every gate when you write one.",
+      "level": "advanced"
+    },
+    {
+      "name": "storage component",
+      "group": "running Kubescape",
+      "answer": "An aggregated API server that serves every scan result through the main API.",
+      "note": "If it is not Ready, the APIService reports MissingEndpoints and every read of a result fails. Running Pods elsewhere in the namespace prove nothing about whether results can be stored.",
+      "level": "advanced"
+    },
+    {
+      "name": "ApplicationProfile",
+      "group": "running Kubescape",
+      "answer": "Records which files, processes and connections a workload used while Kubescape watched it.",
+      "note": "Kubescape uses it to rank the packages a workload was seen using above the rest. A package nobody exercised is not proven safe, so keep the full vulnerability report too.",
+      "level": "advanced"
+    },
+    {
+      "name": "ImagePullBackOff in a disconnected cluster",
+      "group": "failure modes",
+      "answer": "The mirror lacks the image, the node lacks credentials, or the network path fails.",
+      "note": "The event text tells them apart: not found, unauthorized or denied, or a timeout. Test a pull on a node with no cached images, since a cached node proves nothing about the mirror.",
+      "level": "advanced"
+    },
+    {
+      "name": "OpenVEX status affected",
+      "group": "exceptions and upgrades",
+      "answer": "States the flaw is present and requires a statement of what you are doing.",
+      "note": "not_affected instead claims the vulnerable code is absent or unreachable, and needs a justification from a fixed list. Use under_investigation while you do not yet know which is true.",
+      "level": "advanced"
+    },
+    {
+      "name": "helm upgrade and CRDs",
+      "group": "exceptions and upgrades",
+      "answer": "Chart changes apply, but the old schemas for added kinds stay in the cluster unchanged.",
+      "note": "The API server then drops or rejects new SecurityException fields. Apply the new chart's crds folder with server side apply before running the upgrade.",
+      "level": "advanced"
+    },
+    {
+      "name": "storage never Ready on an old cluster",
+      "group": "failure modes",
+      "answer": "Kubernetes is older than 1.28, where the chart's informer does not finish syncing.",
+      "note": "Helm refuses the chart on an older cluster, so this appears when the chart arrives another way. Check kubectl version before you read any storage logs.",
+      "level": "advanced"
+    }
+  ]
+}

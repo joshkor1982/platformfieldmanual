@@ -1,0 +1,545 @@
+{
+  "order": [
+    {
+      "title": "End Both Halves of a Sign-Out",
+      "steps": [
+        "The user opens /oauth2/sign_out",
+        "The proxy clears its own session cookie",
+        "The proxy sends the browser on to the provider's logout page",
+        "The provider ends its own session and sends the user back to the app"
+      ],
+      "why": "The proxy can only clear the cookie it set, so it acts first, then hands the browser to the provider, which still remembers the user. Only after the provider ends its session can the user land back on the app without being signed straight in again."
+    },
+    {
+      "title": "Put a Login in Front of a New App",
+      "steps": [
+        "Register the proxy as its own client at the identity provider",
+        "Write proxy.env with the new client's ID and secret and a cookie secret",
+        "Validate the file with --config-test, which exits instead of serving",
+        "Start the proxy and check that /ping answers 200",
+        "Visit the app with curl as an anonymous user, expecting a redirect to sign in"
+      ],
+      "why": "The client ID and secret exist only after you register the client, so the file comes second. A quick validation catches a bad setting before anything runs, and only a running proxy can answer /ping or turn away an anonymous visitor."
+    },
+    {
+      "title": "One Login, Step by Step",
+      "steps": [
+        "The browser asks for a protected page with no session cookie",
+        "The proxy sends the browser to the identity provider to sign in",
+        "The person signs in and the provider sends the browser back with a short-lived code",
+        "The proxy trades the code for a signed token and checks it",
+        "The proxy applies its allow rules and sets the session cookie"
+      ],
+      "why": "Each step depends on the one before it. There is no code to trade until the person signs in, nothing to check until the code becomes a token, and no session cookie to set until the allow rules pass."
+    },
+    {
+      "title": "Admit Only One Group",
+      "steps": [
+        "At the provider, add a group mapper and give this client a groups scope",
+        "Check the provider's token preview shows the groups claim and its exact name",
+        "Set OAUTH2_PROXY_EMAIL_DOMAINS=* and OAUTH2_PROXY_ALLOWED_GROUPS to that name",
+        "Restart the proxy and confirm it starts with no missing-setting error",
+        "Sign in as one member and one non-member, expecting the page and a 403"
+      ],
+      "why": "The proxy can only match a groups claim, a field the provider writes into the token, so the provider comes first, and the preview shows whether the name arrives as platform-admin or /platform-admin. The email setting is required or the proxy does not start, and only one allowed and one denied user prove the rule works."
+    },
+    {
+      "title": "A First Visit Through nginx auth_request",
+      "steps": [
+        "nginx gets a request for /page and sends a subrequest to /oauth2/auth",
+        "oauth2-proxy finds no session cookie and answers 401",
+        "error_page sends the 401 to @oauth2_signin, which returns a 302 to sign in",
+        "The user signs in at the IdP and the proxy sets the session cookie at /oauth2/callback",
+        "The next subrequest for /page gets 202 with X-Auth-Request headers",
+        "nginx copies those headers with auth_request_set and proxies to the app"
+      ],
+      "why": "nginx cannot choose a path until the subrequest returns a verdict, and with no cookie the verdict is 401, which the named location turns into a redirect. Only after the callback writes the cookie can a later subrequest return 202 and the identity headers nginx copies.",
+      "level": "advanced"
+    },
+    {
+      "title": "A First Visit Through Traefik forwardAuth",
+      "steps": [
+        "Traefik gets a request for /page and runs the forwardAuth middleware",
+        "The middleware asks oauth2-proxy's root address, passing the original host and path",
+        "With no session and --skip-provider-button, the proxy answers 302 to the IdP",
+        "The browser comes back on /oauth2/callback, which the oauth router sends to the proxy",
+        "The next forwardAuth call gets 202, and Traefik copies authResponseHeaders to the app"
+      ],
+      "why": "Traefik holds the request until the middleware's call returns. The 302 is only useful because trustForwardHeader passed the original path for rd, and the callback has to bypass the middleware so the proxy can write the cookie that turns the next verdict into 202.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The Proxy Does Not Start or Keeps Restarting",
+      "stages": [
+        {
+          "evidence": "docker logs app-proxy shows the container exits a few\nseconds after start, every time.",
+          "ask": "Where do you look first?",
+          "options": [
+            [
+              "The log lines just before the container exits",
+              true,
+              "The proxy validates its configuration and contacts the issuer once at startup, and exits on any failure, so the line right before the exit almost always names the cause."
+            ],
+            [
+              "Another start, in case the first was a fluke",
+              false,
+              "A startup validation failure does not fix itself on a retry. The same bad setting is still there the second time."
+            ],
+            [
+              "The container's memory limit and current usage",
+              false,
+              "Nothing here points at memory. The proxy stops during its own configuration checks, not from running out of resources."
+            ],
+            [
+              "The health of the upstream app behind the proxy",
+              false,
+              "The proxy never gets as far as passing traffic to the app if it exits during its own startup checks."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ docker logs --tail 30 app-proxy 2>&1\ncookie_secret must be 16, 24, or 32 bytes to create an AES cipher",
+          "ask": "What does this line mean?",
+          "options": [
+            [
+              "The cookie secret has the wrong length or form",
+              true,
+              "The secret must work out to 16, 24 or 32 bytes. A standard base64 value containing + or / fails the decode the proxy tries first, then fails the raw length check too."
+            ],
+            [
+              "The issuer URL has a trailing slash mismatch",
+              false,
+              "That produces a different log line about the issuer not matching, not this one about cipher byte lengths."
+            ],
+            [
+              "The email domain setting is missing from the file",
+              false,
+              "A missing email setting logs a different message: missing setting for email validation."
+            ],
+            [
+              "The issuer cannot be reached from the container",
+              false,
+              "An unreachable issuer logs connection refused or no such host. This line names the cookie cipher and the byte lengths it accepts."
+            ]
+          ]
+        },
+        {
+          "evidence": "The current value was generated with openssl rand -base64\n32.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Regenerate the secret with openssl rand -hex 16",
+              true,
+              "Standard base64 output sometimes contains + or /, which breaks the URL-safe decode the proxy tries first. 32 hex characters always decode cleanly to a valid length."
+            ],
+            [
+              "Run openssl rand -base64 32 again for a new value",
+              false,
+              "The new value works only if it happens to contain no + or /, so the same failure comes back at random on a later rotation."
+            ],
+            [
+              "Set --cookie-secure=false in proxy.env for now",
+              false,
+              "That flag controls whether the cookie is sent only over HTTPS. It has nothing to do with the secret's byte length."
+            ],
+            [
+              "Lengthen --cookie-expire to a full month",
+              false,
+              "Session lifetime does not affect whether the proxy can even start and build its cipher."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Login Succeeds, Then 403",
+      "stages": [
+        {
+          "evidence": "The identity provider's login page completes normally, then the callback\nanswers 403 for every user.",
+          "ask": "Where do you look first?",
+          "options": [
+            [
+              "The proxy log's AuthFailure line for this login",
+              true,
+              "Every allow rule, email, group or role, fails with the same AuthFailure line, so the log confirms the rules refused the user and the next step is finding which rule."
+            ],
+            [
+              "The client secret stored in the proxy's settings",
+              false,
+              "A wrong client secret fails the code exchange itself, before any allow rule runs, with a different error than AuthFailure."
+            ],
+            [
+              "Whether the app behind the proxy is reachable",
+              false,
+              "A 403 at the callback happens before the proxy ever forwards a request to the app."
+            ],
+            [
+              "The proxy cookies stored in the user's browser",
+              false,
+              "The user has no proxy session yet at this point. The proxy saves a session only after its allow rules pass."
+            ]
+          ]
+        },
+        {
+          "evidence": "The log shows AuthFailure for every user, including one\nknown to hold the required group.",
+          "ask": "Where do you look next?",
+          "options": [
+            [
+              "This user's token, in the provider's token preview",
+              true,
+              "A rejected user has no proxy session to inspect, so the question has to be answered at the provider: does the token carry the groups claim the proxy is checking."
+            ],
+            [
+              "The --allowed-group value in proxy.env for a typo",
+              false,
+              "A typo is possible, but you cannot tell it apart from a missing claim or a full path such as /platform-admin without seeing what the token carries. The token preview answers all three."
+            ],
+            [
+              "The app's own rules for which users may see each page",
+              false,
+              "The app never receives the request. The 403 happens inside the proxy's own rule check, before any forwarding."
+            ],
+            [
+              "Whether PKCE is turned on for this proxy's client",
+              false,
+              "PKCE protects the code exchange from interception. It has no bearing on which groups a token lists after the exchange succeeds."
+            ]
+          ]
+        },
+        {
+          "evidence": "The provider's token preview for this client shows no groups\nclaim at all.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "At the provider, add groups to this client's tokens",
+              true,
+              "No groups claim means the provider never attached group membership to the token. The fix is a group mapper and the groups scope at the provider; the proxy can only check claims the token carries."
+            ],
+            [
+              "Remove the group rule so everyone can get in",
+              false,
+              "That lets in every signed-in user, which is the access the group rule exists to stop."
+            ],
+            [
+              "Lower --cookie-refresh so tokens renew more often",
+              false,
+              "A renewed token comes from the same provider settings, so it still has no groups claim."
+            ],
+            [
+              "Switch --provider from keycloak-oidc to oidc",
+              false,
+              "The provider type selects which proxy behaviors apply. It does not make the provider start including a groups claim."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Endless Redirect Between the App and the Login Page",
+      "stages": [
+        {
+          "evidence": "A user signs in at the provider successfully, but the browser\nbounces straight back to the login page.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "The proxy log around the callback, for cookie errors",
+              true,
+              "A bounce right after a successful sign-in means the browser never sent the proxy's cookie back, and the log usually names which cookie rule caused that."
+            ],
+            [
+              "The client secret the proxy holds for the provider",
+              false,
+              "A wrong client secret fails earlier, at the code exchange, with its own distinct error, not as a bounce after a reported success."
+            ],
+            [
+              "The session lifetime that --cookie-expire sets",
+              false,
+              "A short lifetime would sign the user out after a while, not bounce them back right after every single login."
+            ],
+            [
+              "Whether the proxy restarted during the login",
+              false,
+              "One restart does not explain a bounce on every login, and a cookie-backed session survives a restart when the cookie secret stays the same."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ docker logs --since 10m app-proxy 2>&1\nWarning: request host is \"app.example.org\" but using configured cookie domain of \"dashboard.example.org\"",
+          "ask": "What does this warning mean?",
+          "options": [
+            [
+              "The cookie is scoped to a host users never visit",
+              true,
+              "A cookie scoped to dashboard.example.org is not valid for app.example.org. The browser does not send it there, so every request looks anonymous again."
+            ],
+            [
+              "The user's browser blocks every cookie it gets",
+              false,
+              "The warning names a domain mismatch in the proxy's own configuration, not a browser-wide cookie block."
+            ],
+            [
+              "The CSRF cookie expired before the login callback ran",
+              false,
+              "A CSRF cookie expiring produces a CSRF-specific log message, not this cookie domain warning."
+            ],
+            [
+              "TLS is off, so the browser refuses the cookie",
+              false,
+              "A cookie refused on plain HTTP logs unable to obtain CSRF cookie at the callback. This warning compares the request host with the configured cookie domain."
+            ]
+          ]
+        },
+        {
+          "evidence": "--cookie-domain is set in proxy.env from an earlier\ndeployment of a different application on another host name.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Leave --cookie-domain unset, or set it to app.example.org",
+              true,
+              "Left unset, the cookie is scoped to the request host. Setting it only makes sense when you deliberately want one sign-on across subdomains that share this value."
+            ],
+            [
+              "Set --cookie-secure=false in proxy.env for this app",
+              false,
+              "That controls whether the cookie requires HTTPS, a separate attribute from which host the cookie is scoped to."
+            ],
+            [
+              "Add app.example.org to the --whitelist-domain list",
+              false,
+              "That list controls allowed sign-out redirect destinations, not which host a session cookie is valid for."
+            ],
+            [
+              "Switch the app to auth-request mode behind nginx",
+              false,
+              "Changing deployment mode does not fix a cookie domain set for the wrong host. The same mismatch follows into either mode."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Session Dies After About an Hour",
+      "stages": [
+        {
+          "evidence": "Every signed-in user gets bounced back to login roughly\nonce an hour, with no error in between.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Whether --cookie-refresh is shorter than the token lifetime",
+              true,
+              "--cookie-refresh is off by default. With it off, the session ends the moment the access token expires, which lines up with a once-an-hour pattern and no visible error."
+            ],
+            [
+              "Whether the cookie secret was rotated recently",
+              false,
+              "Rotating the cookie secret signs everyone out at once, not on a recurring hourly cycle for each user."
+            ],
+            [
+              "Whether --cookie-domain matches the host in the address bar",
+              false,
+              "A domain mismatch drops the cookie on the first request, not after roughly an hour of normal use."
+            ],
+            [
+              "Whether the Redis session store is reachable now",
+              false,
+              "A session store outage affects every session at once, not on a staggered hourly timer tied to token expiry."
+            ]
+          ]
+        },
+        {
+          "evidence": "--cookie-refresh is 50m, shorter than the IdP's 60 minute\naccess token. --cookie-expire is at its default of 168h.\nSessions still die hourly.",
+          "ask": "What do you check next?",
+          "options": [
+            [
+              "Whether the IdP issued a refresh token to this client",
+              true,
+              "Refreshing the session needs a refresh token to redeem at the IdP. Some IdPs issue one only when offline_access is in the requested scope, so --cookie-refresh has nothing to use even though it is set."
+            ],
+            [
+              "Whether --cookie-expire is set lower than a day",
+              false,
+              "The evidence shows it at 168h, a week. The session is ending when the tokens expire, long before the cookie does."
+            ],
+            [
+              "Whether the proxy pod restarted around each sign-out",
+              false,
+              "A once-an-hour pattern tied to a configured refresh interval points at the refresh itself, not an unrelated restart."
+            ],
+            [
+              "Whether the application rejects the forwarded headers",
+              false,
+              "Header trust failures show up as the application misbehaving, not as the proxy ending the session and sending the user back to login."
+            ]
+          ]
+        },
+        {
+          "evidence": "The IdP's documentation says it issues a refresh token only\nwhen offline_access is requested. --scope is openid email\nprofile.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Request offline_access in --scope for this client",
+              true,
+              "With no refresh token, --cookie-refresh has nothing to redeem at the IdP. Requesting offline_access, from a client allowed to ask for it, makes the IdP issue one."
+            ],
+            [
+              "Remove --cookie-refresh and rely on --cookie-expire",
+              false,
+              "Removing it returns to the original symptom: the session ending when the access token expires, with no attempt to renew it."
+            ],
+            [
+              "Raise --cookie-expire from 168h to a full month",
+              false,
+              "A longer cookie lifetime does not refresh the underlying tokens. The session would still rely on tokens that expired long before the cookie does."
+            ],
+            [
+              "Set --insecure-oidc-allow-unverified-email to true",
+              false,
+              "That setting relaxes email verification checks. It has no connection to refresh tokens or session renewal."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Callback on a Host Users Never Browse",
+      "context": "Users browse https://app.example.org. Each sign-in at the identity provider succeeds, then the browser lands back on the login page, over and over.",
+      "lines": [
+        "OAUTH2_PROXY_PROVIDER=keycloak-oidc",
+        "OAUTH2_PROXY_OIDC_ISSUER_URL=https://auth.example.org/realms/demo",
+        "OAUTH2_PROXY_CLIENT_ID=app-proxy",
+        "OAUTH2_PROXY_CLIENT_SECRET_FILE=/run/secrets/client-secret",
+        "OAUTH2_PROXY_COOKIE_SECRET=<cookie-secret>",
+        "OAUTH2_PROXY_REDIRECT_URL=https://dashboard.example.org/oauth2/callback",
+        "OAUTH2_PROXY_CODE_CHALLENGE_METHOD=S256",
+        "OAUTH2_PROXY_EMAIL_DOMAINS=*",
+        "OAUTH2_PROXY_HTTP_ADDRESS=0.0.0.0:4180",
+        "OAUTH2_PROXY_UPSTREAMS=http://app:8080",
+        "OAUTH2_PROXY_REVERSE_PROXY=true",
+        "OAUTH2_PROXY_TRUSTED_PROXY_IPS=172.18.0.0/16"
+      ],
+      "bad": 5,
+      "why": "The proxy sets the session cookie on the callback response, so the cookie lands on dashboard.example.org. The browser never sends it to app.example.org, and every request there starts a new login.",
+      "fix": "OAUTH2_PROXY_REDIRECT_URL=https://app.example.org/oauth2/callback"
+    },
+    {
+      "title": "A Trusted Proxy Range That Trusts Everyone",
+      "context": "The gateway in front of the proxy sits in 172.18.0.0/16. A security review finds that any client reaching the proxy directly can forge its own X-Forwarded-For address and have it accepted.",
+      "lines": [
+        "OAUTH2_PROXY_PROVIDER=keycloak-oidc",
+        "OAUTH2_PROXY_OIDC_ISSUER_URL=https://auth.example.org/realms/demo",
+        "OAUTH2_PROXY_CLIENT_ID=app-proxy",
+        "OAUTH2_PROXY_CLIENT_SECRET_FILE=/run/secrets/client-secret",
+        "OAUTH2_PROXY_COOKIE_SECRET=<cookie-secret>",
+        "OAUTH2_PROXY_REDIRECT_URL=https://app.example.org/oauth2/callback",
+        "OAUTH2_PROXY_EMAIL_DOMAINS=*",
+        "OAUTH2_PROXY_HTTP_ADDRESS=0.0.0.0:4180",
+        "OAUTH2_PROXY_UPSTREAMS=http://app:8080",
+        "OAUTH2_PROXY_REVERSE_PROXY=true",
+        "OAUTH2_PROXY_TRUSTED_PROXY_IPS=0.0.0.0/0"
+      ],
+      "bad": 10,
+      "why": "--trusted-proxy-ip should name only the gateway's address range. 0.0.0.0/0 trusts forwarded headers from every source, the same as leaving it unset, so a client that reaches the proxy directly can claim any address.",
+      "fix": "OAUTH2_PROXY_TRUSTED_PROXY_IPS=172.18.0.0/16"
+    },
+    {
+      "title": "A Deployment That Listens Where Nothing Can Reach It",
+      "context": "Pods of this hand-written Deployment never become Ready. The readiness probe gets connection refused on port 4180, though the log shows the proxy started.",
+      "lines": [
+        "apiVersion: apps/v1",
+        "kind: Deployment",
+        "metadata:",
+        "  name: oauth2-proxy",
+        "  namespace: app",
+        "spec:",
+        "  template:",
+        "    spec:",
+        "      containers:",
+        "        - name: oauth2-proxy",
+        "          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6",
+        "          args:",
+        "            - --config=/etc/oauth2-proxy/oauth2_proxy.cfg",
+        "            - --http-address=127.0.0.1:4180",
+        "          readinessProbe:",
+        "            httpGet:",
+        "              path: /ready",
+        "              port: http"
+      ],
+      "bad": 13,
+      "why": "Inside a pod, 127.0.0.1 answers only the container's own processes. The kubelet probes the pod's address and the gateway connects to it from outside, so both get connection refused. The chart sets 0.0.0.0:4180 for you; a hand-written manifest must.",
+      "fix": "            - --http-address=0.0.0.0:4180"
+    },
+    {
+      "title": "A Healthcheck That Runs a Tool the Image Lacks",
+      "context": "docker compose ps shows the oauth2-proxy container unhealthy forever, even though curl to 127.0.0.1:4180/ping from the host returns 200.",
+      "lines": [
+        "oauth2-proxy:",
+        "  image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6",
+        "  env_file: proxy.env",
+        "  volumes:",
+        "    - ./client-secret:/run/secrets/client-secret:ro",
+        "  ports:",
+        "    - \"127.0.0.1:4180:4180\"",
+        "  healthcheck:",
+        "    test: [\"CMD\", \"wget\", \"--spider\", \"-q\", \"http://localhost:4180/ping\"]",
+        "    interval: 15s",
+        "    timeout: 5s",
+        "    retries: 5",
+        "  restart: unless-stopped"
+      ],
+      "bad": 1,
+      "why": "A healthcheck runs its command inside the container, and the default image ships no shell, curl or wget, so the check fails no matter how the proxy is doing. The -alpine variant of the same release includes wget.",
+      "fix": "  image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6-alpine",
+      "level": "advanced"
+    },
+    {
+      "title": "A Redirect Browsers Do Not Follow",
+      "context": "Users who land on this app anonymously see a bare Found link instead of a redirect to sign in.",
+      "lines": [
+        "location / {",
+        "  auth_request /oauth2/auth;",
+        "  error_page 401 =403 /oauth2/sign_in;",
+        "",
+        "  auth_request_set $user   $upstream_http_x_auth_request_user;",
+        "  auth_request_set $email  $upstream_http_x_auth_request_email;",
+        "  proxy_set_header X-User   $user;",
+        "  proxy_set_header X-Email  $email;",
+        "",
+        "  proxy_pass http://app:8080;",
+        "}"
+      ],
+      "bad": 2,
+      "why": "error_page 401 =403 returns a 403 that carries a Location header, and browsers do not follow a redirect on a 403. The @oauth2_signin named location returns a real 302, which every browser follows.",
+      "fix": "  error_page 401 = @oauth2_signin;",
+      "level": "advanced"
+    },
+    {
+      "title": "A forwardAuth Middleware With No Redirect to Give",
+      "context": "Anonymous visitors get a bare 401 page instead of a redirect to sign in. Users who already hold a session reach the app normally.",
+      "lines": [
+        "http:",
+        "  routers:",
+        "    app:",
+        "      rule: \"Host(`app.example.org`)\"",
+        "      service: app",
+        "      middlewares: [oauth-auth]",
+        "  middlewares:",
+        "    oauth-auth:",
+        "      forwardAuth:",
+        "        address: \"http://oauth2-proxy:4180/oauth2/auth\"",
+        "        trustForwardHeader: true",
+        "        authResponseHeaders:",
+        "          - X-Auth-Request-User",
+        "          - X-Auth-Request-Email"
+      ],
+      "bad": 9,
+      "why": "/oauth2/auth only ever answers 202 or 401 and never redirects. At the root address, with --upstream=static://202 and --skip-provider-button, the proxy answers 202 for a session and a 302 to the IdP for anyone else, which Traefik hands to the browser.",
+      "fix": "        address: \"http://oauth2-proxy:4180/\"",
+      "level": "advanced"
+    }
+  ]
+}

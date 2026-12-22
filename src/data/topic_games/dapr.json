@@ -1,0 +1,512 @@
+{
+  "order": [
+    {
+      "title": "Give a Pod a Sidecar and Prove It Works",
+      "steps": [
+        "Install the control plane with Helm",
+        "Confirm the five control plane workloads are running",
+        "Apply the Deployment with the Dapr annotations on its pod template",
+        "Confirm the new pod has two containers, the app and daprd",
+        "Ask that sidecar's /v1.0/metadata endpoint which components it loaded"
+      ],
+      "why": "The injector adds daprd only to pods created while it runs, and only when the pod template carries the annotations. The metadata endpoint exists only once a sidecar runs, so each check proves the step before it."
+    },
+    {
+      "title": "One App Calls Another Through Dapr",
+      "steps": [
+        "The order app calls its own sidecar on localhost",
+        "The order sidecar finds the inventory app's address by its app ID",
+        "The order sidecar calls the inventory sidecar, with certificates checked on both sides",
+        "The inventory sidecar passes the call to the inventory app on its app port",
+        "The inventory app's answer travels back through both sidecars to the order app"
+      ],
+      "why": "Your code only ever talks to localhost; the sidecar looks up the address, checks certificates and makes the hop to the other sidecar. That is the coupling Dapr removes from your code."
+    },
+    {
+      "title": "Renew the Control Plane's Root Certificate",
+      "steps": [
+        "See the expiry warning in dapr status -k as the root nears the end of its one-year life",
+        "Run dapr mtls renew-certificate with --restart to issue a new root and restart the control plane",
+        "Confirm with dapr status -k that the control plane is healthy and the warning is gone",
+        "Restart every Dapr-enabled Deployment so each sidecar loads the new certificates"
+      ],
+      "why": "A renewed root changes only what the control plane issues from now on. Running sidecars keep certificates from the old root until their pods restart, so calls between a restarted and an unrestarted sidecar can fail until the application rollout finishes."
+    },
+    {
+      "title": "Upgrade the Control Plane One Minor Version at a Time",
+      "steps": [
+        "Apply the new CRD files for Component, Subscription and Resiliency, since Helm does not upgrade them",
+        "Upgrade the Helm release, pinned to the next minor chart version",
+        "Confirm with dapr status -k that every control plane service runs the new version",
+        "Restart every Dapr-enabled Deployment, since Helm does not restart application pods"
+      ],
+      "why": "The new control plane may rely on CRD fields the old files lack, so the CRDs go first. The application restart comes last because each new sidecar must start against a control plane you already confirmed healthy.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Sidecar Never Injects",
+      "stages": [
+        {
+          "evidence": "Pod runs with only the app container,\nno daprd.",
+          "ask": "Decide your first step.",
+          "options": [
+            [
+              "Read the annotations on the pod",
+              true,
+              "The injector reads the new pod's own annotations at creation time, so the pod shows whether dapr.io/enabled ever reached the right place. A misplaced annotation is the most common cause."
+            ],
+            [
+              "Check the injector's logs for errors",
+              false,
+              "The injector can be fine and still skip a pod that carries no annotation. The pod's own annotations take seconds to read, so rule them out before digging into the control plane."
+            ],
+            [
+              "Delete the pod and let it come back",
+              false,
+              "Kubernetes builds the new pod from the same template. If the annotation is still in the wrong place, the injector skips the new pod too."
+            ],
+            [
+              "Restart the app's container inside it",
+              false,
+              "Restarting a container does not add a sidecar; only creating a new pod can trigger injection."
+            ]
+          ]
+        },
+        {
+          "evidence": "Annotations show dapr.io/enabled: \"true\" on the\nDeployment's own metadata. The pod template\ncarries no Dapr annotations.",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Move them to the pod template and apply",
+              true,
+              "The injector reads the annotations of the pod being created, and pods copy their metadata from the template, never from the Deployment's own metadata. Applying the changed template creates new pods, which get a sidecar."
+            ],
+            [
+              "Scale the Deployment to zero and back up",
+              false,
+              "Scaling recreates pods from the same template, which still carries no Dapr annotations, so the injector skips the new pods too."
+            ],
+            [
+              "Copy the annotations onto the app's Service",
+              false,
+              "A Service carries no pod template for the injector to read at all."
+            ],
+            [
+              "Run helm upgrade on the control plane",
+              false,
+              "The control plane is not involved; the annotations sit on the wrong object in this one Deployment."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The daprd Container Keeps Restarting",
+      "stages": [
+        {
+          "evidence": "$ kubectl logs -n pfm-dapr <pod> -c daprd --previous --tail=50\nINIT_COMPONENT_FAILURE: statestore:\nredis:6379: dial tcp: lookup redis:\nno such host",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Whether a Service named redis exists here",
+              true,
+              "The log already names the component and the exact error, a hostname that does not resolve. The next fact you need is whether anything by that name exists to resolve."
+            ],
+            [
+              "The Redis password stored in the Secret",
+              false,
+              "A wrong password gives an authentication error, not a lookup failure like this one."
+            ],
+            [
+              "A longer startup delay on the liveness probe",
+              false,
+              "More time helps a slow component start; it cannot help a hostname that does not resolve at all."
+            ],
+            [
+              "A switch of the store from Redis to PostgreSQL",
+              false,
+              "Changing the backend works around the symptom instead of fixing the hostname the log already names."
+            ]
+          ]
+        },
+        {
+          "evidence": "No Service named redis exists\nin the pfm-dapr namespace.",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Run Redis here or point redisHost at it",
+              true,
+              "redisHost in the component has to name something reachable from this namespace; with neither a local Service nor a correct address, nothing can resolve."
+            ],
+            [
+              "Add a NetworkPolicy allowing traffic to Redis",
+              false,
+              "There is no Redis to reach yet in this namespace; a network policy does not create the missing Service."
+            ],
+            [
+              "Set the log level to debug and read again",
+              false,
+              "A more detailed log of the same failure does not fix the missing Service."
+            ],
+            [
+              "Delete the pod so daprd starts fresh",
+              false,
+              "A fresh start hits the same lookup failure, since nothing about the missing Service has changed."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Call Says the Component Is Not Found",
+      "stages": [
+        {
+          "evidence": "$ curl -X POST ... http://localhost:3500/v1.0/state/statestore\nERR_STATE_STORE_NOT_FOUND",
+          "ask": "Decide your first step.",
+          "options": [
+            [
+              "Ask the sidecar's /v1.0/metadata",
+              true,
+              "The metadata endpoint lists exactly what this sidecar loaded, which settles in one call whether a component by this name ever reached this pod."
+            ],
+            [
+              "Check whether Redis is up and running",
+              false,
+              "An unreachable backend stops the sidecar at startup with INIT_COMPONENT_FAILURE, not a per-call not-found error on a running sidecar."
+            ],
+            [
+              "Give the component a different name",
+              false,
+              "Renaming the component changes the problem instead of explaining why the sidecar cannot find the current name."
+            ],
+            [
+              "Delete the app pod and call once more",
+              false,
+              "A new pod does not explain why this sidecar never loaded a component named statestore."
+            ]
+          ]
+        },
+        {
+          "evidence": "metadata.components lists\n\"order-statestore\", not \"statestore\".",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Use one name in the URL and metadata.name",
+              true,
+              "The URL's component name has to match metadata.name on the loaded Component exactly; the two differ now."
+            ],
+            [
+              "Apply the component file again in place",
+              false,
+              "Applying the same file under the same name changes nothing about the name mismatch."
+            ],
+            [
+              "Add statestore to the component's scopes",
+              false,
+              "scopes control which app IDs may use a loaded component; they do not rename it."
+            ],
+            [
+              "Restart the sidecar so it rereads files",
+              false,
+              "A current sidecar already picks up changed components without a restart, and a restart cannot fix a name that never matched."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Pub/Sub Messages Are Published but Never Arrive",
+      "stages": [
+        {
+          "evidence": "Publish returns 204.\nSubscriber receives nothing.",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "The subscriber sidecar's subscriptions",
+              true,
+              "The subscriber's own loaded subscriptions show whether its topic and pubsub name match what the publisher used, before you look anywhere else."
+            ],
+            [
+              "The broker's own logs, for lost messages",
+              false,
+              "A 204 from publish means the sidecar accepted the message; check the subscription side before suspecting the broker."
+            ],
+            [
+              "The same message, published once more",
+              false,
+              "Publishing again without checking the subscription does not explain why the first message never arrived."
+            ],
+            [
+              "The publisher's sidecar, after a restart",
+              false,
+              "The publisher already succeeded; the open question is on the subscriber's side."
+            ]
+          ]
+        },
+        {
+          "evidence": "Subscription shows pubsubname: order-pubsub,\ntopic: order-created.\nPublisher posted to topic: orders.",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Set the Subscription's topic to orders",
+              true,
+              "A Subscription only receives messages for the exact topic it names; order-created and orders are two different topics on the same pubsub component."
+            ],
+            [
+              "Add rawPayload to the publish call",
+              false,
+              "rawPayload only changes whether the CloudEvents envelope wraps the body; it does not fix a topic name mismatch."
+            ],
+            [
+              "Add the subscriber's app ID to scopes",
+              false,
+              "scopes restrict who receives a subscription that already matches on topic; they do not fix a topic mismatch."
+            ],
+            [
+              "Change the subscriber's route path",
+              false,
+              "The route decides which path on the application receives messages; it has no bearing on which topic the subscription listens to."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Retry Policy With No Limit",
+      "context": "This resiliency policy applies to calls to the inventory-service app, but when the backend stays down, a call ties up the caller far longer than the 5-second timeout before it gives up.",
+      "lines": [
+        "apiVersion: dapr.io/v1alpha1",
+        "kind: Resiliency",
+        "metadata:",
+        "  name: order-service-resiliency",
+        "spec:",
+        "  policies:",
+        "    timeouts:",
+        "      general: 5s",
+        "    retries:",
+        "      callRetry:",
+        "        policy: constant",
+        "        duration: 1s",
+        "        maxRetries: -1",
+        "  targets:",
+        "    apps:",
+        "      inventory-service:",
+        "        timeout: general",
+        "        retry: callRetry"
+      ],
+      "bad": 12,
+      "why": "maxRetries: -1 means retry without limit, and -1 is also the default when you leave the field out. Against a backend that stays down, the caller keeps retrying instead of failing after a bounded number of attempts, so always set a positive limit.",
+      "fix": "        maxRetries: 3"
+    },
+    {
+      "title": "An Enabled Annotation Written as a Boolean",
+      "context": "kubectl apply rejects this Deployment: cannot unmarshal bool into Go struct field ObjectMeta.spec.template.metadata.annotations of type string.",
+      "lines": [
+        "apiVersion: apps/v1",
+        "kind: Deployment",
+        "metadata:",
+        "  name: order-service",
+        "  namespace: pfm-dapr",
+        "spec:",
+        "  replicas: 1",
+        "  selector:",
+        "    matchLabels:",
+        "      app: order-service",
+        "  template:",
+        "    metadata:",
+        "      labels:",
+        "        app: order-service",
+        "      annotations:",
+        "        dapr.io/enabled: true",
+        "        dapr.io/app-id: \"order-service\"",
+        "        dapr.io/app-port: \"6000\""
+      ],
+      "bad": 15,
+      "why": "Kubernetes annotation values must be strings. YAML reads an unquoted true as a boolean, so the API rejects the object, and Dapr only treats the quoted string \"true\" as enabled.",
+      "fix": "        dapr.io/enabled: \"true\""
+    },
+    {
+      "title": "A secretKeyRef That Names the Wrong Key",
+      "context": "This state store component fails to initialize with a secret error. A Secret named redis-secret exists in the application's namespace and stores the password under the key redis-password.",
+      "lines": [
+        "apiVersion: dapr.io/v1alpha1",
+        "kind: Component",
+        "metadata:",
+        "  name: statestore",
+        "spec:",
+        "  type: state.redis",
+        "  version: v1",
+        "  metadata:",
+        "    - name: redisHost",
+        "      value: redis:6379",
+        "    - name: redisPassword",
+        "      secretKeyRef:",
+        "        name: redis-secret",
+        "        key: password",
+        "auth:",
+        "  secretStore: kubernetes"
+      ],
+      "bad": 13,
+      "why": "secretKeyRef.key must name the exact key inside the Secret. The Secret stores its value under redis-password, so pointing at password instead finds the right Secret but the wrong key inside it.",
+      "fix": "        key: redis-password"
+    },
+    {
+      "title": "A Subscription Pointed at the Wrong Pub/Sub Component",
+      "context": "The inventory-service app subscribes with this file. The order-service app publishes to the orders topic through the order-pubsub component, and every publish returns 204, but inventory-service never receives a message.",
+      "lines": [
+        "apiVersion: dapr.io/v2alpha1",
+        "kind: Subscription",
+        "metadata:",
+        "  name: order-created",
+        "spec:",
+        "  topic: orders",
+        "  routes:",
+        "    default: /orders",
+        "  pubsubname: inventory-pubsub",
+        "scopes:",
+        "  - inventory-service"
+      ],
+      "bad": 8,
+      "why": "A Subscription only receives messages from the pub/sub component named in pubsubname. The publisher posts through order-pubsub, so a Subscription pointed at inventory-pubsub never sees that traffic even though the topic name matches.",
+      "fix": "  pubsubname: order-pubsub"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Ask the sidecar you reach on localhost which components it loaded, printing no progress bar.",
+      "base": [
+        "curl",
+        "http://localhost:3500/v1.0/metadata"
+      ],
+      "flags": [
+        "-s"
+      ],
+      "extras": [
+        "-X POST",
+        "http://localhost:3500/v1.0/healthz",
+        "http://localhost:3500/v1.0/state/statestore"
+      ],
+      "why": "The metadata endpoint lists exactly what a sidecar loaded, which settles whether a component ever reached this pod at all."
+    },
+    {
+      "prompt": "Check the control plane's health and root certificate warning on Kubernetes.",
+      "base": [
+        "dapr",
+        "status"
+      ],
+      "flags": [
+        "-k"
+      ],
+      "extras": [
+        "init",
+        "mtls",
+        "uninstall"
+      ],
+      "why": "The CLI prints a warning here once the root certificate is within 30 days of expiry, the earliest signal before a certificate outage."
+    },
+    {
+      "prompt": "Read the value stored under the key order-1 from the state store component named statestore, through the local sidecar.",
+      "tiles": ["curl", "-s", "http://localhost:3500/v1.0/state/statestore/order-1"],
+      "extras": ["http://localhost:3500/v1.0/state/redis/order-1", "-X DELETE", "http://localhost:3500/v1.0/invoke/statestore/method/order-1"],
+      "why": "The URL names the Component's metadata.name, never the backend type, so the same call works whatever store sits behind it. Service invocation is for calling another app, not for reading state."
+    },
+    {
+      "prompt": "Replace the order-service Deployment's pods in pfm-dapr so each one starts with a new sidecar and fresh certificates.",
+      "base": [
+        "kubectl",
+        "rollout",
+        "restart",
+        "deployment/order-service"
+      ],
+      "flags": [
+        "-n pfm-dapr"
+      ],
+      "extras": [
+        "status",
+        "undo",
+        "pod/order-service"
+      ],
+      "why": "Helm upgrades the control plane but never restarts your application pods, and the injector acts only when a pod is created. A rollout restart creates new pods, each with a fresh sidecar."
+    },
+    {
+      "prompt": "Forward port 3500 of the order-service Deployment's sidecar in pfm-dapr to the same port on your workstation.",
+      "base": [
+        "kubectl",
+        "port-forward",
+        "deploy/order-service",
+        "3500:3500"
+      ],
+      "flags": [
+        "-n pfm-dapr"
+      ],
+      "extras": [
+        "exec",
+        "expose",
+        "6000:3500"
+      ],
+      "why": "On Kubernetes the sidecar listens only on the pod's own loopback address, so reaching it from your workstation needs a forwarded port. Port 6000 is the app's own port, not the sidecar's."
+    },
+    {
+      "prompt": "Confirm the injector added the sidecar to a pod by listing its container names.",
+      "base": [
+        "kubectl",
+        "get",
+        "pod"
+      ],
+      "flags": [
+        "-n pfm-dapr",
+        "-l app=order-service",
+        "-o jsonpath='{.items[0].spec.containers[*].name}'"
+      ],
+      "extras": [
+        "kubectl describe pod",
+        "kubectl logs",
+        "-o jsonpath='{.items[0].metadata.annotations}'"
+      ],
+      "why": "A pod the injector changed shows two container names, order-service and daprd; one name alone means injection never happened.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Renew Sentry's certificates with a brand-new, Dapr-generated root, and restart the control plane.",
+      "base": [
+        "dapr",
+        "mtls",
+        "renew-certificate"
+      ],
+      "flags": [
+        "-k",
+        "--valid-until <days>",
+        "--restart"
+      ],
+      "extras": [
+        "--private-key <key-file>",
+        "dapr status -k",
+        "kubectl rollout restart"
+      ],
+      "why": "Without a root private key you kept yourself, renewal must create a new root, and --restart applies it across the control plane.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Apply the new CRD file for Component at the pinned release, since Helm does not upgrade CRDs.",
+      "base": [
+        "kubectl",
+        "replace"
+      ],
+      "flags": [
+        "-f https://raw.githubusercontent.com/dapr/dapr/v1.19.3/charts/dapr/crds/components.yaml"
+      ],
+      "extras": [
+        "helm upgrade",
+        "kubectl delete -f",
+        "--dry-run=client"
+      ],
+      "why": "Helm manages the control plane's own resources but never upgrades Component, Subscription or Resiliency as CRDs, so you apply each release's CRD file separately first.",
+      "level": "advanced"
+    }
+  ]
+}

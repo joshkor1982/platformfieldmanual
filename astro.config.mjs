@@ -14,6 +14,11 @@ export default defineConfig({
   integrations: [
     localizedPages(),
     starlight({
+      // A manual page may load code, styles, images and fonts from this site only.
+      head: [
+        { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'" } },
+        { tag: 'meta', attrs: { name: 'referrer', content: 'strict-origin-when-cross-origin' } },
+      ],
       defaultLocale: 'root',
       locales: Object.fromEntries(fullLanguages.map((lang) => [
         lang === 'en' ? 'root' : lang, { label: languageName(lang), lang },

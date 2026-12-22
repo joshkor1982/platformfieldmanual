@@ -1,0 +1,97 @@
+{
+  "title": "Pulumi",
+  "one_line": "Pulumi builds cloud infrastructure such as servers, networks and storage from a program you write in an everyday language like Python or TypeScript.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Your program", "Pulumi", "Real resources"] },
+      "bullets": [
+        "Pulumi creates servers, networks and storage from code you write.",
+        "You write that code in Python, TypeScript, Go or similar.",
+        "Terraform does the same job but in its own language, HCL."
+      ]
+    },
+    {
+      "title": "The Problem Solved",
+      "diagram": { "kind": "set", "nodes": ["Repeatable", "Reviewable", "Kept in git"] },
+      "bullets": [
+        "Clicking through a cloud console is slow and hard to repeat.",
+        "You can review, version and rerun code to build identical copies.",
+        "A normal language brings loops, tests and editor help along."
+      ]
+    },
+    {
+      "title": "Describe the End State",
+      "diagram": { "kind": "flow", "nodes": ["Code wants bucket", "None exists", "Pulumi creates it"] },
+      "bullets": [
+        "Example: new aws.s3.Bucket(\"logs\") in TypeScript asks for one bucket.",
+        "Running again when everything already matches changes nothing.",
+        "Deleting a resource from the code deletes the real one."
+      ]
+    },
+    {
+      "title": "The Parts",
+      "diagram": { "kind": "set", "nodes": ["Project", "Stack", "State", "Backend", "Provider"] },
+      "bullets": [
+        "A project is the folder that holds your program.",
+        "A stack is one deployed copy, such as dev or prod.",
+        "A provider plugin talks to one platform's API, such as AWS."
+      ]
+    },
+    {
+      "title": "The Update Flow",
+      "diagram": { "kind": "flow", "nodes": ["Run program", "Compare to state", "Call the API", "Save state"] },
+      "bullets": [
+        "State is Pulumi's record of everything one stack manages.",
+        "Pulumi compares your program with that record to find changes.",
+        "A backend stores state in Pulumi Cloud, a bucket or a folder."
+      ]
+    },
+    {
+      "title": "Day to Day",
+      "diagram": { "kind": "flow", "nodes": ["Edit code", "Preview", "Confirm", "Apply"] },
+      "bullets": [
+        "Preview shows what would change without touching anything real.",
+        "Up shows the same preview, then asks before it applies.",
+        "Mark passwords secret so Pulumi encrypts them wherever it stores them."
+      ]
+    },
+    {
+      "title": "Values That Arrive Later",
+      "diagram": { "kind": "flow", "nodes": ["Create bucket", "Real ID returned", "Next resource"] },
+      "bullets": [
+        "A generated ID or address exists only after creation.",
+        "Pulumi calls such a value an output and waits for it.",
+        "Passing one resource's output to another sets the build order."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Stack locked", "Surprise diff", "Decryption error"] },
+      "bullets": [
+        "Stack is currently locked: confirm the process died, then pulumi cancel.",
+        "A diff you never made: run pulumi refresh --preview-only.",
+        "Decryption error: set PULUMI_CONFIG_PASSPHRASE; a lost passphrase is unrecoverable."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "pulumi login file://~/.pulumi-state", "does": "Keep state in a folder" },
+    { "code": "pulumi new aws-typescript", "does": "Start a new project" },
+    { "code": "pulumi stack ls", "does": "See which stack is active" },
+    { "code": "pulumi config set --secret dbPassword", "does": "Store an encrypted secret" },
+    { "code": "pulumi preview --diff", "does": "Show the exact changes" },
+    { "code": "pulumi up", "does": "Apply the changes" },
+    { "code": "pulumi stack output", "does": "Read the outputs" },
+    { "code": "pulumi refresh --preview-only", "does": "Look for hand changes" }
+  ],
+  "nuggets": [
+    "A password in a plain config value is stored unencrypted.",
+    "pulumi destroy deletes every resource the stack manages, with no undo.",
+    "Preview compares with stored state, so it misses hand changes.",
+    "pulumi import protects each resource from deletion by default.",
+    "pulumi up acts on whichever stack is selected; check first.",
+    "Every stack keeps its own config and its own state."
+  ],
+  "remember": "You write the end state in code; Pulumi changes the real world to match."
+}

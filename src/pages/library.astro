@@ -1,4 +1,7 @@
 ---
+import { book } from '../lib/downloads.mjs';
+import GamesLogo from '../components/GamesLogo.astro';
+import HeadStars from '../components/HeadStars.astro';
 // The library: every category as a tile, then the two complete editions.
 import '../styles/fonts.css';
 import '../styles/pro.css';
@@ -15,8 +18,8 @@ const { modules } = await loadCatalog();
 const start = CATEGORIES.find((c) => c.featured);
 const tiles = CATEGORIES.filter((c) => !c.featured);
 const editions = [
-  { url: '/docs/complete/', pdf: '/field-manuals/complete-field-manual.pdf', epub: '/field-manuals/epub/complete.epub', cover: 'complete-field-manual', title: 'The Complete Field Manual', text: 'Every manual in one bound edition, in reading order, with a single index. The whole library offline.' },
-  { url: '/docs/command_bible/', pdf: '/field-manuals/command_bible.pdf', epub: '/field-manuals/epub/command_bible.epub', cover: 'command_bible', title: 'The Command Bible', text: 'The everyday commands from across the library, grouped by tool and topic, with the prose taken out. Look one up and run it.' },
+  { url: '/docs/complete/', pdf: book('/field-manuals/complete-field-manual.pdf'), epub: book('/field-manuals/epub/complete.epub'), cover: 'complete-field-manual', title: 'The Complete Field Manual', text: 'Every manual in one bound edition, in reading order, with a single index. The whole library offline.' },
+  { url: '/docs/command_bible/', pdf: book('/field-manuals/command_bible.pdf'), epub: book('/field-manuals/epub/command_bible.epub'), cover: 'command_bible', title: 'The Command Bible', text: 'The everyday commands from across the library, grouped by tool and topic, with the prose taken out. Look one up and run it.' },
 ];
 const { lang, core, t: tr, link, description: blurb } = pageLanguage(Astro.url);
 ---
@@ -29,10 +32,14 @@ const { lang, core, t: tr, link, description: blurb } = pageLanguage(Astro.url);
     <SiteNav />
     <main id="main">
       <div class="page">
+        <GamesLogo word="LIBRARY" />
         <section class="band" id="categories" aria-labelledby="catHeading">
           <div class="band-head">
             <h1 id="catHeading">{tr('Choose a Category')}</h1>
             <span class="rule" aria-hidden="true"></span>
+            <HeadStars />
+          </div>
+          <div class="head-actions" style="justify-content: center">
             <a class="btn btn-small" href={link('/manuals/')}>{tr('View All {n} Manuals').replace('{n}', String(modules.length))}</a>
           </div>
           {lang !== 'en' && !core && <p class="band-sub">{tr('Manuals and downloads are in English unless marked otherwise.')}</p>}

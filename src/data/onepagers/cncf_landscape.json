@@ -1,0 +1,71 @@
+{
+  "title": "CNCF Landscape",
+  "one_line": "The CNCF is a foundation that hosts open source projects like Kubernetes and rates each one's maturity, separate from its landscape map of over a thousand products.",
+  "panels": [
+    {
+      "title": "The CNCF Defined",
+      "diagram": { "kind": "flow", "nodes": ["Open source project", "CNCF hosts it", "Neutral governance"] },
+      "bullets": ["The Cloud Native Computing Foundation hosts projects like Kubernetes and Prometheus.", "It holds trademarks and governance; contributors keep copyright in their code.", "An elected committee, the TOC, admits projects and sets their level."]
+    },
+    {
+      "title": "Map Versus Hosted",
+      "diagram": { "kind": "set", "nodes": ["Map: any logo", "Hosted: TOC vote"] },
+      "bullets": ["The landscape is a market map of over a thousand products.", "A vendor adds its logo by request, so a listing proves nothing.", "Only projects the TOC accepts get a maturity level."]
+    },
+    {
+      "title": "The Maturity Ladder",
+      "diagram": { "kind": "flow", "nodes": ["Sandbox", "Incubating", "Graduated"] },
+      "bullets": ["Sandbox means the idea is worth developing, not production ready.", "Incubating needs three verified adopters and a security self-assessment.", "Graduated needs maintainers from two organizations and an outside security review."]
+    },
+    {
+      "title": "Archived Projects",
+      "diagram": { "kind": "flow", "nodes": ["Maintainers leave", "TOC retires it", "Nobody accountable"] },
+      "bullets": ["The TOC can archive a project from any level.", "The code stays readable, but known security holes may stay unfixed.", "The TOC archived rkt in 2019 and Open Service Mesh in 2023."]
+    },
+    {
+      "title": "Level Is Not Fit",
+      "diagram": { "kind": "set", "nodes": ["Governance: yes", "Adoption: yes", "Fits you: unknown"] },
+      "bullets": ["Graduation signals sound governance and real adoption, not product quality.", "A narrow incubating tool often beats a broad platform you barely use.", "A dozen containers on three hosts may need no Kubernetes at all."]
+    },
+    {
+      "title": "Vendor-Led Projects",
+      "diagram": { "kind": "flow", "nodes": ["One vendor leads", "Terms change", "Pay, fork or move"] },
+      "bullets": ["Example: Linkerd relies mostly on Buoyant, NATS on Synadia.", "That company can move stable builds or support behind a subscription.", "Then pay, build releases yourself, or plan a migration."]
+    },
+    {
+      "title": "Check Before Adopting",
+      "diagram": { "kind": "flow", "nodes": ["Current level", "Recent releases", "Who maintains it"] },
+      "bullets": ["Levels change through the year, so check the current roster.", "GitHub's API shows archived: true for a retired repo like ingress-nginx.", "Tutorials often describe an older major version; check their date."]
+    },
+    {
+      "title": "Common Adoption Failures",
+      "diagram": { "kind": "set", "nodes": ["Stopped releasing", "Two tools, one job", "Too big to run"] },
+      "bullets": ["Two policy engines or schedulers on one cluster fight each other.", "An operator installs a database fast but needs experts when it fails.", "Plan a migration while an abandoned project's old version still runs."]
+    }
+  ],
+  "core": {
+    "title": "Default Pick By Area",
+    "items": [
+      "Orchestration: Kubernetes, with no extensions.",
+      "Container runtime: containerd, usually chosen by your distribution.",
+      "Networking: Cilium as the network plugin.",
+      "Service mesh: none until needed; then Linkerd or Istio.",
+      "Observability: Prometheus plus OpenTelemetry.",
+      "Security: cert-manager for certificates, Kyverno for policy.",
+      "Delivery: Helm to package apps, Flux or Argo CD to deploy from Git.",
+      "Storage: your cloud's driver, or Longhorn on your own servers."
+    ],
+    "note": "Each pick is a starting default; add more only when a real problem appears."
+  },
+  "nuggets": [
+    "December 2026 counts: 41 graduated, 38 incubating projects.",
+    "A sandbox project carries no promise it will ever graduate.",
+    "A TOC vote can come weeks before the public announcement.",
+    "Contour or Envoy Gateway replace ingress-nginx, retired March 2026.",
+    "Incubating requires a passing OpenSSF Best Practices badge.",
+    "Give each job, like admission policy, exactly one owning tool.",
+    "A mesh only for encryption usually costs more than it saves.",
+    "Read versioned docs for your release, not the first search result."
+  ],
+  "remember": "A logo on the map proves nothing; check the current level and maintainers."
+}

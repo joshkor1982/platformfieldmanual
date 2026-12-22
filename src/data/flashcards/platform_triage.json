@@ -1,0 +1,239 @@
+{
+  "title": "Platform Triage",
+  "cards": [
+    {
+      "name": "Failing operation",
+      "group": "Triage Method",
+      "answer": "One specific thing one caller tried that did not work",
+      "note": "A failing operation names the caller, the destination, the time and the observable failure precisely enough that someone else could repeat the test exactly. A vague statement such as the platform is down cannot point you toward any one useful next test."
+    },
+    {
+      "name": "Control",
+      "group": "Triage Method",
+      "answer": "A comparable operation that still works right now",
+      "note": "Running the same operation on a working client beside the failing one is what shows the actual difference between them. Comparing a failing authenticated call with an unrelated health check that still succeeds proves nothing, since the two test different layers."
+    },
+    {
+      "name": "Evidence",
+      "group": "Triage Method",
+      "answer": "Exact errors, bounded logs and timestamps kept before any change",
+      "note": "A bounded log means a fixed time window or line count, never a dump of everything the system has. Keep it before anything restarts, because a restart can quietly destroy the evidence that would have shown the real cause."
+    },
+    {
+      "name": "Disprovable hypothesis",
+      "group": "Triage Method",
+      "answer": "A guess at the cause that a test can prove wrong",
+      "note": "A useful version predicts a specific observation, rather than a vague claim such as saying DNS is broken. For each one, write down the observation that supports it and the observation that would instead prove it false."
+    },
+    {
+      "name": "Change boundary",
+      "group": "Triage Method",
+      "answer": "What you may alter, who it affects and how you would undo it",
+      "note": "A change boundary names the affected users, the persistent state involved, and the rollback before any repair begins. A routine restart stops being low risk once the component is the only identity provider or the only database."
+    },
+    {
+      "name": "Mitigation",
+      "group": "Triage Method",
+      "answer": "A repair that removes the symptom but leaves the cause in place",
+      "note": "A restart that clears a full connection pool is the classic example: users recover, and the leak returns. Labeling it a mitigation keeps the root-cause question open and records when the workaround must be removed."
+    },
+    {
+      "name": "date -u",
+      "group": "Host and Process Commands",
+      "answer": "Prints the current time in UTC for the incident note",
+      "note": "Record it at the start, because logs and events from different systems must line up on one clock. UTC avoids time zone confusion when people in different places read the same note."
+    },
+    {
+      "name": "uptime",
+      "group": "Host and Process Commands",
+      "answer": "Shows how long the host has run and its load averages",
+      "note": "Load counts processes that are running or waiting, including those waiting on disk. Compare it with the CPU count from nproc, because high load with idle CPUs points at storage."
+    },
+    {
+      "name": "free -h",
+      "group": "Host and Process Commands",
+      "answer": "Reports how much memory is still available",
+      "note": "The available column is the one worth reading, since high used memory on its own does not prove a leak. Check the kernel messages for an out-of-memory kill before blaming the application for using too much."
+    },
+    {
+      "name": "df -h",
+      "group": "Host and Process Commands",
+      "answer": "Shows how full each mounted filesystem is, in readable sizes",
+      "note": "Check the mount the failing service uses, because a container's overlay filesystem and its data volume can fill on their own. A filesystem can also run out of inodes, its per-file records, while bytes remain, which df -i shows."
+    },
+    {
+      "name": "ss -ltnp",
+      "group": "Host and Process Commands",
+      "answer": "Lists listening sockets with the process that owns each one",
+      "note": "Reading the local address shows whether a service only accepts connections from the host itself or from every interface on the machine. A service that works when tested locally but fails from everywhere else is often bound only to loopback."
+    },
+    {
+      "name": "kubectl config current-context",
+      "group": "Kubernetes Commands",
+      "answer": "Shows which cluster and user the terminal is talking to",
+      "note": "A terminal tab left open since the previous day can quietly still point at a different cluster than you think. Running this at the start of every session, and before every change, keeps a team from fixing the wrong environment."
+    },
+    {
+      "name": "kubectl logs --previous",
+      "group": "Kubernetes Commands",
+      "answer": "Reads the output the crashed container instance wrote before it died",
+      "note": "The crashed instance holds the error, while the current one has only just started. Read it before the next restart, because each restart replaces the instance this flag can reach."
+    },
+    {
+      "name": "kubectl describe pod",
+      "group": "Kubernetes Commands",
+      "answer": "Shows scheduling, mounts, images and recent events for one workload instance",
+      "note": "The events section inside the describe output names which of several causes applies to a pending pod, such as a resource shortage or an unbound volume. Reading the events before any restart keeps the exact evidence that a replaced pod would otherwise take away."
+    },
+    {
+      "name": "kubectl events",
+      "group": "Kubernetes Commands",
+      "answer": "Lists what the cluster recently did to an object",
+      "note": "The cluster records scheduling, image pulls and container kills here, and you can narrow them to one namespace or one object. Events expire after about an hour by default, so a missing entry never proves an action never happened."
+    },
+    {
+      "name": "kubectl rollout history",
+      "group": "Kubernetes Commands",
+      "answer": "Lists the recorded revisions of one workload's pod template",
+      "note": "Only a change to the pod template, such as a new image or environment variable, creates an entry. Scaling a workload or editing a separate ConfigMap creates no revision, so a short history never proves nothing else changed."
+    },
+    {
+      "name": "Pending pod",
+      "group": "Platform Objects and Terms",
+      "answer": "Accepted by the cluster, but a container in it is not running yet",
+      "note": "A pending pod may have no node assigned yet, or it may already be scheduled and still pulling an image or mounting a volume. The node column and events together separate a scheduling problem from an image, mount or startup problem."
+    },
+    {
+      "name": "Digest",
+      "group": "Platform Objects and Terms",
+      "answer": "The content hash that names exactly one image and version",
+      "note": "A digest is written as a fixed sha256 value, and that exact value never changes no matter how a tag might later move. A tag existing in a registry does not prove a particular requested digest or platform variant is there."
+    },
+    {
+      "name": "Liveness probe",
+      "group": "Platform Objects and Terms",
+      "answer": "A periodic health check the kubelet runs against a container",
+      "note": "When a liveness probe fails, the kubelet restarts the container, assuming the container is the problem. A probe that checks an outside dependency instead restarts an otherwise healthy container again and again while the real fault sits elsewhere."
+    },
+    {
+      "name": "PersistentVolumeClaim",
+      "group": "Platform Objects and Terms",
+      "answer": "A pod's request for storage that becomes Bound when assigned",
+      "note": "A claim left Pending may be waiting on topology, on a provisioner, on a missing storage class, or on capacity. Reaching the Bound state alone still does not prove that a pod can mount and use the volume behind it."
+    },
+    {
+      "name": "Works on the host, fails remotely",
+      "group": "What the Evidence Points At",
+      "answer": "The service listens only on loopback, so nothing else can reach it",
+      "note": "An address of 127.0.0.1 in the listening socket accepts connections from the host itself only. An address of 0.0.0.0 or * accepts them on every interface, and [::] does so over IPv6 only."
+    },
+    {
+      "name": "Failure returns at a fixed interval",
+      "group": "What the Evidence Points At",
+      "answer": "Something builds up after each restart, such as a pool, cache or token",
+      "note": "Compare the gap with the cache refresh, token lifetime and pool fill time in the system. Keep the old process's logs and a connection count before the next restart throws them away."
+    },
+    {
+      "name": "Many tokens invalid at once",
+      "group": "What the Evidence Points At",
+      "answer": "Check the clocks and signing keys before you replace any credentials",
+      "note": "Tokens carry issue and expiry times, so a skewed clock breaks them all together. A rotated signing key, a stale key cache or a changed issuer URL also breaks many applications at once."
+    },
+    {
+      "name": "Forbidden from a diagnostic endpoint",
+      "group": "What the Evidence Points At",
+      "answer": "Your role lacks access, which says nothing about whether the server is healthy",
+      "note": "Authorization, readiness and connection failures each point at a different fix. A Forbidden answer proves the API server accepted your connection and evaluated your request."
+    },
+    {
+      "name": "High load, idle CPUs",
+      "group": "What the Evidence Points At",
+      "answer": "Processes are waiting on disk, so suspect storage before computation",
+      "note": "Load counts processes waiting on disk as well as those running. Compare it with the CPU count from nproc before you blame the application for using too much CPU."
+    },
+    {
+      "name": "journalctl -k --since -15min",
+      "group": "Host and Process Commands",
+      "answer": "Reads the kernel's messages from the last fifteen minutes",
+      "note": "Out-of-memory kills and other kernel-level events show up here, so read them before you decide an application has a leak or a bug. Reading this alongside memory and disk numbers separates a kernel-level cause from an application one.",
+      "level": "advanced"
+    },
+    {
+      "name": "ps -o lstart -p",
+      "group": "Host and Process Commands",
+      "answer": "Shows when a process started and the full command it runs",
+      "note": "Compare the start time with the deploy time. A process that started before the deploy never restarted, so it still serves the old code.",
+      "level": "advanced"
+    },
+    {
+      "name": "kubectl get endpointslices",
+      "group": "Kubernetes Commands",
+      "answer": "Lists the pod addresses routed behind a Service",
+      "note": "Each entry carries ready, serving and terminating conditions that say whether traffic should reach that particular address right now. A Service can select no ready pod at all, which breaks routing with no DNS fault anywhere in sight.",
+      "level": "advanced"
+    },
+    {
+      "name": "Heartbeat alert",
+      "group": "Platform Objects and Terms",
+      "answer": "A signal that always fires, so a watcher notices when it goes silent",
+      "note": "An outside system pages someone only once this alert stops arriving on its usual schedule, rather than when some condition becomes true. A heartbeat alert only works when the watcher shares no failure with the system it watches, since one lost site can silence both.",
+      "level": "advanced"
+    },
+    {
+      "name": "Exe link ends in deleted",
+      "group": "What the Evidence Points At",
+      "answer": "The process still runs the old binary from memory until it restarts",
+      "note": "A deploy can replace the file on disk while the running process keeps the old copy. The service reports success while the old version keeps answering.",
+      "level": "advanced"
+    },
+    {
+      "name": "Pending pod with no node",
+      "group": "What the Evidence Points At",
+      "answer": "A scheduling problem, not an image, mount or startup problem",
+      "note": "A Pending pod that has a node is past scheduling and stuck pulling, mounting or starting. The Events section of describe pod names which of these causes applies.",
+      "level": "advanced"
+    },
+    {
+      "name": "pg_stat_activity query",
+      "group": "Database and Identity Commands",
+      "answer": "Counts active database connections grouped by their current state",
+      "note": "Idle connections can exhaust the database's whole connection limit even while the database is doing little real work. Without the monitor role granted, many columns for other users' sessions come back null and collapse into one misleading group.",
+      "level": "advanced"
+    },
+    {
+      "name": "pg_blocking_pids query",
+      "group": "Database and Identity Commands",
+      "answer": "Finds which sessions wait on a lock held by another",
+      "note": "Each row returned names one waiting session together with the process IDs of every session that is blocking it right now. An empty result only means nobody is waiting at that exact moment, so run it again during the failure.",
+      "level": "advanced"
+    },
+    {
+      "name": "pg_is_in_recovery",
+      "group": "Database and Identity Commands",
+      "answer": "Tells whether this database node is a standby or primary",
+      "note": "pg_is_in_recovery returns true on a standby and false on the node currently acting as the primary that accepts writes. Promoting a standby without first confirming which node already holds that role can create two writable primaries at once.",
+      "level": "advanced"
+    },
+    {
+      "name": "resolvectl query",
+      "group": "Database and Identity Commands",
+      "answer": "Resolves a name through the host's normal configured resolver",
+      "note": "Comparing its answer with a direct query sent straight to the intended DNS server separates resolver configuration problems from server answer problems. A timeout, a missing name and a wrong answer each point at a different cause.",
+      "level": "advanced"
+    },
+    {
+      "name": "discovery document",
+      "group": "Database and Identity Commands",
+      "answer": "A fixed JSON file listing an identity provider's endpoints and keys",
+      "note": "A discovery document lists the issuer name, the endpoints and where to find the signing keys, published at a fixed, well-known path. Comparing the issuer field against what the application expects is the first check when logins fail across many users at once.",
+      "level": "advanced"
+    },
+    {
+      "name": "registry /v2/ probe",
+      "group": "Database and Identity Commands",
+      "answer": "Confirms an image store is reachable and speaks the distribution protocol",
+      "note": "A response of 200, or a 401 that carries an authentication challenge, proves the registry answers and understands the distribution protocol. A refused connection or a TLS error during this same probe points at a different kind of failure.",
+      "level": "advanced"
+    }
+  ]
+}

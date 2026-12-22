@@ -1,0 +1,219 @@
+{
+  "title": "Velero",
+  "cards": [
+    {
+      "name": "Velero",
+      "group": "The Basics",
+      "answer": "Copies a cluster's app settings and volume data to a bucket outside the cluster",
+      "note": "It runs as a server inside the cluster, and you drive it with the velero command from your own computer. Because the copies live outside the cluster, a nightly backup lets you rebuild after the cluster is lost."
+    },
+    {
+      "name": "Bucket",
+      "group": "The Basics",
+      "answer": "File storage outside the cluster that holds every Velero backup",
+      "note": "Any S3-compatible store works, such as MinIO or a cloud bucket. It is the source of truth: a cluster learns which backups exist by reading it, not by asking another cluster."
+    },
+    {
+      "name": "Node agent",
+      "group": "The Basics",
+      "answer": "Runs on every machine and reads the files that apps stored on disk",
+      "note": "It runs one pod on each machine because a volume can be read only on the machine where a pod mounts it. Without it, a file copy of volume data has nothing to do the reading."
+    },
+    {
+      "name": "Schedule",
+      "group": "The Basics",
+      "answer": "Takes backups for you at set times, such as every night at 01:00",
+      "note": "Recovery then does not depend on someone remembering to run a command. Each backup it takes expires after 30 days unless --ttl sets another length."
+    },
+    {
+      "name": "Backup sync",
+      "group": "The Basics",
+      "answer": "Lets any cluster pointed at the same bucket find stored copies within a minute",
+      "note": "Every minute by default, the server reads the bucket and creates a matching Backup record in the cluster. This is what makes a restore into a brand new cluster possible after a disaster."
+    },
+    {
+      "name": "etcd and node settings",
+      "group": "The Basics",
+      "answer": "Left out of every Velero backup, so they need a separate backup of their own",
+      "note": "Velero copies only what the Kubernetes API holds about your apps, plus their volume data. The cluster's own database and each machine's configuration need their own backup."
+    },
+    {
+      "name": "Backup archive",
+      "group": "What a Backup Holds",
+      "answer": "The cluster's records of each app, saved as one compressed file in the bucket",
+      "note": "Velero calls it a tarball, and it carries no volume data, which travels a separate route. That split is why a backup can finish Completed and still restore empty volumes."
+    },
+    {
+      "name": "Disk snapshot",
+      "group": "What a Backup Holds",
+      "answer": "A fast copy of a volume that stays inside the storage system that took it",
+      "note": "The bucket holds only a pointer to it. A cluster in another provider or region cannot reach it, so it does not help when that storage system is the thing you lost."
+    },
+    {
+      "name": "File copy, or file system backup",
+      "group": "What a Backup Holds",
+      "answer": "The node agent reads what a mounted volume holds and uploads it to the bucket",
+      "note": "It needs no snapshot support, so it works for almost any volume a pod mounts. Files can change while it reads, so pause a database's writes, or dump it, before the copy."
+    },
+    {
+      "name": "--snapshot-move-data",
+      "group": "What a Backup Holds",
+      "answer": "Carries the storage system's disk copy into the bucket, so any cluster can restore it",
+      "note": "A data mover reads the snapshot and writes it into the bucket beside the app settings. Use it when the restore may happen where the original storage system cannot be reached."
+    },
+    {
+      "name": "--default-volumes-to-fs-backup",
+      "group": "What a Backup Holds",
+      "answer": "Copies every pod's disk files into the bucket, with no pod needing to opt in",
+      "note": "By default Velero skips a pod's volumes unless the pod opts in, so a forgotten opt-in means a silently empty volume. This flag reverses that default for one backup."
+    },
+    {
+      "name": "velero backup-location get",
+      "group": "Everyday Commands",
+      "answer": "Shows whether Velero can reach the bucket, as Available or Unavailable",
+      "note": "Unavailable in the first minute after setup is normal. Unavailable after that points at the credentials, the address of the store or its certificate."
+    },
+    {
+      "name": "velero backup get",
+      "group": "Everyday Commands",
+      "answer": "Lists stored copies with their status, error count and expiry date",
+      "note": "Run it after a backup to see whether it ended Completed, PartiallyFailed or Failed. A non-zero error count is your cue to read the details and the log."
+    },
+    {
+      "name": "velero backup describe --details",
+      "group": "Everyday Commands",
+      "answer": "Lists every item and volume a stored copy holds, before you trust it",
+      "note": "Look for Pod Volume Backups, CSI Snapshots or Data Uploads in the output. If none appear, the backup holds no volume data and no restore can bring any back."
+    },
+    {
+      "name": "velero backup logs",
+      "group": "Everyday Commands",
+      "answer": "Prints what the server recorded while one job ran, to see why it failed",
+      "note": "Pipe it through grep -i error to find the failing items fast. The log is ready once the backup has finished processing its items."
+    },
+    {
+      "name": "velero restore create --from-backup",
+      "group": "Everyday Commands",
+      "answer": "Rebuilds the apps from a stored copy, then refills their volumes with data",
+      "note": "A restore reads the backup from the bucket, so it works in any cluster that can reach that bucket. By default it skips any object that already exists."
+    },
+    {
+      "name": "Recovery drill",
+      "group": "Proving a Restore",
+      "answer": "Restores a recent backup into scratch space and checks that the data came back",
+      "note": "A backup marked Completed can still hold no volume data, so only a restore followed by a look at the app proves recovery works. Repeat it on a schedule and record each run."
+    },
+    {
+      "name": "Scratch namespace",
+      "group": "Proving a Restore",
+      "answer": "A throwaway area of the cluster where you restore a copy to test it",
+      "note": "A namespace is a named area of the cluster. Restoring into a new one means a drill can never overwrite or confuse the app people are using."
+    },
+    {
+      "name": "already exists warning",
+      "group": "Proving a Restore",
+      "answer": "Means the restore found that object present and left its current values alone",
+      "note": "A restore skips existing objects by default, so this warning is normal and not an error. Seeing dozens of them in a drill often means the restore landed on the live namespace."
+    },
+    {
+      "name": "--namespace-mappings",
+      "group": "Proving a Restore",
+      "answer": "Restores into a different named area, so the live apps stay untouched",
+      "note": "It takes old:new pairs, such as apps:apps-drill, so a drill runs beside production. Without it, a restore lands in the original namespace and skips every object that already exists there."
+    },
+    {
+      "name": "Backup location shows Unavailable",
+      "group": "Failure Modes",
+      "answer": "The server cannot validate the bucket, most often because of a wrong credential",
+      "note": "Describing the BackupStorageLocation with kubectl shows the store's own message, such as AccessDenied or bucket not found. Fix the Secret or the config, and the next validation pass makes it Available."
+    },
+    {
+      "name": "Restored volumes are empty",
+      "group": "Failure Modes",
+      "answer": "The backup never held the disk data, usually because no pod opted in",
+      "note": "A restore writes back only what the backup captured, so start at the backup details, not at the restore. Annotate the pods or use --default-volumes-to-fs-backup, then take a new backup."
+    },
+    {
+      "name": "Backup ends PartiallyFailed",
+      "group": "Failure Modes",
+      "answer": "Something you asked for is missing; read the details and the log",
+      "note": "The settings it wrote are still restorable, but only the details and the log say what is missing. Velero never retries a finished backup, so fix the cause and take a new one."
+    },
+    {
+      "name": "Unreachable snapshot",
+      "group": "Failure Modes",
+      "answer": "A disk copy taken by another cluster, provider or region, which this one cannot read",
+      "note": "The data never left the storage system that took it, so a restore elsewhere finds nothing to copy. Use --snapshot-move-data or a file copy so the data sits in the bucket."
+    },
+    {
+      "name": "BackupStorageLocation",
+      "group": "Locations and Sync",
+      "answer": "Points Velero at the bucket and prefix where it writes and reads backups",
+      "note": "Every backup writes to exactly one location, and the server validates it every minute by default. A location left Unavailable blocks new backups and stops the sync that other clusters depend on.",
+      "level": "advanced"
+    },
+    {
+      "name": "Bucket prefix",
+      "group": "Locations and Sync",
+      "answer": "Lets several clusters share one store without writing into each other's paths",
+      "note": "A target cluster must use the same prefix as the source, or its sync looks in an empty path. Once the target owns the workload, give its new schedules their own prefix.",
+      "level": "advanced"
+    },
+    {
+      "name": "ReadOnly access mode",
+      "group": "Locations and Sync",
+      "answer": "Lets a cluster restore from a location without deleting or expiring anything in it",
+      "note": "A target or drill cluster writing to a shared location could garbage collect the source's backups during recovery. Switch back to ReadWrite afterward, or expired backups pile up with the BSLReadOnly label.",
+      "level": "advanced"
+    },
+    {
+      "name": "velero-repo-credentials Secret",
+      "group": "Locations and Sync",
+      "answer": "Holds the password that encrypts volume data in the Kopia repository",
+      "note": "By default every install shares one built-in password, so anyone who reads the bucket can read the data; set your own before the first volume backup. A replacement cluster needs the same password, or it cannot read that volume data.",
+      "level": "advanced"
+    },
+    {
+      "name": "backup.velero.io/backup-volumes",
+      "group": "What a Backup Holds",
+      "answer": "Opts named pod volumes into file system backup in the default mode",
+      "note": "Without it, the backup holds the PVC object but none of its data, and still ends Completed. The value lists volume names from the pod spec, not PVC names.",
+      "level": "advanced"
+    },
+    {
+      "name": "restore-wait init container",
+      "group": "Proving a Restore",
+      "answer": "Holds a restored pod until file system restore has written its volumes",
+      "note": "Velero adds it to each pod restored from file system backup, so the application never starts on an empty or half-written volume. A pod stuck in Init on restore-wait is still waiting for its data.",
+      "level": "advanced"
+    },
+    {
+      "name": "Restore exec hook",
+      "group": "Proving a Restore",
+      "answer": "Runs a command in a recreated container, such as waiting until the database answers",
+      "note": "With waitForReady set, it waits for the container's readiness probe to pass before it runs. Exec restore hooks default to onError Continue, so set Fail when a failed check should fail the restore.",
+      "level": "advanced"
+    },
+    {
+      "name": "Plugin cannot be found",
+      "group": "Failure Modes",
+      "answer": "The location's provider name matches nothing the server has loaded",
+      "note": "MinIO and every other S3-compatible store use the aws provider, so provider: minio fails this way. Adding a missing plugin restarts the server, which fails any backup in progress.",
+      "level": "advanced"
+    },
+    {
+      "name": "Backup stuck InProgress",
+      "group": "Failure Modes",
+      "answer": "The job stopped moving, and Velero cannot resume it from the point it stopped",
+      "note": "A server restart marks every InProgress backup and restore Failed, including other jobs still running. Check the list first, then run the stuck job again from the start.",
+      "level": "advanced"
+    },
+    {
+      "name": "Expired backups not deleted",
+      "group": "Failure Modes",
+      "answer": "The garbage collector cannot remove anything from the location, often because it is read-only",
+      "note": "The velero.io/gc-failure label on each backup names the reason, such as BSLReadOnly or BSLNotFound. Kopia space comes back only after a later maintenance job prunes the repository.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+{
+  "title": "Backup and Recovery",
+  "one_line": "A backup is a separate copy of data you can restore after loss, damage or ransomware, and recovery is getting a working service back from it.",
+  "panels": [
+    {
+      "title": "Backups Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Data lost", "Restore from copy", "Service back"]
+      },
+      "bullets": [
+        "Example: restic, a free backup tool, copies a database nightly offsite.",
+        "Recovery means restoring onto a clean server and seeing last night's orders."
+      ]
+    },
+    {
+      "title": "Three Kinds of Copy",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Replica: live copy", "Snapshot: same disk", "Backup: separate"]
+      },
+      "bullets": [
+        "A replica copies every change at once, including your mistakes.",
+        "A snapshot is a quick image that dies with the system holding it.",
+        "Only a backup on separate storage survives deletion, ransomware and site loss."
+      ]
+    },
+    {
+      "title": "Lock One Copy",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Attacker gets in", "Deletes live data", "Locked copy lives"]
+      },
+      "bullets": [
+        "Ransomware encrypts or deletes data and demands payment to undo it.",
+        "Keep one copy offline or immutable, beyond your daily credentials' reach.",
+        "Immutable means nobody can change or delete it before a set date."
+      ]
+    },
+    {
+      "title": "Loss and Downtime Targets",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["RPO: data lost", "RTO: time down"]
+      },
+      "bullets": [
+        "RPO is how much recent data you can afford to lose.",
+        "RTO is how long the service may stay down before it returns.",
+        "Example: orders may lose 5 minutes of data; a build cache, a week."
+      ]
+    },
+    {
+      "title": "Store the Keys Apart",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Server lost", "Keys from escrow", "Restore proceeds"]
+      },
+      "bullets": [
+        "A backup password kept only on the lost server is lost too.",
+        "Escrow means a recorded copy kept apart, like a safe at another site.",
+        "Escrow the location, a read credential and the password together."
+      ]
+    },
+    {
+      "title": "Prove It With Drills",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Clean host", "Restore and time", "Check the data"]
+      },
+      "bullets": [
+        "A drill restores onto a clean machine using only escrowed keys.",
+        "Time it, verify the data, write it down and repeat on schedule.",
+        "A green backup dashboard proves the job ran, not that restore works."
+      ]
+    }
+  ],
+  "core": {
+    "title": "The 3-2-1-1-0 Rule",
+    "items": [
+      "Three copies of the data, counting the live one.",
+      "Two different kinds of storage, so one failure cannot take all.",
+      "One copy offsite, in another building or region.",
+      "One copy offline or immutable, out of an attacker's reach.",
+      "Zero errors when a restore is tested and verified."
+    ],
+    "note": "Each number covers a different way every copy can be lost at once."
+  },
+  "nuggets": [
+    "Fails only on schedule: the job skips its environment file.",
+    "Full restores run far slower than backups; time a full one.",
+    "A nightly backup cannot meet a one-hour loss target.",
+    "Deep archive storage can be too slow for a same-day restore.",
+    "The backup password decrypts data; it does not open the bucket.",
+    "A restore using live credentials proves only half the path.",
+    "Have someone other than the usual owner run the drill.",
+    "Run a drill at least quarterly for each critical dataset."
+  ],
+  "remember": "A backup counts only once you have restored it and timed the result."
+}

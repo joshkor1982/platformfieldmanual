@@ -1,0 +1,99 @@
+{
+  "title": "Kyverno",
+  "one_line": "Kyverno checks objects as they are written to a Kubernetes cluster against your policies, and can reject them, fix them or create companion objects.",
+  "panels": [
+    {
+      "title": "The Problem Kyverno Solves",
+      "diagram": { "kind": "flow", "nodes": ["kubectl apply", "Kyverno checks", "Stored or refused"] },
+      "bullets": [
+        "Clusters need house rules, like every Deployment carrying a team label.",
+        "Kyverno enforces those rules at the moment an object is written.",
+        "Policies are ordinary Kubernetes resources, managed like any other object."
+      ]
+    },
+    {
+      "title": "The Admission Step",
+      "diagram": { "kind": "flow", "nodes": ["Caller checked", "Kyverno webhook", "Object stored"] },
+      "bullets": [
+        "Admission is the step where the API server decides to store an object.",
+        "The API server calls Kyverno as a webhook before saving anything.",
+        "Kyverno sees only objects; it cannot watch what a container does."
+      ]
+    },
+    {
+      "title": "Five Policy Jobs",
+      "diagram": { "kind": "set", "nodes": ["Validate", "Mutate", "Generate", "Delete", "Verify images"] },
+      "bullets": [
+        "Validate rejects an object that breaks a rule, such as a missing label.",
+        "Mutate fixes an object on the way in, such as adding a label.",
+        "Generate creates companion objects, such as a default NetworkPolicy per namespace."
+      ]
+    },
+    {
+      "title": "Rules in CEL",
+      "diagram": { "kind": "flow", "nodes": ["Match kinds", "CEL expression", "Pass or fail"] },
+      "bullets": [
+        "CEL is a short formula language, such as object.spec.replicas <= 10.",
+        "A policy first matches the kinds and operations it cares about.",
+        "Match narrowly, because every matched write waits on Kyverno."
+      ]
+    },
+    {
+      "title": "Audit, Warn, Deny",
+      "diagram": { "kind": "set", "nodes": ["Audit: record", "Warn: tell user", "Deny: block"] },
+      "bullets": [
+        "Audit records a violation in a report and lets the request through.",
+        "Warn shows the caller a message while the request still succeeds.",
+        "Deny blocks the request; switch to it only after audits come back clean."
+      ]
+    },
+    {
+      "title": "Reports Show Results",
+      "diagram": { "kind": "flow", "nodes": ["Hourly scan", "Existing objects", "PolicyReport"] },
+      "bullets": [
+        "A background scan checks objects that existed before the policy did.",
+        "Results land in PolicyReport objects you read with kubectl.",
+        "Background scans only report; they never block or delete anything."
+      ]
+    },
+    {
+      "title": "Roll Out Safely",
+      "diagram": { "kind": "flow", "nodes": ["Test offline", "Audit a few", "Widen", "Deny"] },
+      "bullets": [
+        "Test a policy with the kyverno CLI before it touches a cluster.",
+        "Audit a few namespaces, fix or exempt every failure, then widen.",
+        "Roll back by returning to Audit; deleting a policy erases its reports."
+      ]
+    },
+    {
+      "title": "Kyverno Outages",
+      "diagram": { "kind": "flow", "nodes": ["Webhook silent", "failurePolicy", "Block or allow"] },
+      "bullets": [
+        "By default an unanswered webhook blocks the request, called fail closed.",
+        "With Kyverno down, matching writes fail with context deadline exceeded.",
+        "Run three admission replicas and give them enough memory."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "kubectl -n kyverno get pods", "does": "Check the controllers" },
+    { "code": "kubectl get vpol,mpol,gpol,ivpol,dpol", "does": "List every policy" },
+    { "code": "kyverno apply <policy> --resource <manifest>", "does": "Test one policy offline" },
+    { "code": "kyverno test . --require-tests", "does": "Run the policy tests" },
+    { "code": "kubectl get polr -A", "does": "Read policy reports" },
+    { "code": "kubectl get updaterequests -A", "does": "Check the generate queue" },
+    { "code": "kubectl get clusterpolicies.kyverno.io -A", "does": "Find legacy policies" },
+    { "code": "kubectl get validatingwebhookconfigurations", "does": "List admission webhooks" }
+  ],
+  "nuggets": [
+    "Kyverno 1.20 no longer enforces classic ClusterPolicy resources.",
+    "Policy exceptions are off by default; confine them to one namespace.",
+    "Give every exception an owner and an expiry date.",
+    "Matching UPDATE can mean several times the requests of CREATE.",
+    "Alert when admission p99 latency stays above one second.",
+    "Keep Kyverno in its own namespace, never kube-system.",
+    "Start policies that call registries with failurePolicy Ignore.",
+    "An error result means not evaluated, which is not a pass."
+  ],
+  "remember": "Audit first, deny last, and match only the objects you govern."
+}

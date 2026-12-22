@@ -1,0 +1,184 @@
+{
+  "title": "Incidents and Postmortems",
+  "cards": [
+    {
+      "name": "Incident",
+      "group": "Core Terms",
+      "answer": "An unplanned event that hurts users and needs a response",
+      "note": "A failed deploy that its author rolls back in minutes is usually not an incident. A database about to stop accepting writes in a few hours is an incident even before a single user has noticed anything."
+    },
+    {
+      "name": "Incident Commander",
+      "group": "Incident Roles",
+      "answer": "The one person who leads the response and decides",
+      "note": "The commander approves every production change but does not type commands, read logs or debug. Debugging takes all of a person's attention, and a commander absorbed in it stops seeing what the response needs."
+    },
+    {
+      "name": "Mitigation",
+      "group": "Core Terms",
+      "answer": "An action that stops the harm without fixing the cause",
+      "note": "Rolling back a release or shifting traffic away from a bad zone both count as mitigation, even while nobody yet knows why it broke. Users only care that the service works again, so mitigation always comes before the investigation finishes."
+    },
+    {
+      "name": "Fix",
+      "group": "Core Terms",
+      "answer": "A change that removes a cause so it cannot recur",
+      "note": "A rollback stops the harm but leaves the cause in place, so the same failure can return with the next deploy. Fixes come after mitigation and usually land as postmortem action items."
+    },
+    {
+      "name": "Severity",
+      "group": "Response Practices",
+      "answer": "A level that sets how large a response an incident gets",
+      "note": "It decides who gets paged, how often updates go out and whether you tell customers. When unsure between two levels, choose the higher one, since lowering it later costs nothing but picking too low costs time."
+    },
+    {
+      "name": "Scribe",
+      "group": "Incident Roles",
+      "answer": "Keeps the timeline of events, decisions and changes as they happen",
+      "note": "The scribe records events that seem unimportant too, because a review often turns on a detail nobody thought mattered at the time. With no scribe assigned, the commander keeps the timeline."
+    },
+    {
+      "name": "Timeline",
+      "group": "Timeline Practices",
+      "answer": "The running record of every observation, decision and change",
+      "note": "It is the main input the postmortem reads afterward, and the scribe builds it entry by entry as the incident happens. Each line answers when, what happened, who did it and what the result was, with facts kept separate from guesses."
+    },
+    {
+      "name": "UTC Rule",
+      "group": "Timeline Practices",
+      "answer": "Writing every timeline entry in one shared time zone",
+      "note": "Responders in two time zones and servers in a third otherwise produce three separate clocks that nobody can line up later. Picking one shared zone for every entry removes the conversion errors before they creep in."
+    },
+    {
+      "name": "Postmortem",
+      "group": "Core Terms",
+      "answer": "The written review afterward: what happened, what it cost, what changes",
+      "note": "Write it from the timeline kept during the incident, not from memory, while the details are fresh. Other names for the same document include post-incident review and learning review."
+    },
+    {
+      "name": "Blameless",
+      "group": "Core Terms",
+      "answer": "Looking for the conditions behind actions, not someone to punish",
+      "note": "People still appear by name in the timeline, because the review needs to talk to them, but names are never the conclusion. Blame makes engineers hide facts, so the next incident starts with less information."
+    },
+    {
+      "name": "Action Item",
+      "group": "Core Terms",
+      "answer": "A tracked follow-up task with one owner and a due date",
+      "note": "A postmortem produces several of them, and each one needs proof that it works before anyone marks it done. Without a named owner and a date attached, the task rots in a backlog that nobody revisits."
+    },
+    {
+      "name": "Operations Lead",
+      "group": "Incident Roles",
+      "answer": "Directs the people who change the system live",
+      "note": "Every proposed change goes to the commander through this lead, the only group that changes production during the incident. One owner for changes is what lets the team say which action fixed the problem."
+    },
+    {
+      "name": "Communications Lead",
+      "group": "Incident Roles",
+      "answer": "Writes and sends status updates to people outside the response",
+      "note": "Answering questions from outside the room this way frees responders from interruptions while they work the problem. This lead never guesses at causes or promises a fix time in an update, since either one can turn out wrong."
+    },
+    {
+      "name": "Declare Early Test",
+      "group": "Response Practices",
+      "answer": "A short checklist that decides whether to call an incident",
+      "note": "Declare when another team must help, customers notice, or an hour of work brings no fix. A team that punishes a false alarm here teaches people to wait, and waiting is how small problems grow large."
+    },
+    {
+      "name": "Status Update Rhythm",
+      "group": "Response Practices",
+      "answer": "A fixed interval for telling people what is happening now",
+      "note": "Each update says what is affected, what responders are doing and when the next one comes, so nobody has to ask. An extra update goes out the moment the status changes, not only on the clock."
+    },
+    {
+      "name": "Status Page",
+      "group": "Response Practices",
+      "answer": "Where customers read updates, hosted off the platform that is failing",
+      "note": "A page hosted inside the broken system goes down with it, when customers need it most. Updates there say what customers see and when the next update comes, never a promised fix time."
+    },
+    {
+      "name": "Contributing Factor",
+      "group": "Finding Causes",
+      "answer": "One of several conditions that together allowed the incident",
+      "note": "A disk filling needs several of these at once, such as a missing configuration, no alert and a dashboard that hid the real picture. Removing any single one usually makes the incident smaller or stops it from happening at all."
+    },
+    {
+      "name": "Human Error",
+      "group": "Finding Causes",
+      "answer": "Where the review's questions start, never its final answer",
+      "note": "It describes an outcome, not a cause, so ask what in the tools or the process made the mistake easy to make and hard to notice. A person's carefulness is not something a team can change."
+    },
+    {
+      "name": "Be More Careful",
+      "group": "Finding Causes",
+      "answer": "An action item that changes nothing; automate or check the step instead",
+      "note": "It depends on a person remembering at the right moment, the same thing that already failed. Replace it with a pipeline check, a guardrail or an automated step."
+    },
+    {
+      "name": "Near Miss",
+      "group": "Finding Causes",
+      "answer": "An event that could have hurt users and did not, often by luck",
+      "note": "It shows the same holes as an incident at a fraction of the cost, so a short postmortem is worth writing when it reveals a weakness. Keep reports short, easy to file and never used against whoever filed them."
+    },
+    {
+      "name": "Handoff",
+      "group": "Response Practices",
+      "answer": "Passing command of a long incident to a fresh person",
+      "note": "Plan one about every four hours, because tired people make worse decisions. The outgoing commander writes a short note, talks it through, announces the change in the channel and waits for the new commander to confirm."
+    },
+    {
+      "name": "5 Whys",
+      "group": "Finding Causes",
+      "answer": "Asking why repeatedly until reaching something you can change",
+      "note": "Branching when an answer has more than one reason turns it into a tree instead of a single line that misses other causes. Stopping at a person's action instead of asking what made that action reasonable fixes nothing at all."
+    },
+    {
+      "name": "Hindsight Bias",
+      "group": "Timeline Practices",
+      "answer": "Judging past choices as obvious once the outcome is known",
+      "note": "People remember a stressful night poorly and fill the gaps with what makes sense now that they know how it ended. Writing the messy real version down as it happens is what the postmortem needs later."
+    },
+    {
+      "name": "Rebuild Source",
+      "group": "Timeline Practices",
+      "answer": "A record with its own timestamps used after the fact",
+      "note": "Chat history, paging records, audit logs and dashboards each carry a clock that survives even when nobody kept a live scribe entry. Rebuild soon, because Kubernetes events expire after one hour by default."
+    },
+    {
+      "name": "Subject Matter Expert",
+      "group": "Incident Roles",
+      "answer": "An engineer who investigates one part of the system",
+      "note": "Experts report findings to the operations lead instead of changing production on their own. Routing every change through one lead stops two experts from changing the same service at once.",
+      "level": "advanced"
+    },
+    {
+      "name": "Close Checklist",
+      "group": "Response Practices",
+      "answer": "The conditions that must hold true before ending an incident",
+      "note": "Service must work again for long enough to cover a retry or a cache refresh, not merely show one green graph. Reopening the same incident when a failure returns beats starting a brand new one with its own separate timeline.",
+      "level": "advanced"
+    },
+    {
+      "name": "Latent Condition",
+      "group": "Finding Causes",
+      "answer": "A weakness built in earlier that waits until someone's action meets it",
+      "note": "A missing check or a runbook that names no files can sit unnoticed for months before an ordinary command runs into it. These are the holes you can close before the next incident, so action items aimed at them do the most good.",
+      "level": "advanced"
+    },
+    {
+      "name": "Fishbone Diagram",
+      "group": "Finding Causes",
+      "answer": "Groups possible causes onto branches around one central problem",
+      "note": "It makes a team look in several directions at once before settling on any single explanation too early. An item placed on a branch with no evidence behind it stays there as an open question, never as a finished finding.",
+      "level": "advanced"
+    },
+    {
+      "name": "Fault Tree",
+      "group": "Finding Causes",
+      "answer": "Works down from a bad outcome to what had to be true",
+      "note": "An AND join, where every condition below was needed, shows where a single fix breaks the whole chain. An OR join, where any one was enough, shows other paths to the same outcome that one fix for this incident never covers.",
+      "level": "advanced"
+    }
+  ]
+}

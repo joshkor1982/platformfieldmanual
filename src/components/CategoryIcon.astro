@@ -4,6 +4,9 @@
 // the theme accent. Unknown keys fall back to the terminal icon.
 const { name } = Astro.props;
 const ICONS = {
+  // Flash card games: two stacked cards.
+  games:
+    '<rect x="7.5" y="3" width="13" height="17" rx="2" transform="rotate(8 14 11.5)"/><rect x="3.5" y="4" width="13" height="17" rx="2"/><path d="M7.5 9.5h5M7.5 13h3"/>',
   // Orchestration: a ship's wheel, the Kubernetes helm.
   orchestration:
     '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 1.8v3.7M12 18.5v3.7M1.8 12h3.7M18.5 12h3.7M4.8 4.8l2.6 2.6M16.6 16.6l2.6 2.6M4.8 19.2l2.6-2.6M16.6 7.4l2.6-2.6"/>',

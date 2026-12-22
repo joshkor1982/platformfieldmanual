@@ -1,0 +1,594 @@
+{
+  "order": [
+    {
+      "title": "Installing cert-manager and Issuing a First Certificate",
+      "steps": [
+        "Install cert-manager with its Helm chart, CRDs included",
+        "Check that its pods are Running with kubectl get pods -n cert-manager",
+        "Confirm its API answers with cmctl check api --wait=2m",
+        "Create a ClusterIssuer that points at Let's Encrypt staging",
+        "Create a Certificate that names that ClusterIssuer",
+        "Watch kubectl get certificate until READY shows True"
+      ],
+      "why": "cert-manager must be running and answering before it accepts an issuer, and a Certificate can only be signed by an issuer that already exists. Starting on staging lets a mistake fail without spending production's rate limits."
+    },
+    {
+      "title": "One Certificate Issuance Through the Resource Chain",
+      "steps": [
+        "You apply a Certificate that names a Ready Issuer or ClusterIssuer",
+        "The controller creates a CertificateRequest from the Certificate",
+        "The CertificateRequest goes to the issuer it names",
+        "For Let's Encrypt, an Order and one Challenge per name prove you control each name",
+        "The issuer signs, and the controller writes the key and certificate into a Secret",
+        "An Ingress, Gateway or pod mounts that Secret"
+      ],
+      "why": "Each resource exists only because the one before it created it, and Let's Encrypt signs only after every Challenge passes. You trace a stuck certificate in this same order, stopping at the first resource that reports a problem."
+    },
+    {
+      "title": "Testing a Let's Encrypt Issuer on Staging First",
+      "steps": [
+        "Create the staging ClusterIssuer, which has high rate limits and an untrusted root",
+        "Issue a test certificate from staging and confirm it becomes Ready",
+        "Create the production ClusterIssuer with its own account key",
+        "Point Certificates or Ingress annotations at the production issuer",
+        "cert-manager reissues each certificate from the new issuer"
+      ],
+      "why": "Staging has much higher rate limits, so a broken solver can fail there as often as it needs to. Production allows only 5 failed validations per name per account per hour, so prove the setup on staging before you point real certificates at production."
+    },
+    {
+      "title": "Proving an App Picks Up a Renewed Certificate",
+      "steps": [
+        "Record the fingerprint of the certificate the application serves now",
+        "Force a renewal with cmctl renew",
+        "Wait until the Certificate shows READY True again",
+        "Record the fingerprint the application serves after the renewal",
+        "If the two match, make the application reload its certificate"
+      ],
+      "why": "You need the old fingerprint before the renewal replaces it, and the new Secret only exists once the Certificate is Ready again. An unchanged fingerprint means the Secret renewed but the running application never reread it."
+    },
+    {
+      "title": "Bootstrapping a Private CA",
+      "steps": [
+        "Create a self-signed Issuer, which needs no CA of its own",
+        "A Certificate with isCA: true asks that Issuer to sign a root",
+        "The root Certificate becomes Ready and its key lands in a Secret",
+        "Create a CA Issuer that signs with that Secret",
+        "The CA Issuer becomes Ready",
+        "Certificates can now request signing from the CA Issuer"
+      ],
+      "why": "A CA Issuer signs with the key in the Secret the root Certificate writes, so it cannot become Ready until that root has issued. The self-signed Issuer exists only to sign that first root.",
+      "level": "advanced"
+    },
+    {
+      "title": "Rotating a CA Issuer Without an Outage",
+      "steps": [
+        "Create a new CA Secret and a new Issuer for it, leaving the old Issuer running",
+        "Add the new CA certificate as a second source in the trust-manager Bundle",
+        "Confirm every client has the bundle with both CAs",
+        "Point Certificates at the new Issuer by changing issuerRef",
+        "Confirm every application serves a certificate from the new CA",
+        "After the old leaves expire, remove the old CA from the Bundle and delete the old Issuer"
+      ],
+      "why": "Clients must already trust the new CA before any server presents a certificate signed by it, so distributing trust has to happen before issuerRef changes, and you can remove the old CA only once nothing still depends on it.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Certificate Stays Not Ready",
+      "stages": [
+        {
+          "evidence": "$ kubectl get certificate -n pki-lab\nNAME     READY   SECRET\nservice  False   service-tls",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "cmctl status certificate service -n pki-lab",
+              true,
+              "status shows the whole chain, from Certificate to CertificateRequest to Issuer, and its latest events on one screen, which is faster than checking each resource by hand."
+            ],
+            [
+              "Delete the Secret service-tls to force a retry",
+              false,
+              "Deleting the destination Secret does not fix whatever is stuck, and on a renewal it removes a working certificate before a replacement exists. Find where the chain stops first."
+            ],
+            [
+              "cmctl renew service -n pki-lab to try again",
+              false,
+              "Forcing a renewal retries the same broken request; find out where the chain is stuck first."
+            ],
+            [
+              "Read the cert-manager controller's logs",
+              false,
+              "The controller logs every certificate in the cluster at once. cmctl status narrows straight to this one chain and its latest events, which is quicker to read."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get certificaterequest -n pki-lab\nNAME         APPROVED  DENIED  READY\nservice-abc  True      False   False\n\nIssuer lab-ca is not ready yet.",
+          "ask": "The request is approved but not Ready, and it names an issuer that is not Ready. What do you check next?",
+          "options": [
+            [
+              "kubectl describe issuer lab-ca -n pki-lab",
+              true,
+              "The request is waiting on the issuer it names, so the issuer's own events are the next link in the chain that explains why nothing is being signed."
+            ],
+            [
+              "kubectl get order,challenge -n pki-lab",
+              false,
+              "Orders and Challenges only exist for public CAs such as Let's Encrypt. lab-ca is a private CA issuer, so there is nothing there to find."
+            ],
+            [
+              "Delete the CertificateRequest service-abc",
+              false,
+              "A new request would name the same not-ready issuer and wait the same way; the issuer is what needs attention."
+            ],
+            [
+              "kubectl get pods -n cert-manager",
+              false,
+              "The request was created and approved, so cert-manager is running. Its pods are not the link that is stuck; the issuer the request names is."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl describe issuer lab-ca -n pki-lab\n...Secret \"lab-root-key\" not found...",
+          "ask": "What is the cause, and what do you do?",
+          "options": [
+            [
+              "The root Certificate has not issued yet",
+              true,
+              "A CA issuer only works once the Secret it names holds a key and certificate, so the root Certificate behind it has to finish issuing first. Confirm it is Ready, then let the chain retry."
+            ],
+            [
+              "The issuer's YAML has a syntax error",
+              false,
+              "The API server rejects a syntax error when you apply the file. This issuer was accepted and reports a specific reason: the Secret it names is missing."
+            ],
+            [
+              "The request names the wrong issuer kind",
+              false,
+              "The error names the Secret as missing, not a mismatch between Issuer and ClusterIssuer; the request is reaching the right issuer object."
+            ],
+            [
+              "The cluster has lost its internet access",
+              false,
+              "lab-ca is a private CA issuer, which needs only the cluster and its own CA Secret, not any outside connectivity."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "HTTP-01 Challenge Stays Pending",
+      "stages": [
+        {
+          "evidence": "$ kubectl describe challenge portal-abc-0 -n web\n...Waiting for http-01 challenge propagation...",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "Fetch the token with curl from outside",
+              true,
+              "curl -v http://portal.example.com/.well-known/acme-challenge/<token> from outside the cluster fetches the token the way the CA does, so it shows whether the problem is on the public path or only inside the cluster."
+            ],
+            [
+              "Switch the solver from http01 to dns01",
+              false,
+              "That abandons the diagnosis and adds DNS credentials to the setup, when the cause may be a one-line fix to the HTTP-01 path."
+            ],
+            [
+              "Delete the Challenge so a new one is made",
+              false,
+              "A new Challenge is served the same way and waits the same way. Find out why the token is not reachable first."
+            ],
+            [
+              "Check the cert-manager pods are Running",
+              false,
+              "cert-manager created the Challenge, so it is running. The Challenge is waiting for a token to be reachable from outside, which the pods' status cannot show."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ dig +short portal.example.com\n(the cluster load balancer's address)\n\n$ curl -v http://portal.example.com/.well-known/acme-challenge/<token>\n< HTTP/1.1 404 Not Found\n< Server: nginx",
+          "ask": "DNS points at the cluster, and the cluster's nginx answers 404. What does this show?",
+          "options": [
+            [
+              "nginx has no route for the token path",
+              true,
+              "DNS, the firewall and port 80 all work, because the request arrived and nginx answered. The token path has no route, which points at the temporary Ingress the solver creates."
+            ],
+            [
+              "A firewall is blocking port 80 traffic",
+              false,
+              "A blocked port gives a connection failure or a timeout, not an HTTP response. Something on port 80 answered."
+            ],
+            [
+              "DNS still points at the wrong address",
+              false,
+              "dig shows the name resolving to the cluster's load balancer, and the request reached the cluster's nginx, so DNS is already right."
+            ],
+            [
+              "The token was served with the wrong text",
+              false,
+              "There is no body to compare. The server returned 404, so the token is not being served at all."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get ingress -n web\nNAME                       CLASS      HOSTS\ncm-acme-http-solver-x7k2p  old-nginx  portal.example.com\nportal                     nginx      portal.example.com\n\n$ kubectl get ingressclass\nNAME   CONTROLLER\nnginx  k8s.io/ingress-nginx",
+          "ask": "What is the cause, and what is the fix?",
+          "options": [
+            [
+              "Set ingressClassName: nginx in the issuer",
+              true,
+              "The solver's Ingress uses class old-nginx, and the only controller watches class nginx, so it never loads the solver's route and answers 404. cert-manager builds that Ingress from the issuer's http01 solver settings, so the fix belongs in the issuer."
+            ],
+            [
+              "Edit the solver's Ingress to use nginx",
+              false,
+              "cert-manager creates that Ingress from the issuer's solver settings, so the next Challenge brings back the wrong class. Fix the issuer."
+            ],
+            [
+              "Delete the portal Ingress for that host",
+              false,
+              "portal is the application's own route, under the right class. Removing it takes the site down and does not give the solver's Ingress a class nginx watches."
+            ],
+            [
+              "Wait an hour for the rate limit to reset",
+              false,
+              "A rate limit shows as an error from the ACME server on the Order. Here the token never becomes reachable, so the CA has nothing to validate."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Issuance Repeats Until a Rate Limit Is Hit",
+      "stages": [
+        {
+          "evidence": "$ kubectl get events -n web --sort-by=.lastTimestamp\n...Created new CertificateRequest... (six times in 20 minutes)",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "Compare renewalTime with notAfter",
+              true,
+              "kubectl get certificate portal -n web -o jsonpath='{.status.renewalTime}{\"\\n\"}{.status.notAfter}{\"\\n\"}' shows directly whether the renewal window is wrong, the most likely cause, before you look for a second Certificate writing the same Secret."
+            ],
+            [
+              "Delete the Certificate and reissue it",
+              false,
+              "If the renewal window or a duplicate Certificate is the cause, the new issuance falls into the same loop within minutes and spends more of the limit."
+            ],
+            [
+              "Switch the issuer to staging for now",
+              false,
+              "Staging has higher limits, so you hit them later, but it does not explain why issuance keeps repeating."
+            ],
+            [
+              "Read the cert-manager controller's logs",
+              false,
+              "The controller is doing what the Certificate tells it, so its logs show the same reissues as the events. The Certificate's own renewal fields explain why."
+            ]
+          ]
+        },
+        {
+          "evidence": "Issued:       2026-12-10T09:00:00Z\nrenewalTime:  2026-11-16T09:00:00Z\nnotAfter:     2026-12-16T09:00:00Z",
+          "ask": "The certificate was issued an hour ago, but its renewal time is already in the past. What does this show?",
+          "options": [
+            [
+              "renewBefore exceeds the lifetime",
+              true,
+              "renewalTime is notAfter minus renewBefore. Here that is 30 days before a six-day certificate expires, which lands before it was issued, so the controller renews again at once."
+            ],
+            [
+              "Two Certificates write one Secret",
+              false,
+              "A second writer replaces the Secret, but it does not move this Certificate's own renewal time before its issue date."
+            ],
+            [
+              "The ACME account key was lost",
+              false,
+              "A lost account key makes the issuer fail to register, and nothing issues. Here certificates keep issuing."
+            ],
+            [
+              "The CertificateRequest was denied",
+              false,
+              "A denied request issues nothing. This certificate issued, which a denial would have prevented."
+            ]
+          ]
+        },
+        {
+          "evidence": "spec.renewBefore: 720h   (30 days, set when the issuer gave 90-day certificates)\nThe issuer now uses the shortlived profile: six-day certificates.",
+          "ask": "What is the lasting fix?",
+          "options": [
+            [
+              "Use renewBeforePercentage instead",
+              true,
+              "A percentage applies to the lifetime the CA issues, so the window stays inside the certificate even as lifetimes shrink from 90 to 64, 45 or six days."
+            ],
+            [
+              "Lower renewBefore to 72 hours",
+              false,
+              "That fits six-day certificates today, but it is still a fixed number, and the next lifetime change can break it again."
+            ],
+            [
+              "Ask the CA for a longer duration",
+              false,
+              "The CA decides the lifetime under its profile and can return less than you ask for, so the six-day certificate stays six days."
+            ],
+            [
+              "Point it at the staging issuer",
+              false,
+              "That issues certificates browsers do not trust, and the 30-day window still exceeds the lifetime there too."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Production Issuer Still Pointing at Staging",
+      "context": "Certificates from letsencrypt-prod show READY True, but browsers call them untrusted, and the issuer name inside each one starts with (STAGING).",
+      "lines": [
+        "apiVersion: cert-manager.io/v1",
+        "kind: ClusterIssuer",
+        "metadata:",
+        "  name: letsencrypt-prod",
+        "spec:",
+        "  acme:",
+        "    server: https://acme-staging-v02.api.letsencrypt.org/directory",
+        "    email: platform-team@example.com",
+        "    privateKeySecretRef:",
+        "      name: letsencrypt-prod-account-key",
+        "    solvers:",
+        "      - http01:",
+        "          ingress:",
+        "            ingressClassName: nginx"
+      ],
+      "bad": 6,
+      "why": "The issuer's name says production, but the server line still points at the staging server, which signs test certificates that browsers do not trust. The name is only a label; the server URL decides which CA signs.",
+      "fix": "    server: https://acme-v02.api.letsencrypt.org/directory"
+    },
+    {
+      "title": "A Certificate Looking for the Wrong Kind of Issuer",
+      "context": "kubectl get clusterissuer letsencrypt-prod shows Ready, but this Certificate stays Not Ready and its request reports issuer letsencrypt-prod not found in namespace web.",
+      "lines": [
+        "apiVersion: cert-manager.io/v1",
+        "kind: Certificate",
+        "metadata:",
+        "  name: portal",
+        "  namespace: web",
+        "spec:",
+        "  secretName: portal-tls",
+        "  dnsNames:",
+        "    - portal.example.com",
+        "  issuerRef:",
+        "    name: letsencrypt-prod",
+        "    kind: Issuer",
+        "    group: cert-manager.io"
+      ],
+      "bad": 11,
+      "why": "kind: Issuer tells cert-manager to look for a namespaced Issuer in web. letsencrypt-prod is a ClusterIssuer, a different kind, so the lookup finds nothing.",
+      "fix": "    kind: ClusterIssuer"
+    },
+    {
+      "title": "An HTTP-01 Solver Under the Wrong Ingress Class",
+      "context": "Every HTTP-01 Challenge for this issuer stays Waiting for http-01 challenge propagation, and the cluster's ingress controller runs under the class nginx.",
+      "lines": [
+        "apiVersion: cert-manager.io/v1",
+        "kind: ClusterIssuer",
+        "metadata:",
+        "  name: letsencrypt-staging",
+        "spec:",
+        "  acme:",
+        "    server: https://acme-staging-v02.api.letsencrypt.org/directory",
+        "    email: platform-team@example.com",
+        "    privateKeySecretRef:",
+        "      name: letsencrypt-staging-account-key",
+        "    solvers:",
+        "      - http01:",
+        "          ingress:",
+        "            ingressClassName: old-nginx"
+      ],
+      "bad": 13,
+      "why": "The HTTP-01 solver creates its own temporary Ingress under the class it names. A class the cluster's ingress controller does not watch never serves the challenge token, so the CA's request to fetch it always times out.",
+      "fix": "            ingressClassName: nginx"
+    },
+    {
+      "title": "A Certificate That Fails the Server Purpose Check",
+      "context": "openssl verify -purpose sslserver on the issued certificate fails with: unsupported certificate purpose. Clients that check purpose refuse the server.",
+      "lines": [
+        "apiVersion: cert-manager.io/v1",
+        "kind: Certificate",
+        "metadata:",
+        "  name: service",
+        "  namespace: pki-lab",
+        "spec:",
+        "  secretName: service-tls",
+        "  dnsNames:",
+        "    - service.example.test",
+        "  usages:",
+        "    - digital signature",
+        "    - client auth",
+        "  issuerRef:",
+        "    name: lab-ca",
+        "    kind: Issuer"
+      ],
+      "bad": 11,
+      "why": "usages decides the extended key usage written into the certificate. client auth marks it for a client proving its identity, not a server, so a check for the server purpose fails.",
+      "fix": "    - server auth",
+      "level": "advanced"
+    },
+    {
+      "title": "A Trust Source in the Wrong Namespace",
+      "context": "kubectl get secret lab-root-ca -n pki-lab finds the Secret, but the Bundle lab-trust reports its source Secret missing, and no lab-trust ConfigMap appears.",
+      "lines": [
+        "kind: Secret",
+        "metadata:",
+        "  name: lab-root-ca",
+        "  namespace: pki-lab",
+        "data:",
+        "  ca.crt: <base64 root certificate>",
+        "---",
+        "kind: Bundle",
+        "metadata:",
+        "  name: lab-trust",
+        "spec:",
+        "  sources:",
+        "    - secret:",
+        "        name: lab-root-ca",
+        "        key: ca.crt",
+        "  target:",
+        "    configMap:",
+        "      key: trust-bundle.pem"
+      ],
+      "bad": 3,
+      "why": "trust-manager reads sources only from its trust namespace, cert-manager by default. A Secret in pki-lab is invisible to it, so the Bundle has nothing to copy.",
+      "fix": "  namespace: cert-manager",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Your team wants one list of every Certificate in every namespace, with its READY column.",
+      "base": [
+        "kubectl",
+        "get",
+        "certificate"
+      ],
+      "flags": [
+        "-A"
+      ],
+      "extras": [
+        "order,challenge",
+        "describe",
+        "-n web"
+      ],
+      "why": "-A lists every namespace at once, and the READY column shows which certificates are issued and stored. Any row with READY False is where you start walking the chain."
+    },
+    {
+      "prompt": "A Let's Encrypt certificate in namespace web is stuck. List its Orders and Challenges, the objects that prove you own each name.",
+      "base": [
+        "kubectl",
+        "get",
+        "order,challenge"
+      ],
+      "flags": [
+        "-n web"
+      ],
+      "extras": [
+        "certificaterequest",
+        "describe",
+        "secret"
+      ],
+      "why": "Order and Challenge objects only exist for public CAs such as Let's Encrypt, and listing them together shows exactly which name is stuck proving control."
+    },
+    {
+      "prompt": "You installed cert-manager a moment ago. Wait up to 2 minutes for its API to answer before you apply any issuer.",
+      "base": [
+        "cmctl",
+        "check",
+        "api"
+      ],
+      "flags": [
+        "--wait=2m"
+      ],
+      "extras": [
+        "--timeout=2m",
+        "renew",
+        "status"
+      ],
+      "why": "Running pods are not enough; this waits specifically until the webhook answers, which is what check api confirms."
+    },
+    {
+      "prompt": "Show the whole chain for the Certificate named service in namespace pki-lab on one screen.",
+      "base": [
+        "cmctl",
+        "status",
+        "certificate",
+        "service"
+      ],
+      "flags": [
+        "-n pki-lab"
+      ],
+      "extras": [
+        "renew",
+        "describe",
+        "get"
+      ],
+      "why": "status shows the Certificate, its CertificateRequest and its Issuer together with their latest events, which is the fastest way to see where a chain is stuck."
+    },
+    {
+      "prompt": "You fixed the issuer the Certificate service in namespace pki-lab was waiting on. Trigger a new issuance attempt now.",
+      "base": [
+        "cmctl",
+        "renew",
+        "service"
+      ],
+      "flags": [
+        "-n pki-lab"
+      ],
+      "extras": [
+        "--all",
+        "status",
+        "-A"
+      ],
+      "why": "renew asks the controller to issue again right away instead of waiting for the next scheduled renewal. Do it after you fix the cause, or the attempt fails the same way."
+    },
+    {
+      "prompt": "Wait up to 120 seconds for the Certificate named service in namespace pki-lab to become Ready.",
+      "base": [
+        "kubectl",
+        "wait",
+        "certificate/service"
+      ],
+      "flags": [
+        "-n pki-lab",
+        "--for=condition=Ready",
+        "--timeout=120s"
+      ],
+      "extras": [
+        "--for=condition=Available",
+        "get",
+        "describe"
+      ],
+      "why": "--for=condition=Ready blocks until cert-manager reports the certificate issued and stored, which is the condition a pipeline gates on.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A DNS-01 Challenge for portal.example.com stays pending. Find the authoritative name servers for the zone example.com, so you can ask them directly.",
+      "base": [
+        "dig",
+        "+short",
+        "NS",
+        "example.com"
+      ],
+      "flags": [],
+      "extras": [
+        "TXT",
+        "A",
+        "+trace"
+      ],
+      "why": "The authoritative servers hold the zone's real records. Knowing them lets you ask for the TXT record without a caching resolver in the way.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Ask one authoritative server for the DNS-01 TXT record of portal.example.com, to compare with the Challenge's spec.key.",
+      "base": [
+        "dig",
+        "+short",
+        "TXT",
+        "_acme-challenge.portal.example.com",
+        "@<authoritative-server>"
+      ],
+      "flags": [],
+      "extras": [
+        "NS",
+        "portal.example.com",
+        "+trace"
+      ],
+      "why": "Asking the authoritative server bypasses resolver caches. A missing or wrong value points at credentials, the zone or delegation; a correct value here while the self-check still fails points at the cluster's resolver.",
+      "level": "advanced"
+    }
+  ]
+}

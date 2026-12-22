@@ -1,0 +1,179 @@
+{
+  "title": "Velero",
+  "one_line": "Velero backs up a Kubernetes cluster, its app settings and the data those apps store, to storage outside the cluster, so you can rebuild after a loss.",
+  "panels": [
+    {
+      "title": "The Problem Solved",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Cluster",
+          "Velero copies",
+          "Outside bucket",
+          "Any cluster"
+        ]
+      },
+      "bullets": [
+        "A Kubernetes cluster runs your apps on a group of machines.",
+        "Lose the cluster and you lose its app settings and stored data.",
+        "Velero copies both to a bucket, file storage outside the cluster."
+      ]
+    },
+    {
+      "title": "The Parts",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Velero server",
+          "Node agent",
+          "velero command",
+          "Bucket"
+        ]
+      },
+      "bullets": [
+        "The server runs inside the cluster and does the backup work.",
+        "A node agent on every machine reads the data apps stored.",
+        "You give orders with the velero command from your own computer."
+      ]
+    },
+    {
+      "title": "Two Things to Copy",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "App settings",
+          "Volume data"
+        ]
+      },
+      "bullets": [
+        "App settings are the cluster's records of each app, saved as one archive.",
+        "Volume data, the files apps write to disk, travels a separate route.",
+        "So a backup can finish with settings saved and no data at all."
+      ]
+    },
+    {
+      "title": "Moving Data Off-Cluster",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Disk snapshot",
+          "Snapshot then copy",
+          "File copy"
+        ]
+      },
+      "bullets": [
+        "A disk snapshot stays inside the storage system that took it.",
+        "Add --snapshot-move-data or --default-volumes-to-fs-backup to put data in the bucket.",
+        "By default, Velero skips a pod's volumes unless the pod opts in."
+      ]
+    },
+    {
+      "title": "Scheduled Backups",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Schedule",
+          "Backup",
+          "Expires",
+          "Deleted"
+        ]
+      },
+      "bullets": [
+        "Example: apps-daily backs up namespace apps nightly at 01:00.",
+        "Each backup expires after 30 days unless --ttl sets another length.",
+        "You choose what to include by namespace, a named area of the cluster."
+      ]
+    },
+    {
+      "title": "Restore a Backup",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Read bucket",
+          "Recreate apps",
+          "Refill volumes"
+        ]
+      },
+      "bullets": [
+        "Any cluster pointed at the same bucket sees its backups within a minute.",
+        "A restore rebuilds the app settings, then refills the volumes with data.",
+        "By default, a restore skips any object that already exists."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Empty volumes",
+          "Unreachable snapshot",
+          "Unavailable bucket"
+        ]
+      },
+      "bullets": [
+        "Restore says Completed but volumes are empty: check the backup details.",
+        "This cluster cannot restore a snapshot from another cluster, provider or region.",
+        "Location shows Unavailable after a minute: check credentials, URL or certificate."
+      ]
+    },
+    {
+      "title": "Prove the Recovery",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Back up",
+          "Restore to test",
+          "Check the data"
+        ]
+      },
+      "bullets": [
+        "Restore into a scratch namespace or cluster, never over the live one.",
+        "Open the restored app and confirm its data is there.",
+        "Repeat the drill on a schedule and keep a record of each run."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "velero backup-location get",
+      "does": "Check the bucket is reachable"
+    },
+    {
+      "code": "velero backup create nightly",
+      "does": "Take a backup now"
+    },
+    {
+      "code": "velero backup get",
+      "does": "List backups"
+    },
+    {
+      "code": "velero backup describe nightly --details",
+      "does": "See what it holds"
+    },
+    {
+      "code": "velero backup logs nightly",
+      "does": "Read the backup log"
+    },
+    {
+      "code": "velero restore create --from-backup nightly",
+      "does": "Restore a backup"
+    },
+    {
+      "code": "velero restore describe <restore> --details",
+      "does": "Check a restore"
+    },
+    {
+      "code": "velero restore logs <restore>",
+      "does": "Read the restore log"
+    }
+  ],
+  "nuggets": [
+    "The bucket, not either cluster, is the source of truth.",
+    "Check every new backup's details for volume data.",
+    "PartiallyFailed means something you asked for is missing; read the log.",
+    "Pause a database's writes, or dump it, before a file copy.",
+    "Velero skips etcd and node settings; back those up separately.",
+    "Outside Kubernetes, use an ordinary file or database backup instead."
+  ],
+  "remember": "A backup you have never restored is only a hope."
+}

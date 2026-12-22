@@ -1,0 +1,245 @@
+{
+  "title": "Istio",
+  "cards": [
+    {
+      "name": "Service Mesh",
+      "group": "Mesh Basics",
+      "answer": "A layer of managed proxies that encrypts, identifies and controls calls between services",
+      "note": "Without one, encrypting the calls between twenty services means changing twenty code bases. With only a few services, it often costs more than it saves."
+    },
+    {
+      "name": "istiod",
+      "group": "Mesh Basics",
+      "answer": "The control plane that configures every proxy and issues certificates",
+      "note": "It turns your rules into proxy settings and gives each workload a certificate that proves its identity. A proxy that cannot reach it keeps its old settings and shows STALE."
+    },
+    {
+      "name": "Envoy",
+      "group": "Mesh Basics",
+      "answer": "The open source proxy that carries the traffic between workloads",
+      "note": "istiod configures every copy of it, whether it runs inside a pod or on a node. In sidecar mode the container that holds it is named istio-proxy."
+    },
+    {
+      "name": "Sidecar Mode",
+      "group": "Mesh Basics",
+      "answer": "Puts a proxy container inside every pod in the mesh",
+      "note": "A pod is the unit Kubernetes runs, and each one gets a full proxy of its own. Istio adds the proxy only at pod creation, so enrolling means restarting the workloads."
+    },
+    {
+      "name": "Ambient Mode",
+      "group": "Mesh Basics",
+      "answer": "Carries traffic with one proxy per node, adding nothing inside the pod",
+      "note": "Labeling a namespace istio.io/dataplane-mode=ambient enrolls it with no pod restarts. Route rules there need a waypoint proxy, which you add only where a service needs one."
+    },
+    {
+      "name": "istio-injection=enabled",
+      "group": "Joining and Checking",
+      "answer": "The namespace label that enrolls new pods there in sidecar mode",
+      "note": "Set it with kubectl label namespace shop istio-injection=enabled, then restart the workloads. Pods created before the label never get a proxy until you recreate them."
+    },
+    {
+      "name": "READY 2/2",
+      "group": "Joining and Checking",
+      "answer": "A pod that holds its app container and its injected proxy",
+      "note": "In a sidecar namespace, kubectl get pods shows 2/2 for an injected pod and 1/1 for one without a proxy. A 1/1 pod after labeling usually means it started before the label."
+    },
+    {
+      "name": "istioctl x precheck",
+      "group": "Joining and Checking",
+      "answer": "Checks a cluster for problems before you install or upgrade Istio",
+      "note": "Run it first, so a cluster problem stops you before anything changes. The x is short for experimental, the group the command still sits in."
+    },
+    {
+      "name": "istioctl analyze -A",
+      "group": "Joining and Checking",
+      "answer": "Finds configuration mistakes in every namespace before they cause an outage",
+      "note": "It catches problems such as a route that points at a subset nothing defines. Run it after every change and before you blame a proxy."
+    },
+    {
+      "name": "istioctl proxy-status",
+      "group": "Joining and Checking",
+      "answer": "Shows whether each sidecar and gateway holds the latest settings from istiod",
+      "note": "SYNCED means it accepted the latest configuration. STALE means istiod sent an update that the proxy never acknowledged, so start debugging at istiod."
+    },
+    {
+      "name": "istioctl x describe pod",
+      "group": "Joining and Checking",
+      "answer": "Summarizes the Services, routes, policies and injection state behind one workload",
+      "note": "Name the pod as <pod>.<ns>, for example frontend-7d9c.prod. It gives a quick first look before you read the raw settings with proxy-config."
+    },
+    {
+      "name": "Access Logs",
+      "group": "Joining and Checking",
+      "answer": "One line per request, off by default, which you turn on to debug",
+      "note": "Each line carries response flags such as NR for no route or UH for no healthy upstream. Turn them on through the Telemetry API or meshConfig.accessLogFile."
+    },
+    {
+      "name": "Mutual TLS",
+      "group": "Mutual TLS",
+      "answer": "Both ends prove who they are with certificates and encrypt the connection",
+      "note": "In the mesh the proxies do it with certificates istiod issues, so application code never changes. Enrolling encrypts calls between enrolled workloads, but it does not refuse plaintext."
+    },
+    {
+      "name": "PERMISSIVE Mode",
+      "group": "Mutual TLS",
+      "answer": "Accepts both mTLS and plaintext on the same port",
+      "note": "Every mesh starts here so you can enroll workloads one at a time without breaking calls from those not yet enrolled. It encrypts traffic between enrolled workloads but proves nothing about the callers that are not."
+    },
+    {
+      "name": "STRICT Mode",
+      "group": "Mutual TLS",
+      "answer": "Rejects plaintext, so only callers with a mesh certificate get through",
+      "note": "It is the only setting that rejects plaintext, in both sidecar and ambient mode. Apply it to a destination only after every caller is enrolled, or the unenrolled ones see connection resets."
+    },
+    {
+      "name": "PeerAuthentication",
+      "group": "Mutual TLS",
+      "answer": "The resource that sets whether a workload accepts plaintext or requires mTLS",
+      "note": "Placed in the root namespace istio-system, it applies to the whole mesh; placed in one namespace, it applies only there. Getting that namespace wrong turns a one-namespace change into a mesh-wide one."
+    },
+    {
+      "name": "Connection Reset After STRICT",
+      "group": "Mutual TLS",
+      "answer": "A caller outside the mesh is still sending plaintext",
+      "note": "A caller with no proxy cannot do mTLS, so a STRICT destination refuses it. Set the policy back to PERMISSIVE, enroll the caller, then apply STRICT again."
+    },
+    {
+      "name": "Workload Identity",
+      "group": "Access Control",
+      "answer": "Comes from the workload's Kubernetes service account and namespace",
+      "note": "Two pods that run under the same service account in the same namespace share one identity. It exists only on an mTLS connection, so a plaintext caller has none a rule can allow."
+    },
+    {
+      "name": "AuthorizationPolicy",
+      "group": "Access Control",
+      "answer": "Decides whether an identified caller may reach a workload",
+      "note": "mTLS tells the destination who is calling, and this policy decides whether that caller, method and path may proceed. In sidecar mode the destination's own proxy enforces it."
+    },
+    {
+      "name": "Default Deny",
+      "group": "Access Control",
+      "answer": "The mesh allows nothing until a policy allows it",
+      "note": "An AuthorizationPolicy with an empty spec blocks every request in its namespace. Apply the allow policies first, or the deny policy cuts off live traffic the moment it lands."
+    },
+    {
+      "name": "NetworkPolicy",
+      "group": "Access Control",
+      "answer": "Kubernetes filtering by address and port, which Istio does not replace",
+      "note": "The network plugin enforces it before traffic reaches a proxy, while Istio authorizes by identity and, where a proxy reads requests, by method and path. Clusters often run both."
+    },
+    {
+      "name": "VirtualService",
+      "group": "Routing",
+      "answer": "Matches requests and says which version of a service receives them",
+      "note": "It holds the route rules in sidecar mode, each with its own timeouts and retries. The first matching rule wins, so place narrow matches above broad ones."
+    },
+    {
+      "name": "Subset",
+      "group": "Routing",
+      "answer": "A named group of a service's pods, picked by labels, such as version 2",
+      "note": "A DestinationRule defines it, and a route rule sends requests to it by name. Its labels must match labels the pods carry, or the route leads to no pod and callers get 503."
+    },
+    {
+      "name": "Catch-All Route",
+      "group": "Routing",
+      "answer": "A final rule with no match that takes every request the others missed",
+      "note": "Without it, a request that matches no rule gets a 404 with the NR, no route, flag. Keep one at the end of each VirtualService."
+    },
+    {
+      "name": "503 Between Services",
+      "group": "Routing",
+      "answer": "Often a route to a version that has no matching or ready pods",
+      "note": "Check istioctl proxy-status, then istioctl analyze -A, then the endpoints the client proxy holds for that destination. No endpoints usually means subset labels that match no pod."
+    },
+    {
+      "name": "Waypoint",
+      "group": "Routing",
+      "answer": "An optional proxy that ambient mode needs before route rules can work",
+      "note": "Without one, ambient mode gives mTLS and identity rules only, with no path routing, retries or method checks. You add it only for the services that need those features."
+    },
+    {
+      "name": "SPIFFE Principal",
+      "group": "Mutual TLS",
+      "answer": "How a policy writes a caller, as cluster.local/ns/<namespace>/sa/<account>",
+      "note": "Istio derives it from the SPIFFE ID spiffe://cluster.local/ns/prod/sa/frontend by dropping the scheme, and one wrong character matches no caller. Writing the destination's namespace instead of the caller's is a common way to get it wrong.",
+      "level": "advanced"
+    },
+    {
+      "name": "HBONE",
+      "group": "Ambient Details",
+      "answer": "The mTLS tunnel on port 15008 that ambient proxies use between nodes",
+      "note": "A workload listed with HBONE in ztunnel's output is captured, and one listed with TCP is not. Capture alone still admits plaintext from outside the mesh until a STRICT policy applies.",
+      "level": "advanced"
+    },
+    {
+      "name": "DestinationRule",
+      "group": "Routing",
+      "answer": "Defines a destination's subsets and its connection settings",
+      "note": "A VirtualService can route only to subsets a DestinationRule defines. If a subset's labels match no pod, the proxy has no endpoints for it and the caller gets 503.",
+      "level": "advanced"
+    },
+    {
+      "name": "ztunnel",
+      "group": "Ambient Details",
+      "answer": "The per-node proxy that carries ambient traffic and mTLS at L4",
+      "note": "It can allow or block a connection by identity, address and port, but it cannot read HTTP methods or paths. Any rule that needs those must run in a waypoint instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "HTTPRoute",
+      "group": "Ambient Details",
+      "answer": "Attaches path matches and timeouts to a Service through its waypoint",
+      "note": "In ambient mode L7 routing needs a waypoint plus an HTTPRoute whose parentRefs names the destination Service. Istio treats VirtualService in ambient mode as alpha and does not support mixing the two.",
+      "level": "advanced"
+    },
+    {
+      "name": "targetRefs",
+      "group": "Ambient Details",
+      "answer": "Attaches a policy to a Service instead of to pods by label",
+      "note": "It is how an ambient policy reaches the waypoint in front of a Service, where the waypoint can read L7 fields. The policy applies only to traffic through that waypoint and does not fall back to ztunnel if the waypoint is gone.",
+      "level": "advanced"
+    },
+    {
+      "name": "Fails Closed",
+      "group": "Ambient Details",
+      "answer": "A rule that cannot be checked ends up denying the traffic",
+      "note": "In ambient mode without a waypoint, ztunnel skips an ALLOW rule that names methods or paths. The policy then allows nothing, so ztunnel denies every request, even from the intended caller.",
+      "level": "advanced"
+    },
+    {
+      "name": "Fails Open",
+      "group": "Ambient Details",
+      "answer": "A rule that cannot be checked ends up letting traffic through",
+      "note": "In ambient mode without a waypoint, ztunnel skips a DENY rule that names only methods or paths. The traffic it was meant to block passes, which is the more dangerous of the two failures.",
+      "level": "advanced"
+    },
+    {
+      "name": "Mutating Webhook",
+      "group": "Gateways and Upgrades",
+      "answer": "Changes a pod's definition at creation, before Kubernetes stores it",
+      "note": "Istio's webhook reads the namespace labels and adds the proxy container to each new pod. It never touches a running pod, which is why a newly labeled namespace still shows 1/1 until you restart.",
+      "level": "advanced"
+    },
+    {
+      "name": "Gateway",
+      "group": "Gateways and Upgrades",
+      "answer": "Configures a proxy that accepts traffic from outside the cluster",
+      "note": "With gatewayClassName istio, Istio deploys and wires the proxy for you. The older Istio Gateway resource instead selects an existing gateway pod by label, so a selector typo leaves it unenforced.",
+      "level": "advanced"
+    },
+    {
+      "name": "Ingress Gateway",
+      "group": "Gateways and Upgrades",
+      "answer": "A standalone proxy that accepts traffic entering the cluster",
+      "note": "It sits at the edge so outside clients reach mesh services through one controlled entry point with TLS. Its pods get their configuration through injection, so their namespace must not disable injection.",
+      "level": "advanced"
+    },
+    {
+      "name": "Control Plane Revision",
+      "group": "Gateways and Upgrades",
+      "answer": "A named istiod install that a namespace can bind its proxies to",
+      "note": "Running two revisions side by side lets a canary upgrade move one namespace at a time and roll back by relabeling. Remove the old revision only after proxy-status shows no proxy still uses it.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { CATEGORIES } from '../src/lib/categories.mjs';
 import { fullLanguages, isCore, languageFor, languageName, languages, pageLanguage, prefix } from '../src/lib/i18n.mjs';
-import { hubs, localizedPath, switchTarget } from '../src/lib/language-links.mjs';
+import { hubs, localizedPath, shared, switchTarget } from '../src/lib/language-links.mjs';
 import { localizeNavigation } from '../src/lib/localize-navigation.mjs';
 
 const root = process.argv[2] ?? 'dist';
@@ -18,7 +18,9 @@ const index = JSON.parse(read('pagefind/pagefind-entry.json'));
 const english = [...pages].filter(path => languageFor(path) === 'en');
 const count = CATEGORIES.reduce((n, category) => n + category.slugs.length, 0);
 assert(english.includes('/') && english.includes('/docs/pfm_cli/'), 'Missing English pages');
-const total = english.length * fullLanguages.length + hubs.length * (languages.length - fullLanguages.length);
+// Games, flash cards and one-pagers are English only; every language shares them.
+const paired = english.filter(path => !shared(path));
+const total = english.length + paired.length * (fullLanguages.length - 1) + hubs.length * (languages.length - fullLanguages.length);
 assert.equal(pages.size, total, 'Unpaired localized routes');
 
 function checkSelector(html, path, lang) {
@@ -105,10 +107,12 @@ for (const code of languages) {
       checkGuide(code);
     }
   }
-  for (const path of isCore(code) ? hubs : english) {
+  for (const path of isCore(code) ? hubs : code === 'en' ? english : paired) {
     const route = prefix(code) + path;
     assert(pages.has(route), 'Missing ' + route);
     const html = read(route + 'index.html');
+    // A topic address only forwards to the Games page with that topic selected.
+    if (/^\/games\/[^/]+\/$/.test(path)) { assert(html.includes('http-equiv="refresh"'), 'Topic page does not forward at ' + route); continue; }
     assert(html.includes('<html lang="' + code + '"'), 'Wrong language on ' + route);
     checkSelector(html, path, code);
     checkLinks(html, route, code);

@@ -1,0 +1,205 @@
+{
+  "title": "Kubernetes Security",
+  "cards": [
+    {
+      "name": "authentication",
+      "group": "the request path",
+      "answer": "Decides who is calling by turning a credential into a username and groups.",
+      "note": "It runs before any permission check, so a failure here returns 401 and RBAC never sees the request. Fix a 401 by looking at the credential, not at roles or bindings."
+    },
+    {
+      "name": "authorization",
+      "group": "the request path",
+      "answer": "Decides whether a known identity may use one verb on one resource.",
+      "note": "RBAC is the usual authorizer, and its denial returns 403 with the resolved identity in the message. That name is exactly what the server saw, so compare it with your binding subjects character for character."
+    },
+    {
+      "name": "admission",
+      "group": "the request path",
+      "answer": "Checks or rewrites an object after permission is granted and before it is stored.",
+      "note": "Mutating plugins run first and may change the object, then validating plugins may only accept or reject it. Pod Security, quotas and webhooks all reject at this stage."
+    },
+    {
+      "name": "kubectl auth can-i",
+      "group": "the request path",
+      "answer": "Asks the server whether an identity may perform one verb on one resource.",
+      "note": "It runs the real authorization chain, so Node and webhook authorizers count, not only RBAC. Add --as to check another identity and --list to see everything it may do in a namespace."
+    },
+    {
+      "name": "Role",
+      "group": "RBAC objects and concepts",
+      "answer": "Lists allowed verbs on resources in one namespace and grants nothing until bound.",
+      "note": "RBAC rules only add access, and no rule takes permission away, so removing access means deleting or narrowing a grant. A Role cannot reach cluster scoped resources such as nodes."
+    },
+    {
+      "name": "warn mode",
+      "group": "Pod Security Standards",
+      "answer": "Returns a message to the client and still lets the violating object through.",
+      "note": "Unlike enforce, it also checks Deployment and Job templates, so authors see the problem at apply time. Keep it at least as strict as enforce, or violations arrive with no warning."
+    },
+    {
+      "name": "baseline profile",
+      "group": "Pod Security Standards",
+      "answer": "Blocks known privilege escalations while typical application pods pass unchanged.",
+      "note": "It forbids host namespaces, privileged containers and hostPath volumes that mount a node directory. It is the sensible enforce level for most application namespaces while restricted is still in warn."
+    },
+    {
+      "name": "restricted profile",
+      "group": "Pod Security Standards",
+      "answer": "Adds non root users, no escalation, a seccomp filter and dropped capabilities.",
+      "note": "It includes every baseline rule on top. Most workloads need runAsNonRoot, allowPrivilegeEscalation and capabilities set in their security context before they pass."
+    },
+    {
+      "name": "runAsNonRoot",
+      "group": "security context fields",
+      "answer": "Refuses to start a container whose image would use user ID 0, the superuser.",
+      "note": "The check runs when the container starts, against the user the image declares. An image that never sets a user defaults to root, and the kubelet refuses it, so pair runAsNonRoot with a fixed runAsUser."
+    },
+    {
+      "name": "readOnlyRootFilesystem",
+      "group": "security context fields",
+      "answer": "Mounts a container's own image layers so nothing can write to them.",
+      "note": "An attacker who gets code running cannot drop tools or change binaries inside the container. A path the application must write, such as a temporary directory, needs its own volume or the process breaks."
+    },
+    {
+      "name": "OIDC login",
+      "group": "authentication mechanisms",
+      "answer": "Lets people sign in to the cluster through an outside identity provider, managed in one place.",
+      "note": "The identity provider issues a signed token that kubectl sends, and the API server checks the signature. Disabling an account in the provider removes that person's access, which a leaked client certificate never allows."
+    },
+    {
+      "name": "service account token",
+      "group": "authentication mechanisms",
+      "answer": "A credential mounted into a pod so the code inside can call the API server.",
+      "note": "The kubelet mounts a short lived token for the pod's identity and refreshes it before it expires. Set automountServiceAccountToken to false on a pod that never calls the API, so a break-in finds no credential to steal."
+    },
+    {
+      "name": "client certificate",
+      "group": "authentication mechanisms",
+      "answer": "Cannot be revoked early, so a leaked copy works until its expiry date.",
+      "note": "Its subject becomes the username and its organization becomes the groups. A certificate whose organization names system:masters is the most dangerous credential a cluster can issue."
+    },
+    {
+      "name": "system:masters",
+      "group": "authentication mechanisms",
+      "answer": "A group whose members bypass RBAC and every authorization webhook.",
+      "note": "No RBAC rule can take that access back, and kubeadm's super-admin.conf carries it. Move that file into break glass storage and use admin.conf, whose cluster-admin grant you can revoke."
+    },
+    {
+      "name": "pod cannot reach DNS after default deny",
+      "group": "failure modes",
+      "answer": "Means a blanket traffic rule also blocked the lookup service without anyone noticing.",
+      "note": "A NetworkPolicy that denies all outbound traffic in a namespace blocks DNS lookups to the kube-dns labeled CoreDNS pods along with everything else by default. A narrow NetworkPolicy that reopens only that destination and port restores lookups without reopening everything else."
+    },
+    {
+      "name": "NetworkPolicy has no effect",
+      "group": "failure modes",
+      "answer": "Usually means the plugin that wires up pod traffic stores the rules but never enforces them.",
+      "note": "The API server accepts and stores a NetworkPolicy whether or not the CNI plugin enforces it. Only a real connection test from inside a pod, such as nc to the target port, proves enforcement."
+    },
+    {
+      "name": "pods rejected by a quota",
+      "group": "failure modes",
+      "answer": "Means a namespace cap on compute or object count has been reached or never satisfied.",
+      "note": "A missing resource request can trigger this the moment any ResourceQuota on that resource exists in the namespace. A LimitRange that fills in sane defaults automatically is the usual long term fix rather than editing every manifest."
+    },
+    {
+      "name": "Secrets without encryption at rest",
+      "group": "failure modes",
+      "answer": "Are readable by anyone holding an etcd snapshot or a control plane disk.",
+      "note": "The API server stores Secrets in etcd unencrypted unless it gets an EncryptionConfiguration. Putting the identity provider first in that list turns encryption off again."
+    },
+    {
+      "name": "list on secrets",
+      "group": "RBAC objects and concepts",
+      "answer": "Returns every stored password and token in the namespace, so the holder gains each credential.",
+      "note": "People expect list to return names only, but get, list and watch all return Secret data. Any service account token stored in that namespace hands its identity to the holder."
+    },
+    {
+      "name": "create on pods",
+      "group": "RBAC objects and concepts",
+      "answer": "Lets the holder mount any Secret and run as any service account there.",
+      "note": "A developer who may create pods in a namespace holds every identity in it. Where admission allows a privileged pod, the same grant reaches the node itself."
+    },
+    {
+      "name": "impersonation",
+      "group": "RBAC objects and concepts",
+      "answer": "Lets one user send a request as another identity, recorded under both names.",
+      "note": "Work daily as a low privilege user and impersonate a cluster-admin group only for the task that needs it. Granting impersonate on groups can reach system:masters, so it is as strong as its target."
+    },
+    {
+      "name": "allowPrivilegeEscalation",
+      "group": "security context fields",
+      "answer": "Stops a process in the container from gaining more rights than it started with.",
+      "note": "Setting it to false sets the kernel's no_new_privs flag, so setuid binaries and file capabilities cannot raise privilege. You cannot combine it with privileged: true or CAP_SYS_ADMIN, which would defeat the same protection."
+    },
+    {
+      "name": "capabilities.drop",
+      "group": "security context fields",
+      "answer": "Removes listed pieces of superuser power, such as binding ports below 1024, from a container.",
+      "note": "capabilities.drop: [ALL] strips every Linux capability from a container, so a process holds none of root's separate powers unless one is added back. NET_BIND_SERVICE, needed to bind a port below 1024, is the one capability commonly added back under restricted."
+    },
+    {
+      "name": "audit mode",
+      "group": "Pod Security Standards",
+      "answer": "Records each violation in the cluster's request log and still lets the object through.",
+      "note": "It shows violations from every team without breaking anyone, which makes it the safe first step of a rollout. It only helps when audit logging is on, since an API server with no audit policy logs nothing."
+    },
+    {
+      "name": "RoleBinding to a ClusterRole",
+      "group": "RBAC objects and concepts",
+      "answer": "Reuses one shared rule list but grants it inside a single namespace only.",
+      "note": "This is how you hand the built in admin, edit and view roles to each team without copying rules. A ClusterRoleBinding to the same role grants it in every namespace at once.",
+      "level": "advanced"
+    },
+    {
+      "name": "OIDC username prefix",
+      "group": "authentication mechanisms",
+      "answer": "Keeps outside identities from colliding with built in users and groups.",
+      "note": "With a prefix such as oidc:, a group claim named system:masters cannot match the real group. RBAC subjects must then carry the same prefix, or the binding matches nobody.",
+      "level": "advanced"
+    },
+    {
+      "name": "legacy token Secret",
+      "group": "authentication mechanisms",
+      "answer": "Never expires and keeps working after the pod that used it is gone.",
+      "note": "It is a Secret of type kubernetes.io/service-account-token made by hand. Use kubectl create token for a short lived token bound to an audience, so a leaked copy soon stops working.",
+      "level": "advanced"
+    },
+    {
+      "name": "enforce-version pin",
+      "group": "Pod Security Standards",
+      "answer": "Stops a cluster upgrade from tightening the profile under running workloads.",
+      "note": "Without a pin, the profile follows the running Kubernetes version, so new rules arrive with the upgrade. Pin to the current minor version and move the pin on purpose after testing.",
+      "level": "advanced"
+    },
+    {
+      "name": "seccompProfile",
+      "group": "security context fields",
+      "answer": "Chooses which kernel system calls a container's processes may make.",
+      "note": "RuntimeDefault applies the container runtime's default system call filter, while Unconfined turns filtering off. The kubelet can make RuntimeDefault the default for every pod that sets no profile.",
+      "level": "advanced"
+    },
+    {
+      "name": "escalate and bind verbs",
+      "group": "RBAC objects and concepts",
+      "answer": "Let a holder write or grant roles with permissions they do not hold themselves.",
+      "note": "Without them, RBAC refuses any write that hands out more than the writer has. When you must grant them, limit them with resourceNames to roles such as admin, edit and view.",
+      "level": "advanced"
+    },
+    {
+      "name": "get on nodes/proxy",
+      "group": "RBAC objects and concepts",
+      "answer": "Reaches the kubelet API for exec and logs on every pod on a node.",
+      "note": "The verb get sounds read only, but here it opens the kubelet directly. Those calls skip admission and the API server audit log, so review this grant by name.",
+      "level": "advanced"
+    },
+    {
+      "name": "API server with no authorization mode set",
+      "group": "failure modes",
+      "answer": "Falls back to AlwaysAllow, so every request passes with no RBAC check at all.",
+      "note": "AlwaysAllow is the flag default when no authorization configuration file is given. Check for Node,RBAC on every cluster you take over, along with anonymous auth and the kubelet's own authorization mode.",
+      "level": "advanced"
+    }
+  ]
+}

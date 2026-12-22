@@ -1,0 +1,107 @@
+{
+  "title": "Go",
+  "one_line": "Go is a programming language that compiles your code into one self-contained program file, with built-in support for running many tasks at once.",
+  "panels": [
+    {
+      "title": "Go Defined",
+      "diagram": { "kind": "flow", "nodes": ["Source code", "go build", "One binary", "Copy and run"] },
+      "bullets": [
+        "Go builds one file that carries its own runtime; servers install nothing.",
+        "Kubernetes, Prometheus and etcd are written in Go and ship this way.",
+        "Code that calls C libraries (cgo) loses that copy-and-run ease."
+      ]
+    },
+    {
+      "title": "Code Organization",
+      "diagram": {
+        "kind": "stack",
+        "container": "Module",
+        "nodes": ["go.mod and go.sum", "Package: a folder", "Files: .go source"],
+        "note": "A module is your versioned project; each folder inside is one package."
+      },
+      "bullets": [
+        "The go.mod file names your project and the libraries it uses.",
+        "go.sum records a hash of every library to catch tampering.",
+        "Capitalized names are visible to other packages: Store is, store is not."
+      ]
+    },
+    {
+      "title": "Errors Are Values",
+      "diagram": { "kind": "flow", "nodes": ["Call", "Check err", "Add context", "Return it"] },
+      "bullets": [
+        "Functions return an error as a normal last result, not an exception.",
+        "You check each error at once, so failure paths stay visible.",
+        "Wrap with fmt.Errorf(\"load config: %w\", err); errors.Is still finds the original."
+      ]
+    },
+    {
+      "title": "Doing Work at Once",
+      "diagram": { "kind": "flow", "nodes": ["go f()", "Goroutine runs", "Sends on channel", "Main receives"] },
+      "bullets": [
+        "A goroutine is a function running alongside the rest of the program.",
+        "Goroutines are cheap, so a program can run thousands of them.",
+        "A channel is a typed pipe that passes values between goroutines."
+      ]
+    },
+    {
+      "title": "Stopping Work Cleanly",
+      "diagram": { "kind": "flow", "nodes": ["Cancel or timeout", "ctx.Done closes", "Goroutine returns"] },
+      "bullets": [
+        "A context carries a cancel signal and a deadline into each call.",
+        "Every goroutine needs an owner that knows how it stops.",
+        "A goroutine that never stops leaks memory until the process dies."
+      ]
+    },
+    {
+      "title": "Running in a Container",
+      "diagram": {
+        "kind": "stack",
+        "container": "Go Runtime",
+        "nodes": ["Scheduler", "Garbage collector"],
+        "note": "GOMAXPROCS limits parallel goroutines; GOMEMLIMIT sets a soft memory ceiling."
+      },
+      "bullets": [
+        "The scheduler spreads goroutines across a few operating system threads.",
+        "The garbage collector frees memory your program no longer uses.",
+        "Set GOMEMLIMIT near 90 percent of the container's memory limit."
+      ]
+    },
+    {
+      "title": "Build, Test, Ship",
+      "diagram": { "kind": "flow", "nodes": ["go vet", "go test -race", "go build", "Container image"] },
+      "bullets": [
+        "go vet flags likely mistakes that still compile.",
+        "The race detector catches goroutines touching shared data unsafely.",
+        "One command cross-compiles for another operating system or CPU."
+      ]
+    },
+    {
+      "title": "Common Failures",
+      "diagram": { "kind": "set", "nodes": ["Goroutine leak", "No HTTP timeout", "Typed nil error", "Cached test pass"] },
+      "bullets": [
+        "The default HTTP client never times out, so calls can hang.",
+        "Returning a nil pointer as an error gives a non-nil error.",
+        "A cached test pass can hide a flaky test; use -count=1."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "go mod init example.com/x", "does": "Start a new module" },
+    { "code": "gofmt -l .", "does": "List unformatted files" },
+    { "code": "go vet ./...", "does": "Catch likely mistakes" },
+    { "code": "go test -race -count=1 ./...", "does": "Run all tests, race-checked" },
+    { "code": "go mod tidy", "does": "Tidy the dependency list" },
+    { "code": "go build ./...", "does": "Check everything compiles" },
+    { "code": "go tool govulncheck ./...", "does": "Scan for vulnerabilities" },
+    { "code": "go list -m -u all", "does": "Show available updates" }
+  ],
+  "nuggets": [
+    "Built with CGO_ENABLED=0, a binary needs no C library.",
+    "The goroutine that sends on a channel closes it.",
+    "Context is the first parameter and never stored in a struct.",
+    "Go builds never upgrade a dependency; go get and tidy can.",
+    "Always commit go.sum beside go.mod.",
+    "Panics are for bugs, never for normal control flow."
+  ],
+  "remember": "Check every error, and give every goroutine an owner that stops it."
+}

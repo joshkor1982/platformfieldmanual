@@ -1,0 +1,217 @@
+{
+  "title": "MQTT",
+  "cards": [
+    {
+      "name": "broker",
+      "group": "core concepts",
+      "answer": "The central server every device connects to; it passes each message to its subscribers.",
+      "note": "Senders and receivers never connect to each other directly, so adding a new reader needs no change on the sensor. Every device keeps one connection open to it."
+    },
+    {
+      "name": "topic",
+      "group": "core concepts",
+      "answer": "A string of slash-separated levels that exists from the first time a client uses it.",
+      "note": "Nobody declares a topic in advance, so a typo in a publisher silently creates a new topic that no subscriber matches. The broker decides who receives each message by matching its exact topic string against every subscription."
+    },
+    {
+      "name": "wildcard",
+      "group": "core concepts",
+      "answer": "A pattern that matches several topics, allowed only inside a subscription.",
+      "note": "The + symbol matches exactly one topic level, while the # symbol matches that level and everything below it. Neither wildcard works inside a publish, since a publisher must always name one exact topic."
+    },
+    {
+      "name": "QoS",
+      "group": "core concepts",
+      "answer": "Quality of service, the delivery promise per message: at most, at least or exactly once.",
+      "note": "A message crosses two hops, publisher to broker and broker to subscriber, and each hop carries its own QoS. The weaker of the two hops decides the real end to end guarantee."
+    },
+    {
+      "name": "retained message",
+      "group": "core concepts",
+      "answer": "The broker's one stored last value for a topic, not a stream of history.",
+      "note": "A client that subscribes later receives the retained message the moment it subscribes, with no new publish needed. Treat a retained message as a single-slot value rather than a log, since the broker keeps only the newest one."
+    },
+    {
+      "name": "persistent session",
+      "group": "core concepts",
+      "answer": "Broker-kept state that queues a client's messages while it is offline.",
+      "note": "The broker holds missed QoS 1 and 2 messages for the client until it returns, up to a limit of 1000 by default. A client that never asked for one loses its subscriptions the moment it disconnects."
+    },
+    {
+      "name": "bridge",
+      "group": "core concepts",
+      "answer": "An outbound broker to broker link that forwards selected topics to a hub.",
+      "note": "The site broker joins the bridge as an ordinary client of the hub, rather than the hub ever connecting the other direction. The site broker queues messages while the bridge link is down and sends them once the link comes back."
+    },
+    {
+      "name": "mosquitto_pub",
+      "group": "commands",
+      "answer": "Sends one message to a topic from the command line, at a chosen QoS.",
+      "note": "Setting the retain flag on an empty payload is the documented way to clear a previously retained value. A mosquitto_pub run with no reported error still never proves the message reached its intended subscriber."
+    },
+    {
+      "name": "mosquitto_sub",
+      "group": "commands",
+      "answer": "Listens on a topic from the command line and prints each matching message as it arrives.",
+      "note": "Printing the matched topic alongside each payload, with -v, makes mosquitto_sub useful for confirming a wildcard subscription matches what you expected. The -C flag limits how many messages to receive before exiting, which turns mosquitto_sub into a tool a script can call."
+    },
+    {
+      "name": "mosquitto_passwd",
+      "group": "commands",
+      "answer": "Creates or updates the file of hashed logins that a listener checks clients against.",
+      "note": "The -c flag overwrites the whole file, so use it only when you create the first user. Running mosquitto_passwd again without -c adds one more user to the file that already exists."
+    },
+    {
+      "name": "QoS for fast telemetry",
+      "group": "design choices",
+      "answer": "At most once, because the next reading replaces a lost one within seconds.",
+      "note": "Retrying an old reading spends bandwidth on a value that is stale once the next one lands. Commands and anything billed or audited need QoS 1 or 2 instead."
+    },
+    {
+      "name": "QoS for commands",
+      "group": "design choices",
+      "answer": "At least once or exactly once, with a receiver that handles a repeat safely.",
+      "note": "QoS 1 can deliver the same message twice, so the receiving program must be idempotent: handling a command twice has the same effect as once. Unlike a lost reading, a lost command has no next message to replace it."
+    },
+    {
+      "name": "choosing each device's client ID",
+      "group": "design choices",
+      "answer": "Build it from the hardware's serial number or MAC address, so no two match.",
+      "note": "The broker allows only one session per ID, so two devices that share one knock each other off over and over. A fixed string baked into a shared image is the usual way that happens."
+    },
+    {
+      "name": "listener",
+      "group": "broker configuration settings",
+      "answer": "Declares one port the broker accepts connections on, with its own settings.",
+      "note": "With no listener declared, the broker binds only the loopback interface and allows anonymous local connections, so it refuses remote clients. Declaring a listener with allow_anonymous false is what opens the broker safely to the network."
+    },
+    {
+      "name": "allow_anonymous",
+      "group": "broker configuration settings",
+      "answer": "Decides whether a client may connect with no username or password at all.",
+      "note": "The shipped 2.1 container configuration sets it true on plain port 1883, so replace that file before the broker faces a network. On 2.1, listener_allow_anonymous false sets the same rule for one listener only."
+    },
+    {
+      "name": "password_file and acl_file",
+      "group": "broker configuration settings",
+      "answer": "Point the broker at the hashed logins and at each user's topic permissions.",
+      "note": "The password file holds one hashed line per user, and the ACL file lists the topics each user may read or write. Reload the broker after editing either one so it rereads them."
+    },
+    {
+      "name": "systemctl reload mosquitto",
+      "group": "commands",
+      "answer": "Makes the broker reread passwords and permission rules without dropping connected clients.",
+      "note": "A password or permission file that fails to parse during a reload can still make the broker quit instead of reloading. Check the configuration first with --test-config to catch that failure before the reload."
+    },
+    {
+      "name": "--test-config",
+      "group": "commands",
+      "answer": "Checks the broker's settings files for errors without touching the running broker.",
+      "note": "Running --test-config first catches a duplicated setting or a typo before a restart takes the broker down. Mosquitto 2.0 lacks --test-config, so reading the log after a restart is the only way to check there."
+    },
+    {
+      "name": "max_queued_messages",
+      "group": "broker configuration settings",
+      "answer": "Caps the number of QoS 1 and 2 items the broker holds for one offline client.",
+      "note": "The default is 1000, and once the queue is full the broker drops new messages. A store/messages/count counter that keeps growing means queues are filling for clients that stay offline."
+    },
+    {
+      "name": "sys_interval",
+      "group": "broker configuration settings",
+      "answer": "Sets how often, in seconds, the broker republishes its own health counters.",
+      "note": "Setting sys_interval to zero turns those published counters off, which removes a simple way to watch broker health. Watching counters such as connected clients or messages received is what these periodic updates are for."
+    },
+    {
+      "name": "when MQTT is the wrong choice",
+      "group": "design choices",
+      "answer": "When consumers must replay history, or nodes must talk without a broker between them.",
+      "note": "MQTT keeps only one retained value per topic, so replay needs Kafka or NATS JetStream instead. Zenoh suits peers that talk directly, and RabbitMQ suits queues that need dead-lettering."
+    },
+    {
+      "name": "remote clients get connection refused",
+      "group": "failure modes",
+      "answer": "The broker has no listener line, so it listens on loopback only.",
+      "note": "Since Mosquitto 2.0, a configuration with no listener binds to the loopback interface and allows anonymous local connections. Add a listener such as 8883, with allow_anonymous false, and check with ss -tlnp."
+    },
+    {
+      "name": "two devices disconnect each other over and over",
+      "group": "failure modes",
+      "answer": "Means both are connecting with the exact same client ID.",
+      "note": "The broker allows only one live session per client identifier, so each new arrival drops whatever connection was already using that identifier. Derive the identifier from each device's own serial number instead of a fixed string."
+    },
+    {
+      "name": "a publish succeeds but nothing arrives",
+      "group": "failure modes",
+      "answer": "Usually means an access rule silently denied it, or the topic names differ.",
+      "note": "MQTT 3.1.1 acknowledges a denied publish as though it had succeeded, which hides the denial from the sender. Run the broker with log_type debug for a short test to surface a denial that the default log settings do not record."
+    },
+    {
+      "group": "failure modes",
+      "name": "a returning subscriber gets no backlog at all",
+      "answer": "Usually means the client never asked for a persistent session, so the broker discarded it.",
+      "note": "Read the New client connected log line: on MQTT 3.1.1, c1 means a clean session. On MQTT 5.0, c0 is not enough; the session survives only with a nonzero Session Expiry Interval."
+    },
+    {
+      "name": "broker will not start after a configuration change",
+      "group": "failure modes",
+      "answer": "Usually means a duplicated setting, a typo, or an unreadable certificate or key.",
+      "note": "Reading journalctl -u mosquitto first usually names the exact failing line before you open any file by hand. A port already claimed by another running program is the other common cause worth ruling out early."
+    },
+    {
+      "name": "reason codes",
+      "group": "MQTT 5.0 features",
+      "answer": "Short values on an acknowledgment that say exactly why the broker refused a publish.",
+      "note": "Without reason codes, MQTT 3.1.1 can only acknowledge a denied publish as though it had succeeded. A client that checks the reason code field is the only one that notices a silent denial happened.",
+      "level": "advanced"
+    },
+    {
+      "name": "message expiry",
+      "group": "MQTT 5.0 features",
+      "answer": "A time limit after which the broker drops a stale reading as too old to matter.",
+      "note": "Message expiry suits a reading that only matters for a short window, since delivering a stale value can be worse than delivering nothing. Setting message expiry on a publisher protects a returning offline subscriber from data nobody still needs.",
+      "level": "advanced"
+    },
+    {
+      "name": "shared subscriptions",
+      "group": "MQTT 5.0 features",
+      "answer": "Spread one topic's traffic across a pool of workers instead of copying it to each reader.",
+      "note": "Each message still reaches only one member of the worker pool, rather than every subscriber the way an ordinary subscription would. Shared subscriptions suit scaling out a group of workers that process the same topic together.",
+      "level": "advanced"
+    },
+    {
+      "name": "topic aliases",
+      "group": "MQTT 5.0 features",
+      "answer": "A short number that stands in for a long, repeated name on a slow link.",
+      "note": "Sending the short number instead of the full topic string repeatedly saves bytes once a slow link makes every byte count. The message content stays the same; only the cost of carrying the topic name drops.",
+      "level": "advanced"
+    },
+    {
+      "name": "max_packet_size",
+      "group": "broker configuration settings",
+      "answer": "Caps the largest single message the broker accepts before disconnecting the sender.",
+      "note": "Since 2.1 the default is 2,000,000 bytes, and the broker disconnects a client that sends more, with no application-level error. Unless large messages are part of the design, publish a small reference and move the payload through object storage instead.",
+      "level": "advanced"
+    },
+    {
+      "group": "design choices",
+      "name": "serving browser clients",
+      "answer": "A separate WebSockets listener with TLS and websockets_origin set to the app's origin.",
+      "note": "Browsers cannot open raw TCP connections, so they speak MQTT over WebSockets. Run 2.1.3 or later, which fixed a critical memory-safety bug in the built-in WebSockets handling.",
+      "level": "advanced"
+    },
+    {
+      "name": "clients report a TLS error occurred",
+      "group": "failure modes",
+      "answer": "Usually means a missing hostname, the wrong CA file, or an expired certificate.",
+      "note": "Checking the certificate from the client's side with openssl s_client names exactly which of those three checks failed. A missing hostname among the certificate's listed SANs is the single most common cause among the three.",
+      "level": "advanced"
+    },
+    {
+      "group": "failure modes",
+      "name": "a broker pod loops on a persistence error",
+      "answer": "Usually means the data volume is not writable by UID 1883, the mosquitto user.",
+      "note": "The image's entrypoint fixes the volume's owner only when it starts as root. In Kubernetes add fsGroup: 1883 to the pod securityContext; in Compose, chown the volume once from a one-off root container.",
+      "level": "advanced"
+    }
+  ]
+}

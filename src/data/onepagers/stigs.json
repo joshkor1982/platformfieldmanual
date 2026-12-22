@@ -1,0 +1,122 @@
+{
+  "title": "STIGs in Practice",
+  "one_line": "A STIG is a published rulebook of exact security settings for one product, which United States defense systems must meet and prove rule by rule.",
+  "panels": [
+    {
+      "title": "STIGs Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Default install", "Apply STIG rules", "Locked down"]
+      },
+      "bullets": [
+        "A STIG lists the exact security settings one product must have.",
+        "DISA, the defense department's IT agency, publishes one per product.",
+        "Defense systems must meet the STIG for every product they run."
+      ]
+    },
+    {
+      "title": "Inside One Rule",
+      "diagram": {
+        "kind": "stack",
+        "container": "One Rule",
+        "nodes": ["What must be true", "How to check it", "How to fix it"],
+        "note": "Example: lock an account after three failed logons."
+      },
+      "bullets": [
+        "Each rule names the exact file and line to look for.",
+        "Each rule carries a severity, and CAT I is the most serious.",
+        "Open CAT I findings generally block approval to operate the system."
+      ]
+    },
+    {
+      "title": "Related Guides",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["SRG: a class", "STIG: one product", "CIS: consensus"]
+      },
+      "bullets": [
+        "An SRG sets requirements for a class, such as any web server.",
+        "A STIG turns an SRG into exact settings for one product.",
+        "Outside defense work, the usual alternative is a CIS Benchmark."
+      ]
+    },
+    {
+      "title": "The Work Loop",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Scan", "Record", "Fix", "Scan again"]
+      },
+      "bullets": [
+        "Scanners automate most rules; on RHEL 9, 52 of 445 need people.",
+        "A checklist records each rule's status, the evidence assessors accept.",
+        "The scan results can generate fixes, and a rescan proves them."
+      ]
+    },
+    {
+      "title": "Results Must Match",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Scan result", "Match rule ID", "Checklist"]
+      },
+      "bullets": [
+        "The scanner and the checklist come from two separate downloads.",
+        "A result lands only when its rule ID and revision match.",
+        "Old scanner content leaves revised rules unmatched and unreviewed."
+      ]
+    },
+    {
+      "title": "Settings That Break Things",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["FIPS mode", "Account lockout", "Audit disk full"]
+      },
+      "bullets": [
+        "FIPS mode, approved encryption only, works only when set at install.",
+        "Three bad passwords in 15 minutes lock accounts, root included.",
+        "A full audit partition can halt the whole host by design."
+      ]
+    },
+    {
+      "title": "Findings You Cannot Fix",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Does not apply", "Met another way", "Risk accepted"]
+      },
+      "bullets": [
+        "Not Applicable needs proof the rule's condition does not exist here.",
+        "Met another way is Not a Finding, with evidence of the equivalent.",
+        "An open finding you keep needs a dated plan to fix it."
+      ]
+    },
+    {
+      "title": "Keep It Fixed",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Baseline", "Rescan", "New finding", "Fail build"]
+      },
+      "bullets": [
+        "Patches rewrite settings, so rescan nightly and after each patch.",
+        "A pipeline fails only on findings missing from the saved baseline."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Checklist Statuses",
+    "items": [
+      "Not Reviewed: nobody has decided this rule yet.",
+      "Open: the system does not meet the rule.",
+      "Not a Finding: the system meets the rule.",
+      "Not Applicable: the rule's condition does not exist here."
+    ],
+    "note": "Every rule starts Not Reviewed and must end at one of the other three."
+  },
+  "nuggets": [
+    "Fix CAT I findings first, then CAT II.",
+    "Apply the full profile in a test environment before production.",
+    "Confirm console login works before you apply lockout rules.",
+    "A good Not Applicable justification names, proves and dates a condition.",
+    "DISA revises STIGs every quarter, so plan for new rules.",
+    "oscap exits 2 when rules fail; 1 means the scan broke."
+  ],
+  "remember": "A completed checklist, not a passing scan, is what an assessor accepts."
+}

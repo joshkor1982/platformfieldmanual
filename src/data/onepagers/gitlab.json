@@ -1,0 +1,97 @@
+{
+  "title": "GitLab",
+  "one_line": "GitLab is one application that stores your team's code, tests and builds every change automatically, and tracks review, issues and deployments in the same place.",
+  "panels": [
+    {
+      "title": "GitLab Defined",
+      "diagram": { "kind": "flow", "nodes": ["Write code", "Push to GitLab", "Jobs test it", "Merge and deploy"] },
+      "bullets": [
+        "It keeps your code and its full change history for the team.",
+        "It runs build and test jobs on every push, so mistakes surface early.",
+        "Reviews, issues and deploy history sit beside the code they concern."
+      ]
+    },
+    {
+      "title": "The Three Parts",
+      "diagram": { "kind": "set", "container": "GitLab CI/CD", "nodes": ["Server: decides", "Pipeline file: lists", "Runner: executes"] },
+      "bullets": [
+        "The server stores code and decides which jobs each push needs.",
+        "The pipeline file, .gitlab-ci.yml, lists jobs as shell commands.",
+        "A runner is a separate program that runs those jobs anywhere."
+      ]
+    },
+    {
+      "title": "Pipeline Runs",
+      "diagram": { "kind": "flow", "nodes": ["build: make build", "test: make test", "deploy: click"] },
+      "bullets": [
+        "A pipeline is the set of jobs that one push triggers.",
+        "Example: build runs make build and saves dist/ for test.",
+        "Stages run in order; jobs in one stage run in parallel."
+      ]
+    },
+    {
+      "title": "Runners Ask for Work",
+      "diagram": { "kind": "flow", "nodes": ["Runner asks", "Gets a job", "Fresh container", "Sends log back"] },
+      "bullets": [
+        "The runner dials out to GitLab, so it works behind a firewall.",
+        "With the Docker executor, each job gets a fresh container.",
+        "Tags route each job to a matching runner, such as a GPU machine."
+      ]
+    },
+    {
+      "title": "Merge Requests",
+      "diagram": { "kind": "flow", "nodes": ["Push branch", "Open request", "Pipeline passes", "Merge"] },
+      "bullets": [
+        "A merge request proposes adding your branch of changes to the main code.",
+        "Reviewers see the change and its test results on one page.",
+        "Merging after a green pipeline keeps broken code out of main."
+      ]
+    },
+    {
+      "title": "Secrets and Variables",
+      "diagram": { "kind": "flow", "nodes": ["Secret in settings", "Protected branch", "Job gets value"] },
+      "bullets": [
+        "Variables pass settings and secrets into jobs without storing them in code.",
+        "A protected variable reaches only jobs on protected branches.",
+        "Masking hides a secret's value in job logs."
+      ]
+    },
+    {
+      "title": "Deploying",
+      "diagram": { "kind": "flow", "nodes": ["Deploy job", "Environment", "History kept"] },
+      "bullets": [
+        "An environment is a named target, such as staging or production.",
+        "GitLab records every deployment, with a rollback button in the UI.",
+        "A manual job waits for a person to click before it deploys."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Job stays pending", "Empty secret", "No pipeline"] },
+      "bullets": [
+        "A job stays pending until a runner with matching tags is online.",
+        "A deploy failing only on feature branches usually means a protected variable.",
+        "Push but no pipeline: check workflow rules and [skip ci], then lint."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "glab ci lint", "does": "Check the pipeline file" },
+    { "code": "glab ci status", "does": "Show pipeline status" },
+    { "code": "glab ci trace <job>", "does": "Follow a job's log" },
+    { "code": "glab mr create --fill", "does": "Open a merge request" },
+    { "code": "sudo gitlab-runner verify", "does": "Check runner can log in" },
+    { "code": "sudo gitlab-runner list", "does": "List runners on this host" },
+    { "code": "sudo gitlab-backup create", "does": "Back up the instance" },
+    { "code": "sudo gitlab-rake gitlab:doctor:secrets", "does": "Check secrets decrypt" }
+  ],
+  "nuggets": [
+    "GitLab never connects to a runner; the runner always asks.",
+    "A job needs a runner carrying every one of its tags.",
+    "Use GitLab.com unless you must self-host; you then own upgrades.",
+    "Back up gitlab-secrets.json yourself; without it, restores cannot decrypt.",
+    "Upgrades must pass through required stops, such as 19.2 and 19.5.",
+    "Cache can miss; pass build outputs between jobs as artifacts."
+  ],
+  "remember": "GitLab runs the jobs your pipeline file lists, on runners that ask for work."
+}

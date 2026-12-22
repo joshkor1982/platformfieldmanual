@@ -1,0 +1,237 @@
+{
+  "title": "WireGuard",
+  "cards": [
+    {
+      "name": "WireGuard",
+      "group": "The Basics",
+      "answer": "A VPN that links machines through an encrypted tunnel across any network",
+      "note": "On Linux it shows up as an ordinary network interface, usually wg0. Anything sent into that interface comes out, decrypted, on the other machine."
+    },
+    {
+      "name": "Key pair",
+      "group": "The Basics",
+      "answer": "A machine's whole identity: one secret half kept home, one public half shared",
+      "note": "You give each side the other's public key, and the private key never leaves its machine. There are no passwords, certificates or cipher settings to agree on."
+    },
+    {
+      "name": "Peer",
+      "group": "The Basics",
+      "answer": "Any other machine this one talks to through the tunnel",
+      "note": "Neither side is the server: both hold the same kind of settings. Each one gets its own block in the configuration file, with its public key and allowed addresses."
+    },
+    {
+      "name": "wg0",
+      "group": "The Basics",
+      "answer": "The network interface WireGuard adds on Linux, named after its file",
+      "note": "Packets you route into it leave encrypted, and packets from peers come out of it decrypted. Its settings live in /etc/wireguard/wg0.conf."
+    },
+    {
+      "name": "wg0.conf",
+      "group": "The Basics",
+      "answer": "One file holding this machine's settings and a block for each other machine",
+      "note": "The [Interface] block holds this machine's address, listening port and private key. Each [Peer] block holds one other machine's public key, Endpoint and AllowedIPs."
+    },
+    {
+      "name": "Silence on a bad packet",
+      "group": "The Basics",
+      "answer": "WireGuard never replies to traffic it cannot verify, so mistakes look like a dead link",
+      "note": "A port scan sees nothing, and a misconfigured peer gets no error back. That is why you prove each tunnel with wg show and real traffic instead of waiting for a message."
+    },
+    {
+      "name": "Endpoint",
+      "group": "How a Tunnel Decides",
+      "answer": "The other machine's reachable address and UDP port, where packets are sent",
+      "note": "At least one side of each pair needs it, usually the side dialing a machine with a stable address. If neither side has one, neither knows where to send the first handshake."
+    },
+    {
+      "name": "AllowedIPs on the way out",
+      "group": "How a Tunnel Decides",
+      "answer": "Picks which peer gets a packet by matching its destination address",
+      "note": "The kernel sends a packet to the peer whose list includes the destination. wg-quick also adds a route for every listed range, so that traffic goes into wg0."
+    },
+    {
+      "name": "AllowedIPs on the way in",
+      "group": "How a Tunnel Decides",
+      "answer": "Drops any arriving packet whose source address is outside that peer's list",
+      "note": "This check runs after a good handshake, so a working handshake can still carry no traffic. A peer given 0.0.0.0/0 may send from any IPv4 address."
+    },
+    {
+      "name": "Wider prefix for a gateway",
+      "group": "How a Tunnel Decides",
+      "answer": "Lets one peer carry a whole LAN, both as a route and as allowed sources",
+      "note": "Give a single machine one address, such as 100.64.20.2/32, and a wider range only to a peer that routes it. Without the LAN range, the far side neither routes to that LAN nor accepts packets from it."
+    },
+    {
+      "name": "Wrong peer public key",
+      "group": "How a Tunnel Decides",
+      "answer": "Loads without any error, yet the handshake never completes",
+      "note": "WireGuard rejects a key with a bad length or encoding when the file loads, but accepts a valid key for the wrong peer. It never answers a packet it cannot authenticate, so the sender sees only silence."
+    },
+    {
+      "name": "sudo wg-quick up wg0",
+      "group": "Everyday Commands",
+      "answer": "Starts the tunnel by hand from the settings in its file",
+      "note": "It creates the interface, adds its address and routes, and loads the peers, printing each step. It fails if wg0 is already up, for example from systemd."
+    },
+    {
+      "name": "sudo wg-quick down wg0",
+      "group": "Everyday Commands",
+      "answer": "Stops the tunnel and removes the interface and its routes",
+      "note": "Every session through the interface ends at once. Bring it down this way before you hand the interface over to systemd."
+    },
+    {
+      "name": "sudo systemctl enable --now wg-quick@wg0",
+      "group": "Everyday Commands",
+      "answer": "Starts the tunnel at once and again at every boot",
+      "note": "systemd then owns the interface, so a reboot brings it back without anyone logging in. Use it for any tunnel you mean to keep."
+    },
+    {
+      "name": "sudo wg show wg0",
+      "group": "Everyday Commands",
+      "answer": "Lists each peer with its endpoint, allowed addresses, last handshake and byte counts",
+      "note": "It shows what the running interface holds right now, not what the file says. Run it on both ends, since each side sees only its own view."
+    },
+    {
+      "name": "latest-handshakes shows 0",
+      "group": "Proving It Works",
+      "answer": "That peer has never connected since the interface came up",
+      "note": "Check the public keys on both sides first, then the endpoint, port and firewall. Routing and MTU questions can wait, since no session exists yet."
+    },
+    {
+      "name": "Recent handshake",
+      "group": "Proving It Works",
+      "answer": "Proves the keys match on both ends, but not that traffic flows",
+      "note": "While traffic flows, a new one happens about every two minutes. Routes and firewalls can still stop packets, so check the byte counters too."
+    },
+    {
+      "name": "wg show wg0 transfer",
+      "group": "Proving It Works",
+      "answer": "Prints per-peer byte counters that must both grow while you send traffic",
+      "note": "Sent bytes growing while received bytes stay flat means packets leave but nothing comes back. Look at the far side's AllowedIPs and firewall next."
+    },
+    {
+      "name": "Interface shows as up",
+      "group": "Proving It Works",
+      "answer": "Proves only that wg0 exists, not that any peer can be reached",
+      "note": "WireGuard loads a wrong key or a wrong endpoint without complaint. Only a handshake and growing byte counters show the tunnel works."
+    },
+    {
+      "name": "PersistentKeepalive",
+      "group": "Keeping It Up",
+      "answer": "Sends a small packet on a timer so a NAT router holds a quiet link open",
+      "note": "A NAT drops an idle UDP connection, often within a minute, and the far side's packets then go nowhere. Set it only on the machine behind NAT, where 25 seconds suits most firewalls."
+    },
+    {
+      "name": "NAT",
+      "group": "Keeping It Up",
+      "answer": "A router that lets many machines share one public address",
+      "note": "It keeps a table entry for each connection and drops entries that go quiet. A machine behind it must send first, and keep sending, to stay reachable."
+    },
+    {
+      "name": "wg syncconf",
+      "group": "Keeping It Up",
+      "answer": "Applies edited peers and keys to a running interface without dropping sessions",
+      "note": "It changes only WireGuard's own state, not Address, MTU or routes. For those, restart the interface after you edit the file."
+    },
+    {
+      "name": "Tunnel MTU",
+      "group": "Keeping It Up",
+      "answer": "The largest packet wg0 sends; lower it when large transfers hang",
+      "note": "WireGuard adds its own headers to every packet, so the tunnel's limit sits below the network's. wg-quick picks 1420 on ordinary 1500-byte Ethernet, but some links need less."
+    },
+    {
+      "name": "Edited file has no effect",
+      "group": "Failure Patterns",
+      "answer": "The running interface still holds the old settings until you apply them",
+      "note": "Run wg syncconf for peer changes, or restart for addresses, routes and MTU. Then check wg show to confirm the running interface matches the file."
+    },
+    {
+      "name": "Handshake but no traffic",
+      "group": "Failure Patterns",
+      "answer": "Keys match, but a route, an AllowedIPs entry or a firewall stops the packets",
+      "note": "Check that the far side's AllowedIPs for your peer includes your tunnel address. A firewall on either machine can also drop traffic on wg0."
+    },
+    {
+      "name": "Tunnel dies after idle time",
+      "group": "Failure Patterns",
+      "answer": "A NAT router forgot the connection because the machine behind it went quiet",
+      "note": "It recovers as soon as the side behind NAT sends again, which is the giveaway. Turn on PersistentKeepalive there, and lower it if the NAT times out faster than 25 seconds."
+    },
+    {
+      "name": "Large transfers hang",
+      "group": "Failure Patterns",
+      "answer": "Packets too big for the network path vanish while small ones pass",
+      "note": "A ping and a login work, but a file copy stalls. Lower the tunnel MTU and restart the interface, since wg syncconf does not apply MTU."
+    },
+    {
+      "name": "Underlay and overlay",
+      "group": "The Basics",
+      "answer": "The real network the UDP crosses, and the private addresses inside the tunnel",
+      "note": "Endpoint names an underlay address and port, while Address and AllowedIPs name overlay addresses. Overlays often use 100.64.0.0/10, which rarely collides with a site LAN.",
+      "level": "advanced"
+    },
+    {
+      "name": "Endpoint roaming",
+      "group": "How a Tunnel Decides",
+      "answer": "Moves a peer's address to wherever its latest authenticated packet came from",
+      "note": "This is why a laptop keeps its tunnel when it changes networks. It also lets a server with no address for a peer behind NAT reply once that peer dials in.",
+      "level": "advanced"
+    },
+    {
+      "name": "ip route get",
+      "group": "Proving It Works",
+      "answer": "Shows which interface the kernel uses for an overlay destination",
+      "note": "The output must name dev wg0, or WireGuard never sees the packet at all. It is the first check when a handshake exists but traffic does not pass.",
+      "level": "advanced"
+    },
+    {
+      "name": "tcpdump on UDP port 51820",
+      "group": "Proving It Works",
+      "answer": "Shows whether encrypted handshake packets leave one host and reach the other",
+      "note": "Packets that leave and never arrive point at the path or a cloud security group. tcpdump sees packets before the host firewall, so arrival alone does not prove WireGuard got them.",
+      "level": "advanced"
+    },
+    {
+      "name": "wg showconf",
+      "group": "Proving It Works",
+      "answer": "Prints what the running interface holds, to compare against the file",
+      "note": "A difference between the two means the file holds an edit you have not applied. The output includes the private key, so never paste it anywhere shared.",
+      "level": "advanced"
+    },
+    {
+      "name": "Handshake older than three minutes",
+      "group": "Proving It Works",
+      "answer": "Normal on an idle peer without keepalive, a warning sign on a busy one",
+      "note": "While traffic flows, the initiator rekeys at 120 seconds and both peers refuse sessions older than 180 seconds. An idle peer handshakes again on its next packet.",
+      "level": "advanced"
+    },
+    {
+      "name": "wg set",
+      "group": "Keeping It Up",
+      "answer": "Changes one peer in the running kernel interface for a quick test",
+      "note": "The change lives only in the kernel, so the next restart or reboot reloads the file and loses it. Write every change you keep into wg0.conf as well.",
+      "level": "advanced"
+    },
+    {
+      "name": "SaveConfig = true",
+      "group": "Keeping It Up",
+      "answer": "Overwrites the file with live state on shutdown, erasing edits made meanwhile",
+      "note": "When wg-quick down rewrites the file, it erases anything you added while the interface ran. Leave it off for any file you edit by hand or with configuration management.",
+      "level": "advanced"
+    },
+    {
+      "name": "Pre-shared key",
+      "group": "Keeping It Up",
+      "answer": "Adds a shared symmetric secret so recorded traffic resists a future Curve25519 break",
+      "note": "Both sides must hold the identical value in their [Peer] blocks. Move it over a channel you already trust, such as SSH, and keep it out of tickets and chat.",
+      "level": "advanced"
+    },
+    {
+      "name": "Firewall change kills the tunnel",
+      "group": "Failure Patterns",
+      "answer": "The new rules dropped the overlay range or UDP to the WireGuard port",
+      "note": "The overlay in 100.64.0.0/10 is not in the RFC 1918 ranges, so a private-only allow list misses it. Schedule an automatic revert before you apply rules on a remote node.",
+      "level": "advanced"
+    }
+  ]
+}

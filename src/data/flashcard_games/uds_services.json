@@ -1,0 +1,215 @@
+{
+  "title": "Services Running in UDS Core",
+  "section": "UDS Stack Games",
+  "blurb": "Every workload a default UDS Core install runs, from uds-core main after v1.19.0 (commit b6b1628, 2026-12-11).",
+  "prompt": "What does this service do?",
+  "order": 110,
+  "cards": [
+    {
+      "name": "keycloak",
+      "group": "identity",
+      "answer": "Identity provider holding users, groups and sign-in clients",
+      "note": "It runs as a StatefulSet in the keycloak namespace in the core-identity-authorization layer and is required in standard core. By default it runs one devMode replica; HA needs PostgreSQL and an HPA of two to five."
+    },
+    {
+      "name": "prometheus",
+      "group": "monitoring",
+      "answer": "Collects numbers from every service on a schedule and checks alert rules against them",
+      "note": "It runs in the monitoring namespace in the core-monitoring layer and is required in standard core, as one replica by default. Scale it by tuning resources, because more replicas need an external TSDB."
+    },
+    {
+      "name": "grafana",
+      "group": "monitoring",
+      "answer": "Dashboards and log exploration over the metric and log stores",
+      "note": "It runs in the grafana namespace in the core-monitoring layer and is required in standard core. A sidecar loads every ConfigMap labeled grafana_dashboard from all namespaces."
+    },
+    {
+      "name": "istiod",
+      "group": "base",
+      "answer": "Mesh control plane that pushes config and signs workload certificates",
+      "note": "It runs in istio-system as part of the core-base layer, and every install includes it. Its HPA scales from one to five replicas by default."
+    },
+    {
+      "name": "falco",
+      "group": "other",
+      "answer": "Per-node detector that watches system calls for suspicious behavior",
+      "note": "It runs as a DaemonSet in the falco namespace in the core-runtime-security layer and is required in standard core. UDS sets the modern-bpf driver and turns off falcoctl rule downloads for the air gap."
+    },
+    {
+      "name": "velero",
+      "group": "other",
+      "answer": "Runs scheduled backups of cluster objects to object storage",
+      "note": "It runs in the velero namespace in the core-backup-restore layer and is required in standard core. The default schedule runs daily at 03:00 UTC with a 240 hour TTL, and volume snapshots are off."
+    },
+    {
+      "name": "tenant-ingressgateway",
+      "group": "base",
+      "answer": "Front door for end-user app traffic on the main domain",
+      "note": "It runs in the istio-tenant-gateway namespace in the core-base layer, and every install includes it. Expose it broadly and keep the admin gateway on trusted networks."
+    },
+    {
+      "name": "admin-ingressgateway",
+      "group": "base",
+      "answer": "Front door for operator tools such as Grafana and the Keycloak console",
+      "note": "Restrict its load balancer to trusted networks such as a VPN or bastion. Its service account appears as the allowed source in the policies the operator writes for admin expose entries."
+    },
+    {
+      "name": "zarf-docker-registry",
+      "group": "other",
+      "answer": "In-cluster image store that nodes pull every package image from",
+      "note": "The Zarf init package deploys it in the zarf namespace before UDS Core, so it is not a Core layer. An ImagePullBackOff on a Zarf cluster often traces back here."
+    },
+    {
+      "name": "agent-hook",
+      "group": "other",
+      "answer": "Webhook that points pod images at the in-cluster registry",
+      "note": "The Zarf init package deploys it in the zarf namespace before UDS Core, so it is not a Core layer. It leaves namespaces labeled zarf.dev/agent: ignore alone."
+    },
+    {
+      "name": "alertmanager",
+      "group": "monitoring",
+      "answer": "Groups, silences and routes fired alerts to notification channels",
+      "note": "It runs in monitoring in the core-monitoring layer and is required in standard core. Prometheus and the Loki Ruler both send to it, so it is the single notification pipeline."
+    },
+    {
+      "name": "vector",
+      "group": "logging",
+      "answer": "Per-node collector that tags log records with pod metadata and ships them",
+      "note": "It runs as a DaemonSet in the vector namespace in the core-logging layer and is required in standard core. As a per-node agent, it scales with the cluster and needs no replica setting."
+    },
+    {
+      "name": "authservice",
+      "group": "identity",
+      "answer": "Login proxy that runs the browser sign-in flow for protected apps",
+      "note": "It runs in the authservice namespace in the core-identity-authorization layer and is required in standard core. HA uses an HPA of one to three replicas backed by Redis or Valkey."
+    },
+    {
+      "name": "uds-portal",
+      "group": "identity",
+      "answer": "Landing page that lists the apps a signed-in user may open",
+      "note": "It runs in the uds-portal namespace as the core-portal layer and is required in the standard package. It depends on the identity layer because users sign in first."
+    },
+    {
+      "name": "pepr-uds-core",
+      "group": "base",
+      "answer": "Policy pods that fix or reject each new workload before the cluster stores it",
+      "note": "Two pods run in pepr-system in the core-base layer, and every install includes them. Their failure policy is Fail, so the API server blocks covered writes while they are down."
+    },
+    {
+      "name": "pepr-uds-core-watcher",
+      "group": "base",
+      "answer": "Controller that turns Package resources into platform config",
+      "note": "One pod runs in pepr-system in the core-base layer, and every install includes it. uds monitor pepr operator streams its logs when a Package fails to reconcile."
+    },
+    {
+      "name": "ztunnel",
+      "group": "base",
+      "answer": "Per-node proxy that encrypts traffic between pods in ambient mode",
+      "note": "It runs as a DaemonSet in istio-system in the core-base layer, and every install includes it. Inspect it with istioctl ztunnel-config workloads when ambient traffic misbehaves."
+    },
+    {
+      "name": "node-exporter",
+      "group": "monitoring",
+      "answer": "Exports hardware and operating system metrics from each machine",
+      "note": "It comes from the kube-prometheus-stack chart in the core-monitoring layer and is required in standard core. UDS values tighten its container security context and enable its ServiceMonitor."
+    },
+    {
+      "name": "kube-state-metrics",
+      "group": "monitoring",
+      "answer": "Exports the status of API objects, such as restarts and missing replicas",
+      "note": "It comes from the kube-prometheus-stack chart in the core-monitoring layer and is required in standard core. Usage data says how much a pod uses; this says it restarted eleven times."
+    },
+    {
+      "name": "metrics-server",
+      "group": "other",
+      "answer": "Serves live CPU and memory usage for kubectl top and autoscalers",
+      "note": "It runs in the metrics-server namespace and is optional even in the standard package. Leave it out where EKS, AKS or GKE already provide one, because two of them conflict."
+    },
+    {
+      "name": "falcosidekick",
+      "group": "other",
+      "answer": "Forwards runtime alerts to the log store and other destinations",
+      "note": "It runs in the falco namespace with two replicas by default in the core-runtime-security layer. Alerts land in Loki by default, so you query them in Grafana."
+    },
+    {
+      "name": "loki-write",
+      "group": "logging",
+      "answer": "Ingestion tier that receives log streams arriving from the collector",
+      "note": "Loki runs in SimpleScalable mode in the loki namespace, core-logging layer, required in standard core. Each tier defaults to three replicas, so it is HA out of the box."
+    },
+    {
+      "name": "loki-read",
+      "group": "logging",
+      "answer": "Query tier that answers log searches coming from Grafana",
+      "note": "It is one of three Loki tiers in the core-logging layer and is required in standard core. Raise its replicas when query load grows rather than ingest volume."
+    },
+    {
+      "name": "loki-gateway",
+      "group": "logging",
+      "answer": "NGINX front end that routes clients to the right log tier",
+      "note": "UDS packages the NGINX image for it in the loki namespace, core-logging layer. It exposes no metrics, so its Service opts out of the default ServiceMonitor."
+    },
+    {
+      "name": "keycloak waypoint",
+      "group": "identity",
+      "answer": "Layer 7 proxy in front of the sign-in service inside the ambient mesh",
+      "note": "The Keycloak chart creates it in the keycloak namespace as part of the identity layer. It gives the sign-in service HTTP-level policy that ztunnel alone cannot enforce."
+    },
+    {
+      "name": "blackbox-exporter",
+      "group": "monitoring",
+      "answer": "Probes HTTPS endpoints to check availability from outside the mesh",
+      "note": "It runs in monitoring in the core-monitoring layer and is required in standard core. It catches outages that pod health alone misses, such as a broken route.",
+      "level": "advanced"
+    },
+    {
+      "name": "prometheus-operator",
+      "group": "monitoring",
+      "answer": "Turns monitor and rule objects into running scrape and alert config",
+      "note": "It runs in monitoring as part of the kube-prometheus-stack chart in the core-monitoring layer. The UDS operator writes the ServiceMonitor and PodMonitor objects it reads from each Package.",
+      "level": "advanced"
+    },
+    {
+      "name": "loki-backend",
+      "group": "logging",
+      "answer": "Tier that handles compaction and index management",
+      "note": "It is the third Loki tier in the core-logging layer and is required in standard core. UDS also runs a rules sidecar that loads Loki Ruler ConfigMaps from all namespaces.",
+      "level": "advanced"
+    },
+    {
+      "name": "istio-cni-node",
+      "group": "base",
+      "answer": "Per-machine agent that installs the mesh plugin into host network config",
+      "note": "It runs in istio-system in the core-base layer, and every install includes it. It needs a UDS policy exemption because it changes node-level network setup.",
+      "level": "advanced"
+    },
+    {
+      "name": "passthrough-ingressgateway",
+      "group": "base",
+      "answer": "Optional front door that forwards TLS untouched to the app",
+      "note": "It runs in istio-passthrough-gateway in the core-base layer and stays off unless the bundle enables it. Apps behind it terminate their own TLS.",
+      "level": "advanced"
+    },
+    {
+      "name": "egressgateway",
+      "group": "base",
+      "answer": "Optional exit proxy for outside hosts in sidecar-mode packages",
+      "note": "It runs in istio-egress-gateway in the core-base layer and is optional. Ambient packages do not need it because they use the egress waypoint.",
+      "level": "advanced"
+    },
+    {
+      "name": "egress-waypoint",
+      "group": "base",
+      "answer": "Shared exit proxy for outside hosts in ambient-mode packages",
+      "note": "The operator creates it in istio-egress-ambient when packages declare remoteHost egress, and that component is required in core-base. Ambient apps need no separate egress gateway because of it.",
+      "level": "advanced"
+    },
+    {
+      "name": "envoy-gateway",
+      "group": "other",
+      "answer": "Optional controller that runs proxies for UDP exposure",
+      "note": "It runs in envoy-gateway-system as an optional part of core-base, off by default with its default Gateway. Enable both components only when an app needs UDP ingress.",
+      "level": "advanced"
+    }
+  ]
+}

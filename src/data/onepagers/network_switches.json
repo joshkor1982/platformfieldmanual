@@ -1,0 +1,102 @@
+{
+  "title": "Network Switches",
+  "one_line": "A network switch is the box every server in a rack plugs into, and it passes traffic between them, so when it is wrong everything looks broken.",
+  "panels": [
+    {
+      "title": "Role of a Switch",
+      "diagram": { "kind": "flow", "nodes": ["Server A", "Switch", "Server B"] },
+      "bullets": [
+        "A switch connects the machines in a rack to each other.",
+        "It reads each frame's hardware address to pick the output port.",
+        "A frame is one chunk of data on an Ethernet cable."
+      ]
+    },
+    {
+      "title": "MAC Address Learning",
+      "diagram": { "kind": "flow", "nodes": ["Frame arrives", "Note sender's port", "Send to known port"] },
+      "bullets": [
+        "Each network card has a fixed hardware address, its MAC address.",
+        "The switch records which MAC address sits behind each port.",
+        "Frames for an unknown address go out every port at once."
+      ]
+    },
+    {
+      "title": "Splitting With VLANs",
+      "diagram": { "kind": "set", "container": "One switch", "nodes": ["VLAN 10: servers", "VLAN 20: storage", "VLAN 30: management"] },
+      "bullets": [
+        "A VLAN splits one switch into separate virtual networks.",
+        "Traffic between VLANs must go through a router or layer 3 switch.",
+        "Separate VLANs keep one group's broadcasts away from the others."
+      ]
+    },
+    {
+      "title": "Access and Trunk Ports",
+      "diagram": { "kind": "set", "nodes": ["Access: one VLAN", "Trunk: many, tagged"] },
+      "bullets": [
+        "An access port carries one VLAN, and the host never sees tags.",
+        "A trunk tags each frame with its VLAN number to carry several.",
+        "Mismatched untagged VLANs on a trunk silently join two networks."
+      ]
+    },
+    {
+      "title": "Bundling Links",
+      "diagram": { "kind": "flow", "nodes": ["Two cables", "LACP agrees", "One logical link"] },
+      "bullets": [
+        "Bundling several cables into one link survives a cable failing.",
+        "LACP lets both ends agree, so a miscabled link stays out.",
+        "One connection still uses one cable; bundling adds no single-flow speed."
+      ]
+    },
+    {
+      "title": "Stopping Loops",
+      "diagram": { "kind": "flow", "nodes": ["Spare cables", "Spanning tree", "One active path"] },
+      "bullets": [
+        "Two paths between switches form a loop that floods the network.",
+        "Spanning tree blocks spare paths and opens one when a link fails.",
+        "Host ports set as edge ports skip the wait, so machines boot."
+      ]
+    },
+    {
+      "title": "Frame Size Must Match",
+      "diagram": { "kind": "flow", "nodes": ["Large frame", "One small hop", "Silently dropped"] },
+      "bullets": [
+        "Every device on the path must accept the largest frame sent.",
+        "Pings and SSH work while large copies stall: that is the sign.",
+        "Test 9000-byte frames: ping -M do -s 8972 198.51.100.12."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Gateway unreachable", "Port error-disabled", "VLAN melts down"] },
+      "bullets": [
+        "One VLAN cannot reach its gateway: a trunk does not allow it.",
+        "A port shut itself down: BPDU guard saw a switch plugged in.",
+        "A whole VLAN stops and CPUs spike: a loop; check the root."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Safe Switch Habits",
+    "items": [
+      "Reach a new switch through its serial console, usually at 9600 baud.",
+      "Keep the console working; it rescues a switch with broken network settings.",
+      "Set each trunk's untagged VLAN to an unused one with no hosts.",
+      "List exactly which VLANs each trunk may carry.",
+      "Run LACP in active mode on every bundle, never a static bundle.",
+      "Choose the spanning tree root on purpose by setting its priority.",
+      "Shut down unused ports and park them in an unused VLAN.",
+      "Save the configuration, or a reboot loses every unsaved change."
+    ]
+  },
+  "nuggets": [
+    "LLDP names the device and port at each cable's far end.",
+    "A gigabit port at 100 Mbps usually means a damaged cable.",
+    "Firmware network boot cannot run LACP; turn on LACP fallback.",
+    "Default root priority is 32768; give your top pair 4096.",
+    "Paired switches need a keepalive path separate from their peer link.",
+    "Run both switches of a pair on one OS version.",
+    "A hung switch CPU keeps forwarding until something changes.",
+    "Pick a vendor OS for support; SONiC suits routed designs."
+  ],
+  "remember": "Prove every hop's frame size with a ping instead of assuming it matches."
+}

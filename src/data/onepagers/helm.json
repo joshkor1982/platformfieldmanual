@@ -1,0 +1,104 @@
+{
+  "title": "Helm",
+  "one_line": "Helm installs an application into Kubernetes, a system that runs apps across many servers, from one package you can upgrade or undo with one command.",
+  "panels": [
+    {
+      "title": "Helm Defined",
+      "diagram": { "kind": "flow", "nodes": ["Chart", "Your settings", "Filled-in files", "Cluster"] },
+      "bullets": [
+        "An app in Kubernetes needs a dozen config files; Helm bundles them.",
+        "You install, upgrade and undo the whole bundle as one unit.",
+        "The same chart installs dev and production with different settings."
+      ]
+    },
+    {
+      "title": "The Parts",
+      "diagram": {
+        "kind": "stack",
+        "container": "Chart",
+        "nodes": ["Chart.yaml", "values.yaml", "templates/"],
+        "note": "Templates hold placeholders; values.yaml holds the defaults that fill them."
+      },
+      "bullets": [
+        "A chart is the package; Chart.yaml holds its name and version.",
+        "Values are settings you change, such as replicaCount: 3 or image.tag.",
+        "A release is one installed copy of a chart, under your chosen name."
+      ]
+    },
+    {
+      "title": "A Client-Only Tool",
+      "diagram": { "kind": "flow", "nodes": ["helm on laptop", "Your login", "Cluster API", "Objects made"] },
+      "bullets": [
+        "Helm runs only on your machine; nothing of Helm runs in the cluster.",
+        "It uses your kubeconfig, the file holding cluster addresses and credentials.",
+        "So Helm can change only what your own account may change."
+      ]
+    },
+    {
+      "title": "Install and Upgrade",
+      "diagram": { "kind": "flow", "nodes": ["Install", "Revision 1", "Upgrade", "Revision 2"] },
+      "bullets": [
+        "Every install, upgrade or rollback adds a numbered revision.",
+        "Helm records each revision in the app's namespace, its named group of objects.",
+        "Example: helm upgrade --install web <repo>/nginx -n web makes revision 1."
+      ]
+    },
+    {
+      "title": "Check Before Applying",
+      "diagram": { "kind": "flow", "nodes": ["helm template", "helm lint", "helm diff", "Apply"] },
+      "bullets": [
+        "helm template renders the files on your machine, without the cluster.",
+        "helm lint checks the chart and your values for mistakes.",
+        "The helm-diff plugin shows what an upgrade would change."
+      ]
+    },
+    {
+      "title": "Rolling Back",
+      "diagram": { "kind": "flow", "nodes": ["Revision 2 bad", "Roll back to 1", "Revision 3"] },
+      "bullets": [
+        "Rollback re-applies an old revision's settings as a new revision.",
+        "Helm keeps only the last 10 revisions by default.",
+        "Databases and schema changes do not roll back with it."
+      ]
+    },
+    {
+      "title": "Hooks and Waiting",
+      "diagram": { "kind": "flow", "nodes": ["Pre-upgrade hook", "Migration job", "Upgrade", "Wait for ready"] },
+      "bullets": [
+        "A hook runs a task at a set moment, such as before upgrade.",
+        "A database migration is the typical hook, run before new code starts.",
+        "Without a wait flag, Helm reports success before the app is ready."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Not ready in time", "Uninstall deletes", "Lost overrides"] },
+      "bullets": [
+        "A timed-out upgrade usually means the app crashed or its image failed.",
+        "Uninstall can delete cluster-wide objects and items in other namespaces.",
+        "-f values.yaml drops earlier --set overrides; pass full values files every run."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "helm repo add <name> <url>", "does": "Add a chart source" },
+    { "code": "helm repo update", "does": "Refresh the chart list" },
+    { "code": "helm upgrade --install <rel> <chart> -f <f>", "does": "Install or upgrade" },
+    { "code": "helm template <rel> <chart> -f values.yaml", "does": "Render files locally" },
+    { "code": "helm lint <chart-dir> -f values.yaml", "does": "Check chart and values" },
+    { "code": "helm list -A", "does": "List every release" },
+    { "code": "helm history <rel> -n <ns>", "does": "Show revisions" },
+    { "code": "helm get values <rel> -n <ns> --all", "does": "Show values in use" },
+    { "code": "helm rollback <rel> <revision> -n <ns>", "does": "Return to a revision" },
+    { "code": "helm uninstall <rel> -n <ns>", "does": "Remove a release" }
+  ],
+  "nuggets": [
+    "\"Another operation in progress\" means a stuck pending revision.",
+    "If Argo CD or Flux owns it, change Git, not Helm.",
+    "Add --rollback-on-failure to undo a failed upgrade automatically.",
+    "Pin --version so scripted upgrades never jump to newer charts.",
+    "Resources annotated helm.sh/resource-policy: keep survive uninstall.",
+    "Helm 3 security fixes end on 2027-02-10; move to Helm 4."
+  ],
+  "remember": "Helm runs from your machine and records every change as a revision."
+}

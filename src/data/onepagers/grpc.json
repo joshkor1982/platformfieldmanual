@@ -1,0 +1,99 @@
+{
+  "title": "gRPC",
+  "one_line": "gRPC lets one program call a function that runs on another machine as if it were local, using a typed contract both sides generate code from.",
+  "panels": [
+    {
+      "title": "gRPC Defined",
+      "diagram": { "kind": "flow", "nodes": ["Your code", "Local stub", "Network", "Remote function"] },
+      "bullets": [
+        "Instead of building web requests, your code calls a normal-looking function.",
+        "A stub, a generated local object, carries the call across the network.",
+        "It suits your own services; browsers and public APIs expect JSON instead."
+      ]
+    },
+    {
+      "title": "The Contract",
+      "diagram": {
+        "kind": "stack",
+        "container": "greeter.proto",
+        "nodes": ["Service and methods", "Request message", "Reply message"],
+        "note": "One .proto file is the contract both client and server share."
+      },
+      "bullets": [
+        "A .proto file lists each method and the messages it takes.",
+        "Protocol Buffers, the format used, encodes messages as compact binary.",
+        "The number identifies a field like string name = 1."
+      ]
+    },
+    {
+      "title": "Generate the Code",
+      "diagram": { "kind": "flow", "nodes": [".proto file", "protoc", "Client stub", "Server interface"] },
+      "bullets": [
+        "The protoc compiler turns the contract into code for each language.",
+        "You write only the handler that does the server's work.",
+        "A Go client and a Python server can share one contract."
+      ]
+    },
+    {
+      "title": "A Call's Path",
+      "diagram": { "kind": "flow", "nodes": ["Call stub", "Encode", "Channel sends", "Handler runs"] },
+      "bullets": [
+        "The stub encodes the request and hands it to a channel.",
+        "A channel is a long-lived connection reused for many calls.",
+        "The server decodes the request, runs your handler and replies."
+      ]
+    },
+    {
+      "title": "Four Call Types",
+      "diagram": { "kind": "set", "nodes": ["One in, one out", "One in, stream out", "Stream in, one out", "Stream both ways"] },
+      "bullets": [
+        "Most calls send one request and get one reply.",
+        "Streams send many messages over one call, such as live updates."
+      ]
+    },
+    {
+      "title": "Deadlines and Errors",
+      "diagram": { "kind": "flow", "nodes": ["Set deadline", "Call runs", "Status code"] },
+      "bullets": [
+        "A deadline is the clock time a call must finish by.",
+        "Without one, a call can wait forever on a stuck server.",
+        "Failures return a fixed status code, such as NOT_FOUND or UNAVAILABLE."
+      ]
+    },
+    {
+      "title": "Checking a Server",
+      "diagram": { "kind": "flow", "nodes": ["grpcurl", "List methods", "Call one"] },
+      "bullets": [
+        "A health service lets probes and load balancers check readiness.",
+        "Reflection lets a tool ask a server which methods it offers.",
+        "grpcurl calls a method from the command line, like curl."
+      ]
+    },
+    {
+      "title": "Uneven Load",
+      "diagram": { "kind": "flow", "nodes": ["Client channel", "One connection", "Same backend"] },
+      "bullets": [
+        "A channel sends every call to the backend it first reached.",
+        "A connection-level balancer cannot spread those calls across replicas.",
+        "Fix it with an HTTP-aware proxy or client-side balancing."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "protoc --version", "does": "Show compiler version" },
+    { "code": "protoc --go_out=. --go-grpc_out=. x.proto", "does": "Generate Go code" },
+    { "code": "grpcurl -plaintext localhost:50051 list", "does": "List services" },
+    { "code": "grpcurl -plaintext <host:port> list <pkg.Svc>", "does": "List a service's methods" },
+    { "code": "grpcurl -plaintext -d '<json>' <addr> <method>", "does": "Call a method" },
+    { "code": "grpc-health-probe -addr=<host:port>", "does": "Check server health" }
+  ],
+  "nuggets": [
+    "Never reuse a removed field's number; old clients misread it.",
+    "Adding a field is safe; old clients skip unknown fields.",
+    "A handler returning a plain error sends UNKNOWN to callers.",
+    "Set one deadline at the edge; it shrinks as calls chain.",
+    "UNAVAILABLE at once often means TLS on one side only.",
+    "Retry only calls known to be safe to repeat."
+  ],
+  "remember": "Define the contract once, and give every call a deadline."
+}

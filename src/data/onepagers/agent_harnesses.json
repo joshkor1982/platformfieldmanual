@@ -1,0 +1,113 @@
+{
+  "title": "Harnesses, Graphs, and Loops",
+  "one_line": "An agent harness is the code around a language model that runs the tools it asks for, keeps the conversation, and decides when to stop.",
+  "panels": [
+    {
+      "title": "Agents Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Task", "Model picks tool", "Code runs it", "Result back"]
+      },
+      "bullets": [
+        "A language model only reads text and writes text back.",
+        "To act, it asks for a tool, a function your code offers.",
+        "The harness is your code that runs tools and decides when to stop."
+      ]
+    },
+    {
+      "title": "The Agent Loop",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Send history", "Model replies", "Run tools", "Add results"]
+      },
+      "bullets": [
+        "The model remembers nothing, so each call resends the full history.",
+        "That history, called the transcript, grows with every step.",
+        "A reply that asks for no tools means the task is done."
+      ]
+    },
+    {
+      "title": "Every Loop Needs Caps",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Step cap", "Token budget", "Time budget", "Repeat detector", "Kill switch"]
+      },
+      "bullets": [
+        "A model may never say it is done, so caps stop it.",
+        "Each step resends everything, so cost grows faster than steps.",
+        "Set each cap a margin above your costliest good run."
+      ]
+    },
+    {
+      "title": "Harness Features",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Tool list", "Permissions", "Context trimming", "Retries", "Saved sessions", "Tracing"]
+      },
+      "bullets": [
+        "Permissions decide which tools run alone and which need a human.",
+        "Trimming old tool output keeps answers good as runs grow long.",
+        "Tracing records every model call, tool call and token spent."
+      ]
+    },
+    {
+      "title": "Graphs Fix the Order",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Fetch status", "Fetch logs", "Model summarizes", "Human approves"]
+      },
+      "bullets": [
+        "A graph is a set of steps you wire in code, in order.",
+        "The model fills in one step instead of choosing every step.",
+        "A saved checkpoint lets a paused run wait for a human's approval."
+      ]
+    },
+    {
+      "title": "Surviving a Crash",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Step runs", "Result recorded", "Crash", "Resume after it"]
+      },
+      "bullets": [
+        "A durable workflow engine records each finished step's result.",
+        "After a crash, the run resumes on another machine, not from zero.",
+        "A step can still run twice, so tools must be safe to repeat."
+      ]
+    },
+    {
+      "title": "Signs of Trouble",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Loops forever", "Spend spikes", "Repeats side effect", "Drifts when long"]
+      },
+      "bullets": [
+        "Same tool called again and again: its error text explains nothing.",
+        "Spend jumps overnight: no token budget, or retries stacked inside retries.",
+        "Long runs forget early instructions: old tool output fills the window."
+      ]
+    },
+    {
+      "title": "Choose the Smallest",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Plain loop", "Harness SDK", "Graph", "Durable workflow"]
+      },
+      "bullets": [
+        "A plain loop suits a short task with a few tools.",
+        "Long runs that change real systems need a durable workflow.",
+        "Add a layer only when a named failure demands it."
+      ]
+    }
+  ],
+  "nuggets": [
+    "The model keeps nothing between calls; your code holds the history.",
+    "Example caps: 8 steps, 20,000 tokens, 120 seconds per run.",
+    "A rule written in the prompt is not a control.",
+    "Return tool errors as text so the model can change course.",
+    "A ticket tool needs a unique key, or retries open duplicates.",
+    "Ten steps at 95 percent each all succeed about 60 percent.",
+    "One vendor found multi-agent runs cost fifteen times a chat's tokens.",
+    "Build one good agent before splitting work among several."
+  ],
+  "remember": "The model only asks; your code acts, and your code must stop it."
+}

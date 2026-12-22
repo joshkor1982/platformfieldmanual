@@ -1,0 +1,313 @@
+---
+// Games on one page. Select Topic opens a list to scroll; tick one topic and
+// the cards for its games show below. Every field manual is its own topic.
+import '../../styles/fonts.css';
+import GamesLogo from '../../components/GamesLogo.astro';
+import '../../styles/pro.css';
+import PageHead from '../../components/PageHead.astro';
+import SiteNav from '../../components/SiteNav.astro';
+import SiteFooter from '../../components/SiteFooter.astro';
+import CategoryIcon from '../../components/CategoryIcon.astro';
+import GameIcon from '../../components/GameIcon.astro';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { TOPICS } from '../../lib/topic_games.mjs';
+import { DECKS } from '../../lib/flashcards.mjs';
+
+// Games run easy to hard: cards first, then ordering steps, spotting a fault,
+// building a command, and last working an incident.
+const RANK = { order: 1, fault: 2, sort: 3, builder: 4, triage: 5 };
+const topics = [...TOPICS].sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()))
+  .map((t) => ({ ...t, games: [...t.games].sort((a, b) => (RANK[a.kind] ?? 9) - (RANK[b.kind] ?? 9)) }));
+// The logo game stands alone: see a project's logo and name, pick what it does.
+const cncf = DECKS.find((d) => d.key === 'cncf_projects');
+const hasSheet = (key) => existsSync(join(process.cwd(), 'src', 'data', 'onepagers', `${key}.json`));
+const UNIT = { fault: 'files', triage: 'incidents', builder: 'commands', sort: 'tasks', order: 'flows' };
+---
+<!doctype html>
+<html lang="en" class="pfm" data-theme="light">
+  <head>
+    <PageHead title="Games | Platform Field Manual" description="Select a topic, then play the games about it: flash cards, find the fault, incident triage, command builder and put it in order." />
+  </head>
+  <body class="pfm">
+    <SiteNav />
+    <main id="main">
+      <div class="page">
+        <GamesLogo />
+        <section class="band gm-stage" aria-labelledby="gmHeading" style="padding-top: 0">
+          <div class="gm-line" aria-hidden="true"></div>
+          <p class="gm-kicker" id="gmKicker" hidden>Games</p>
+          <h1 id="gmHeading" tabindex="-1">Pick a Topic to Play</h1>
+          <button type="button" class="btn gm-pick" id="gmPick" aria-haspopup="dialog"><span id="gmPickText">Select Topic</span></button>
+          <!-- Before a topic is chosen: the five games, as cards that open the topic list. -->
+          <div class="tiles gm-kinds" id="gmKinds">
+            <button type="button" class="tile gm-kind" data-kind="flashcards"><svg class="tile-stars" viewBox="0 0 46 20" aria-hidden="true"><path d="M33,1 Q33,10 42,10 Q33,10 33,19 Q33,10 24,10 Q33,10 33,1 Z"/><path d="M14,3 Q14,7.5 18.5,7.5 Q14,7.5 14,12 Q14,7.5 9.5,7.5 Q14,7.5 14,3 Z"/><path d="M4,12 Q4,14.5 6.5,14.5 Q4,14.5 4,17 Q4,14.5 1.5,14.5 Q4,14.5 4,12 Z"/></svg><CategoryIcon name="games" /><h3>Flash Cards</h3></button>
+            <button type="button" class="tile gm-kind" data-kind="fault"><svg class="tile-stars" viewBox="0 0 46 20" aria-hidden="true"><path d="M33,1 Q33,10 42,10 Q33,10 33,19 Q33,10 24,10 Q33,10 33,1 Z"/><path d="M14,3 Q14,7.5 18.5,7.5 Q14,7.5 14,12 Q14,7.5 9.5,7.5 Q14,7.5 14,3 Z"/><path d="M4,12 Q4,14.5 6.5,14.5 Q4,14.5 4,17 Q4,14.5 1.5,14.5 Q4,14.5 4,12 Z"/></svg><GameIcon name="fault" /><h3>Find the Fault</h3></button>
+            <button type="button" class="tile gm-kind" data-kind="triage"><svg class="tile-stars" viewBox="0 0 46 20" aria-hidden="true"><path d="M33,1 Q33,10 42,10 Q33,10 33,19 Q33,10 24,10 Q33,10 33,1 Z"/><path d="M14,3 Q14,7.5 18.5,7.5 Q14,7.5 14,12 Q14,7.5 9.5,7.5 Q14,7.5 14,3 Z"/><path d="M4,12 Q4,14.5 6.5,14.5 Q4,14.5 4,17 Q4,14.5 1.5,14.5 Q4,14.5 4,12 Z"/></svg><GameIcon name="triage" /><h3>Incident Triage</h3></button>
+            <button type="button" class="tile gm-kind" data-kind="builder"><svg class="tile-stars" viewBox="0 0 46 20" aria-hidden="true"><path d="M33,1 Q33,10 42,10 Q33,10 33,19 Q33,10 24,10 Q33,10 33,1 Z"/><path d="M14,3 Q14,7.5 18.5,7.5 Q14,7.5 14,12 Q14,7.5 9.5,7.5 Q14,7.5 14,3 Z"/><path d="M4,12 Q4,14.5 6.5,14.5 Q4,14.5 4,17 Q4,14.5 1.5,14.5 Q4,14.5 4,12 Z"/></svg><GameIcon name="builder" /><h3>Command Builder</h3></button>
+            <button type="button" class="tile gm-kind" data-kind="order"><svg class="tile-stars" viewBox="0 0 46 20" aria-hidden="true"><path d="M33,1 Q33,10 42,10 Q33,10 33,19 Q33,10 24,10 Q33,10 33,1 Z"/><path d="M14,3 Q14,7.5 18.5,7.5 Q14,7.5 14,12 Q14,7.5 9.5,7.5 Q14,7.5 14,3 Z"/><path d="M4,12 Q4,14.5 6.5,14.5 Q4,14.5 4,17 Q4,14.5 1.5,14.5 Q4,14.5 4,12 Z"/></svg><GameIcon name="order" /><h3>Put It in Order</h3></button>
+          </div>
+          {cncf && (
+            <div class="gm-set" data-topic={cncf.key} data-title={cncf.title} hidden>
+              <p class="gm-learn">See a project's logo and name, then pick what it does. {cncf.cards.length} projects.</p>
+              <div class="tiles">
+                <a class="tile" data-kind="flashcards" href={`/flashcards/${cncf.key}/`}>
+                  <svg class="tile-stars" viewBox="0 0 46 20" aria-hidden="true"><path d="M33,1 Q33,10 42,10 Q33,10 33,19 Q33,10 24,10 Q33,10 33,1 Z"/><path d="M14,3 Q14,7.5 18.5,7.5 Q14,7.5 14,12 Q14,7.5 9.5,7.5 Q14,7.5 14,3 Z"/><path d="M4,12 Q4,14.5 6.5,14.5 Q4,14.5 4,17 Q4,14.5 1.5,14.5 Q4,14.5 4,12 Z"/></svg>
+                  <CategoryIcon name="games" />
+                  <h3>Logo Flash Cards</h3>
+                  <p class="gm-best" data-best={`pfm-flashcards-${cncf.key}`}></p>
+                </a>
+              </div>
+            </div>
+          )}
+          {topics.map((t) => (
+            <div class="gm-set" data-topic={t.key} data-title={t.title} hidden>
+              <p class="gm-learn">
+                Read the <a href={`/docs/${t.key}/`}>manual</a>{hasSheet(t.key) && <> or the <a href={`/onepagers/${t.key}/`}>one-pager</a></>} first.
+              </p>
+              <div class="tiles">
+                <a class="tile" data-kind="flashcards" href={`/flashcards/${t.key}/`}>
+                  <svg class="tile-stars" viewBox="0 0 46 20" aria-hidden="true"><path d="M33,1 Q33,10 42,10 Q33,10 33,19 Q33,10 24,10 Q33,10 33,1 Z"/><path d="M14,3 Q14,7.5 18.5,7.5 Q14,7.5 14,12 Q14,7.5 9.5,7.5 Q14,7.5 14,3 Z"/><path d="M4,12 Q4,14.5 6.5,14.5 Q4,14.5 4,17 Q4,14.5 1.5,14.5 Q4,14.5 4,12 Z"/></svg>
+                  <CategoryIcon name="games" />
+                  <h3>Flash Cards</h3>
+                  <p class="gm-best" data-best={`pfm-flashcards-${t.key}`}></p>
+                </a>
+                {cncf && t.key === 'cncf_landscape' && (
+                  <a class="tile" data-kind="logos" href={`/flashcards/${cncf.key}/`}>
+                    <svg class="tile-stars" viewBox="0 0 46 20" aria-hidden="true"><path d="M33,1 Q33,10 42,10 Q33,10 33,19 Q33,10 24,10 Q33,10 33,1 Z"/><path d="M14,3 Q14,7.5 18.5,7.5 Q14,7.5 14,12 Q14,7.5 9.5,7.5 Q14,7.5 14,3 Z"/><path d="M4,12 Q4,14.5 6.5,14.5 Q4,14.5 4,17 Q4,14.5 1.5,14.5 Q4,14.5 4,12 Z"/></svg>
+                    <CategoryIcon name="games" />
+                    <h3>Logo Flash Cards</h3>
+                    <p class="gm-best" data-best={`pfm-flashcards-${cncf.key}`}></p>
+                  </a>
+                )}
+                {t.games.map((g, n) => (
+                  <a class="tile" data-kind={g.kind} href={`/games/${t.key}/${g.kind}/`}>
+                    <svg class="tile-stars" viewBox="0 0 46 20" aria-hidden="true"><path d="M33,1 Q33,10 42,10 Q33,10 33,19 Q33,10 24,10 Q33,10 33,1 Z"/><path d="M14,3 Q14,7.5 18.5,7.5 Q14,7.5 14,12 Q14,7.5 9.5,7.5 Q14,7.5 14,3 Z"/><path d="M4,12 Q4,14.5 6.5,14.5 Q4,14.5 4,17 Q4,14.5 1.5,14.5 Q4,14.5 4,12 Z"/></svg>
+                    <GameIcon name={g.kind} />
+                    <h3>{g.title}</h3>
+                    <p class="gm-best" data-best={`pfm-games-${g.key}`}></p>
+                  </a>
+                ))}
+              </div>
+            </div>
+          ))}
+        </section>
+      </div>
+    </main>
+    <dialog class="gm-dialog" id="gmDialog" aria-labelledby="gmDialogTitle">
+      <div class="gm-dialog-head">
+        <h2 id="gmDialogTitle">Select Topic</h2>
+        <button type="button" class="btn btn-small" id="gmClose">Close</button>
+      </div>
+      <input type="search" id="gmFilter" class="gm-filter" placeholder="Type to filter topics" aria-label="Filter topics" autocomplete="off" autofocus />
+      <ul class="gm-list" id="gmList" aria-label="Topics">
+        {cncf && (
+          <li>
+            <a class="gm-row" href={`#${cncf.key}`} data-key={cncf.key}>
+              <span class="gm-box" aria-hidden="true"></span>
+              <span class="gm-name">{cncf.title}</span>
+              <span class="gm-n">Logo game</span>
+            </a>
+          </li>
+        )}
+        {topics.map((t) => (
+          <li>
+            <a class="gm-row" href={`#${t.key}`} data-key={t.key}>
+              <span class="gm-box" aria-hidden="true"></span>
+              <span class="gm-name">{t.title}</span>
+              <span class="gm-n">{t.games.length + 1} {t.games.length === 0 ? 'game' : 'games'}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p class="gm-none" id="gmNone" hidden>No topic matches. Clear the filter to see them all.</p>
+    </dialog>
+    <SiteFooter />
+    <style is:global>
+      .pfm .gm-set[hidden], #gmList li[hidden] { display: none; }
+      .gm-stage { text-align: center; padding-top: 0; overflow-x: clip; }
+      .gm-line { height: 1px; margin: .6rem calc(50% - 50vw) 2.6rem; background: var(--line-soft); }
+      .gm-stage h1 { margin: 0 0 1.1rem; font-family: var(--font-display); font-size: clamp(1.9rem, 4.5vw, 2.9rem); line-height: 1.1; color: var(--fg-strong); }
+      .pfm .gm-pick { height: 48px; padding: 0 30px; font-size: 16px; }
+      .pfm .gm-stage .tiles { margin-top: 1.6rem; justify-content: center; text-align: left; grid-template-columns: repeat(auto-fit, minmax(210px, 250px)); }
+      .gm-stage h1:focus { outline: none; }
+      .gm-learn { margin: 1.1rem 0 0; color: var(--fg-body); }
+      .gm-learn a { color: var(--accent); }
+      .gm-best { color: var(--brand-gold); font-weight: 600; }
+      .gm-best:empty { display: none; }
+      .gm-none { margin: 0; padding: .4rem 1.1rem 1.1rem; color: var(--fg-muted); }
+      .gm-list { scrollbar-color: var(--line-color) transparent; }
+      .pfm .tile.is-pressed { translate: 4px 4px; --off: 0px; }
+      .pfm .gm-pick { gap: 10px; }
+      .pfm :is(.gm-kinds, .gm-set) .tile { align-items: center; }
+      .pfm :is(.gm-kinds, .gm-set) .tile h3 { margin: 0; }
+      .pfm .gm-kind { font: inherit; color: inherit; cursor: pointer; text-align: left; }
+      /* No cards until a topic is chosen: picking the topic deals them out. */
+      .pfm .gm-kinds { display: none; }
+      .pfm .gm-set:not([hidden]) .tile { animation: gm-deal 320ms cubic-bezier(.2, .7, .2, 1) both; }
+      .pfm .gm-set .tile:nth-child(2) { animation-delay: 60ms; } .pfm .gm-set .tile:nth-child(3) { animation-delay: 120ms; }
+      .pfm .gm-set .tile:nth-child(4) { animation-delay: 180ms; } .pfm .gm-set .tile:nth-child(5) { animation-delay: 240ms; }
+      @keyframes gm-deal { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) { .pfm .gm-set .tile { animation: none !important; } }
+      .pfm .gm-set .tile { padding-right: 70px; }
+      .pfm .gm-set .tile .tile-stars { top: 50%; margin-top: -10px; }
+      .gm-dialog {
+        width: min(34rem, calc(100vw - 2rem)); max-height: min(80vh, 44rem); padding: 0; overflow: hidden;
+        color: var(--fg-body); background: var(--bg-raised);
+        border: 2.5px solid var(--fg-strong); border-radius: 16px 16px 16px 4px;
+        box-shadow: 6px 6px 0 var(--accent);
+      }
+      .gm-dialog[open] { display: flex; flex-direction: column; }
+      .gm-dialog::backdrop { background: rgb(8 12 22 / .6); }
+      .gm-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.1rem .6rem; }
+      .gm-dialog-head h2 { margin: 0; font-family: var(--font-display); font-size: 1.3rem; color: var(--fg-strong); }
+      .gm-filter {
+        margin: 0 1.1rem .7rem; padding: .55rem .7rem; font: inherit; color: var(--fg-strong);
+        background: var(--bg-page); border: 2px solid var(--line-color); border-radius: 9px 9px 9px 3px;
+      }
+      .gm-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .gm-list { list-style: none; margin: 0; padding: 0 .5rem .7rem; overflow-y: auto; flex: 1 1 auto; min-height: 0; position: relative; }
+      .gm-row { text-decoration: none; display: flex; align-items: center; gap: .7rem; padding: .5rem .6rem; border-radius: 9px 9px 9px 3px; cursor: pointer; }
+      .gm-row:hover { background: var(--bg-page); }
+      .gm-box { flex: none; width: 20px; height: 20px; border: 2px solid var(--fg-strong); border-radius: 50%; display: grid; place-items: center; }
+      .gm-row[aria-current='true'] .gm-box { background: var(--accent); border-color: var(--accent); }
+      .gm-row[aria-current='true'] .gm-box::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--bg-raised); }
+      .gm-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--bg-page); }
+      .gm-name { flex: 1; color: var(--fg-strong); }
+      .gm-n { color: var(--fg-muted); font-size: 13px; white-space: nowrap; }
+    </style>
+    <script is:inline>
+      (function () {
+        var dialog = document.getElementById('gmDialog');
+        var pick = document.getElementById('gmPick');
+        var heading = document.getElementById('gmHeading');
+        var kicker = document.getElementById('gmKicker');
+        var kinds = document.getElementById('gmKinds');
+        var filter = document.getElementById('gmFilter');
+        var list = document.getElementById('gmList');
+        var none = document.getElementById('gmNone');
+        var sets = document.querySelectorAll('.gm-set');
+        var rows = list.querySelectorAll('li');
+
+        // The address decides what shows: /games/ is the chooser, /games/#helm
+        // is Helm. Every topic row is a plain link to its address, so a click,
+        // Enter, Back and Forward all go through the same path. Nothing is
+        // remembered between visits.
+        function render() {
+          var key = location.hash.slice(1);
+          var title = '';
+          sets.forEach(function (set) {
+            var on = set.dataset.topic === key;
+            set.hidden = !on;
+            if (on) title = set.dataset.title;
+          });
+          kinds.hidden = !!title;
+          kicker.textContent = title ? 'Games About' : 'Games';
+          heading.textContent = title || 'Pick a Topic to Play';
+          document.getElementById('gmPickText').textContent = title ? 'Change Topic' : 'Select Topic';
+          list.querySelectorAll('.gm-row').forEach(function (row) {
+            if (title && row.dataset.key === key) row.setAttribute('aria-current', 'true');
+            else row.removeAttribute('aria-current');
+          });
+          document.title = (title ? title + ' Games' : 'Games') + ' | Platform Field Manual';
+        }
+        function applyFilter() {
+          var q = filter.value.trim().toLowerCase(), shown = 0;
+          rows.forEach(function (li) {
+            li.hidden = !!q && li.querySelector('.gm-name').textContent.toLowerCase().indexOf(q) === -1;
+            if (!li.hidden) shown += 1;
+          });
+          none.hidden = shown > 0;
+        }
+        function open() {
+          filter.value = '';
+          applyFilter();
+          dialog.showModal();
+          filter.focus();
+          // Bring the ticked topic into view inside the list only.
+          var current = list.querySelector('[aria-current]');
+          list.scrollTop = current ? Math.max(0, current.closest('li').offsetTop - list.clientHeight / 2) : 0;
+        }
+
+        pick.addEventListener('click', open);
+        // A game card clicked before a topic is chosen is remembered: picking
+        // the topic then opens that game, if the topic has it.
+        var wanted = '';
+        kinds.addEventListener('click', function (event) {
+          var card = event.target.closest('.gm-kind');
+          if (!card) return;
+          wanted = card.dataset.kind;
+          document.getElementById('gmDialogTitle').textContent = card.querySelector('h3').textContent + ': Select Topic';
+          open();
+        });
+        pick.addEventListener('click', function () { wanted = ''; document.getElementById('gmDialogTitle').textContent = 'Select Topic'; });
+        dialog.addEventListener('close', function () { setTimeout(function () { wanted = ''; }, 0); });
+        document.getElementById('gmClose').addEventListener('click', function () { dialog.close(); });
+        dialog.addEventListener('click', function (event) { if (event.target === dialog) dialog.close(); });
+        filter.addEventListener('input', applyFilter);
+        // A row is a link: following it changes the address. Close the list
+        // and put focus on the topic's name, not back on the button.
+        list.addEventListener('click', function (event) {
+          var row = event.target.closest('.gm-row');
+          if (!row) return;
+          var game = wanted && document.querySelector('.gm-set[data-topic="' + row.dataset.key + '"] a[data-kind="' + wanted + '"]');
+          dialog.close();
+          if (game) {
+            // Keep the topic screen in history, then open the game.
+            event.preventDefault();
+            location.hash = row.dataset.key;
+            location.href = game.getAttribute('href');
+            return;
+          }
+          setTimeout(function () { heading.focus({ preventScroll: true }); }, 0);
+        });
+        filter.addEventListener('keydown', function (event) {
+          var first = list.querySelector('li:not([hidden]) .gm-row');
+          if (event.key === 'Enter' && first) {
+            // Enter takes the best match: the exact name, then a name that
+            // starts with the text, then the first one that contains it.
+            var q = filter.value.trim().toLowerCase();
+            var shown = Array.prototype.slice.call(list.querySelectorAll('li:not([hidden]) .gm-row'));
+            var name = function (row) { return row.querySelector('.gm-name').textContent.toLowerCase(); };
+            var best = shown.filter(function (r) { return name(r) === q; })[0] || shown.filter(function (r) { return name(r).indexOf(q) === 0; })[0] || first;
+            event.preventDefault(); best.click();
+          }
+          if (event.key === 'ArrowDown' && first) { event.preventDefault(); first.focus(); }
+        });
+        list.addEventListener('keydown', function (event) {
+          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+          var visible = Array.prototype.slice.call(list.querySelectorAll('li:not([hidden]) .gm-row'));
+          var at = visible.indexOf(document.activeElement);
+          event.preventDefault();
+          if (event.key === 'ArrowUp' && at <= 0) filter.focus();
+          else (visible[at + (event.key === 'ArrowDown' ? 1 : -1)] || visible[at]).focus();
+        });
+        // The keyboard plays the page: T opens the topic list and a number
+        // opens the card that carries it. The key on screen goes down first.
+        document.addEventListener('keydown', function (event) {
+          if (dialog.open || event.metaKey || event.ctrlKey || event.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+          var target = null;
+          if (event.key === 't' || event.key === 'T') target = pick;
+          else if (event.key >= '1' && event.key <= '9') {
+            var shown = document.querySelector('.gm-set:not([hidden])') || kinds;
+            if (!shown.hidden) target = shown.querySelectorAll('.tile')[Number(event.key) - 1];
+          }
+          if (!target) return;
+          event.preventDefault();
+          target.classList.add('is-pressed');
+          setTimeout(function () { target.classList.remove('is-pressed'); target.click(); }, 130);
+        });
+        // Back with the list open closes the list.
+        window.addEventListener('hashchange', function () { if (dialog.open) dialog.close(); render(); });
+        render();
+
+        document.querySelectorAll('[data-best]').forEach(function (el) {
+          try {
+            var best = JSON.parse(localStorage.getItem(el.dataset.best) || 'null');
+            if (best) el.textContent = 'Best: ' + best.score + ' of ' + best.total;
+          } catch (e) { /* no stored score */ }
+        });
+      })();
+    </script>
+  </body>
+</html>

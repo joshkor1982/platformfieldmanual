@@ -1,0 +1,683 @@
+{
+  "order": [
+    {
+      "title": "One Write Through a Three-Member Cluster",
+      "steps": [
+        "The client sends a write to the leader",
+        "The leader records the write in its own log file",
+        "The leader sends copies of the write to the followers",
+        "A follower saves the write in its log and acknowledges it",
+        "Once a majority of members hold the write on disk, the leader commits it as a new revision",
+        "The client gets its answer with that revision"
+      ],
+      "why": "A write only counts once a majority have it on disk, so the leader must hear back from enough followers before it can commit, and the client cannot get an answer for a revision that does not exist yet."
+    },
+    {
+      "title": "Clear a NOSPACE Alarm",
+      "steps": [
+        "Read the current revision from endpoint status",
+        "Compact the keyspace up to that revision",
+        "Defragment each member in turn",
+        "Confirm the DB SIZE column dropped well below the quota",
+        "Disarm the alarm"
+      ],
+      "why": "Compaction needs a revision to compact to, and it only marks old revisions free inside the file, so defragmenting has nothing to reclaim until it runs. Disarm comes last, after you have seen the size drop, because disarming earlier lets the database hit the quota again at once."
+    },
+    {
+      "title": "Replace a Failed Member",
+      "steps": [
+        "Find the failed member's ID with member list",
+        "Remove the failed member from the cluster",
+        "Add the new member as a learner, which copies data but does not vote yet",
+        "Start etcd on the new machine with an empty data directory and the values member add printed",
+        "Watch the learner's Raft index climb toward the other members",
+        "Promote the learner to a voting member"
+      ],
+      "why": "A dead member that stays listed still counts toward the cluster size, so remove it before adding its replacement. The new process can only join once member add has registered it, and promote succeeds only after the learner's Raft index shows it has caught up."
+    },
+    {
+      "title": "Upgrade etcd One Member at a Time",
+      "steps": [
+        "Confirm every member is healthy and take and verify a snapshot",
+        "Replace the binary or image on one member and restart it",
+        "Wait for endpoint status --cluster to show that member healthy at the new version",
+        "Move to the next member and repeat",
+        "Confirm the VERSION column shows every member at the new version"
+      ],
+      "why": "etcd refuses to start on a data directory written by a newer minor version, so putting the old binary back is no rollback: you restore the snapshot or follow the etcd downgrade guide. Take the snapshot before any member changes, and wait for each member to come back healthy before touching the next so a quorum keeps serving throughout.",
+      "level": "advanced"
+    },
+    {
+      "title": "Disaster Recovery Order When Quorum Is Lost",
+      "steps": [
+        "Confirm you lost quorum by checking endpoint status on every member",
+        "Try to bring surviving members with intact disks back online first",
+        "If that is not enough, restore every member from the same snapshot, at the same time",
+        "Verify endpoint status and hashkv match before trusting the cluster",
+        "Clear any alarms and resume normal traffic"
+      ],
+      "why": "A live data directory is always newer than any snapshot, so restoring before you confirm that quorum and the surviving disks are gone for good throws away writes a simpler fix would keep.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Writes Fail With database space exceeded",
+      "stages": [
+        {
+          "evidence": "$ etcdctl put /myapp/config/replicas 4\netcdserver: mvcc: database space exceeded",
+          "ask": "Choose the command to run first.",
+          "options": [
+            [
+              "etcdctl alarm list",
+              true,
+              "Confirming the NOSPACE alarm is raised, and on which member, tells you this is the known space problem before you act on it."
+            ],
+            [
+              "etcdctl alarm disarm",
+              false,
+              "Disarming before you free anything only lets the database hit the quota again, and the alarm comes right back."
+            ],
+            [
+              "etcdctl defrag --cluster",
+              false,
+              "Defragmenting before compacting frees little, because compaction is what marks space free inside the file in the first place."
+            ],
+            [
+              "etcdctl member list",
+              false,
+              "It shows who is in the cluster but says nothing about space. The error already names space, so check whether the space alarm is raised first."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ etcdctl alarm list\nmemberID:13803658152347727308 alarm:NOSPACE",
+          "ask": "Alarm confirmed. Name the first real step to free space.",
+          "options": [
+            [
+              "Compact up to the current revision",
+              true,
+              "Compaction marks old revisions free inside the file, and nothing else in the recovery order can free space until this runs. Read the current revision from endpoint status first."
+            ],
+            [
+              "Defragment every member at once",
+              false,
+              "Defragmenting reclaims space that compaction has already freed, so it comes after compacting. Doing every member at once also stops all of them serving while they rebuild."
+            ],
+            [
+              "Disarm the alarm and try again",
+              false,
+              "Disarming before freeing any space only lets the database hit the quota again at once."
+            ],
+            [
+              "Delete old keys with del --prefix",
+              false,
+              "Compaction removes old revisions of keys you still want to keep; deleting keys outright loses current data, not only history."
+            ]
+          ]
+        },
+        {
+          "evidence": "Compaction finished. The database file is the same size on disk as before.",
+          "ask": "Name the next step.",
+          "options": [
+            [
+              "Defragment each member, one at a time",
+              true,
+              "Compaction marks old revisions free inside the file, but the file only shrinks when defragmenting rewrites it. One member at a time keeps the others serving."
+            ],
+            [
+              "Compact again at a higher revision",
+              false,
+              "Compacting twice does not shrink the file by itself; defragmenting is the missing step, not more compaction."
+            ],
+            [
+              "Disarm the alarm now compaction is done",
+              false,
+              "The database is still the same size on disk, so disarming now lets it hit the quota again at once."
+            ],
+            [
+              "Raise the quota and restart each member",
+              false,
+              "Raising the quota gives more room without freeing any space, and it needs a restart of every member."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Leader Keeps Changing",
+      "stages": [
+        {
+          "evidence": "endpoint status shows a different leader each check.\nmember logs: failed to send out heartbeat on time",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "How long the leader's disk takes to sync",
+              true,
+              "A leader whose disk is slow to save its log cannot send heartbeats in time, the most common cause of repeated elections. Prometheus shows it as the 99th percentile of WAL fsync time."
+            ],
+            [
+              "Restart the member that leads most often",
+              false,
+              "Restarting a healthy process does not address a disk or network that is too slow to keep up."
+            ],
+            [
+              "Grow the cluster from three to five members",
+              false,
+              "More members means more votes needed for the same write, which makes a slow disk's effect worse, not better."
+            ],
+            [
+              "The expiry dates on the member certificates",
+              false,
+              "An expired certificate fails connections outright with an x509 error, not a cycle of elections with heartbeat warnings."
+            ]
+          ]
+        },
+        {
+          "evidence": "Disk sync time, 99th percentile, on the member that keeps losing leadership:\nhistogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket[5m]))\nresult: 0.045 (45ms)",
+          "ask": "The target is under 10ms. Say what 45ms points at.",
+          "options": [
+            [
+              "The disk under the etcd data directory",
+              true,
+              "etcd syncs every log entry to disk before acknowledging it, so a slow disk delays every heartbeat. 45ms is far past the 10ms target, which points at a network filesystem or a shared disk."
+            ],
+            [
+              "A slow network between the members",
+              false,
+              "This measurement is WAL fsync time, a disk metric; network round-trip time is a separate measurement."
+            ],
+            [
+              "An election timeout set too low",
+              false,
+              "The timeout is a setting to tune once you know the real cause; this measurement points at the disk, not at the timeout value."
+            ],
+            [
+              "Compaction that has not run lately",
+              false,
+              "Compaction controls how many old revisions etcd keeps, not how fast a disk commits a write to the log."
+            ]
+          ]
+        },
+        {
+          "evidence": "The data directory for this member lives on a network-attached volume shared with another workload.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Move the data to its own local SSD",
+              true,
+              "A network filesystem adds latency etcd cannot control, and a shared disk means another workload's load can slow etcd's fsync at any time."
+            ],
+            [
+              "Set a much shorter heartbeat interval",
+              false,
+              "A shorter interval sends heartbeats more often; it does not make a slow disk commit any faster."
+            ],
+            [
+              "Turn off disk syncs for the log file",
+              false,
+              "etcd fsyncs the log so a write survives a crash; turning that off buys speed at the risk of losing committed writes."
+            ],
+            [
+              "Add a fourth member to spread the load",
+              false,
+              "A fourth member raises quorum to three while adding no benefit over an odd-sized cluster, and it does not touch the slow disk on the struggling member."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A New or Replaced Member Fails to Join",
+      "stages": [
+        {
+          "evidence": "$ etcdctl member list -w table\n... m3 ... unstarted ...\n\n(the new etcd process exits right after it starts)",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the new member's startup log",
+              true,
+              "The log names which of the common causes applies: a non-empty data directory, the wrong initial-cluster-state, or a mismatched initial-cluster list."
+            ],
+            [
+              "Remove the member and add it again",
+              false,
+              "Repeating the same step without reading why it failed usually reproduces the identical failure."
+            ],
+            [
+              "Promote the member to a voter",
+              false,
+              "promote only works once a learner is caught up and in sync; an unstarted member has not even joined yet."
+            ],
+            [
+              "Increase the election timeout",
+              false,
+              "A join failure at startup is not a timing problem between elections; the log points at a more direct cause."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ cat etcd.log\nthis member has been permanently removed from the cluster",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "Its data directory holds old data",
+              true,
+              "etcd refuses to start on a data directory that recorded its own removal, which is exactly this message. The directory holds data from an earlier attempt or from the removed member."
+            ],
+            [
+              "Its cluster state flag is set to new",
+              false,
+              "That produces a different failure, where the member tries to form a second cluster, not this removed-member message."
+            ],
+            [
+              "Its --initial-cluster list is wrong",
+              false,
+              "A mismatched list produces a member count or unmatched PeerURLs error, not this message."
+            ],
+            [
+              "The peer port, 2380, is blocked",
+              false,
+              "A blocked port produces a connection failure, not a message about having been removed."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed before the member can join.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Empty its data directory and start it again",
+              true,
+              "Stop the new member, empty its data directory, and start it with the exact ETCD_* values member add printed. A clean directory plus those values lets it join as the learner it was meant to be."
+            ],
+            [
+              "Promote the member from the cluster's side",
+              false,
+              "promote only works on a learner already in sync; nothing has started on the new machine yet."
+            ],
+            [
+              "Add the member again under a new name",
+              false,
+              "That leaves the first, broken add in place and adds confusion about which entry is real, instead of fixing the failed one."
+            ],
+            [
+              "Restore the cluster from a snapshot",
+              false,
+              "This is a single member failing to join, not a quorum or data loss problem; a restore is unrelated and throws away unaffected writes."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "etcdctl Commands Hang and Fail",
+      "stages": [
+        {
+          "evidence": "$ etcdctl endpoint status -w table\n(hangs, then fails)\ncontext deadline exceeded",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Query each member's endpoint directly",
+              true,
+              "Set ETCDCTL_ENDPOINTS to every member and run endpoint status -w table again. Asking each member shows whether any of them answer, before you guess between a connection problem and lost quorum."
+            ],
+            [
+              "Add --cluster and run the same command",
+              false,
+              "--cluster first asks for the member list from the endpoint you gave, which can itself fail when there is no leader to answer it."
+            ],
+            [
+              "Treat it as lost quorum and restore",
+              false,
+              "Restoring before you confirm that quorum is lost for good causes an outage that did not need to happen."
+            ],
+            [
+              "Raise the client timeout and retry",
+              false,
+              "A longer timeout can hide a real connection or quorum problem instead of naming it."
+            ]
+          ]
+        },
+        {
+          "evidence": "m1: context deadline exceeded\nm2: IS LEADER: false\nm3: IS LEADER: false",
+          "ask": "Two of three members answered and neither is leader. Say what to check.",
+          "options": [
+            [
+              "Whether port 2380 is open between them",
+              true,
+              "Two members answered, which is enough for quorum, so a missing leader with no client-side error points at the peer connection between them on port 2380."
+            ],
+            [
+              "The client certificate used against m1",
+              false,
+              "A bad client certificate usually fails at once with its own x509 error, not a silent timeout, and it would not explain why no answering member is leader."
+            ],
+            [
+              "Which snapshot to restore the cluster from",
+              false,
+              "Two of three members are answering and reporting status; nothing here says a restore is needed yet."
+            ],
+            [
+              "Whether a fourth member would break the tie",
+              false,
+              "Adding a member before you know why there is no leader adds complexity without addressing the cause, and an even-sized cluster adds votes, not safety."
+            ]
+          ]
+        },
+        {
+          "evidence": "A firewall rule added during a recent change blocks port 2380 between the two members that answered.",
+          "ask": "Name the fix.",
+          "options": [
+            [
+              "Open port 2380 between the members",
+              true,
+              "Members that cannot reach each other on the peer port cannot replicate or elect a leader, even though each can still answer client requests on its own."
+            ],
+            [
+              "Upgrade etcdctl on every member",
+              false,
+              "The tools are not the problem here; the members cannot reach each other over the network."
+            ],
+            [
+              "Lower the election timeout on each",
+              false,
+              "A shorter timeout does not open a blocked port, and a slower link calls for a longer timeout, not a shorter one."
+            ],
+            [
+              "Start each member with cluster state new",
+              false,
+              "That tells a member to form a brand-new cluster, which risks splitting the cluster further instead of reconnecting it."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Replacement Member That Tries to Start a New Cluster",
+      "context": "After member add, the replacement process exits at startup instead of joining the existing cluster.",
+      "lines": [
+        "ETCD_NAME=\"m3\"",
+        "ETCD_INITIAL_ADVERTISE_PEER_URLS=\"https://192.0.2.13:2380\"",
+        "ETCD_INITIAL_CLUSTER_STATE=\"new\"",
+        "ETCD_LISTEN_PEER_URLS=\"https://0.0.0.0:2380\"",
+        "ETCD_LISTEN_CLIENT_URLS=\"https://0.0.0.0:2379\"",
+        "ETCD_DATA_DIR=\"/var/lib/etcd\""
+      ],
+      "bad": 2,
+      "why": "new tells etcd to create a brand-new cluster instead of joining the running one. A member that is replacing a removed member, or joining as a learner, must start with existing so it attaches to the cluster member add already knows about.",
+      "fix": "ETCD_INITIAL_CLUSTER_STATE=\"existing\""
+    },
+    {
+      "title": "A Restored etcd That Reads Its Old, Untouched Data",
+      "context": "You restored a kubeadm control plane node's snapshot into /var/lib/etcd-restored and moved the etcd manifest back. The cluster looks exactly as it did before the restore.",
+      "lines": [
+        "volumes:",
+        "  - name: etcd-data",
+        "    hostPath:",
+        "      path: /var/lib/etcd",
+        "      type: DirectoryOrCreate",
+        "  - name: etcd-certs",
+        "    hostPath:",
+        "      path: /etc/kubernetes/pki/etcd",
+        "      type: DirectoryOrCreate"
+      ],
+      "bad": 3,
+      "why": "The manifest still mounts the old data directory, so etcd starts on the untouched pre-restore data and never reads the restored one. Point the etcd-data hostPath at the restored directory before you move the manifest back.",
+      "fix": "      path: /var/lib/etcd-restored"
+    },
+    {
+      "title": "A Single-Node Compose etcd That Refuses to Start",
+      "context": "The container exits right after it starts. Its log says the peer address it advertises is missing from the initial cluster list.",
+      "lines": [
+        "command:",
+        "  - etcd",
+        "  - --name=lab-1",
+        "  - --data-dir=/etcd-data",
+        "  - --listen-client-urls=http://0.0.0.0:2379",
+        "  - --advertise-client-urls=http://etcd:2379",
+        "  - --listen-peer-urls=http://0.0.0.0:2380",
+        "  - --initial-advertise-peer-urls=http://0.0.0.0:2380",
+        "  - --initial-cluster=lab-1=http://etcd:2380",
+        "  - --initial-cluster-state=new"
+      ],
+      "bad": 7,
+      "why": "This flag and the matching entry in initial-cluster must name the same address. The Compose service name is etcd, so advertising 0.0.0.0 instead leaves etcd advertising an address that is missing from initial-cluster, and it refuses to start.",
+      "fix": "  - --initial-advertise-peer-urls=http://etcd:2380"
+    },
+    {
+      "title": "A StatefulSet That Never Finishes Starting",
+      "context": "etcd-0 is Running but never Ready, and etcd-1 and etcd-2 are never even created.",
+      "lines": [
+        "apiVersion: apps/v1",
+        "kind: StatefulSet",
+        "metadata:",
+        "  name: etcd",
+        "  namespace: pfm-etcd",
+        "spec:",
+        "  serviceName: etcd",
+        "  replicas: 3",
+        "  podManagementPolicy: OrderedReady",
+        "  selector:",
+        "    matchLabels:",
+        "      app: etcd"
+      ],
+      "bad": 8,
+      "why": "By default a StatefulSet creates each pod only after the one before it is Ready. etcd-0 alone has no quorum and never becomes Ready, so OrderedReady waits forever and the other two pods are never created.",
+      "fix": "  podManagementPolicy: Parallel",
+      "level": "advanced"
+    },
+    {
+      "title": "A Headless Service That Hides Not-Ready Pods",
+      "context": "All three etcd pods start together but never find each other, and each one logs that it cannot resolve its peers by name.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Service",
+        "metadata:",
+        "  name: etcd",
+        "  namespace: pfm-etcd",
+        "spec:",
+        "  clusterIP: None",
+        "  publishNotReadyAddresses: false",
+        "  selector:",
+        "    app: etcd",
+        "  ports:",
+        "    - name: client",
+        "      port: 2379",
+        "    - name: peer",
+        "      port: 2380"
+      ],
+      "bad": 7,
+      "why": "A pod is not Ready until its member has joined a quorum, and it cannot join a quorum until its peers can find it by name. With publishNotReadyAddresses false, the Service hides each pod's DNS name until it is already Ready, which none of them can become first.",
+      "fix": "  publishNotReadyAddresses: true",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Before you replace a failed member, you need its ID. List every member in table format.",
+      "base": [
+        "etcdctl",
+        "member",
+        "list"
+      ],
+      "flags": [
+        "-w table"
+      ],
+      "extras": [
+        "endpoint",
+        "status",
+        "health",
+        "--cluster"
+      ],
+      "why": "-w table formats the member list for reading at a glance, instead of the default plain output."
+    },
+    {
+      "prompt": "Your environment names one endpoint. Check the health of every member of the cluster, not only that one.",
+      "base": [
+        "etcdctl",
+        "endpoint",
+        "health"
+      ],
+      "flags": [
+        "--cluster"
+      ],
+      "extras": [
+        "member",
+        "status",
+        "--prefix",
+        "--write-out"
+      ],
+      "why": "--cluster reads the member list from the endpoint you gave and then checks every member, not only the ones you listed."
+    },
+    {
+      "prompt": "Writes fail with database space exceeded and the current revision is 48213. Compact the history up to it.",
+      "base": [
+        "etcdctl",
+        "compact",
+        "48213"
+      ],
+      "flags": [],
+      "extras": [
+        "defrag",
+        "alarm",
+        "--prefix",
+        "snapshot"
+      ],
+      "why": "Compaction drops every revision older than the one you name, which is what frees space for defragmenting to reclaim."
+    },
+    {
+      "prompt": "Your environment already points etcdctl at one member. Before an upgrade, take a snapshot and save it to /backup/etcd-snapshot.db.",
+      "base": [
+        "etcdctl",
+        "snapshot",
+        "save",
+        "/backup/etcd-snapshot.db"
+      ],
+      "flags": [],
+      "extras": [
+        "etcdutl",
+        "restore",
+        "--endpoints",
+        "status"
+      ],
+      "why": "snapshot save takes the point-in-time copy against exactly one endpoint, which etcdutl can later inspect or restore from."
+    },
+    {
+      "prompt": "Compaction finished but the database file has not shrunk. Defragment every member, one at a time.",
+      "base": [
+        "etcdctl",
+        "defrag"
+      ],
+      "flags": [
+        "--cluster"
+      ],
+      "extras": [
+        "compact",
+        "disarm",
+        "--endpoints",
+        "snapshot"
+      ],
+      "why": "defrag --cluster rewrites each member's database file in turn, so the others keep serving traffic while one rebuilds."
+    },
+    {
+      "prompt": "Start triage of a struggling cluster: show the leader and database size of every member, as a table.",
+      "base": [
+        "etcdctl",
+        "endpoint",
+        "status"
+      ],
+      "flags": [
+        "--cluster",
+        "-w table"
+      ],
+      "extras": [
+        "health",
+        "member",
+        "--prefix",
+        "hashkv"
+      ],
+      "why": "status reports which member is leader and its Raft term and index, which is the first thing to read in any triage."
+    },
+    {
+      "prompt": "Member 8e9e05c52164694d has a dead disk. Take it out of the cluster for good before adding its replacement.",
+      "base": [
+        "etcdctl",
+        "member",
+        "remove",
+        "8e9e05c52164694d"
+      ],
+      "flags": [],
+      "extras": [
+        "add",
+        "promote",
+        "list",
+        "--learner"
+      ],
+      "why": "A dead member that stays listed still counts toward the cluster size and quorum, though it can never vote. Removing it first leaves only members that can answer in the count, and the replacement then joins as a learner that does not vote until promoted."
+    },
+    {
+      "prompt": "The learner 4c3a1f2b9d0e7a65 now shows the same Raft index as the leader. Make it a voting member.",
+      "base": [
+        "etcdctl",
+        "member",
+        "promote",
+        "4c3a1f2b9d0e7a65"
+      ],
+      "flags": [],
+      "extras": [
+        "add",
+        "remove",
+        "--learner",
+        "list"
+      ],
+      "why": "promote only succeeds once the learner's Raft index is in sync with the leader.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Register the replacement member m3, with peer URL https://192.0.2.13:2380, so it copies data without voting yet.",
+      "base": [
+        "etcdctl",
+        "member",
+        "add",
+        "m3"
+      ],
+      "flags": [
+        "--peer-urls=https://192.0.2.13:2380",
+        "--learner"
+      ],
+      "extras": [
+        "remove",
+        "promote",
+        "--voter",
+        "list"
+      ],
+      "why": "A learner receives the data but does not vote, so a member still catching up does not count toward quorum.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "After a restore, confirm the stored data matches on every member before you trust the cluster. Show the result as a table.",
+      "base": [
+        "etcdctl",
+        "endpoint",
+        "hashkv"
+      ],
+      "flags": [
+        "--cluster",
+        "-w table"
+      ],
+      "extras": [
+        "status",
+        "health",
+        "--rev",
+        "member"
+      ],
+      "why": "A mismatched hash across healthy members, at the same revision, points at corruption rather than ordinary write timing.",
+      "level": "advanced"
+    }
+  ]
+}

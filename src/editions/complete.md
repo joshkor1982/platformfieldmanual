@@ -5640,7 +5640,7 @@ Automatic mode asks the terminal for its background, and a few terminals do not 
 
 This manual is the library with the prose taken out: 4,719 everyday commands from 133 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest. On the site the book is split into 5 volumes, so that each page stays small enough for a phone. The PDF and the EPUB above hold all of them.
 
-Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.15.0, verified against those manuals on 2026-12-20. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
+Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 2.0.0, verified against those manuals on 2026-12-20. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
 
 #### Entry Contents
 
@@ -5903,7 +5903,7 @@ Each tool's manual lists the sources for its own commands. These are the officia
 
 This is volume 1 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 1,293 everyday commands from 36 manuals on these shelves: Start Here; Orchestration and Management; Runtime; Networking. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.15.0, verified against its manuals on 2026-12-20.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 2.0.0, verified against its manuals on 2026-12-20.
 
 #### Start Here
 
@@ -14333,7 +14333,7 @@ $ time grpcurl -plaintext -d '<json>' <host>:50051 <service>/<method>
 
 This is volume 2 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 998 everyday commands from 24 manuals on these shelves: Hardware; Provisioning; Identity and Access. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.15.0, verified against its manuals on 2026-12-20.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 2.0.0, verified against its manuals on 2026-12-20.
 
 #### Hardware
 
@@ -20837,7 +20837,7 @@ $ age -d -i <identity.key> <file.age>
 
 This is volume 3 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 1,007 everyday commands from 30 manuals on these shelves: Policy and Scanning; App Definition and Delivery; Cloud Providers. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.15.0, verified against its manuals on 2026-12-20.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 2.0.0, verified against its manuals on 2026-12-20.
 
 #### Policy and Scanning
 
@@ -27433,7 +27433,7 @@ $ az network vnet peering delete --resource-group rg-hub --vnet-name vnet-hub --
 
 This is volume 4 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 350 everyday commands from 22 manuals on these shelves: Data and Storage; Streaming and Messaging; Observability and Analysis. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.15.0, verified against its manuals on 2026-12-20.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 2.0.0, verified against its manuals on 2026-12-20.
 
 #### Data and Storage
 
@@ -29819,7 +29819,7 @@ $ kubectl logs -n <namespace> <pod-name> --previous
 
 This is volume 5 of 5 of [the Command Bible](/docs/command_bible/), the library with the prose taken out. It holds 1,071 everyday commands from 21 manuals on these shelves: Languages and Scripting; Linux and the Shell; Engineering Practice; AI and Agents. Each command sits under a short label that says what it does, and each tool's section links its full manual, which explains the why, the setup and the rare cases.
 
-The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 1.15.0, verified against its manuals on 2026-12-20.
+The Command Bible's first page explains how to read an entry, lists every tool by volume, and holds the commands to start with when something breaks. In short: `$ ` is the prompt, words in angle brackets such as `<pod>` are placeholders for your own values, and a warning line comes before every command that deletes or overwrites something. This volume matches the library's edition 2.0.0, verified against its manuals on 2026-12-20.
 
 #### Languages and Scripting
 
@@ -40599,7 +40599,7 @@ Symptom: `kubectl get job <name> -n <namespace>` shows `COMPLETIONS` never reach
 
 The likely causes, in order: the pod's command exits nonzero every attempt, a straightforward application failure visible in its logs; `restartPolicy` was left at `Always`, the Pod default, which Kubernetes rejects at creation for a Job, so check this first if the Job never created a pod at all; or `activeDeadlineSeconds` is set lower than the task actually needs, killing it before it can finish.
 
-Read the log of the most recent attempt:
+Read the last lines of the log from every pod the Job created. Each failed attempt is its own pod, so the output covers each attempt that still exists:
 
 ```console
 $ kubectl logs -n <namespace> -l job-name=<name> --tail=50
@@ -46796,7 +46796,7 @@ services:
       - --name=lab-1
       - --data-dir=/etcd-data
       - --listen-client-urls=http://0.0.0.0:2379
-      - --advertise-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
       - --listen-peer-urls=http://0.0.0.0:2380
       - --initial-advertise-peer-urls=http://etcd:2380
       - --initial-cluster=lab-1=http://etcd:2380
@@ -104741,7 +104741,7 @@ Every matching admission request waits for Kyverno. Latency you add here is late
 
 This section uses p99, the 99th percentile latency: 99 of every 100 requests finish faster than this value.
 
-Match narrowly. A policy on `'*'` resources, or on every operation, makes the API server send every write in the cluster through the webhook; the documentation warns that one such policy in a large cluster has significant impact. Including `UPDATE` can mean an order of magnitude more requests than `CREATE` alone, because status updates are updates. Match the kinds you govern, on the operations where the field can change.
+Match narrowly. A policy on `'*'` resources, or on every operation, makes the API server send every write in the cluster through the webhook; the documentation warns that one such policy in a large cluster has significant impact. Including `UPDATE` can mean several times the requests of `CREATE` alone, because status updates are updates. Match the kinds you govern, on the operations where the field can change.
 
 Set each policy's timeout to match what it does. The webhook's registered timeout is the longest any matching policy asked for. A policy that calls a registry or `http.Get` needs 15 to 30 seconds and `failurePolicy: Ignore` until the dependency is stable; a pure CEL policy should finish in milliseconds.
 
@@ -106303,15 +106303,15 @@ $ sudo falco -o syscall_event_drops.simulate_drops=true -M 30
 
 ##### Container Exits Immediately Under Compose
 
-Symptom: `docker compose up` starts the container and it exits within seconds, with a tracefs or `bpf()` error in `docker compose logs falco`.
+Symptom: `docker compose up` starts the container and it exits within seconds, with a `bpf()` error in `docker compose logs falco`.
 
-The usual cause is tracefs at a different path than the mount expects. Check which path the host uses:
+One cause is a capability list that cannot load the modern eBPF probe. The probe needs `CAP_BPF` and `CAP_PERFMON`, and the Compose file drops every capability first. Check that `cap_add` in `compose.yaml` holds `SYS_ADMIN`, or both `BPF` and `PERFMON`, as in [With Docker Compose](#with-docker-compose), then restart. A second cause is a kernel without BTF. Confirm with `ls /sys/kernel/btf/vmlinux` as in [Driver Fails to Load](#driver-fails-to-load), and fall back to the kernel module on the host instead of the container, since the container image has no `kmod` path.
+
+A tracefs mount at the wrong path does not stop the container. Falco keeps running without TOCTOU mitigation. Check which path the host uses, and match the volume mount in `compose.yaml` to it:
 
 ```console
 $ mount | grep tracefs
 ```
-
-If it is `/sys/kernel/debug/tracing` rather than `/sys/kernel/tracing`, change the volume mount in `compose.yaml` to match and restart. A second cause is a kernel without BTF. Confirm with `ls /sys/kernel/btf/vmlinux` as in [Driver Fails to Load](#driver-fails-to-load), and fall back to the kernel module on the host instead of the container, since the container image has no `kmod` path.
 
 ##### Falco Pods Restart in a Loop
 
@@ -142967,7 +142967,7 @@ Redelivery and publisher retries mean every consumer eventually sees duplicates,
 Give each business event a stable ID before its first publish attempt, and reuse that ID when you retry after an uncertain timeout. A timeout does not mean the message was not stored; it can fire after the stream stored the message and only the PubAck was lost. Send the ID in the `Nats-Msg-Id` header, and the stream drops a repeat within its **duplicate window**, two minutes by default:
 
 ```console
-$ nats --server nats://127.0.0.1:4222 pub --jetstream --header Nats-Msg-Id:evt-0001 lab.events event-004
+$ nats --server nats://127.0.0.1:4222 pub --jetstream --header Nats-Msg-Id:evt-0004 lab.events event-004
 ```
 
 Publish the same command again, and the PubAck reports a duplicate instead of storing a second copy. The window covers retries. It does not replace long-lived uniqueness in the application, and it does not prove that an external side effect happened once.

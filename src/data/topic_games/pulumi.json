@@ -1,0 +1,587 @@
+{
+  "order": [
+    {
+      "title": "Create a New Pulumi Project and Deploy It",
+      "steps": [
+        "Log the CLI in to a backend",
+        "Run pulumi new to create the project, its first stack, and install dependencies",
+        "Set the config values and secrets the program needs",
+        "Run pulumi preview to see what an update would do",
+        "Run pulumi up to apply the change"
+      ],
+      "why": "Each command depends on the one before it. The CLI needs a backend before it can create a stack, the stack needs its config before a preview can compute anything real, and up only ever applies what preview already showed."
+    },
+    {
+      "title": "Change One Setting and Apply It",
+      "steps": [
+        "Add a tags block to the bucket in the program",
+        "Run pulumi preview --diff and read the exact change",
+        "Run pulumi up, read the same preview and answer yes",
+        "Run pulumi preview again and see that it plans no changes"
+      ],
+      "why": "Preview can only show a change once the program holds it, and up applies what the preview showed. A second preview after the update proves the real bucket now matches the program, because a run with nothing to change changes nothing."
+    },
+    {
+      "title": "Store a Database Password Safely",
+      "steps": [
+        "Run pulumi stack ls to confirm the right stack is active",
+        "Run pulumi config set --secret dbPassword and type the value at the prompt",
+        "Run pulumi config and see dbPassword print as [secret]",
+        "Commit the stack's configuration file, which now holds only the encrypted value"
+      ],
+      "why": "Config belongs to one stack, so you check which stack is active before you set anything. You confirm the value prints as [secret] before you commit, because a password committed as plain text stays readable in git history."
+    },
+    {
+      "title": "Inside One pulumi up",
+      "steps": [
+        "Your program runs on your machine and declares each resource to the engine inside the CLI",
+        "The engine reads the stack's last state from the backend and diffs the program against it",
+        "For each difference, the engine asks a provider plugin to create, update or delete the resource",
+        "The provider calls the platform API with the credentials on your machine",
+        "The engine records the result as the stack's new state, and the platform's real IDs return to the program as Output values"
+      ],
+      "why": "The program never talks to the platform directly. The engine needs the old state before it can diff, it needs the diff before it knows which provider calls to make, and only the provider's answer gives it the real IDs to record and hand back."
+    },
+    {
+      "title": "Bring an Existing Resource Under Pulumi's Management",
+      "steps": [
+        "Run pulumi import with the resource's type token, logical name and real ID",
+        "Pulumi adds the resource to state, marked protected, and prints a matching declaration in your language",
+        "Review the generated declaration, which copies every current setting, before you commit it",
+        "Add the declaration to the program",
+        "Run pulumi preview and confirm it plans no change to the imported resource"
+      ],
+      "why": "Import writes state first and only then prints code that matches it, so the code can only be reviewed and added after the import. Once program and state agree, a preview shows no change for the resource, which proves the declaration describes what exists.",
+      "level": "advanced"
+    },
+    {
+      "title": "Recover From an Interrupted Update",
+      "steps": [
+        "Read the URN of each resource the pending operations warning lists",
+        "Look each resource up in the provider's console or CLI to learn whether it exists",
+        "Cancel the interrupted update so the stack is no longer marked as updating",
+        "Run pulumi refresh, and give each pending create its real ID or clear it",
+        "Run pulumi preview and confirm it plans no second create for those resources"
+      ],
+      "why": "Pulumi does not know whether a change happened when the CLI was killed, so you need each URN and the provider's answer before refresh asks you about it. The stack has to stop being marked as updating before refresh can run, and only a clean preview afterward proves state and reality agree.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Password Shows Up in Config as Plain Text",
+      "stages": [
+        {
+          "evidence": "$ pulumi config\nKEY         VALUE\naws:region  us-east-1\ndbPassword  hunter2canary",
+          "ask": "Choose your first move.",
+          "options": [
+            [
+              "Find out whether dbPassword was set with --secret",
+              true,
+              "Pulumi only encrypts a value when you mark it secret at the time you set it. It never inspects a value to guess whether it is sensitive."
+            ],
+            [
+              "Change the stack's secrets provider to a cloud KMS",
+              false,
+              "Changing the provider re-encrypts values already marked secret. A plain config value stays plain text under any provider."
+            ],
+            [
+              "Look for an encryption error in Pulumi Cloud's logs",
+              false,
+              "Nothing failed to encrypt. A value printed in plain text here was never marked secret, so there is no encryption error to find."
+            ],
+            [
+              "Delete the stack's configuration file and start over",
+              false,
+              "Deleting the file loses every other setting in it too, and the same mistake can happen again the next time someone sets a value."
+            ]
+          ]
+        },
+        {
+          "evidence": "The value was set with a plain pulumi config set dbPassword command, so it was stored as plain text in Pulumi.<stackname>.yaml, which is already committed to git.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Set it again with --secret and rotate the real credential",
+              true,
+              "Re-setting it as secret fixes the file going forward, but the plain-text value already sits in history, so the credential itself needs to change."
+            ],
+            [
+              "Set it again with --secret and keep the current credential",
+              false,
+              "The old value is still readable in every earlier commit that has it, so leaving the credential unchanged leaves that exposure in place."
+            ],
+            [
+              "Change the stack's secrets provider to a cloud KMS",
+              false,
+              "Switching providers only re-encrypts values that are already marked secret. It does nothing for a value that was never marked secret in the first place."
+            ],
+            [
+              "Add the configuration file to .gitignore going forward",
+              false,
+              "Ignoring the file from now on does not remove the plain-text value already committed, and it stops the file from being tracked at all, including the settings that are fine to commit."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Console Change That Preview Does Not Show",
+      "stages": [
+        {
+          "evidence": "A teammate resized the instance web to t3.large in the cloud console last week. The program still says t3.medium. pulumi preview reports no changes.",
+          "ask": "Choose the likely cause.",
+          "options": [
+            [
+              "Preview reads stored state, which still says t3.medium",
+              true,
+              "Preview never asks the provider what exists. Program and state agree, so there is nothing to show, even though the real instance differs from both."
+            ],
+            [
+              "The console resize failed and the instance is still t3.medium",
+              false,
+              "Nothing so far checked the real instance. Assuming the change failed skips the one check that would tell you."
+            ],
+            [
+              "The provider plugin cached the old instance size",
+              false,
+              "Nothing points at the plugin. The plain explanation is that preview only reads stored state."
+            ],
+            [
+              "Pulumi ignores instanceType changes made outside a program",
+              false,
+              "Pulumi does not ignore the property. It has not read the live value yet, so it cannot compare it."
+            ]
+          ]
+        },
+        {
+          "evidence": "pulumi refresh --preview-only shows instanceType for web moving from t3.medium to t3.large. The team agrees the program is right: web stays t3.medium.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Run pulumi up --refresh and confirm the resize",
+              true,
+              "up --refresh reads the live t3.large into the update, so the diff against the program shows a resize back to t3.medium, which is the change the team wants."
+            ],
+            [
+              "Run a plain pulumi up so the program wins",
+              false,
+              "A plain update compares the program with the old stored state, which still says t3.medium, so it finds nothing to change and the drift stays."
+            ],
+            [
+              "Change the program to t3.large to match",
+              false,
+              "That accepts the drift as the new standard, the opposite of what the team decided."
+            ],
+            [
+              "Delete the instance and let Pulumi recreate it",
+              false,
+              "Destroying a working instance to fix a size mismatch loses the server and its disks when a resize does the job."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "An Update Will Not Start Because the Stack Is Locked",
+      "stages": [
+        {
+          "evidence": "$ pulumi up\nerror: the stack is currently locked by 1 lock(s)\n  lock-holder: ci-runner-42, pid 18823",
+          "ask": "Choose your first move.",
+          "options": [
+            [
+              "Find out if ci-runner-42, pid 18823, still runs",
+              true,
+              "A self-managed backend has no service that checks whether a lock holder is alive. The error names the process so you can confirm it is gone before touching the lock."
+            ],
+            [
+              "Run pulumi cancel and then retry the update",
+              false,
+              "Clearing a lock while its holder is still running lets two updates write the state at the same time, which can leave it inconsistent. Find out whether the holder is alive first."
+            ],
+            [
+              "Check the storage bucket that holds the state",
+              false,
+              "The storage answered and returned the lock, so it is working. Whether the process that holds the lock still runs is the open question."
+            ],
+            [
+              "Delete the stack's state file and start fresh",
+              false,
+              "That discards the record of every resource the stack manages, which is a far larger loss than one stuck lock."
+            ]
+          ]
+        },
+        {
+          "evidence": "The CI job that held the lock finished an hour ago, and no process with that PID exists on any runner.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Run pulumi cancel, then run pulumi up again",
+              true,
+              "pulumi cancel removes every lock file for the stack. With the original process confirmed gone, clearing it carries none of the risk of a dual write."
+            ],
+            [
+              "Run pulumi up again without clearing the lock",
+              false,
+              "The lock is still in place, so the command fails with the same error again."
+            ],
+            [
+              "Edit the lock file by hand to release it",
+              false,
+              "Hand-editing the lock file carries the same risk as forcing it cleared, with none of the safety pulumi cancel applies."
+            ],
+            [
+              "Switch the project to a different backend",
+              false,
+              "The stack and its lock still exist in the original backend. Moving to a new backend does not clear either one."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Policy Pack Blocks a Deploy That Looks Fine",
+      "stages": [
+        {
+          "evidence": "$ pulumi up --policy-pack ./s3-no-public-acl\nmandatory: S3 bucket ACLs must not be public-read or public-read-write.\nThe program's main bucket resource has no acl field set at all.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Run preview --diff with the same policy pack",
+              true,
+              "The violation names the policy and a resource, but not the input that tripped it. The diff with the pack attached shows exactly what the policy is reading."
+            ],
+            [
+              "Run the update again without the policy pack",
+              false,
+              "Removing the pack lets the update through without explaining the violation, and removes the one check that caught it."
+            ],
+            [
+              "Set the policy's enforcement level to disabled",
+              false,
+              "Disabling the policy has the same effect as removing it: the violation stops being reported, not because it is fixed."
+            ],
+            [
+              "Rewrite the policy check, since it looks buggy",
+              false,
+              "Rewriting the check before comparing it against the actual resource inputs risks changing a policy that was already correct."
+            ]
+          ]
+        },
+        {
+          "evidence": "The diff shows a separate aws.s3.BucketAcl resource in the program, left over from an earlier example, that sets acl to public-read.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Fix the BucketAcl resource that sets public-read",
+              true,
+              "The resource the policy checks is doing what the policy forbids. The program is wrong, so the program changes."
+            ],
+            [
+              "Set the policy's enforcement level to advisory",
+              false,
+              "Advisory lets every future public ACL through with only a warning, which keeps the real problem in place instead of fixing it."
+            ],
+            [
+              "Delete the policy pack from the repository",
+              false,
+              "The pack caught a real issue. Deleting it removes the mandatory check along with the one violation it correctly found."
+            ],
+            [
+              "Ask for an exception to the mandatory check",
+              false,
+              "A mandatory violation here points at a resource that is wrong. An exception would let a publicly readable bucket through on purpose."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "Adding Tags Plans to Delete the Bucket",
+      "context": "Last month this program created the bucket under the logical name logs. Today's only intended change is the tags block, but pulumi preview plans to delete the bucket logs and create a new bucket.",
+      "lines": [
+        "import * as aws from \"@pulumi/aws\";",
+        "",
+        "const bucket = new aws.s3.Bucket(\"logs-v2\", {",
+        "    tags: {",
+        "        team: \"platform\",",
+        "        purpose: \"logs\",",
+        "    },",
+        "});",
+        "",
+        "export const bucketName = bucket.id;"
+      ],
+      "bad": 2,
+      "why": "Pulumi tracks each resource by the logical name the program gives it. Renaming logs to logs-v2 looks like one resource removed from the code and a new one added, so Pulumi plans to delete the real bucket and create another.",
+      "fix": "const bucket = new aws.s3.Bucket(\"logs\", {"
+    },
+    {
+      "title": "A Helm Release That Sometimes Installs Before Its Namespace",
+      "context": "The Namespace and the Release are each correct on their own. pulumi up sometimes fails because the Release tries to install into the web namespace before the Namespace exists.",
+      "lines": [
+        "import * as kubernetes from \"@pulumi/kubernetes\";",
+        "",
+        "const ns = new kubernetes.core.v1.Namespace(\"web\", {",
+        "    metadata: { name: \"web\" },",
+        "});",
+        "",
+        "const nginx = new kubernetes.helm.v3.Release(\"nginx\", {",
+        "    chart: \"oci://registry-1.docker.io/bitnamicharts/nginx\",",
+        "    version: \"19.0.2\",",
+        "    namespace: \"web\",",
+        "});"
+      ],
+      "bad": 9,
+      "why": "Typing the same string into both resources creates no dependency between them, so Pulumi may create them in either order. Passing ns.metadata.name, an Output, instead tells the engine the Release depends on the Namespace.",
+      "fix": "    namespace: ns.metadata.name,"
+    },
+    {
+      "title": "A Published Bucket URL Holds a Warning Instead of an Address",
+      "context": "pulumi up succeeds, but the exported bucketUrl is a message about calling toString on an Output instead of the bucket's address.",
+      "lines": [
+        "import * as aws from \"@pulumi/aws\";",
+        "",
+        "const bucket = new aws.s3.Bucket(\"logs\");",
+        "",
+        "const indexObject = new aws.s3.BucketObject(\"index\", {",
+        "    bucket: bucket.id,",
+        "    content: \"<h1>hello</h1>\",",
+        "    contentType: \"text/html\",",
+        "});",
+        "",
+        "export const bucketUrl = `https://${bucket.id}.s3.amazonaws.com/`;"
+      ],
+      "bad": 10,
+      "why": "bucket.id is an Output, not a plain string, because its real value does not exist until the bucket is created. A template literal calls toString on it directly. Only .apply() waits for the real value and builds the string from it.",
+      "fix": "export const bucketUrl = bucket.id.apply(id => `https://${id}.s3.amazonaws.com/`);"
+    },
+    {
+      "title": "A Secret Password Leaks Into a Stack Output",
+      "context": "dbPassword was set with pulumi config set --secret. After pulumi up, pulumi stack output dsn prints the database password in plain text.",
+      "lines": [
+        "import * as pulumi from \"@pulumi/pulumi\";",
+        "import * as aws from \"@pulumi/aws\";",
+        "",
+        "const config = new pulumi.Config();",
+        "const dbPassword = config.require(\"dbPassword\");",
+        "",
+        "const db = new aws.rds.Instance(\"app\", {",
+        "    engine: \"postgres\",",
+        "    instanceClass: \"db.t4g.micro\",",
+        "    allocatedStorage: 20,",
+        "    username: \"app\",",
+        "    password: dbPassword,",
+        "    skipFinalSnapshot: true,",
+        "});",
+        "",
+        "export const dsn =",
+        "    pulumi.interpolate`postgres://app:${dbPassword}@${db.endpoint}/app`;"
+      ],
+      "bad": 4,
+      "why": "config.require decrypts the secret into an ordinary string, so Pulumi no longer knows it is secret and everything built from it, such as the exported dsn, is stored and printed in plain text. requireSecret returns a secret Output, and values built from it stay marked secret.",
+      "fix": "const dbPassword = config.requireSecret(\"dbPassword\");",
+      "level": "advanced"
+    },
+    {
+      "title": "A Policy Pack That Never Reports a Violation",
+      "context": "The program sets bucket ACLs with separate aws.s3.BucketAcl resources. The policy pack runs on every update and reports nothing, even when one of them sets public-read.",
+      "lines": [
+        "import { PolicyPack, validateResourceOfType } from \"@pulumi/policy\";",
+        "import * as aws from \"@pulumi/aws\";",
+        "",
+        "new PolicyPack(\"s3-no-public-acl\", {",
+        "  policies: [{",
+        "    name: \"s3-no-public-read-acl\",",
+        "    enforcementLevel: \"mandatory\",",
+        "    validateResource: validateResourceOfType(",
+        "      aws.s3.Bucket,",
+        "      (bucketAcl, args, reportViolation) => {",
+        "        if (bucketAcl.acl === \"public-read\") {",
+        "          reportViolation(\"ACL must not be public-read.\");",
+        "        }",
+        "      },",
+        "    ),",
+        "  }],",
+        "});"
+      ],
+      "bad": 8,
+      "why": "validateResourceOfType only calls the check for resources of the type it names. The ACLs in this program live on aws.s3.BucketAcl resources, so a check on aws.s3.Bucket never sees them and the condition inside never runs.",
+      "fix": "      aws.s3.BucketAcl,",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Switch the active stack to dev.",
+      "base": [
+        "pulumi",
+        "stack",
+        "select",
+        "dev"
+      ],
+      "flags": [],
+      "extras": [
+        "init",
+        "ls",
+        "remove"
+      ],
+      "why": "stack select changes which stack the next preview or up command acts on."
+    },
+    {
+      "prompt": "Before a risky update, see the full old and new value of every property it would change.",
+      "base": [
+        "pulumi",
+        "preview"
+      ],
+      "flags": [
+        "--diff"
+      ],
+      "extras": [
+        "up",
+        "--yes",
+        "--refresh"
+      ],
+      "why": "A plain preview prints one summary line per resource. --diff shows the values themselves, so a reviewer can see a replace or a changed setting before anything happens."
+    },
+    {
+      "prompt": "Check for changes someone made by hand, seeing what a refresh would change without saving anything.",
+      "base": [
+        "pulumi",
+        "refresh"
+      ],
+      "flags": [
+        "--preview-only"
+      ],
+      "extras": [
+        "up",
+        "preview",
+        "--yes"
+      ],
+      "why": "refresh asks the provider what exists now, and --preview-only shows the difference without writing it to state. A plain preview cannot see hand changes, because it only compares the program with stored state."
+    },
+    {
+      "prompt": "Set the ordinary config value aws:region to us-east-1 for the active stack.",
+      "base": [
+        "pulumi",
+        "config",
+        "set",
+        "aws:region",
+        "us-east-1"
+      ],
+      "flags": [],
+      "extras": [
+        "get",
+        "--secret",
+        "stack"
+      ],
+      "why": "config set with no --secret flag stores the value as plain text in the stack's configuration file."
+    },
+    {
+      "prompt": "Set the value of dbPassword as a secret for the active stack, and let the CLI prompt for it instead of typing it on the line.",
+      "base": [
+        "pulumi",
+        "config",
+        "set",
+        "dbPassword"
+      ],
+      "flags": [
+        "--secret"
+      ],
+      "extras": [
+        "get",
+        "aws:region",
+        "--plaintext"
+      ],
+      "why": "--secret encrypts the value with the stack's secrets provider, and leaving the value off the command means it never lands in shell history."
+    },
+    {
+      "prompt": "Apply the current changes to the stack without the confirmation prompt, for automation.",
+      "base": [
+        "pulumi",
+        "up"
+      ],
+      "flags": [
+        "--yes"
+      ],
+      "extras": [
+        "preview",
+        "destroy",
+        "--diff"
+      ],
+      "why": "--yes skips the prompt that shows the preview and waits for a person, so a pipeline can run unattended. The human review has to happen earlier, on the program change itself."
+    },
+    {
+      "prompt": "Bring an S3 bucket that already exists into the stack, under the type token aws:s3/bucket:Bucket, logical name logs and real ID example-logs.",
+      "base": [
+        "pulumi",
+        "import",
+        "aws:s3/bucket:Bucket",
+        "logs",
+        "example-logs"
+      ],
+      "flags": [],
+      "extras": [
+        "new",
+        "refresh",
+        "--protect"
+      ],
+      "why": "import needs the resource's type token, the logical name to give it in the program, and its real ID in the cloud.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Apply the update against one resource only, the bucket named logs in the dev stack of project my-project.",
+      "base": [
+        "pulumi",
+        "up"
+      ],
+      "flags": [
+        "--target urn:pulumi:dev::my-project::aws:s3/bucket:Bucket::logs"
+      ],
+      "extras": [
+        "--target-dependents",
+        "preview",
+        "destroy"
+      ],
+      "why": "--target limits the update to the named resource; anything that depends on it is left alone unless you also pass --target-dependents.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Destroy fails because an imported bucket is protected. Remove that protection from state for urn:pulumi:dev::my-project::aws:s3/bucket:Bucket::logs.",
+      "base": [
+        "pulumi",
+        "state",
+        "unprotect",
+        "\"urn:pulumi:dev::my-project::aws:s3/bucket:Bucket::logs\""
+      ],
+      "flags": [],
+      "extras": [
+        "delete",
+        "refresh",
+        "--protect"
+      ],
+      "why": "pulumi import marks a resource protected in state and adds protect: true to its generated code. Clearing the flag in state lets the next destroy proceed.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Clear the pending creates for a stack in CI, after confirming none of them produced a real resource, with no prompt.",
+      "base": [
+        "pulumi",
+        "refresh"
+      ],
+      "flags": [
+        "--clear-pending-creates",
+        "--yes"
+      ],
+      "extras": [
+        "cancel",
+        "--import-pending-creates",
+        "up"
+      ],
+      "why": "--clear-pending-creates removes the pending operations instead of asking interactively, which a CI job with no terminal cannot answer.",
+      "level": "advanced"
+    }
+  ]
+}

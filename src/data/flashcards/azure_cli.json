@@ -1,0 +1,253 @@
+{
+  "title": "Azure CLI",
+  "cards": [
+    {
+      "name": "Subscription",
+      "group": "Core Concepts",
+      "answer": "the billing and quota container that holds a set of resource groups",
+      "note": "Most commands act inside exactly one subscription, the active one, unless a flag names another. Scripts should pick a subscription by its ID, never its display name, since names can repeat."
+    },
+    {
+      "name": "Resource Group",
+      "group": "Core Concepts",
+      "answer": "a named container, such as rg-lab, for things you delete together",
+      "note": "Every resource sits in exactly one of them, inside one subscription. Deleting it deletes everything inside, which makes cleaning up a lab one command."
+    },
+    {
+      "name": "Tenant",
+      "group": "Core Concepts",
+      "answer": "your organization's directory of users and apps, which a subscription trusts",
+      "note": "Every subscription trusts exactly one tenant, and a person can belong to several. Naming the tenant at sign-in keeps az from trying each one in turn and warning about the others."
+    },
+    {
+      "name": "Service Principal",
+      "group": "Core Concepts",
+      "answer": "the identity an application or a pipeline signs in as",
+      "note": "It signs in with a certificate, a client secret or a federated token, with no browser. Mandatory MFA applies to people, not service principals, which is why scripts that signed in as a person move to one."
+    },
+    {
+      "name": "Managed Identity",
+      "group": "Core Concepts",
+      "answer": "one Azure creates for a resource whose credentials you never see",
+      "note": "A virtual machine, a container app or a function can each carry a Managed Identity and sign in with no stored secret at all. Choosing a user assigned identity by its client ID is how a resource picks among more than one."
+    },
+    {
+      "name": "az login",
+      "group": "Sign-In Methods",
+      "answer": "signs a person in through a browser and saves the session in the config folder",
+      "note": "People must pass multifactor sign-in, so the browser step cannot be scripted. One sign-in can see many subscriptions, and commands use whichever one is active."
+    },
+    {
+      "name": "az login --use-device-code",
+      "group": "Sign-In Methods",
+      "answer": "forces a printed code flow when no browser can open at all",
+      "note": "It prints a short code that you type into a page on another device, which suits a sign-in over SSH. The CLI also falls back to this flow when no browser can open."
+    },
+    {
+      "name": "az login --identity",
+      "group": "Sign-In Methods",
+      "answer": "signs a resource in as its own system assigned managed identity",
+      "note": "No password or secret is needed, since the resource signs in with credentials Azure manages for it. Adding a client ID picks one user assigned identity when a resource carries more than one."
+    },
+    {
+      "name": "Mandatory MFA",
+      "group": "Sign-In Methods",
+      "answer": "a multifactor requirement that breaks old scripted password sign ins",
+      "note": "A script that signs in as a person with a stored password now fails with an error code such as AADSTS50076. The fix moves that script onto a managed identity, a federated credential or a service principal."
+    },
+    {
+      "name": "--query",
+      "group": "Configuration and Output",
+      "answer": "the global option that shapes a JSON reply before it prints",
+      "note": "It runs on your machine after the full reply arrives, so it never makes the call faster. Quote every expression, because some shells read an unquoted bracket as a file pattern."
+    },
+    {
+      "name": "--output",
+      "group": "Configuration and Output",
+      "answer": "picks the printed format: json by default, table for reading, tsv for scripts",
+      "note": "tsv prints bare values with no quotes or keys, which is what a shell variable needs. table is easy to read but is not meant for a script to parse."
+    },
+    {
+      "name": "~/.azure",
+      "group": "Configuration and Output",
+      "answer": "the default folder holding sign-ins, the active subscription, tokens and settings",
+      "note": "On Linux and macOS its token files are plain text, so treat it like a password. Never copy it between machines or bake it into an image."
+    },
+    {
+      "name": "AZURE_CONFIG_DIR",
+      "group": "Configuration and Output",
+      "answer": "an environment variable that points the tool at another settings folder",
+      "note": "Each separate AZURE_CONFIG_DIR value gives its own context a separate sign in, active subscription, settings and extensions of its own. Production and development kept in two different folders this way can no longer leak into one another by accident."
+    },
+    {
+      "name": "az account set",
+      "group": "Scripting Safety",
+      "answer": "changes the stored active subscription for every terminal sharing the folder",
+      "note": "A script running at the same moment in another terminal switches with it. Passing --subscription on a single command overrides the target for that command only and changes nothing on disk."
+    },
+    {
+      "name": "--subscription",
+      "group": "Scripting Safety",
+      "answer": "overrides the active choice for one command and saves nothing to disk",
+      "note": "It overrides the active subscription for that single command only. Passing it in scripts keeps the target visible on the line that acts, even if another terminal switches the active one."
+    },
+    {
+      "name": "what-if",
+      "group": "Scripting Safety",
+      "answer": "compares a template against what already exists without changing anything",
+      "note": "It labels each change it finds as create, delete or modify, and touches nothing. An empty list of changes is not proof that nothing will change, so check the result after the real deploy too."
+    },
+    {
+      "name": "CanNotDelete lock",
+      "group": "Scripting Safety",
+      "answer": "blocks any deletion of a resource no matter who holds a role",
+      "note": "Placed on something that must survive, it blocks deletion even for a caller with the Owner role. The lock has to be removed before anyone can delete that resource again."
+    },
+    {
+      "name": "az account show",
+      "group": "Everyday Commands",
+      "answer": "prints the active subscription, its ID, the tenant and who is signed in",
+      "note": "Run it before anything destructive, because nothing else on screen says where a command acts. Adding --query id --output tsv prints only the ID for a script."
+    },
+    {
+      "name": "az account list --refresh",
+      "group": "Everyday Commands",
+      "answer": "fetches every subscription your sign-in can see, skipping the saved copy",
+      "note": "Without --refresh the CLI shows a list it saved earlier, which can miss a subscription created since. Add --output table to read the names, IDs and the default one."
+    },
+    {
+      "name": "az group create",
+      "group": "Everyday Commands",
+      "answer": "makes a new named container for resources in a location, such as westeurope",
+      "note": "Pass the name with --name and the place with --location, for example rg-lab in westeurope. Create the group first, then put every resource for one purpose inside it."
+    },
+    {
+      "name": "az group delete",
+      "group": "Everyday Commands",
+      "answer": "removes a whole container and every resource inside it, with no undo",
+      "note": "It asks for confirmation unless you pass --yes, and most resource types have no recycle bin. Run az account show and list the group's contents first."
+    },
+    {
+      "name": "Please run az login",
+      "group": "When Commands Fail",
+      "answer": "this shell's config folder holds no sign-in, often a different AZURE_CONFIG_DIR",
+      "note": "A new terminal or a fresh CI container may read another folder, which starts signed out. Print the folder in use, then sign in there."
+    },
+    {
+      "name": "Subscription doesn't exist",
+      "group": "When Commands Fail",
+      "answer": "the saved list is stale, or the ID was saved with stray quotes",
+      "note": "For a new subscription, run az account list --refresh. If the ID in the message shows extra quotes, a variable was filled without --output tsv."
+    },
+    {
+      "name": "AuthorizationPermissionMismatch",
+      "group": "When Commands Fail",
+      "answer": "your identity can manage the storage account but holds no role to read its data",
+      "note": "Owner and Contributor manage the account but cannot read its blobs. Grant a data role such as Storage Blob Data Reader, then wait a few minutes for it to apply."
+    },
+    {
+      "name": "Misspelled or not recognized",
+      "group": "When Commands Fail",
+      "answer": "the command name is wrong, or its extension is not installed",
+      "note": "The CLI exits with status 2 and suggests the nearest match for a wrong name. If the name is right, install the extension that holds the command at a pinned version."
+    },
+    {
+      "name": "Access Token",
+      "group": "Core Concepts",
+      "answer": "proves who you are to Azure's APIs for about an hour",
+      "note": "A refresh token gets new access tokens without asking you to sign in again. Both sit in the configuration folder in plaintext on Linux and macOS, so treat that folder as a credential and never copy it between machines.",
+      "level": "advanced"
+    },
+    {
+      "name": "JMESPath",
+      "group": "Core Concepts",
+      "answer": "a query language for JSON used by one option on every command",
+      "note": "JMESPath's everyday pieces are a field path, a list projection, a filter and a renamed selection, run on your own machine after a full response arrives. Because JMESPath runs locally, it never shrinks what the server first sends back.",
+      "level": "advanced"
+    },
+    {
+      "name": "Workload Identity Federation",
+      "group": "Sign-In Methods",
+      "answer": "exchanges a pipeline's own short lived token for an Azure token",
+      "note": "A federated credential on an app registration names the issuer and subject it trusts before any exchange is allowed to happen. Nothing long lived ever needs to be stored anywhere, so there is no secret left for anyone to steal.",
+      "level": "advanced"
+    },
+    {
+      "name": "Configuration Setting Precedence",
+      "group": "Configuration and Output",
+      "answer": "the fixed order the tool checks before it picks one setting's value",
+      "note": "A command line parameter always wins first, ahead of an environment variable, then a local project file, then the global file, then a built in default. Knowing this order explains why a flag typed by hand always overrides a value saved earlier.",
+      "level": "advanced"
+    },
+    {
+      "name": "Persisted Parameters",
+      "group": "Configuration and Output",
+      "answer": "remembered values from earlier commands that quietly fill later ones in",
+      "note": "Persisted Parameters stay switched off until az config param-persist on turns them on for the current working directory going forward. Scripts should leave Persisted Parameters off, since a value no visible line in the script shows becomes a hidden target.",
+      "level": "advanced"
+    },
+    {
+      "name": "Dynamic Install",
+      "group": "Configuration and Output",
+      "answer": "automatically adds a missing command group the first time it runs",
+      "note": "With no terminal attached, the kind of session most automated jobs run in, Dynamic Install proceeds without ever asking first. Turning Dynamic Install off and installing extensions at a pinned version when the image is built avoids downloading untested code at run time.",
+      "level": "advanced"
+    },
+    {
+      "name": "Exit Status 3",
+      "group": "Scripting Safety",
+      "answer": "the specific code a show command returns when nothing matches",
+      "note": "Status 1 covers most errors, including authentication failures, and 2 means the parser rejected the command. Testing for 3 lets a script create a missing resource without hiding a real failure.",
+      "level": "advanced"
+    },
+    {
+      "name": "--no-wait",
+      "group": "Scripting Safety",
+      "answer": "returns immediately once a long running change is merely accepted",
+      "note": "--no-wait lets a script kick off several separate long operations at once instead of waiting on each one in turn before starting the next. A matching wait command then polls afterward on a fixed interval until the operation finally finishes.",
+      "level": "advanced"
+    },
+    {
+      "name": "az rest",
+      "group": "Scripting Safety",
+      "answer": "sends any raw HTTP request to Azure using your own sign in",
+      "note": "az rest reaches newer or obscure endpoints that a dedicated command has not been written for yet, requesting a token for whichever audience the url implies. A leading slash in the url is filled in automatically with the active cloud's own management endpoint.",
+      "level": "advanced"
+    },
+    {
+      "name": "Network Security Group",
+      "group": "Network and VM Tools",
+      "answer": "a list of allow and deny rules filtering a subnet or interface",
+      "note": "Rules inside a Network Security Group are checked in order from the lowest priority number upward, and checking stops at the first one that matches. Attaching a Network Security Group to a whole subnet filters every resource inside that subnet rather than a single interface.",
+      "level": "advanced"
+    },
+    {
+      "name": "Run Command",
+      "group": "Network and VM Tools",
+      "answer": "sends a script to a resource's own agent with no open port needed",
+      "note": "Run Command needs neither an open network port nor any stored key at all, only the agent already running and a role that permits the action. Only the final few thousand bytes of whatever the script prints ever make it back in the reply.",
+      "level": "advanced"
+    },
+    {
+      "name": "Boot Diagnostics",
+      "group": "Network and VM Tools",
+      "answer": "stores the serial console output a physical server would otherwise print",
+      "note": "Turning on Boot Diagnostics captures text a machine produces even before its own network stack or remote access ever starts working. A failed mount, a stuck boot sequence or a startup script that errors out are all visible this way.",
+      "level": "advanced"
+    },
+    {
+      "name": "Azure Bastion",
+      "group": "Network and VM Tools",
+      "answer": "a managed jump host that reaches other resources on private addresses only",
+      "note": "Resources behind Azure Bastion never need a public address of their own at all, since every connection is instead relayed through this one shared host. A separate tunnel mode forwards a local port for tools that cannot speak Azure Bastion's native connection protocol directly.",
+      "level": "advanced"
+    },
+    {
+      "name": "VNet Peering",
+      "group": "Network and VM Tools",
+      "answer": "connects two separate virtual networks so their resources reach each other",
+      "note": "A peering is one way, so you create one on each network, and it shows Connected only when both sides exist. A peering stuck at Initiated means the other side was never created.",
+      "level": "advanced"
+    }
+  ]
+}

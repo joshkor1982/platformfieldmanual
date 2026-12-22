@@ -1,0 +1,648 @@
+{
+  "order": [
+    {
+      "title": "Deploying podinfo, a Small Demo Web App for Practice",
+      "steps": [
+        "Add the podinfo chart repository",
+        "Refresh the local index with helm repo update",
+        "List the published versions and pick one to pin",
+        "Install it at that version and wait until ready",
+        "Run the chart's test hooks with helm test"
+      ],
+      "why": "Helm only knows a repository's versions after it adds and refreshes its index, and you can only pin a version you have seen published. The tests call the running service, so they only mean something once the install has waited for ready Pods."
+    },
+    {
+      "title": "Checking a New Chart Before You Install It",
+      "steps": [
+        "Read the chart's defaults with helm show values",
+        "Write the settings you want to change in values.yaml",
+        "Run helm lint and helm template with that file",
+        "Install it with helm upgrade --install and the same file",
+        "Confirm the Pods are ready with kubectl get pods"
+      ],
+      "why": "You can only override a setting once you know its name, and you can only check a values file after you have written it. Lint and template change nothing in the cluster, so they come before the install, and you can check the Pods only once they exist."
+    },
+    {
+      "title": "Changing One Setting, Then Undoing It",
+      "steps": [
+        "Install the chart as release web, which makes revision 1",
+        "Upgrade web with a new image tag in values.yaml",
+        "See the new Pods crash in kubectl get pods",
+        "Read helm history web to find the last good revision",
+        "Roll back to revision 1, which adds revision 3"
+      ],
+      "why": "The upgrade is revision 2, and you only know it is bad once its Pods start and crash. History tells you which revision last worked, and the rollback adds a new revision with that one's contents instead of deleting revision 2."
+    },
+    {
+      "title": "Finding Why an Install Timed Out",
+      "steps": [
+        "Read the error: context deadline exceeded after five minutes",
+        "Check what Helm recorded with helm status",
+        "List the Pods and their state with kubectl get pods",
+        "Read the crashing Pod's logs with kubectl logs",
+        "Fix the bad value and run the upgrade again"
+      ],
+      "why": "Each check is cheaper than the next and narrows the search: Helm's record first, then which Pods are unhealthy, then why one of them fails. You can only fix the value once the logs have named it."
+    },
+    {
+      "title": "The Order Helm Merges Values for One Upgrade",
+      "steps": [
+        "Start from the chart's own values.yaml defaults",
+        "Merge each -f file, from left to right",
+        "Apply the --set family of flags",
+        "Check the merged values against values.schema.json",
+        "Render the templates with the merged values",
+        "Send the rendered objects to the Kubernetes API server"
+      ],
+      "why": "Each layer overrides the one before it, so a --set flag beats any file and the rightmost file beats the files to its left. The schema checks the final merged values, and nothing reaches the cluster until rendering succeeds.",
+      "level": "advanced"
+    },
+    {
+      "title": "Clearing a Release Stuck in pending-upgrade",
+      "steps": [
+        "Confirm no other pipeline or person is running Helm against this release",
+        "Find the newest revision that is deployed or superseded and known to work",
+        "Roll back to that revision by its exact number",
+        "If rollback refuses, save a copy of the pending revision's Secret",
+        "Delete only that pending revision's Secret"
+      ],
+      "why": "If another Helm process is still running, the right move is to wait, so that check comes first. Rollback keeps the history intact, while deleting a Secret erases a revision for good, so deletion comes last and only after you save a copy.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Release Missing From helm list",
+      "stages": [
+        {
+          "evidence": "$ helm list\nNAME  NAMESPACE  REVISION  STATUS  CHART\n\nA teammate says podinfo was installed into\nnamespace pfm-demo yesterday.",
+          "ask": "The list is empty. What do you run next?",
+          "options": [
+            [
+              "helm list -n pfm-demo",
+              true,
+              "Without -n or -A, helm list looks only in the namespace your kubeconfig points at. Naming pfm-demo looks where the teammate said the release is."
+            ],
+            [
+              "helm status podinfo",
+              false,
+              "Without -n it also looks in your current namespace, so it reports that the release is not found."
+            ],
+            [
+              "helm repo update podinfo",
+              false,
+              "That refreshes the chart index on your machine. Helm records releases in the cluster, so it changes nothing about this list."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ helm list -n pfm-demo\nNAME     NAMESPACE  REVISION  STATUS    CHART\npodinfo  pfm-demo   1         deployed  podinfo-7.0.0",
+          "ask": "Why was the first list empty?",
+          "options": [
+            [
+              "It looked only in the namespace kubeconfig points at",
+              true,
+              "Helm stores each release's records in its own namespace. helm list reads only one namespace unless you pass -n or -A."
+            ],
+            [
+              "Someone uninstalled the release overnight",
+              false,
+              "The second list shows it deployed at revision 1, so nothing removed it."
+            ],
+            [
+              "The chart index on this laptop was out of date",
+              false,
+              "The index lists charts you can install, not releases. helm list reads releases from the cluster."
+            ],
+            [
+              "Helm keeps releases on the teammate's laptop",
+              false,
+              "Helm keeps no release records on one person's machine; the records live in the cluster, so anyone with access sees them."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Release Marked Deployed While Its Pods Crash",
+      "stages": [
+        {
+          "evidence": "$ helm upgrade --install web ./web -n web -f values.yaml\nRelease \"web\" has been upgraded.\nSTATUS: deployed\nREVISION: 8\n\nMonitoring: web answers 503 to every request.",
+          "ask": "Helm says deployed. What do you run first?",
+          "options": [
+            [
+              "kubectl get pods -n web",
+              true,
+              "deployed only means Helm applied the objects. Helm's records show what it sent, not the live state, so look at the Pods themselves."
+            ],
+            [
+              "helm status web -n web",
+              false,
+              "That reads the same release record and repeats deployed. It cannot tell you whether any Pod is healthy."
+            ],
+            [
+              "helm rollback web -n web",
+              false,
+              "Rolling back before you know the cause hides the failure, and without a revision number you do not control the target."
+            ],
+            [
+              "helm get values web -n web",
+              false,
+              "That shows the settings, which may matter later. First find out what the Pods are doing, so you know which setting to look for."
+            ]
+          ]
+        },
+        {
+          "evidence": "NAME                  READY  STATUS\nweb-7c9d5b6f4-2xkqp   0/1    CrashLoopBackOff\nweb-7c9d5b6f4-9mzt4   0/1    CrashLoopBackOff",
+          "ask": "Why did Helm still report deployed?",
+          "options": [
+            [
+              "No wait flag, so Helm returned once it applied the objects",
+              true,
+              "Without --wait, Helm waits only for hooks. Nothing in the command checked that the new Pods became ready."
+            ],
+            [
+              "The --timeout was too short for the new Pods to finish starting",
+              false,
+              "The timeout only applies when Helm waits for readiness. This run did not wait at all."
+            ],
+            [
+              "The chart's test hooks did not run after the upgrade",
+              false,
+              "Tests run only when you call helm test. The release status never depends on them."
+            ],
+            [
+              "The revision record in the cluster is corrupted",
+              false,
+              "Helm read and wrote the record without error. The record is accurate; it says nothing about Pod health."
+            ]
+          ]
+        },
+        {
+          "evidence": "You have rolled back and found the bad value.\nThe team wants the pipeline to catch this\nkind of failure on its own next time.",
+          "ask": "What do you change in the pipeline?",
+          "options": [
+            [
+              "Add --wait and a --timeout to the upgrade command",
+              true,
+              "With --wait, Helm follows each object until it is ready, so a crash-looping rollout fails the upgrade instead of reporting deployed."
+            ],
+            [
+              "Run helm lint on the chart before each upgrade",
+              false,
+              "Lint checks the chart's structure and templates. It cannot see an application crash at run time."
+            ],
+            [
+              "Pin the chart with --version on every upgrade",
+              false,
+              "Pinning is good practice, but it only fixes which chart you get. It does not check that the Pods start."
+            ],
+            [
+              "Run helm status web after the upgrade step",
+              false,
+              "That reads the same record the upgrade wrote, so it repeats deployed while the Pods crash."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "An Upgrade Left the Release Failed",
+      "stages": [
+        {
+          "evidence": "$ helm list -n web --failed\nNAME  REVISION  STATUS  CHART\nweb   5         failed  web-1.4.0\n\nSome Pods run the old image, some the new one.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "helm history web -n web",
+              true,
+              "The history shows which revision last deployed cleanly, and that is the only safe rollback target."
+            ],
+            [
+              "helm uninstall web -n web",
+              false,
+              "That deletes the running workload, the half that still works included, before you know which revision to return to."
+            ],
+            [
+              "kubectl edit deploy web -n web",
+              false,
+              "A hand edit leaves Helm's record saying something else, and a later upgrade can overwrite it or conflict with it."
+            ],
+            [
+              "helm upgrade web ./web -n web",
+              false,
+              "That stacks another change on a broken state, and you still do not know why revision 5 failed."
+            ]
+          ]
+        },
+        {
+          "evidence": "REVISION  STATUS      DESCRIPTION\n4         deployed    Upgrade complete\n5         failed      Upgrade \"web\" failed:\n                      context deadline exceeded",
+          "ask": "What do you do before any retry?",
+          "options": [
+            [
+              "Roll back to revision 4, then find why 5 timed out",
+              true,
+              "Revision 4 is the last that worked, so it puts every Pod back on one version. Then kubectl get pods and the Warning events say why revision 5 never became ready."
+            ],
+            [
+              "Run the same upgrade again without changes",
+              false,
+              "Nothing has changed, so the same rollout times out the same way, and the workload stays split meanwhile."
+            ],
+            [
+              "Uninstall web and install it again",
+              false,
+              "That takes the working half down too and throws away the history, and the new install fails the same way."
+            ],
+            [
+              "Raise --timeout to one hour and run it again",
+              false,
+              "A longer timeout only helps an app that is slow but healthy. You do not yet know that this one is."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Another Operation in Progress",
+      "stages": [
+        {
+          "evidence": "$ helm upgrade web ./web -n web -f values.yaml\nError: UPGRADE FAILED: another operation\n(install/upgrade/rollback) is in progress\n\nA CI job was cancelled halfway through\nan upgrade twenty minutes ago.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Check that no other job or person is running Helm on it",
+              true,
+              "If another Helm process is still working, the fix is to wait for it. Changing the release state under a running operation can leave both half done."
+            ],
+            [
+              "Delete the newest revision Secret so Helm stops refusing",
+              false,
+              "That erases a revision from history before you know whether an operation is still running, and it undoes nothing the run already applied."
+            ],
+            [
+              "Run helm rollback web with no revision number",
+              false,
+              "Without a number, rollback targets the revision just before the current one, whatever its status, which may be a failed one."
+            ],
+            [
+              "Ask the cluster admin to restart the API server",
+              false,
+              "The API server answered. Helm refused because its own release record says an operation is pending."
+            ]
+          ]
+        },
+        {
+          "evidence": "Nobody else is running Helm.\n\n$ helm history web -n web\nREVISION  STATUS           DESCRIPTION\n5         superseded       Upgrade complete\n6         deployed         Upgrade complete\n7         pending-upgrade  Preparing upgrade",
+          "ask": "What is the next step?",
+          "options": [
+            [
+              "helm rollback web 6 -n web --wait=watcher",
+              true,
+              "Revision 6 is the newest one that deployed. Rolling back to it by number clears the pending state and leaves the history intact."
+            ],
+            [
+              "helm rollback web -n web --wait=watcher",
+              false,
+              "Without a number, rollback picks the revision before the current one whatever its status. Name the revision you know worked."
+            ],
+            [
+              "helm install web ./web -n web -f values.yaml",
+              false,
+              "A release named web already exists, so a plain install fails with cannot reuse a name."
+            ],
+            [
+              "kubectl delete secret sh.helm.release.v1.web.v7",
+              false,
+              "Deleting erases revision 7 for good. It is the last resort, for when rollback itself refuses to run."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ helm rollback web 6 -n web\nError: another operation (install/upgrade/rollback)\nis in progress",
+          "ask": "Rollback refuses too. What now?",
+          "options": [
+            [
+              "Save revision 7's Secret, then delete only that one",
+              true,
+              "Helm reads its history from these Secrets, so removing the pending one clears the lock. The saved copy keeps what the stuck run recorded, for inspection later."
+            ],
+            [
+              "Delete all of the release's revision Secrets at once",
+              false,
+              "That throws away the whole history, including revision 6, so you lose any rollback target."
+            ],
+            [
+              "Uninstall web, then install it again under the same name",
+              false,
+              "Uninstall deletes the running workload and its history. That is only the answer for a pending-install at revision 1, where nothing exists to roll back to."
+            ],
+            [
+              "Scale the release's Deployment to zero replicas",
+              false,
+              "The lock lives in Helm's release record, not in the workload, so scaling changes nothing Helm reads."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Values File That Uses the Wrong Key",
+      "context": "helm show values lists replicaCount: 1 among the chart's defaults. After an upgrade with this file, the image tag changed, but the Deployment still runs 1 Pod.",
+      "lines": [
+        "replicas: 3",
+        "image:",
+        "  repository: registry.example.org/web",
+        "  tag: \"1.4.0\"",
+        "service:",
+        "  type: ClusterIP",
+        "  port: 80"
+      ],
+      "bad": 0,
+      "why": "A chart reads only the keys its templates use, so it ignores a key it does not know and the default replicaCount: 1 stays. Use the key name helm show values prints.",
+      "fix": "replicaCount: 3"
+    },
+    {
+      "title": "A Deploy Step Aimed at the Wrong Namespace",
+      "context": "The staging release web lives in namespace web, at revision 4. After this step, helm list -A shows a second release named web, at revision 1, in another namespace.",
+      "lines": [
+        "- name: Deploy web to staging",
+        "  run: |",
+        "    helm upgrade --install web ./web \\",
+        "      -n default \\",
+        "      -f values.yaml \\",
+        "      -f values-staging.yaml \\",
+        "      --wait \\",
+        "      --timeout 5m"
+      ],
+      "bad": 3,
+      "why": "Helm keeps each release's records in its namespace, so in default it found no release named web and installed a new one at revision 1. Pointing -n at web upgrades the existing release.",
+      "fix": "      -n web \\"
+    },
+    {
+      "title": "A Timeout Shorter Than the App's Start",
+      "context": "The app takes about 90 seconds to start. Every run fails with context deadline exceeded, yet kubectl get pods shows every Pod Running a minute later.",
+      "lines": [
+        "- name: Upgrade web",
+        "  run: |",
+        "    helm upgrade --install web ./web \\",
+        "      -n web \\",
+        "      -f values.yaml \\",
+        "      --wait \\",
+        "      --timeout 10s"
+      ],
+      "bad": 6,
+      "why": "With --wait, Helm gives up when the timeout runs out, and 10 seconds ends long before a 90-second start. The Pods are healthy, only slow, so a longer timeout such as the 5-minute default is the fix.",
+      "fix": "      --timeout 5m"
+    },
+    {
+      "title": "Values Files in the Wrong Order",
+      "context": "values.yaml holds shared settings with replicaCount: 2. values-prod.yaml sets replicaCount: 6. Production still runs 2 replicas after this step.",
+      "lines": [
+        "- name: Deploy web to production",
+        "  run: |",
+        "    helm upgrade --install web oci://registry.example.org/charts/web \\",
+        "      --version 1.4.0 \\",
+        "      -n web \\",
+        "      -f values-prod.yaml -f values.yaml \\",
+        "      --wait \\",
+        "      --timeout 10m"
+      ],
+      "bad": 5,
+      "why": "When two files set the same key, the file to the right wins. The shared file comes last here, so its replicaCount: 2 overrides the production value.",
+      "fix": "      -f values.yaml -f values-prod.yaml \\"
+    },
+    {
+      "title": "An Upgrade That Ignores the New Chart's Defaults",
+      "context": "Chart 1.3.0 adds a metrics block with defaults in its values.yaml. Since this step moved to 1.3.0, it fails with: nil pointer evaluating interface {}.port in templates/service.yaml.",
+      "lines": [
+        "- name: Upgrade web",
+        "  run: |",
+        "    helm upgrade web oci://registry.example.org/charts/web \\",
+        "      --version 1.3.0 \\",
+        "      -n web \\",
+        "      --reuse-values \\",
+        "      --wait=watcher \\",
+        "      --timeout 10m"
+      ],
+      "bad": 5,
+      "why": "--reuse-values starts from the last release's values and ignores defaults the new chart adds, so metrics never exists and the template reads a field of nothing. --reset-then-reuse-values starts from the new defaults, then layers the old values on top.",
+      "fix": "      --reset-then-reuse-values \\",
+      "level": "advanced"
+    },
+    {
+      "title": "A Migration Hook That Blocks Every Upgrade After One Failure",
+      "context": "Last week the migration Job failed once and stayed in the cluster. Every upgrade since fails before it starts, because a Job named web-migrate already exists.",
+      "lines": [
+        "apiVersion: batch/v1",
+        "kind: Job",
+        "metadata:",
+        "  name: {{ .Release.Name }}-migrate",
+        "  annotations:",
+        "    \"helm.sh/hook\": pre-upgrade",
+        "    \"helm.sh/hook-delete-policy\": hook-succeeded",
+        "spec:",
+        "  template:",
+        "    spec:",
+        "      restartPolicy: Never",
+        "      containers:",
+        "        - name: migrate",
+        "          image: \"{{ .Values.image.repository }}:{{ .Values.image.tag }}\"",
+        "          command: [\"./migrate\"]"
+      ],
+      "bad": 6,
+      "why": "hook-succeeded deletes the Job only when it succeeds, so a failed one stays behind and the next hook cannot create a Job with the same name. before-hook-creation deletes any old copy before Helm creates the new one.",
+      "fix": "    \"helm.sh/hook-delete-policy\": before-hook-creation,hook-succeeded",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "See every release in every namespace of the cluster.",
+      "base": [
+        "helm",
+        "list"
+      ],
+      "flags": [
+        "-A"
+      ],
+      "extras": [
+        "history",
+        "status",
+        "-n default"
+      ],
+      "why": "Without -A, helm list shows only the namespace your kubeconfig points at. -A reads every namespace, so no release hides from you."
+    },
+    {
+      "prompt": "Show the kept revisions of the podinfo release in namespace pfm-demo, so you can pick one to roll back to.",
+      "base": [
+        "helm",
+        "history",
+        "podinfo"
+      ],
+      "flags": [
+        "-n pfm-demo"
+      ],
+      "extras": [
+        "status",
+        "list",
+        "-A"
+      ],
+      "why": "helm history lists each revision with its status and description. The rollback target is the newest one marked deployed or superseded that you know worked."
+    },
+    {
+      "prompt": "Check the chart in ./web, together with your values.yaml, for mistakes before you install it.",
+      "base": [
+        "helm",
+        "lint",
+        "./web"
+      ],
+      "flags": [
+        "-f values.yaml"
+      ],
+      "extras": [
+        "test",
+        "status",
+        "-A"
+      ],
+      "why": "Lint checks the chart's structure and templates with your values, and reports problems as errors or warnings. It changes nothing in the cluster."
+    },
+    {
+      "prompt": "Add the podinfo chart repository under the name podinfo.",
+      "base": [
+        "helm",
+        "repo",
+        "add",
+        "podinfo",
+        "https://stefanprodan.github.io/podinfo"
+      ],
+      "flags": [],
+      "extras": [
+        "update",
+        "list",
+        "oci://stefanprodan.github.io/podinfo"
+      ],
+      "why": "You add an HTTP repository once so Helm can download its index.yaml. After that, podinfo/<chart> resolves through that index."
+    },
+    {
+      "prompt": "Print the files the podinfo/podinfo chart would produce with values.yaml, as release podinfo, without touching any cluster.",
+      "base": [
+        "helm",
+        "template",
+        "podinfo",
+        "podinfo/podinfo"
+      ],
+      "flags": [
+        "-f values.yaml"
+      ],
+      "extras": [
+        "install",
+        "lint",
+        "status"
+      ],
+      "why": "helm template runs the templates on your machine and applies nothing. A dry run of install or upgrade still asks the cluster about the release, so it does not fit a command that must touch no cluster."
+    },
+    {
+      "prompt": "Show every value the podinfo release in your current namespace runs with, the chart's defaults included.",
+      "base": [
+        "helm",
+        "get",
+        "values",
+        "podinfo"
+      ],
+      "flags": [
+        "--all"
+      ],
+      "extras": [
+        "manifest",
+        "notes",
+        "-A"
+      ],
+      "why": "Without --all you see only the user-supplied values. With it you see the merged result the templates rendered from, which explains a value nobody remembers setting."
+    },
+    {
+      "prompt": "Install podinfo/podinfo as release web in your current namespace, or upgrade web if it already exists.",
+      "base": [
+        "helm",
+        "upgrade",
+        "web",
+        "podinfo/podinfo"
+      ],
+      "flags": [
+        "--install"
+      ],
+      "extras": [
+        "install",
+        "rollback",
+        "--all"
+      ],
+      "why": "A plain helm install fails when the release already exists, and a plain upgrade fails when it does not. upgrade --install works either way, so one command serves every run."
+    },
+    {
+      "prompt": "Return the podinfo release in namespace pfm-demo to revision 3, the last one that worked.",
+      "base": [
+        "helm",
+        "rollback",
+        "podinfo",
+        "3"
+      ],
+      "flags": [
+        "-n pfm-demo"
+      ],
+      "extras": [
+        "history",
+        "4",
+        "--all"
+      ],
+      "why": "Without a number, rollback targets the revision just before the current one, whatever its status. Naming the revision you know worked removes the guess, and the rollback adds a new revision with revision 3's contents."
+    },
+    {
+      "prompt": "Install podinfo, or upgrade it if it already exists, at chart version 7.0.0, into namespace pfm-demo (created if missing), with values.yaml.",
+      "base": [
+        "helm",
+        "upgrade",
+        "podinfo",
+        "podinfo/podinfo"
+      ],
+      "flags": [
+        "--install",
+        "--version 7.0.0",
+        "-n pfm-demo",
+        "--create-namespace",
+        "-f values.yaml"
+      ],
+      "extras": [
+        "--reuse-values",
+        "--dry-run=client",
+        "--skip-crds"
+      ],
+      "why": "upgrade --install works whether or not the release exists, so one command serves every run. Pinning the version keeps a scripted run from moving to a newer chart on its own.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Before you upgrade the web release in namespace web from ./web with values-prod.yaml, see what would change in the cluster, with Secret contents hidden.",
+      "base": [
+        "helm",
+        "diff",
+        "upgrade",
+        "web",
+        "./web"
+      ],
+      "flags": [
+        "-n web",
+        "-f values-prod.yaml",
+        "--suppress-secrets"
+      ],
+      "extras": [
+        "--dry-run=client",
+        "--reuse-values",
+        "template"
+      ],
+      "why": "helm diff, a plugin, compares the rendered upgrade with what the release has deployed, so a reviewer sees the change before it happens. --suppress-secrets keeps Secret values out of a job log others can read.",
+      "level": "advanced"
+    }
+  ]
+}

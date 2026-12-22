@@ -1,0 +1,367 @@
+{
+  "order": [
+    {
+      "title": "One Simple Call Over a Channel",
+      "steps": [
+        "Your code calls SayHello on the generated client stub",
+        "The stub encodes the request as compact binary",
+        "The channel sends it over its open connection to the server",
+        "The server decodes the request and calls your handler",
+        "The handler returns a reply",
+        "The reply travels back over the same connection"
+      ],
+      "why": "Each step hands its output to the next: the stub must encode before the channel can send, and the server must decode before the handler can run. Only the first call on a channel pays for opening the connection; later calls reuse it."
+    },
+    {
+      "title": "Building and Testing a First gRPC Service",
+      "steps": [
+        "Write greeter.proto with the Greeter service and its messages",
+        "Run protoc to generate the client stub and the server interface",
+        "Write the SayHello handler that implements the server interface",
+        "Start the server on your machine with go run .",
+        "Call SayHello with grpcurl and read the reply"
+      ],
+      "why": "Each step needs the one before it: protoc reads the contract, your handler implements the interface protoc generated, and grpcurl needs a running server to call. Running it on your machine first shows a code problem before any container or cluster is involved."
+    },
+    {
+      "title": "Exploring an Unfamiliar Server With grpcurl",
+      "steps": [
+        "List the services the server exposes",
+        "List the methods of greeter.v1.Greeter",
+        "Describe greeter.v1.HelloRequest to see its fields",
+        "Call SayHello with a JSON body that fills those fields"
+      ],
+      "why": "Each answer gives you the name the next command needs: the service name to list its methods, the request type to describe, and its fields to build the JSON body. Server reflection lets grpcurl answer these questions without the .proto file."
+    },
+    {
+      "title": "Fixing protoc When It Cannot Find a Plugin",
+      "steps": [
+        "Run go env GOPATH to find where go install put the plugins",
+        "Add that directory's bin subdirectory to PATH in your shell profile",
+        "Open a new shell so the profile change takes effect",
+        "Run the protoc command again"
+      ],
+      "why": "protoc finds protoc-gen-go and protoc-gen-go-grpc by searching PATH. You need the directory before you can add it, and a running shell keeps its old PATH until you open a new one."
+    },
+    {
+      "title": "One Deadline Shared Across a Chain of Calls",
+      "steps": [
+        "The edge service sets a two-second deadline from the request's real time budget",
+        "It passes that context into its call to the first downstream service",
+        "The downstream handler passes its own ctx into the next call it makes",
+        "The time left shrinks as the request crosses each service",
+        "The deadline passes, and every call still waiting fails with DEADLINE_EXCEEDED"
+      ],
+      "why": "A deadline is one clock time, not a fresh timeout per hop, so you set it once at the entry point and carry it on the context. Three services sharing it have two seconds in total, and they all hit the same cutoff.",
+      "level": "advanced"
+    },
+    {
+      "title": "Spreading Calls With a Headless Service and Client-Side Balancing",
+      "steps": [
+        "Add a headless Service with clusterIP: None and the same selector",
+        "DNS for that Service returns every ready pod's address",
+        "The client dials it with the dns:/// scheme and the round_robin policy",
+        "round_robin opens a connection to each address and rotates calls across them",
+        "The server closes each connection at MaxConnectionAge, and the client looks up DNS again"
+      ],
+      "why": "The client can only balance across addresses DNS gives it, and DNS returns pod addresses only for a headless Service. Because the client looks up DNS again only when a connection drops, MaxConnectionAge lets it find pods that start later.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Calls Fail With UNAVAILABLE at Once",
+      "stages": [
+        {
+          "evidence": "$ grpcurl -plaintext greeter.pfm-grpc.svc.cluster.local:50051 list\nERROR: rpc error: code = Unavailable\n(the error comes back at once, not after a wait)",
+          "ask": "What do you check first?",
+          "options": [
+            ["The Service's endpoints and whether each is ready", true, "kubectl describe endpointslices shows which pods the Service selects and whether each is ready. One look separates a selector problem, a readiness problem and a healthy Service."],
+            ["A longer deadline set by the client on the call", false, "An immediate failure is not a timeout; a deadline problem shows as DEADLINE_EXCEEDED after the full wait."],
+            ["Deleting the pods so the Deployment recreates them", false, "Nothing yet points at the pods, and new pods would hide the state you want to inspect."],
+            ["Scaling the Deployment up to four replicas", false, "If the Service selects no pods, adding more of the same pods changes nothing."]
+          ]
+        },
+        {
+          "evidence": "Endpoints:\n  10.0.1.14  Ready: true\n  10.0.2.31  Ready: true",
+          "ask": "The Service has ready pods. Where do you look next?",
+          "options": [
+            ["The full error text in the client's log", true, "The endpoints are ready, so the Service is fine. The cause lies in the connection itself, and the error text names it."],
+            ["The Service selector and the pod labels", false, "Both pods are listed, so the selector already matches them."],
+            ["The port in the pods' readiness probes", false, "Both pods report Ready: true, so their probes pass."],
+            ["CPU use of each pod in kubectl top", false, "An overloaded server answers slowly; it does not refuse every call at once."]
+          ]
+        },
+        {
+          "evidence": "The client log reads: first record does not\nlook like a TLS handshake. The server was\nswitched to TLS this morning.",
+          "ask": "What is the cause?",
+          "options": [
+            ["TLS on the server, plain text on the client", true, "That message is what a TLS endpoint reports when the other side sends plain bytes. Give the client TLS credentials that trust the server's CA, so both sides speak TLS."],
+            ["The server certificate lists the wrong name", false, "A name mismatch only shows up after both sides agree to speak TLS; here they do not even agree on that."],
+            ["The Service needs an HTTP-aware proxy in front", false, "A proxy spreads calls across pods; it does not fix a client and server speaking different protocols."],
+            ["Reflection is turned off on the server", false, "Reflection lists services for tools like grpcurl; it plays no part in the handshake."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "All Traffic Lands on One Pod",
+      "stages": [
+        {
+          "evidence": "$ kubectl top pods -n pfm-grpc\ngreeter-5c7d-x2kqp   480m\ngreeter-5c7d-q7m2x     5m\ngreeter-5c7d-8hzrt     4m\nThe EndpointSlice lists all three as Ready: true.",
+          "ask": "What do you check first?",
+          "options": [
+            ["How long each client keeps its channel open", true, "A plain Kubernetes Service picks a pod once per connection, not per call. A few long-lived channels pin all their calls to a few pods while the rest sit idle."],
+            ["Whether the selector misses the idle pods", false, "The EndpointSlice lists all three pods as ready endpoints, so the selector matches them."],
+            ["Whether the idle pods have lower CPU limits", false, "Limits cap what a pod may use; they do not decide how much traffic it receives."],
+            ["Whether the liveness probes are failing", false, "All three pods are ready and running, so the probes pass."]
+          ]
+        },
+        {
+          "evidence": "Three internal client processes, which your\nteam owns, each hold one channel open for hours\nagainst a Service with five pods.",
+          "ask": "What is the fix?",
+          "options": [
+            ["Balance calls on the client side", true, "With a headless Service, a dns:/// target and the round_robin policy, each client connects to every pod and rotates calls across them. Your team owns the clients, so configuring each one is practical."],
+            ["Restart the three client processes", false, "That moves the same three connections to other pods at random; it does not change how calls are balanced."],
+            ["Scale the Deployment to ten pods", false, "Three channels still reach at most three pods, however many exist."],
+            ["Give each pod a larger CPU limit", false, "The busy pod gets more room, but the other pods still receive no calls."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Pod That Answers Calls but Never Turns Ready",
+      "stages": [
+        {
+          "evidence": "The readiness probe has grpc: port: 50051 and\nservice: greeter.v1.Greeter. The pod stays\n0/1 Ready, yet SayHello against the pod's IP\nreturns Hello, world.",
+          "ask": "What do you check first?",
+          "options": [
+            ["Health/Check with greeter.v1.Greeter in -d", true, "grpcurl with -d '{\"service\": \"greeter.v1.Greeter\"}' asks the health service the exact question the probe asks, so you see the same answer the kubelet sees."],
+            ["Health/Check against the overall status", false, "With no -d the call checks the overall status, not the greeter.v1.Greeter name the probe uses, so it can pass while the probe fails."],
+            ["Raise initialDelaySeconds on the readiness probe", false, "A longer delay changes when the probe starts, not whether its answer can ever be SERVING."],
+            ["Raise the CPU request on the pod spec", false, "The pod answers calls at once, so nothing points at resource pressure."]
+          ]
+        },
+        {
+          "evidence": "ERROR: rpc error: code = NotFound",
+          "ask": "What is the cause?",
+          "options": [
+            ["No status was set for greeter.v1.Greeter", true, "Check returns NOT_FOUND when the server holds no status for the name in the request. Call SetServingStatus for that name in main.go, or point the probe at the overall status."],
+            ["Nothing on the pod listens on port 50051", false, "The call reached the server and got a health-protocol answer, which needs a listener."],
+            ["The probe needs TLS to reach the server", false, "A TLS mismatch fails the handshake; this call completed and returned a normal gRPC code."],
+            ["Server reflection is turned off on the pod", false, "Reflection does not affect the health service. The server registers that service separately, and it answered this call."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "grpcurl Works, but the Application Fails the TLS Handshake",
+      "stages": [
+        {
+          "evidence": "An engineer runs\ngrpcurl -cacert ca.crt -cert client.crt -key client.key\n  greeter.example.org:50051 list\nfrom a laptop, and it succeeds. The application\nlogs: tls: failed to verify certificate.",
+          "ask": "What do you run next?",
+          "options": [
+            ["grpcurl with the app's exact files and address", true, "The laptop call used different files, so it proves little. Repeating it with the application's CA bundle, client certificate, key and dial address shows whether the fault is in those files or in how the code loads them."],
+            ["Issue and roll out a fresh server certificate", false, "grpcurl already verified this certificate, so nothing yet points at it."],
+            ["Switch the server to plain text and retry", false, "That removes the exact thing under test and proves only that plain text works."],
+            ["The laptop grpcurl call with -plaintext added", false, "The server requires TLS, so a plain-text call fails for a different reason and tells you nothing."]
+          ]
+        },
+        {
+          "evidence": "$ grpcurl -cacert app-ca.crt -cert app-client.crt \\\n  -key app-client.key greeter.example.org:50051 list\nx509: certificate signed by unknown authority",
+          "ask": "What is the cause?",
+          "options": [
+            ["The app trusts a different CA than the server's", true, "The application's own files reproduce the error outside the application, so the trust root in those files is wrong, not the code. Point it at the CA bundle that signed the server certificate."],
+            ["The certificate's SAN does not match the host", false, "A SAN problem reports a name mismatch, not an unknown authority."],
+            ["The application sends no client certificate", false, "This error is the client failing to trust the server's chain, before any client certificate matters."],
+            ["DNS resolves the name to the wrong server", false, "The client received and checked a certificate, so the name resolved to a TLS server; the error is about who signed it."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Readiness Probe That Never Passes",
+      "context": "The pod never becomes Ready, yet grpcurl against the pod's address on port 50051 answers at once.",
+      "lines": [
+        "containers:",
+        "  - name: greeter",
+        "    image: registry.example.org/greeter-server:1.0.0",
+        "    ports:",
+        "      - containerPort: 50051",
+        "    readinessProbe:",
+        "      grpc:",
+        "        port: 50052",
+        "      initialDelaySeconds: 2"
+      ],
+      "bad": 7,
+      "why": "The kubelet's grpc probe connects to the port it is given and calls the health service there. Nothing listens on 50052, so every probe fails while the real server on 50051 works.",
+      "fix": "        port: 50051"
+    },
+    {
+      "title": "A New Field That Takes a Removed Field's Number",
+      "context": "Last release removed the locale field and added nickname, and the server greets users by nickname. Since then, the server greets users of the old mobile app with Hello, en-GB.",
+      "lines": [
+        "syntax = \"proto3\";",
+        "",
+        "package greeter.v1;",
+        "",
+        "message HelloRequest {",
+        "  string name = 1;",
+        "  // locale was removed in 1.4.0",
+        "  string nickname = 2;",
+        "}"
+      ],
+      "bad": 7,
+      "why": "Only the field number travels on the wire, never the name. Old clients still send their locale as field 2, so the new server reads it as nickname. Never reuse a removed number.",
+      "fix": "  string nickname = 3;"
+    },
+    {
+      "title": "A Missing User Reported as an Unknown Error",
+      "context": "Callers that ask for a user ID that does not exist get code UNKNOWN, so their code cannot tell a missing user from a server fault.",
+      "lines": [
+        "func (s *server) GetUser(ctx context.Context,",
+        "    req *usersv1.GetUserRequest) (*usersv1.User, error) {",
+        "    u, ok := s.users[req.GetId()]",
+        "    if !ok {",
+        "        return nil, errors.New(\"no user with that ID\")",
+        "    }",
+        "    return u, nil",
+        "}"
+      ],
+      "bad": 4,
+      "why": "A handler that returns a plain Go error sends UNKNOWN. status.Error with codes.NotFound tells the caller the entity does not exist, so it knows a retry does not help.",
+      "fix": "        return nil, status.Error(codes.NotFound, \"no user with that ID\")"
+    },
+    {
+      "title": "A Validation Error Sent as a Temporary Outage",
+      "context": "Clients that send an empty name retry the same request again and again with backoff, and each attempt fails the same way.",
+      "lines": [
+        "func (s *server) SayHello(ctx context.Context,",
+        "    req *greeterv1.HelloRequest) (*greeterv1.HelloReply, error) {",
+        "    if req.GetName() == \"\" {",
+        "        return nil, status.Error(codes.Unavailable, \"name is required\")",
+        "    }",
+        "    msg := \"Hello, \" + req.GetName()",
+        "    return &greeterv1.HelloReply{Message: msg}, nil",
+        "}"
+      ],
+      "bad": 3,
+      "why": "UNAVAILABLE tells callers the service is briefly down, so a retry policy tries again. An empty name is a malformed request that fails the same way every time, and INVALID_ARGUMENT tells the caller to fix the request instead of retrying.",
+      "fix": "        return nil, status.Error(codes.InvalidArgument, \"name is required\")"
+    },
+    {
+      "title": "A Handler That Drops the Caller's Deadline",
+      "context": "Clients give up with DEADLINE_EXCEEDED after two seconds, but the users service keeps running Lookup calls from greeter for thirty seconds afterward.",
+      "lines": [
+        "func (s *server) SayHello(ctx context.Context,",
+        "    req *greeterv1.HelloRequest) (*greeterv1.HelloReply, error) {",
+        "    user, err := s.users.Lookup(context.Background(),",
+        "        &usersv1.LookupRequest{Name: req.GetName()})",
+        "    if err != nil {",
+        "        return nil, err",
+        "    }",
+        "    msg := \"Hello, \" + user.GetDisplayName()",
+        "    return &greeterv1.HelloReply{Message: msg}, nil",
+        "}"
+      ],
+      "bad": 2,
+      "why": "The deadline and cancellation travel on ctx. context.Background() starts a fresh context with no deadline, so the downstream call runs without limit long after the caller has gone.",
+      "fix": "    user, err := s.users.Lookup(ctx,",
+      "level": "advanced"
+    },
+    {
+      "title": "A Compose Health Check With No Probe to Run",
+      "context": "docker compose build fails at the last COPY, and the build log says /go/bin/health-probe: not found.",
+      "lines": [
+        "FROM golang:1.27.5 AS build",
+        "WORKDIR /src",
+        "COPY . .",
+        "RUN CGO_ENABLED=0 go build -o /out/greeter-server .",
+        "FROM golang:1.27.5 AS probe",
+        "RUN CGO_ENABLED=0 go install \\",
+        "    github.com/grpc-ecosystem/grpc-health-probe@v0.4.53",
+        "FROM gcr.io/distroless/static-debian12:nonroot",
+        "COPY --from=build /out/greeter-server /greeter-server",
+        "COPY --from=probe /go/bin/health-probe /grpc-health-probe",
+        "USER 65532:65532",
+        "ENTRYPOINT [\"/greeter-server\"]"
+      ],
+      "bad": 9,
+      "why": "go install names the binary after the last element of the package path, grpc-health-probe, so /go/bin/health-probe does not exist. COPY fails the build on a missing source, so the image never gets the probe its health check runs.",
+      "fix": "COPY --from=probe /go/bin/grpc-health-probe /grpc-health-probe",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Reflection is on. List the services that a local plain-text server on 127.0.0.1:50051 exposes.",
+      "tiles": ["grpcurl", "-plaintext", "127.0.0.1:50051", "list"],
+      "extras": ["-insecure", "127.0.0.1:8080", "-cacert ca.crt"],
+      "why": "With reflection on, grpcurl asks the running server what it exposes, so you need no .proto file. -plaintext matches a lab server that has no TLS."
+    },
+    {
+      "prompt": "With grpcurl, ask the health service of the local plain-text server on 127.0.0.1:50051 for the server's overall status.",
+      "tiles": ["grpcurl", "-plaintext", "127.0.0.1:50051", "grpc.health.v1.Health/Check"],
+      "extras": ["greeter.v1.Greeter/SayHello", "-insecure", "127.0.0.1:8080"],
+      "why": "Every server that registers the health service answers Check under the fixed name grpc.health.v1.Health. With no request body, Check reports the server's overall status, SERVING or NOT_SERVING."
+    },
+    {
+      "prompt": "Reflection is on. List the methods of the greeter.v1.Greeter service on the local plain-text server on 127.0.0.1:50051.",
+      "tiles": ["grpcurl", "-plaintext", "127.0.0.1:50051", "list", "greeter.v1.Greeter"],
+      "extras": ["greeter.v1.HelloRequest", "-insecure", "127.0.0.1:8080"],
+      "why": "list with no argument names the services, and list with a service name names that service's methods. Each answer gives you the full name the next command needs."
+    },
+    {
+      "prompt": "Show the fields of the greeter.v1.HelloReply message, with their numbers and types, on the local plain-text server on 127.0.0.1:50051.",
+      "tiles": ["grpcurl", "-plaintext", "127.0.0.1:50051", "describe", "greeter.v1.HelloReply"],
+      "extras": ["list", "greeter.v1.Greeter", "-insecure"],
+      "why": "describe uses reflection to print the message definition, including field numbers, which are what identify each field on the wire."
+    },
+    {
+      "prompt": "Call SayHello once on the local plain-text server on 127.0.0.1:50051 with the name world, and get a single greeting back.",
+      "tiles": ["grpcurl", "-plaintext", "-d '{\"name\": \"world\"}'", "127.0.0.1:50051", "greeter.v1.Greeter/SayHello"],
+      "extras": ["-d '{\"user\": \"world\"}'", "greeter.v1.Greeter/SayHelloStream", "-insecure"],
+      "why": "-d carries the request as JSON, and its keys must match the message's field names, here name. The method is named package.Service/Method, and SayHelloStream would send back several replies instead of one."
+    },
+    {
+      "prompt": "Ask a plain-text server at <host>:50051 whether the greeter.v1.Greeter service is ready, the same question its readiness probe asks.",
+      "tiles": ["grpcurl", "-plaintext", "-d '{\"service\": \"greeter.v1.Greeter\"}'", "<host>:50051", "grpc.health.v1.Health/Check"],
+      "extras": ["grpc.health.v1.Health/Watch", "list", "greeter.v1.Greeter/SayHello"],
+      "why": "Without -d, Check asks about the overall status. Naming the service asks about its own status, and NOT_FOUND means the server never set one.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Reflection is off on the local plain-text server on 127.0.0.1:50051. Call SayHello with the name world anyway, using the .proto file you have.",
+      "tiles": ["grpcurl", "-plaintext", "-proto greeter.proto", "-d '{\"name\": \"world\"}'", "127.0.0.1:50051", "greeter.v1.Greeter/SayHello"],
+      "extras": ["list", "greeter.v1.Greeter/SayHelloBidi", "-cacert ca.crt"],
+      "why": "Without reflection, grpcurl cannot ask the server for the method's types, so -proto gives it the contract to encode the JSON request. The method is named package.Service/Method.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "List the services of a server that requires mutual TLS, at <host>:50051, with the CA bundle, client certificate and client key the application uses.",
+      "tiles": ["grpcurl", "-cacert ca.crt", "-cert client.crt", "-key client.key", "<host>:50051", "list"],
+      "extras": ["-plaintext", "-insecure", "-proto greeter.proto"],
+      "why": "-cacert lets grpcurl verify the server, and -cert with -key prove the client's identity. Using the application's exact files shows whether a handshake failure is in the files or in the code that loads them.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Time a direct SayHello call to the server at <host>:50051, plain text, to see whether the delay is in the server or on the path to it.",
+      "tiles": ["time", "grpcurl", "-plaintext", "-d '{\"name\": \"world\"}'", "<host>:50051", "greeter.v1.Greeter/SayHello"],
+      "extras": ["list", "watch", "greeter.v1.Greeter/SayHelloStream"],
+      "why": "If the direct call is fast, the delay sits between the client and the server, such as a proxy or DNS. If it is slow too, look at the server's load and at calls it makes without passing on its ctx.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Generate the Go message types and the Go gRPC service code from greeter.proto, placing files under the module path example.org/greeter.",
+      "base": ["protoc", "greeter.proto"],
+      "flags": ["--go_out=.", "--go_opt=module=example.org/greeter", "--go-grpc_out=.", "--go-grpc_opt=module=example.org/greeter"],
+      "extras": ["--python_out=.", "--grpc_out=.", "--proto_path=gen"],
+      "why": "protoc-gen-go writes the message types and protoc-gen-go-grpc writes the server interface and client stub, so each plugin needs its own _out and _opt pair. The module option strips the module path so files land where the import path expects.",
+      "level": "advanced"
+    }
+  ]
+}

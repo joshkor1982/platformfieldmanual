@@ -1,0 +1,229 @@
+{
+  "title": "Tracing at the Edge",
+  "cards": [
+    {
+      "name": "Trace",
+      "group": "Core vocabulary",
+      "answer": "Records one piece of work as it moves through several services",
+      "note": "Each service adds its own timed steps to the same record, so you can follow an order from the producer through the broker to the consumer. When it splits in two at a broker, you can no longer see where the time went."
+    },
+    {
+      "name": "Span",
+      "group": "Core vocabulary",
+      "answer": "One timed step that a single service adds to a larger record of work",
+      "note": "A producer adds one when it publishes a message, and a consumer adds one when it processes that message. The two join up only when the consumer knows which trace the producer's step belonged to."
+    },
+    {
+      "name": "Trace context",
+      "group": "Core vocabulary",
+      "answer": "A small set of IDs passed along so the next service's steps join up",
+      "note": "Over an ordinary web request, instrumentation passes it along in a header without any work from you. A broker breaks that chain, so the message itself has to carry the IDs in its own headers."
+    },
+    {
+      "name": "Message broker",
+      "group": "Core vocabulary",
+      "answer": "Sits between producer and consumer and delivers each item later, over another connection",
+      "note": "Because delivery happens later, no live request carries the trace context from sender to receiver. Kafka, NATS, MQTT, AMQP and Zenoh all play this role between services."
+    },
+    {
+      "name": "traceparent key",
+      "group": "Core vocabulary",
+      "answer": "Names the header that holds trace context, written all in lowercase",
+      "note": "OpenTelemetry writes the key in lowercase, and NATS header keys are case-sensitive. A consumer that looks for Traceparent with a capital T finds nothing and starts a new trace."
+    },
+    {
+      "name": "Span link",
+      "group": "Core vocabulary",
+      "answer": "Points at another step of work without joining its trace as a child",
+      "note": "A span can have only one parent but any number of these. Batches, replays and partner messages use them, so each stays connected without being pulled into someone else's trace."
+    },
+    {
+      "name": "One trusted message, one handler",
+      "group": "Parent or link decisions",
+      "answer": "Continues the producer's trace as its child, giving one waterfall across the broker",
+      "note": "Exactly one producer caused exactly one handling step, so the producer's span can be the parent. This is the only pattern where a parent is allowed, rather than only a link."
+    },
+    {
+      "name": "Batch consumer span",
+      "group": "Parent or link decisions",
+      "answer": "Starts its own trace and holds one link to every message in the group",
+      "note": "A span has at most one parent, so a handler for 500 messages cannot be the child of 500 producers. Links keep every producer reachable from the batch span without forcing one of them to own it."
+    },
+    {
+      "name": "Replay of stored messages",
+      "group": "Parent or link decisions",
+      "answer": "Starts fresh and links back, so today's work stays out of last month's trace",
+      "note": "Stored messages keep their headers, so a replay reads trace context that may be weeks old. Using it as the parent would put today's work inside an old trace."
+    },
+    {
+      "name": "Message from a partner organization",
+      "group": "Parent or link decisions",
+      "answer": "Restarts the trace at your boundary and keeps only a link to the sender's",
+      "note": "Continuing an outside sender's context lets them merge unrelated work or force your services to record everything. The link still lets both sides match the message in a joint investigation."
+    },
+    {
+      "name": "Site collector",
+      "group": "Site and link",
+      "answer": "Gathers every span from every service at one location",
+      "note": "Services send their spans to it over OTLP, the OpenTelemetry protocol, on port 4317. It feeds two paths: one keeps everything at the site, and the other picks what crosses the link."
+    },
+    {
+      "name": "Site store",
+      "group": "Site and link",
+      "answer": "Keeps every span, with full detail, on local disk for debugging during an outage",
+      "note": "Nothing is sampled or scrubbed on the way in, so every attribute stays available to people at the site. Only a sampled, scrubbed subset leaves toward the central store, so a span missing centrally is still readable locally."
+    },
+    {
+      "name": "Tail sampling",
+      "group": "Site and link",
+      "answer": "Waits for a trace's spans, then keeps errors, slow work and a small capped share",
+      "note": "Because it decides after the spans arrive, it can keep an error that a decision at the start of the trace would have thrown away. Any single matching rule, such as an error or a slow span, is enough to keep a whole trace."
+    },
+    {
+      "name": "Attribute allowlist",
+      "group": "Site and link",
+      "answer": "Strips every field that was not approved to leave, so payload stays local",
+      "note": "It fails closed: a new attribute a developer adds next month stays at the site until someone approves it. Span names pass through untouched, so keep payload out of them too."
+    },
+    {
+      "name": "Sending queue on disk",
+      "group": "Site and link",
+      "answer": "Holds outgoing traces while the link is down and drains them when it returns",
+      "note": "Queues live in memory unless you point them at a file, and a Collector restart loses a memory queue. Retries go on for temporary errors, but a rejected token drops the batch."
+    },
+    {
+      "name": "Head sampling at 100 percent",
+      "group": "Site and link",
+      "answer": "Records every trace at the services, so the site makes the keep decision",
+      "note": "If services threw traces away at the start, the site store would miss them and tail sampling could never see their errors. The keep decision happens once, at the site, after every span has arrived."
+    },
+    {
+      "name": "Consumer starts new trace every message",
+      "group": "Failure modes",
+      "answer": "Means the header never arrived, or the receiving code never read it correctly",
+      "note": "The usual causes are a producer that wrote the context outside its span, a hop that dropped headers, or a key in the wrong case. Printing the incoming headers in the consumer shows whether the problem is upstream or in the reading code."
+    },
+    {
+      "name": "Nearly every trace kept as slow",
+      "group": "Failure modes",
+      "answer": "Means a latency rule counts the time messages wait in the broker",
+      "note": "A whole-trace rule measures from the first span's start to the last span's end, which for messaging includes broker wait. A rule that tests each span's own duration keeps ordinary broker lag from looking like slow work."
+    },
+    {
+      "name": "Queued traces never arrive after link returns",
+      "group": "Failure modes",
+      "answer": "Means the exporter dropped batches it never retries, such as after a rejected token",
+      "note": "Read the Collector log: Unauthenticated means the data was dropped, and only the site store still has it. The exporter retries Unavailable, so that data is still waiting in the queue."
+    },
+    {
+      "name": "Central traces have no service name",
+      "group": "Failure modes",
+      "answer": "Means the allowlist strips that key, because it covers resource attributes too",
+      "note": "The redaction processor applies the allowlist to resource, scope, span and span event attributes alike. Adding service.name, and any other resource attribute you query centrally such as site.id, fixes it."
+    },
+    {
+      "name": "Consumer spans attach to weeks-old traces",
+      "group": "Failure modes",
+      "answer": "Means a replay used the stored messages' original context as the parent",
+      "note": "Comparing the producer and consumer span start times in the trace shows a gap of days or weeks between them. A replay should start a fresh trace with only a link back to that old context."
+    },
+    {
+      "name": "Carrier",
+      "group": "Core vocabulary",
+      "answer": "Holds trace context inside a message's own metadata, not its payload",
+      "note": "OpenTelemetry's propagator writes into the carrier on publish and reads it back out on receipt. The exact field depends on the broker, from Kafka record headers to a Zenoh attachment with a chosen encoding.",
+      "level": "advanced"
+    },
+    {
+      "name": "Propagator",
+      "group": "Core vocabulary",
+      "answer": "Writes trace context into a carrier and reads it back out again",
+      "note": "The same inject and extract calls work across brokers, from Kafka to NATS. Setting the same propagator, such as tracecontext, on both the producer and the consumer side is what keeps the two ends able to understand each other.",
+      "level": "advanced"
+    },
+    {
+      "name": "Trust boundary",
+      "group": "Core vocabulary",
+      "answer": "Marks where a service should stop continuing another organization's trace",
+      "note": "Continuing a trace started outside your own organization lets an outside sender merge unrelated work together or force extra recording on your own services. A service sitting right at the trust boundary should start a fresh trace instead, keeping only a span link back to the original.",
+      "level": "advanced"
+    },
+    {
+      "name": "send span kind",
+      "group": "Parent or link decisions",
+      "answer": "Uses PRODUCER when its context goes into the message, and CLIENT otherwise",
+      "note": "The PRODUCER kind tells a trace tool that a consumer may continue from this span. If the send span's context never reaches the message, nothing downstream can point to it, so it is an ordinary CLIENT call.",
+      "level": "advanced"
+    },
+    {
+      "name": "Handler inside an HTTP request",
+      "group": "Parent or link decisions",
+      "answer": "Keeps the request span as parent and links to the message's producer",
+      "note": "The handler already runs under a span, and a span can have only one parent. The link records the producer without pulling the request out of its own trace.",
+      "level": "advanced"
+    },
+    {
+      "name": "decision_wait",
+      "group": "Site and link",
+      "answer": "Sets how long tail sampling waits before deciding a trace's fate",
+      "note": "A span that arrives after its trace's decision follows that decision and cannot change it. A steady rise in late spans means decision_wait is shorter than the normal broker delay, so errors behind the delay miss the link.",
+      "level": "advanced"
+    },
+    {
+      "name": "Byte cap inside an and policy",
+      "group": "Site and link",
+      "answer": "Limits only the baseline sample, while errors and slow spans stay uncapped",
+      "note": "Tail sampling policies combine with OR, so a bytes_limiting policy on its own adds traces instead of capping the others. Wrapping it in an and policy with the probabilistic baseline caps that sample only, and the disk queue absorbs a burst of errors.",
+      "level": "advanced"
+    },
+    {
+      "name": "Kafka record headers",
+      "group": "Broker trace context fields",
+      "answer": "Carries trace context as a string key with an ordered byte value",
+      "note": "Kafka record headers arrived in Kafka 0.11.0 and keep their order, so a client older than that has nowhere to put trace context. The headers stay stored with the record, which matters when a consumer replays an old topic.",
+      "level": "advanced"
+    },
+    {
+      "name": "NATS message headers",
+      "group": "Broker trace context fields",
+      "answer": "Carries trace context in case-sensitive keys that count toward a size limit",
+      "note": "NATS headers count toward max_payload, so large trace baggage can push a message over the limit. NATS reserves the Nats- key prefix for the broker's own use, so never put application data under it.",
+      "level": "advanced"
+    },
+    {
+      "name": "MQTT 5 user properties",
+      "group": "Broker trace context fields",
+      "answer": "Carries trace context on publish, which the broker must forward unaltered",
+      "note": "The broker must forward user properties unaltered and in order, but MQTT 3.1.1 has no such field. A bridge through a 3.1.1 hop drops them, so every hop must speak MQTT 5 or the context goes in the payload.",
+      "level": "advanced"
+    },
+    {
+      "name": "MQTT 3.1.1",
+      "group": "Broker trace context fields",
+      "answer": "Has no metadata field, so trace context must travel inside the payload",
+      "note": "Most brokers give each message a place for headers, and this protocol version does not. Run MQTT 5 on every hop, or write the trace context fields into the payload yourself.",
+      "level": "advanced"
+    },
+    {
+      "name": "AMQP application properties",
+      "group": "Broker trace context fields",
+      "answer": "Carries trace context as set by the publisher and left untouched by brokers",
+      "note": "AMQP 1.0 brokers leave application properties as the publisher set them, so a traceparent written there arrives intact. RabbitMQ's older AMQP 0-9-1 protocol carries the same data in its message headers field instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "Zenoh attachment",
+      "group": "Broker trace context fields",
+      "answer": "Carries trace context as opaque bytes in an encoding you choose yourself",
+      "note": "Nothing about the field's format is fixed ahead of time, so both the publisher and the subscriber side need to agree on the same chosen encoding. A matching pair of calls on each end still produces one shared trace ID across the whole exchange.",
+      "level": "advanced"
+    },
+    {
+      "name": "Site store empty after restart",
+      "group": "Failure modes",
+      "answer": "Means the store kept spans in memory, or its files sit off any lasting volume",
+      "note": "Badger with ephemeral: true keeps data in memory only, and directories outside a named volume vanish with the container. Set ephemeral: false and put /badger on a named volume or a persistent volume claim.",
+      "level": "advanced"
+    }
+  ]
+}

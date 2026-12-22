@@ -1,0 +1,595 @@
+{
+  "order": [
+    {
+      "title": "The Path of a Query Through vtgate",
+      "steps": [
+        "The application sends the query to vtgate, as it would to any MySQL server",
+        "vtgate reads the routing rules and shard map from the topology service",
+        "vtgate hashes the split column's value to find the shard that owns it",
+        "vtgate sends the query to that shard's primary tablet",
+        "The tablet runs the query on its MySQL server and returns the result"
+      ],
+      "why": "vtgate can only pick a shard once it knows the routing rules, and it can only send the query once it knows which shard owns the hashed value. The tablet does the real work last, on the one shard that holds the row."
+    },
+    {
+      "title": "Changing a Keyspace's Routing Rules",
+      "steps": [
+        "Read the rules in force now with GetVSchema",
+        "Edit the VSchema file to name the table's split column",
+        "Preview the change with ApplyVSchema and --dry-run",
+        "Apply the change with ApplyVSchema",
+        "Run GetVSchema again to confirm the new rules are in force"
+      ],
+      "why": "You edit from what is in force now, not from an old copy, and a dry run shows the result before Vitess saves anything. Reading the rules again afterward proves the change landed."
+    },
+    {
+      "title": "Adding Shards Without Downtime",
+      "steps": [
+        "Copy the existing rows into the new shards",
+        "Keep the copy current by streaming each new change",
+        "Compare the copy with the source row by row",
+        "Switch traffic to the new shards",
+        "Finish the move, which deletes the old copy"
+      ],
+      "why": "The copy has to exist before Vitess can keep it current, and it has to be current before a comparison means anything. Finishing deletes the old copy and has no undo, so it comes only after traffic runs on the new shards."
+    },
+    {
+      "title": "A MoveTables Workflow From Start to Finish",
+      "steps": [
+        "Create the MoveTables workflow against a target keyspace with running tablets",
+        "Check the workflow's copy progress and replication lag with status",
+        "Run VDiff and wait for every table to report completed with no mismatch",
+        "Switch traffic to the target",
+        "Complete the workflow, which drops the tables from the source"
+      ],
+      "why": "Traffic only moves once VDiff proves the copy is correct, and complete is the one step with no way back, so it comes only after you confirm everything before it.",
+      "level": "advanced"
+    },
+    {
+      "title": "Rotating a vtgate Password",
+      "steps": [
+        "Add the new credential entry to users.json beside the old one",
+        "Send vtgate SIGHUP so it loads the new credential",
+        "Move the application to the new credential",
+        "Remove the old credential entry from users.json",
+        "Send vtgate SIGHUP again so the old credential stops working"
+      ],
+      "why": "A username can list more than one credential, so both work while the application moves. vtgate only knows about a file change after it rereads the file, so each edit needs its own reload.",
+      "level": "advanced"
+    },
+    {
+      "title": "Upgrading Across a MySQL Major Version",
+      "steps": [
+        "Add innodb_fast_shutdown=0 to each tablet pool and apply",
+        "Wait until every pod is healthy again",
+        "Change the image tags to the new release and apply",
+        "Remove innodb_fast_shutdown=0 and apply again"
+      ],
+      "why": "Every mysqld has to restart once with the slow shutdown setting before the image changes, so the old MySQL leaves InnoDB's on-disk state clean for the new version. The setting comes out only after the new images run, since each major version change needs it once.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Query That Scatters to Every Shard",
+      "stages": [
+        {
+          "evidence": "query log:\nSELECT * FROM corder WHERE status = 'pending'\nplan: scatter, shards touched: 2 of 2",
+          "ask": "The query runs correctly, but it is slow and touches every shard. Choose the first command to run.",
+          "options": [
+            [
+              "vtctldclient GetVSchema customer",
+              true,
+              "The VSchema tells you which column, if any, has a vindex. A scatter means the query's filter does not match one."
+            ],
+            [
+              "Add an index on status in MySQL directly",
+              false,
+              "A MySQL index speeds up each shard's own search. It does not change how vtgate decides which shards to query."
+            ],
+            [
+              "Increase vtgate's replica count",
+              false,
+              "More vtgate pods share the proxy load. They do not change how many shards one query touches."
+            ],
+            [
+              "Rewrite the query to use a JOIN",
+              false,
+              "The filter column, not the query shape, is what decides whether vtgate can route to one shard."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ vtctldclient --server <addr>:15999 GetVSchema customer\n...\n\"corder\": {\n  \"column_vindexes\": [{\"column\": \"customer_id\", \"name\": \"xxhash\"}]\n}",
+          "ask": "corder is split by one column, customer_id. What does that tell you about this query?",
+          "options": [
+            [
+              "status is not the split column, so it cannot route",
+              true,
+              "A query goes to one shard only when it filters on the split column, the column a vindex covers. status is not that column, so vtgate sends it to every shard."
+            ],
+            [
+              "xxhash is the wrong hash function for an order table",
+              false,
+              "xxhash is a valid hash function for a vindex. The problem is the query's filter column, not the hash."
+            ],
+            [
+              "corder needs status as a second split column",
+              false,
+              "A table has exactly one primary vindex, the column that decides each row's shard. Scatter happens when the query does not filter on the one it has."
+            ],
+            [
+              "The keyspace is unsharded, so every query scatters",
+              false,
+              "An unsharded keyspace has one shard, so scatter is not meaningful there. This keyspace has a vindex and more than one shard."
+            ]
+          ]
+        },
+        {
+          "evidence": "The query backs a page that lists one customer's pending orders. The application already holds that customer's customer_id when it runs the query.",
+          "ask": "What is the right fix for this case?",
+          "options": [
+            [
+              "Filter on the customer_id the page already holds",
+              true,
+              "Filtering on customer_id, the split column, is what lets vtgate skip every shard but one. This changes routing, not where rows live."
+            ],
+            [
+              "Add status as a second split column on corder",
+              false,
+              "A table has exactly one primary vindex, the column that decides each row's shard. A lookup vindex on status could help some queries, but it does not replace customer_id as the row's home."
+            ],
+            [
+              "Move the corder table into an unsharded keyspace",
+              false,
+              "That removes the benefit of sharding for every other query on this large table, to fix one query's filter."
+            ],
+            [
+              "Add more shards so each one scans fewer rows",
+              false,
+              "A scatter goes to every shard, so more shards means more work per query, not less. Only a filter on the vindex column routes it to one shard."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Shard Has No Primary",
+      "stages": [
+        {
+          "evidence": "$ mysql -h 127.0.0.1 -P 15306 -u user -e \"INSERT INTO corder ...\"\nERROR 1105 (HY000): target: commerce.-.primary: no healthy tablet available",
+          "ask": "Writes to one shard fail with this error. Choose the first step.",
+          "options": [
+            [
+              "Read the shard's record with GetShard",
+              true,
+              "GetShard shows whether the topology service has a primary recorded for the shard at all, before you guess at vtorc or replication."
+            ],
+            [
+              "Restart the vtgate pods one at a time",
+              false,
+              "vtgate is only the proxy. The error names the shard's primary, not vtgate."
+            ],
+            [
+              "Promote a replica with PlannedReparentShard",
+              false,
+              "Promoting before you know the state risks picking the wrong tablet or racing vtorc, which may already be acting."
+            ],
+            [
+              "Add more replica tablets to the shard",
+              false,
+              "More replicas add candidates, but nothing elects one of them primary."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ vtctldclient --server <addr>:15999 GetShard commerce/-\nPrimaryAlias: <none>",
+          "ask": "The topology service records no primary. Where do you look next?",
+          "options": [
+            [
+              "Whether vtorc runs for this keyspace",
+              true,
+              "vtorc is the watchdog that promotes a replica when a primary fails. Without it, nothing elects a primary on its own, and its log shows whether it even tried."
+            ],
+            [
+              "The application's connection string",
+              false,
+              "The error already names the shard's primary as the problem, not how the client connects."
+            ],
+            [
+              "CPU and memory use on the vtgate pods",
+              false,
+              "vtgate routes queries; it does not elect primaries."
+            ],
+            [
+              "The routing rules, with GetVSchema",
+              false,
+              "The VSchema decides which shard a query goes to. It plays no part in which tablet is the shard's primary."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl -n example logs -l planetscale.com/component=vtorc --tail=100\nNo resources found in example namespace.\n\n$ vtctldclient --server <addr>:15999 GetTablets --keyspace commerce --shard -\nzone1-0000000100  commerce  -  replica\nzone1-0000000101  commerce  -  replica",
+          "ask": "What is the cause, and what do you do?",
+          "options": [
+            [
+              "No vtorc runs; promote a replica by hand, then deploy vtorc",
+              true,
+              "No vtorc pod exists, so nothing elects a primary on its own. A planned reparent to a caught-up replica unblocks writes now, and adding a vitessOrchestrator block to the keyspace keeps it from happening again."
+            ],
+            [
+              "Both tablets are rdonly, so neither one can ever become primary",
+              false,
+              "The list shows two replica tablets, and a replica is exactly the kind of tablet you can promote."
+            ],
+            [
+              "The durability policy refused to promote either replica",
+              false,
+              "A durability block shows up in vtorc's log as a refused recovery. Here there is no vtorc at all to try."
+            ],
+            [
+              "The topology service is down, so no primary can be recorded",
+              false,
+              "GetShard and GetTablets both answered, which needs the topology service to be reachable."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Replacement Tablet Holding Another Shard's Rows",
+      "stages": [
+        {
+          "evidence": "A replacement replica, zone1-0000000104, was meant to join commerce/-80.\nIts own mysqld holds customers whose keyspace IDs fall in 80-, and none of the rows written to -80 this week.\nGetShard commerce/-80 still lists only one replica.",
+          "ask": "Choose the first command to run.",
+          "options": [
+            [
+              "vtctldclient GetTablets --keyspace commerce",
+              true,
+              "The topology records the shard each tablet joined, so one listing shows whether the new tablet sits in the shard you meant."
+            ],
+            [
+              "vtctldclient RestoreFromBackup zone1-0000000104",
+              false,
+              "A tablet restores the newest backup of the shard it belongs to. If it joined the wrong shard, restoring again loads the same wrong rows."
+            ],
+            [
+              "vtctldclient GetBackups commerce/-80",
+              false,
+              "That helps when the data is old. These rows belong to a different shard, and no -80 backup contains them."
+            ],
+            [
+              "vtctldclient ApplyVSchema to fix the routing",
+              false,
+              "The VSchema decides where queries go. It has no part in which rows a restoring tablet loads."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ vtctldclient --server <addr>:15999 GetTablets --keyspace commerce\nzone1-0000000101  commerce  -80  primary\nzone1-0000000102  commerce  -80  replica\nzone1-0000000103  commerce  80-  primary\nzone1-0000000104  commerce  80-  replica",
+          "ask": "What is the cause, and what do you do?",
+          "options": [
+            [
+              "Its --init-shard says 80-; recreate it with -80",
+              true,
+              "The backup and restore both worked. The tablet loaded the right data for the shard its init flags named, which was the wrong shard."
+            ],
+            [
+              "The newest -80 backup failed, so it restored an older one",
+              false,
+              "An older -80 backup would still hold -80 rows. These rows come from 80-."
+            ],
+            [
+              "vtorc moved the tablet to 80- during a failover",
+              false,
+              "vtorc reparents within a shard. It never moves a tablet from one shard to another."
+            ],
+            [
+              "A Reshard workflow is still copying rows into the tablet",
+              false,
+              "No workflow is running, and Reshard writes into target shards, not into a single replica of an existing shard."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Keyspace That Loses Writes on Failover",
+      "context": "The keyspace holds data that must survive an emergency failover with no loss, but when its primary last died, the promoted replica was missing the newest committed rows.",
+      "lines": [
+        "keyspaces:",
+        "  - name: commerce",
+        "    durabilityPolicy: none",
+        "    turndownPolicy: Immediate",
+        "    vitessOrchestrator:",
+        "      resources:",
+        "        requests:",
+        "          cpu: 100m",
+        "          memory: 128Mi"
+      ],
+      "bad": 2,
+      "why": "durabilityPolicy none, the default, runs with no semi-sync, so an emergency failover can lose the newest writes that never reached a replica. semi_sync makes one replica confirm each write before it commits.",
+      "fix": "    durabilityPolicy: semi_sync"
+    },
+    {
+      "title": "A VSchema Where Related Tables Land on Different Shards",
+      "context": "Customer rows and their orders end up on different shards, and a query that looks up a customer's orders by customer_id scatters to every shard.",
+      "lines": [
+        "{",
+        "  \"sharded\": true,",
+        "  \"vindexes\": { \"xxhash\": { \"type\": \"xxhash\" } },",
+        "  \"tables\": {",
+        "    \"customer\": {",
+        "      \"column_vindexes\": [",
+        "        {\"column\": \"customer_id\", \"name\": \"xxhash\"}",
+        "      ]",
+        "    },",
+        "    \"corder\": {",
+        "      \"column_vindexes\": [",
+        "        {\"column\": \"order_id\", \"name\": \"xxhash\"}",
+        "      ]",
+        "    }",
+        "  }",
+        "}"
+      ],
+      "bad": 11,
+      "why": "Related rows share a shard only when both tables use the same split column, the vindex column. corder is split by order_id here instead of customer_id, so an order's hashed value no longer matches its customer's.",
+      "fix": "        {\"column\": \"customer_id\", \"name\": \"xxhash\"}"
+    },
+    {
+      "title": "A Sequence Attached to the Wrong Column",
+      "context": "Orders on different shards end up with the same order_id, and the sequence order_seq never seems to hand out an ID.",
+      "lines": [
+        "{",
+        "  \"sharded\": true,",
+        "  \"vindexes\": { \"xxhash\": { \"type\": \"xxhash\" } },",
+        "  \"tables\": {",
+        "    \"corder\": {",
+        "      \"column_vindexes\": [",
+        "        {\"column\": \"customer_id\", \"name\": \"xxhash\"}",
+        "      ],",
+        "      \"auto_increment\": {",
+        "        \"column\": \"customer_id\",",
+        "        \"sequence\": \"order_seq\"",
+        "      }",
+        "    }",
+        "  }",
+        "}"
+      ],
+      "bad": 9,
+      "why": "The auto_increment block names the column the sequence fills. It points at customer_id, which every insert already supplies, so order_id falls back to MySQL's own AUTO_INCREMENT, which counts separately on each shard and repeats IDs.",
+      "fix": "        \"column\": \"order_id\","
+    },
+    {
+      "title": "A Tablet Pool vtorc Can Never Promote",
+      "context": "The keyspace has vitessOrchestrator configured, but the shard never gets a primary and writes fail.",
+      "lines": [
+        "partitionings:",
+        "  - equal:",
+        "      parts: 1",
+        "      shardTemplate:",
+        "        tabletPools:",
+        "          - cell: zone1",
+        "            type: rdonly",
+        "            replicas: 2",
+        "            mysqld:",
+        "              resources:",
+        "                requests:",
+        "                  cpu: 100m"
+      ],
+      "bad": 6,
+      "why": "vtorc can promote a replica tablet to primary. An rdonly tablet is a read-only copy for batch work, so with both tablets set to rdonly, vtorc has nothing it can promote and the shard never gets a primary.",
+      "fix": "            type: replica",
+      "level": "advanced"
+    },
+    {
+      "title": "A Password Hash vtgate Rejects",
+      "context": "A client that logs in as app with the password \"password\" gets Access denied from vtgate. You computed the stored hash with SELECT UPPER(SHA1(\"password\")) and put * in front. The file parses, vtgate has reloaded it, and the client does not use caching_sha2_password.",
+      "lines": [
+        "{",
+        "  \"app\": [",
+        "    {",
+        "      \"UserData\": \"app\",",
+        "      \"MysqlNativePassword\": \"*5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8\"",
+        "    }",
+        "  ]",
+        "}"
+      ],
+      "bad": 4,
+      "why": "A mysql_native_password hash is two SHA1 passes: the SHA1 of the binary SHA1 of the password. One pass gives a different value, so vtgate's check of the client's reply never matches. Compute it with SELECT UPPER(SHA1(UNHEX(SHA1(\"password\")))) and put * in front.",
+      "fix": "      \"MysqlNativePassword\": \"*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19\"",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Show the routing rules in force now for the keyspace customer.",
+      "base": [
+        "vtctldclient",
+        "GetVSchema",
+        "customer"
+      ],
+      "flags": [
+        "--server localhost:15999"
+      ],
+      "extras": [
+        "GetShard",
+        "ApplyVSchema",
+        "GetTablets"
+      ],
+      "why": "GetVSchema prints the VSchema the keyspace has now, the JSON routing file that names each table's split column. Every vtctldclient command takes --server with the vtctld address on port 15999."
+    },
+    {
+      "prompt": "Show which tablet the topology service lists as primary for the shard commerce/-.",
+      "base": [
+        "vtctldclient",
+        "GetShard",
+        "commerce/-"
+      ],
+      "flags": [
+        "--server localhost:15999"
+      ],
+      "extras": [
+        "GetTablets",
+        "GetVSchema",
+        "GetBackups"
+      ],
+      "why": "GetShard reads the shard's record in the topology service, including which tablet alias it lists as the primary."
+    },
+    {
+      "prompt": "Connect the mysql client to vtgate on 127.0.0.1, at vtgate's usual MySQL port, as the user app.",
+      "base": [
+        "mysql"
+      ],
+      "flags": [
+        "-h 127.0.0.1",
+        "-P 3306",
+        "-u app"
+      ],
+      "extras": [
+        "-P 15999",
+        "-u root",
+        "vtctldclient"
+      ],
+      "why": "vtgate speaks MySQL and listens on port 3306, so any MySQL client connects to it like one server. Port 15999 belongs to vtctld, the admin server, which takes no SQL."
+    },
+    {
+      "prompt": "Back up the shard commerce/-.",
+      "base": [
+        "vtctldclient",
+        "BackupShard",
+        "commerce/-"
+      ],
+      "flags": [
+        "--server localhost:15999"
+      ],
+      "extras": [
+        "GetBackups",
+        "RestoreFromBackup",
+        "GetShard"
+      ],
+      "why": "BackupShard picks the most up-to-date tablet in the shard that is not the primary, so the primary keeps serving writes while it backs up."
+    },
+    {
+      "prompt": "Overwrite the replica tablet zone1-0000000103 with the shard's most recent backup.",
+      "base": [
+        "vtctldclient",
+        "RestoreFromBackup",
+        "zone1-0000000103"
+      ],
+      "flags": [
+        "--server localhost:15999"
+      ],
+      "extras": [
+        "BackupShard",
+        "GetBackups",
+        "GetTablets"
+      ],
+      "why": "RestoreFromBackup stops MySQL on the tablet and replaces its data with the latest backup, so point it only at a tablet you mean to overwrite, never the primary."
+    },
+    {
+      "prompt": "Promote the tablet zone1-0000000102 to primary of shard commerce/-.",
+      "base": [
+        "vtctldclient",
+        "PlannedReparentShard",
+        "commerce/-"
+      ],
+      "flags": [
+        "--server localhost:15999",
+        "--new-primary zone1-0000000102"
+      ],
+      "extras": [
+        "EmergencyReparentShard",
+        "GetShard",
+        "--new-replica"
+      ],
+      "why": "PlannedReparentShard promotes a healthy tablet in an orderly way. Use EmergencyReparentShard only when you have confirmed the current primary is dead.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Preview a VSchema change for the keyspace customer without saving it.",
+      "base": [
+        "vtctldclient",
+        "ApplyVSchema",
+        "customer"
+      ],
+      "flags": [
+        "--server localhost:15999",
+        "--vschema-file vschema_customer_sharded.json",
+        "--dry-run"
+      ],
+      "extras": [
+        "ApplySchema",
+        "--sql-file",
+        "GetVSchema"
+      ],
+      "why": "--dry-run prints the resulting VSchema instead of saving it, so you can check a change before it affects routing.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check the copy progress and replication lag of the MoveTables workflow split-orders.",
+      "base": [
+        "vtctldclient",
+        "MoveTables",
+        "status"
+      ],
+      "flags": [
+        "--server localhost:15999",
+        "--workflow split-orders",
+        "--target-keyspace customer"
+      ],
+      "extras": [
+        "create",
+        "vdiff",
+        "complete"
+      ],
+      "why": "status reports how far the copy has gotten and how far behind the change stream is, before you trust a switch of traffic.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Start a row-by-row comparison of source and target for the MoveTables workflow split-orders before you switch traffic.",
+      "base": [
+        "vtctldclient",
+        "vdiff",
+        "create"
+      ],
+      "flags": [
+        "--server localhost:15999",
+        "--workflow split-orders",
+        "--target-keyspace customer"
+      ],
+      "extras": [
+        "switchtraffic",
+        "status",
+        "complete"
+      ],
+      "why": "VDiff proves the copy matches before any traffic moves. It runs in the background, so read the result with vdiff show last and wait for completed on every table.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Create a Reshard workflow named split-customer that splits the customer keyspace's single shard - into -80 and 80-.",
+      "base": [
+        "vtctldclient",
+        "reshard",
+        "create"
+      ],
+      "flags": [
+        "--server localhost:15999",
+        "--workflow split-customer",
+        "--target-keyspace customer",
+        "--source-shards -",
+        "--target-shards -80,80-"
+      ],
+      "extras": [
+        "MoveTables",
+        "--tables customer",
+        "switchtraffic"
+      ],
+      "why": "Reshard changes the shard count inside one keyspace, so it names source and target shards rather than tables. The new shards' tablets must already be running.",
+      "level": "advanced"
+    }
+  ]
+}

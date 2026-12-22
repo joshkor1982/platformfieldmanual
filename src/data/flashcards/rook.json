@@ -1,0 +1,246 @@
+{
+  "title": "Rook",
+  "cards": [
+    {
+      "name": "Storage pool",
+      "group": "Storage Concepts",
+      "answer": "One store that Ceph builds from the disks of many machines",
+      "note": "Apps ask for space from the pool, not from a particular disk. Ceph decides which disks hold each piece of data and keeps copies on separate machines."
+    },
+    {
+      "name": "Replica",
+      "group": "Storage Concepts",
+      "answer": "One of several copies Ceph keeps on separate machines",
+      "note": "Ceph usually keeps three copies of every piece of data, each on a different host. Losing one disk or one machine therefore loses no data, because the other copies remain."
+    },
+    {
+      "name": "Quorum",
+      "group": "Storage Concepts",
+      "answer": "The majority of monitors that must agree before Ceph changes",
+      "note": "With three monitors, two must be reachable for Ceph to accept changes. If only one is left, it is not a majority, so writes stop until another monitor returns."
+    },
+    {
+      "name": "RBD",
+      "group": "Storage Concepts",
+      "answer": "Ceph's block storage, given to one app as its own virtual disk",
+      "note": "RBD stands for RADOS Block Device, and the storage class ceph-block hands out these volumes. Such a volume mounts on one node at a time, so files many pods share need the shared filesystem instead."
+    },
+    {
+      "name": "mon",
+      "group": "Ceph Daemons",
+      "answer": "Holds the cluster map and votes with the others on every change",
+      "note": "The mon, short for monitor, keeps the map of where data lives. A majority of mons must agree on a change, so with three mons, losing two stops every write."
+    },
+    {
+      "name": "osd",
+      "group": "Ceph Daemons",
+      "answer": "Owns one disk and stores the data placed onto it",
+      "note": "OSD stands for object storage daemon, and Rook starts one for each disk it uses. Each OSD copies what it receives to OSDs on other hosts, which is how a pool keeps three copies."
+    },
+    {
+      "name": "mgr",
+      "group": "Ceph Daemons",
+      "answer": "Runs the dashboard, metrics and cluster-wide automation",
+      "note": "The mgr, short for manager, is not on the path data takes. Losing it takes away the dashboard and metrics, while apps keep reading and writing their data."
+    },
+    {
+      "name": "RGW",
+      "group": "Ceph Daemons",
+      "answer": "The gateway that serves the object store over the S3 bucket API",
+      "note": "RGW stands for RADOS Gateway, and it starts only when you create an object store. It serves S3 from the same disks as block volumes and the shared filesystem."
+    },
+    {
+      "name": "CephCluster",
+      "group": "Rook and Ceph Custom Resources",
+      "answer": "The short file naming the nodes and disks, which Rook turns into Ceph",
+      "note": "It also sets how many monitors to run. Rook reads it, starts the monitors and one OSD per matching disk, and restarts any piece that stops."
+    },
+    {
+      "name": "CSI driver",
+      "group": "Rook and Ceph Custom Resources",
+      "answer": "Creates the Ceph volume an app asks for and attaches it to the app's node",
+      "note": "An app asks for storage with a claim, called a PVC, that names a storage class. With no driver pods running, the claim stays Pending and the app never starts."
+    },
+    {
+      "name": "CephBlockPool",
+      "group": "Rook and Ceph Custom Resources",
+      "answer": "Sets how many copies each app's virtual disk keeps and where they go",
+      "note": "Its size sets how many copies Ceph keeps, and its failure domain sets what the copies are spread across, such as hosts. Apps reach it through the storage class ceph-block."
+    },
+    {
+      "name": "CephFilesystem",
+      "group": "Rook and Ceph Custom Resources",
+      "answer": "A shared folder tree that many apps on many nodes can use at once",
+      "note": "Choose it when pods on several nodes must read and write the same files, such as shared uploads. A block volume mounts on one node at a time, so it cannot do this."
+    },
+    {
+      "name": "ceph status",
+      "group": "Toolbox Commands",
+      "answer": "Shows overall health, monitor quorum and disk daemon counts on one screen",
+      "note": "Run it first in any check and before and after any change you are unsure of. A healthy result reads HEALTH_OK, with every monitor in quorum and every OSD up."
+    },
+    {
+      "name": "ceph health detail",
+      "group": "Toolbox Commands",
+      "answer": "Lists every current warning with a code and its cause",
+      "note": "The HEALTH_WARN summary line rarely says what is wrong. Each detail line starts with a code such as OSD_DOWN or MON_CLOCK_SKEW, which you can look up in Ceph's health checks reference."
+    },
+    {
+      "name": "ceph osd tree",
+      "group": "Toolbox Commands",
+      "answer": "Shows every disk daemon grouped under the host it runs on",
+      "note": "Several down OSDs under one host point at the node, while one down OSD among healthy neighbors points at its disk. That decides whether you fix a machine or replace a drive."
+    },
+    {
+      "name": "ceph df",
+      "group": "Toolbox Commands",
+      "answer": "Shows how much space each pool uses against the raw disks",
+      "note": "Use it to see how close the pools are to filling the disks. Three copies take three times the data size, so raw space fills faster than the data grows."
+    },
+    {
+      "name": "ceph versions",
+      "group": "Toolbox Commands",
+      "answer": "Shows which release each kind of daemon is running",
+      "note": "Run it at the end of an upgrade, because Rook restarts one daemon at a time. Mixed releases mean the upgrade is still in progress or stuck."
+    },
+    {
+      "name": "lsblk -f",
+      "group": "Install and Recovery Commands",
+      "answer": "Lists each disk and its filesystem so you can confirm it is empty",
+      "note": "Rook takes a disk only when it has no partitions and an empty FSTYPE column. Rook skips a disk showing ext4, even if nobody needs the data on it."
+    },
+    {
+      "name": "kubectl -n rook-ceph get cephcluster -w",
+      "group": "Install and Recovery Commands",
+      "answer": "Keeps printing the setup's phase until it reads Ready",
+      "note": "The -w flag keeps watching and prints each change. Rook needs several minutes to prepare the disks, so the phase reads Progressing for a while before Ready."
+    },
+    {
+      "name": "kubectl -n rook-ceph exec -it deploy/rook-ceph-tools -- bash",
+      "group": "Install and Recovery Commands",
+      "answer": "Opens a shell inside the admin container that runs in the cluster",
+      "note": "The toolbox carries Ceph's admin key, which gives full control of the cluster. Remove the toolbox when you finish, and turn it back on when you need it."
+    },
+    {
+      "name": "kubectl krew install rook-ceph",
+      "group": "Install and Recovery Commands",
+      "answer": "Adds a plugin for running storage commands from your own machine",
+      "note": "krew is kubectl's plugin manager. The plugin runs ceph commands and Rook's recovery tasks without the toolbox, so you can keep the toolbox, which holds the admin key, switched off."
+    },
+    {
+      "name": "Counting three replicas as a backup",
+      "group": "Mistakes and Choices",
+      "answer": "A deletion or bad write reaches every copy, so nothing can restore it",
+      "note": "Replication survives a lost disk or host, not a mistake, because Ceph applies every change to all copies. Keep a backup of the data somewhere outside the cluster."
+    },
+    {
+      "name": "Leaving disks unnamed in the cluster file",
+      "group": "Mistakes and Choices",
+      "answer": "Rook claims every empty disk it finds on each node",
+      "note": "That can include a spare disk meant for something else. Name the nodes and disks, or give a pattern that matches only the disks Rook may use."
+    },
+    {
+      "name": "Reinstalling over an old /var/lib/rook",
+      "group": "Mistakes and Choices",
+      "answer": "New monitors find the old cluster's keys and crash in a loop",
+      "note": "Each node keeps Ceph state, including monitor keys, in /var/lib/rook, so a new cluster inherits the old keys. Clear that folder on every node and wipe the disks before you install again."
+    },
+    {
+      "name": "Needing only replicated block volumes",
+      "group": "Mistakes and Choices",
+      "answer": "Longhorn is simpler, with fewer kinds of daemon to run",
+      "note": "Rook earns its extra daemons when object storage or a shared filesystem matters as much as block volumes. In a cloud with managed disks, running your own Ceph rarely pays."
+    },
+    {
+      "name": "mds",
+      "group": "Ceph Daemons",
+      "answer": "Tracks the directory structure for the shared Ceph filesystem",
+      "note": "Block volumes and S3 objects never touch it; only a CephFilesystem starts MDS pods. Rook runs a standby for each active MDS, and with activeStandby the standby keeps a warm cache for faster failover.",
+      "level": "advanced"
+    },
+    {
+      "name": "Placement group",
+      "group": "Storage Concepts",
+      "answer": "The unit Ceph uses to place batches of objects on OSDs",
+      "note": "Ceph places and recovers data PG by PG rather than object by object. PG_DEGRADED means some data has fewer copies than the pool asks for, usually while an OSD is down, and it clears when recovery ends.",
+      "level": "advanced"
+    },
+    {
+      "name": "Erasure coding",
+      "group": "Storage Concepts",
+      "answer": "Splits an object into data and parity chunks instead of copying it",
+      "note": "With two data chunks and one parity chunk it survives one lost host using 1.5 times the raw space, where three copies use 3 times. The cost is more work when Ceph rebuilds lost data.",
+      "level": "advanced"
+    },
+    {
+      "name": "Finalizer",
+      "group": "Storage Concepts",
+      "answer": "A marker that blocks deletion of an object until data is safe",
+      "note": "Rook keeps one on each Ceph resource and does not remove it while data exists, so a mistaken delete leaves the resource stuck instead of gone. Kubernetes cannot undo the deletion, so recovery means recreating the resources with the same settings.",
+      "level": "advanced"
+    },
+    {
+      "name": "CephObjectStore",
+      "group": "Rook and Ceph Custom Resources",
+      "answer": "Runs the gateway daemon that serves Ceph data over the S3 API",
+      "note": "Inside the cluster, clients reach the gateway through its Service, rook-ceph-rgw-<store>, on port 80 in the chart's default store. A workload can also request a bucket with an ObjectBucketClaim against the ceph-bucket StorageClass.",
+      "level": "advanced"
+    },
+    {
+      "name": "CephObjectStoreUser",
+      "group": "Rook and Ceph Custom Resources",
+      "answer": "Creates the access and secret keys that unlock the S3 gateway",
+      "note": "Rook writes the user's keys into a Secret named after the store and the user, and an S3 client reads them from there. The object store itself issues no credentials, which is why this resource exists.",
+      "level": "advanced"
+    },
+    {
+      "name": "helm install rook-ceph-cluster",
+      "group": "Install and Recovery Commands",
+      "answer": "Creates the CephCluster plus a default pool, filesystem and store",
+      "note": "It goes last of the three charts, because only a running operator turns the CephCluster into daemons. Its operatorNamespace value must match the namespace the operator runs in.",
+      "level": "advanced"
+    },
+    {
+      "name": "sudo sgdisk --zap-all",
+      "group": "Install and Recovery Commands",
+      "answer": "Clears a disk's entire partition table before Rook can reuse it",
+      "note": "It is the first step in wiping a disk Rook skipped because of old partitions, followed by dd and partprobe. Check the device name with lsblk -f first, because it destroys whatever disk you name.",
+      "level": "advanced"
+    },
+    {
+      "name": "kubectl -n rook-ceph scale deployment rook-ceph-operator --replicas=0",
+      "group": "Install and Recovery Commands",
+      "answer": "Pauses the controller so it cannot recreate a resource you are fixing",
+      "note": "The operator reconciles OSD deployments, so while it runs it recreates an OSD you are removing by hand. Scaling it back to one afterward lets it build a new OSD on the replacement disk.",
+      "level": "advanced"
+    },
+    {
+      "name": "kubectl rook-ceph rook purge-osd",
+      "group": "Install and Recovery Commands",
+      "answer": "Removes a failed OSD and its copies of the data for good",
+      "note": "Run it only after ceph status shows the other copies of the data are healthy, because the purged OSD's copies are gone. Stop the operator first, or it recreates the OSD while you work.",
+      "level": "advanced"
+    },
+    {
+      "name": "kubectl rook-ceph mons restore-quorum",
+      "group": "Toolbox Commands",
+      "answer": "Rebuilds mon agreement around the one surviving healthy mon",
+      "note": "Use it only after confirming the other mons cannot come back, because it forms quorum from a single mon. Afterward, let Rook add mons back to the configured count before calling the recovery done.",
+      "level": "advanced"
+    },
+    {
+      "name": "Deleting a cluster with no cleanup policy",
+      "group": "Mistakes and Choices",
+      "answer": "Old data stays on the disks and nodes until you wipe them by hand",
+      "note": "The cleanupPolicy confirmation tells Rook to run cleanup jobs that wipe every node's disks and host path when you delete the CephCluster. Without it, you clear /var/lib/rook and wipe each disk yourself before reuse.",
+      "level": "advanced"
+    },
+    {
+      "name": "Jumping from Rook v1.19 straight to v1.21",
+      "group": "Mistakes and Choices",
+      "answer": "Unsupported, because each release upgrades only from the one before it",
+      "note": "The v1.21 upgrade guide covers v1.20.x to v1.21.x only, so a cluster two releases behind steps through v1.20 first. Each minor release's guide also lists one-time steps to run before its upgrade.",
+      "level": "advanced"
+    }
+  ]
+}

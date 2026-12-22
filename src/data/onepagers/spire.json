@@ -1,0 +1,178 @@
+{
+  "title": "SPIFFE and SPIRE",
+  "one_line": "SPIRE gives every running program a short-lived, verified identity, proven from facts the platform already knows, so services can trust each other without stored passwords or keys.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Program starts",
+          "SPIRE checks it",
+          "Gets an identity"
+        ]
+      },
+      "bullets": [
+        "SPIRE gives every running program a verified name, like an ID card.",
+        "Other services check that name before they trust a caller.",
+        "SPIFFE is the standard; SPIRE implements it, and Istio also issues SPIFFE names."
+      ]
+    },
+    {
+      "title": "The Problem Solved",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Key put on disk",
+          "Someone copies it",
+          "Works until noticed"
+        ]
+      },
+      "bullets": [
+        "Passwords and API keys must be copied onto machines ahead of time.",
+        "Anyone who reads that file can pretend to be the service.",
+        "A leaked key keeps working until a person notices."
+      ]
+    },
+    {
+      "title": "Proof Without Secrets",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Platform facts",
+          "Match a rule",
+          "Short lived ID"
+        ]
+      },
+      "bullets": [
+        "The platform already knows facts: which node, user and account run a program.",
+        "SPIRE matches them to a rule, such as namespace payments, account api.",
+        "The credential it issues expires in an hour and renews itself."
+      ]
+    },
+    {
+      "title": "Names and Certificates",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "SPIFFE ID: name",
+          "SVID: certificate",
+          "Trust domain"
+        ]
+      },
+      "bullets": [
+        "A SPIFFE ID is a name like spiffe://example.org/ns/payments/sa/api.",
+        "An SVID is the certificate that carries that name, signed by SPIRE.",
+        "A trust domain is one organization's root of trust, with its own keys."
+      ]
+    },
+    {
+      "title": "The Parts",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Server",
+          "Agent per machine",
+          "Programs"
+        ]
+      },
+      "bullets": [
+        "One server holds the signing keys and the registration rules.",
+        "An agent on every machine first proves that machine to the server.",
+        "Programs only ever talk to the agent on their own machine."
+      ]
+    },
+    {
+      "title": "Getting an Identity",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Program asks",
+          "Kernel says who",
+          "Rule matches",
+          "ID issued"
+        ]
+      },
+      "bullets": [
+        "A program asks its local agent for an identity, presenting nothing.",
+        "The agent asks the operating system which process is calling.",
+        "When a registration rule matches, the agent hands back the certificate."
+      ]
+    },
+    {
+      "title": "Trusting Other Domains",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Domain A",
+          "Swap trust bundles",
+          "Domain B"
+        ]
+      },
+      "bullets": [
+        "A trust bundle is the set of public keys a program should trust.",
+        "Two domains swap bundles so each can verify the other's names.",
+        "Neither side can issue identities in the other's domain."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Expired everywhere",
+          "No identity issued",
+          "Unknown authority"
+        ]
+      },
+      "bullets": [
+        "Expired certificates everywhere at once: agents lost the server; run healthcheck.",
+        "'no identity issued': no registration rule matches the caller's facts.",
+        "Peers report an unknown authority: a hand copied bundle missed a key change."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "spire-server healthcheck",
+      "does": "Check the server"
+    },
+    {
+      "code": "spire-server validate -config <file>",
+      "does": "Check a config file"
+    },
+    {
+      "code": "spire-server agent list",
+      "does": "List proven machines"
+    },
+    {
+      "code": "spire-server entry show -spiffeID <id>",
+      "does": "Show a registration rule"
+    },
+    {
+      "code": "spire-server bundle show -format spiffe",
+      "does": "Export the trust bundle"
+    },
+    {
+      "code": "spire-agent healthcheck",
+      "does": "Check the agent"
+    },
+    {
+      "code": "spire-agent api fetch x509",
+      "does": "See the caller's identity"
+    },
+    {
+      "code": "spire-agent api watch",
+      "does": "Watch identities rotate"
+    }
+  ],
+  "nuggets": [
+    "Access rules follow the name, not the IP address.",
+    "Identity certificates last one hour by default and renew at half.",
+    "Pods left on the default service account share one name.",
+    "Run several servers on one shared database for availability.",
+    "Back up the server's database and keys before you need them.",
+    "The ID path is case sensitive: Payments is not payments."
+  ],
+  "remember": "SPIRE proves identity from facts, so no stored secret waits to be stolen."
+}

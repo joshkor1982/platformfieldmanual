@@ -1,0 +1,695 @@
+{
+  "order": [
+    {
+      "title": "Your First Terraform Run in a New Directory",
+      "steps": [
+        "Write a .tf file that describes one storage bucket",
+        "Run terraform init to download the provider",
+        "Run terraform validate to check the files",
+        "Run terraform plan and read the one + line",
+        "Run terraform apply and answer yes",
+        "Run terraform plan again and see no changes"
+      ],
+      "why": "init downloads the provider that every later command needs, and plan can only list changes once the files check out. The last plan shows no changes because the bucket now matches the files."
+    },
+    {
+      "title": "Change One Setting, Then Undo It",
+      "steps": [
+        "Edit one argument in the .tf file",
+        "Run terraform plan and read the ~ update line",
+        "Run terraform apply to make the change",
+        "Put the old value back in the file",
+        "Run terraform plan and see the change in reverse",
+        "Apply again to return to the old value"
+      ],
+      "why": "Terraform makes reality match the files, so undoing a change means changing the files back and applying again. Each plan comes before its apply so you read the change before it happens."
+    },
+    {
+      "title": "Remove an Object You No Longer Need",
+      "steps": [
+        "Confirm nobody still uses the old bucket",
+        "Delete its resource block from the .tf file",
+        "Run terraform plan and read the one destroy line",
+        "Run terraform apply and answer yes",
+        "Run terraform state list and see the bucket is gone"
+      ],
+      "why": "Deleting the block is what tells Terraform to delete the object, so you check that nothing needs it first. state list afterward proves Terraform no longer tracks it."
+    },
+    {
+      "title": "One terraform apply Run From Files to State",
+      "steps": [
+        "Terraform reads the .tf files that describe the end state",
+        "It takes the state lock and reads the state",
+        "It asks the provider to read the real objects through the API",
+        "It compares files, state and reality and shows the plan",
+        "On yes, the provider calls the API to make the changes",
+        "Terraform writes the new state and releases the lock"
+      ],
+      "why": "Each step reads what the step before it produced. Terraform cannot show a plan before it has refreshed the real objects, and it cannot write new state before the provider has made the changes the plan described."
+    },
+    {
+      "title": "Recovering From a Stuck State Lock",
+      "steps": [
+        "Confirm the process named in Who has stopped",
+        "Confirm no other run started after it",
+        "Take a fresh state pull backup",
+        "Release the lock with the ID from the error message",
+        "Run terraform plan and read it closely before any apply"
+      ],
+      "why": "Releasing a lock that a live run still holds lets two runs write the state at once, so each check has to pass before the next step. The plan after release catches any change the interrupted run made but never saved.",
+      "level": "advanced"
+    },
+    {
+      "title": "Adopting an Existing Resource With an Import Block",
+      "steps": [
+        "Find the resource's address in your code and the provider's ID for the real object",
+        "Write the import block naming to and id",
+        "Run terraform plan to preview the adoption",
+        "Run terraform apply to adopt the object into state",
+        "Run terraform plan again and confirm it reports no changes"
+      ],
+      "why": "An import block has to name a real object before Terraform can plan anything for it, and the final plan only proves success after the apply has brought the object under management.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Plan Wants to Replace a Server",
+      "stages": [
+        {
+          "evidence": "$ terraform plan\n  # aws_instance.web must be replaced\n-/+ resource \"aws_instance\" \"web\" {\n      ~ ami = \"ami-0a1b2c3d\" -> \"ami-0f9e8d7c\" # forces replacement\n    }\nPlan: 1 to add, 0 to change, 1 to destroy.",
+          "ask": "You expected a small update. What do you check first.",
+          "options": [
+            [
+              "Whether init can fetch a newer provider",
+              false,
+              "The provider is not the cause. The plan already names the argument that forces the rebuild."
+            ],
+            [
+              "Which argument the forces replacement line names",
+              true,
+              "The plan marks the one argument that the platform cannot change in place, so you learn the cause before you guess."
+            ],
+            [
+              "Whether the state lock is held by another run",
+              false,
+              "A held lock stops the plan with an error. This plan finished and is telling you what it would do."
+            ],
+            [
+              "Whether apply finishes the change more quickly",
+              false,
+              "Apply would carry out this plan, which destroys the server. Read why first."
+            ]
+          ]
+        },
+        {
+          "evidence": "git diff shows the only change is the ami value, a new image ID.\nThe server keeps uploaded files on its own disk.",
+          "ask": "What does replacing this server mean.",
+          "options": [
+            [
+              "The old server and the files on its disk are destroyed",
+              true,
+              "Replace destroys the object and builds a new one from the new image, so anything stored only on the old disk is gone."
+            ],
+            [
+              "Terraform swaps the image in place with a reboot",
+              false,
+              "That is what ~ update would mean. The plan says -/+ and forces replacement, which means destroy and create."
+            ],
+            [
+              "Only the state file changes, and the server stays",
+              false,
+              "The plan counts 1 to destroy and 1 to add, so a real server goes away and a new one is built."
+            ],
+            [
+              "The new server copies the old server's disk across",
+              false,
+              "Terraform builds the new server from the image alone. Nothing copies the old disk for you."
+            ]
+          ]
+        },
+        {
+          "evidence": "Nobody has copied the uploaded files anywhere else.",
+          "ask": "What do you do before any apply.",
+          "options": [
+            [
+              "Apply anyway, since the plan showed no errors",
+              false,
+              "A plan with no errors can still destroy data. The destroy line is the warning."
+            ],
+            [
+              "Put the old ami back until the files are safe",
+              true,
+              "Reverting the argument makes the plan quiet again, and the image change can wait until the files live somewhere that survives a rebuild."
+            ],
+            [
+              "Remove the server from state so Terraform skips it",
+              false,
+              "That leaves the server running with nothing managing it, and the next apply may build a duplicate."
+            ],
+            [
+              "Add -auto-approve so the apply runs unattended",
+              false,
+              "That skips the one review that would stop the data loss."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Error Acquiring the State Lock",
+      "stages": [
+        {
+          "evidence": "$ terraform apply\nError: Error acquiring the state lock\n\nLock Info:\n  ID:        a98944e6-0044-4180-81d2-f4d73a78ff07\n  Operation: OperationTypeApply\n  Who:       ci@runner-7\n  Created:   2026-12-12 19:57:44 UTC",
+          "ask": "What do you look at first.",
+          "options": [
+            [
+              "Run apply again with -auto-approve added",
+              false,
+              "Auto-approve skips the yes prompt. It does nothing about a lock another run already holds."
+            ],
+            [
+              "Release the lock with terraform force-unlock",
+              false,
+              "If the run on runner-7 is still going, releasing its lock lets two runs write the state at once. Find out first."
+            ],
+            [
+              "Delete the state file and start a fresh one",
+              false,
+              "That throws away the record of every object Terraform manages, and still does not tell you who holds the lock."
+            ],
+            [
+              "Check CI for a job still running on runner-7",
+              true,
+              "The Who line names the holder. If that job is still running, the lock is doing its job and you wait."
+            ]
+          ]
+        },
+        {
+          "evidence": "CI: the job on runner-7 shows SUCCESS, finished 40 minutes ago.\nNo other job is queued or running on this state.",
+          "ask": "What does this confirm.",
+          "options": [
+            [
+              "The lock is live and must not be touched",
+              false,
+              "The job that took it finished 40 minutes ago. A lock still held now means the run ended without releasing it."
+            ],
+            [
+              "The lock was left behind by a finished run",
+              true,
+              "A finished job with nothing queued behind it means nothing is using this lock any more."
+            ],
+            [
+              "The state file itself has been corrupted",
+              false,
+              "Nothing points at the state's contents. The backend still holds a lock that nobody owns."
+            ],
+            [
+              "Another apply is running on a hidden runner",
+              false,
+              "CI shows nothing queued or running on this state, so there is no second run to protect."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: a lock left behind by a run that already finished.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Force-unlock first, then back up the state",
+              false,
+              "The backup has to come first, so you can recover if the release goes wrong."
+            ],
+            [
+              "Back up state, then force-unlock with that ID",
+              true,
+              "terraform state pull saves a copy, and the ID from the error releases exactly this lock and no other."
+            ],
+            [
+              "Switch to local state so locks stop happening",
+              false,
+              "That removes the protection locking gives a team instead of clearing the one stuck lock."
+            ],
+            [
+              "Wait a day for the lock to expire by itself",
+              false,
+              "State locks do not expire on their own. A dead lock needs a deliberate release."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Plan Shows Changes Nobody Made in Code",
+      "stages": [
+        {
+          "evidence": "$ terraform plan\n  # aws_instance.web will be updated in-place\n  ~ resource \"aws_instance\" \"web\" {\n      ~ tags = {\n          - \"Debug\" = \"true\" -> null\n        }\n    }\nPlan: 0 to add, 1 to change, 0 to destroy.\n(nobody changed the .tf files since the last apply)",
+          "ask": "Nobody edited the files. What is the likely cause.",
+          "options": [
+            [
+              "The state file was deleted after the last apply",
+              false,
+              "With no state, the plan would want to create the server, not update one tag."
+            ],
+            [
+              "The provider rewrote the tag on its own",
+              false,
+              "Providers do not add tags by themselves. A tag that is in reality and not in the files came from somewhere else."
+            ],
+            [
+              "Someone added the tag by hand outside Terraform",
+              true,
+              "That is drift: a change made outside Terraform, such as a console click. The plan wants to remove it because the files do not have it."
+            ],
+            [
+              "The plan is reading another team's .tf files",
+              false,
+              "Plan reads only the files in this directory, and those did not change."
+            ]
+          ]
+        },
+        {
+          "evidence": "You want to see every change made outside Terraform, and change nothing.",
+          "ask": "Which command do you run.",
+          "options": [
+            [
+              "terraform apply -auto-approve",
+              false,
+              "That removes the tag without review. You want to look first."
+            ],
+            [
+              "terraform plan -refresh-only",
+              true,
+              "A refresh-only plan compares the real objects with state and proposes no change, so it shows the drift alone."
+            ],
+            [
+              "terraform validate -no-color",
+              false,
+              "validate checks the files for mistakes and never looks at the real servers."
+            ],
+            [
+              "terraform init -reconfigure",
+              false,
+              "init prepares providers and the backend. It does not compare anything with reality."
+            ]
+          ]
+        },
+        {
+          "evidence": "The refresh-only plan shows the Debug tag was added in the console during last night's debugging.\nThe team tags servers only through code.",
+          "ask": "Which side should win, and how.",
+          "options": [
+            [
+              "Add the Debug tag to the files so plan is quiet",
+              false,
+              "That keeps a leftover debugging tag forever. Write a change into the files only when it should stay."
+            ],
+            [
+              "The files win: apply, and the tag is removed",
+              true,
+              "The files describe what the team wants, so a normal apply puts the server back to match them."
+            ],
+            [
+              "Leave it, since a tag change cannot hurt much",
+              false,
+              "Every plan keeps showing it, and a reviewer learns to skim past changes, which hides the next real one."
+            ],
+            [
+              "Destroy the server and let apply build a new one",
+              false,
+              "Rebuilding a server to remove one tag loses its disk for nothing. A normal apply removes the tag in place."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Apply Says the Saved Plan Is Stale",
+      "stages": [
+        {
+          "evidence": "$ terraform apply release.tfplan\nError: Saved plan is stale",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Whether the saved plan file is corrupted on disk",
+              false,
+              "The error names a plan built against state that has moved on, not a file that failed to read."
+            ],
+            [
+              "Whether another run changed state since the save",
+              true,
+              "The error means the state changed after the plan was built, so the first question is what changed it."
+            ],
+            [
+              "Whether the same apply works on a second try",
+              false,
+              "The identical stale plan fails the same way, because the state it was built against is gone."
+            ],
+            [
+              "Whether deleting plan and state together helps",
+              false,
+              "Deleting the state throws away the record of every managed object over a plan that only needs rebuilding."
+            ]
+          ]
+        },
+        {
+          "evidence": "CI history: a second pipeline ran plan and apply against this\nsame state between this plan's save and its own apply.",
+          "ask": "What does this confirm.",
+          "options": [
+            [
+              "The first pipeline's cloud credentials expired",
+              false,
+              "Nothing here points at credentials. The state itself changed between plan and apply."
+            ],
+            [
+              "The second pipeline moved state under the first plan",
+              true,
+              "The second pipeline's apply changed the state legitimately, which is exactly what makes the first saved plan stale."
+            ],
+            [
+              "The backend lost the state file in between",
+              false,
+              "The state was not lost. Another run updated it, which is why this plan no longer matches."
+            ],
+            [
+              "The saved plan pointed at the wrong workspace",
+              false,
+              "Nothing in this evidence shows a workspace mismatch. The CI history explains the change."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: a second pipeline ran plan and apply against the same state first.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Force the stale plan through with an apply flag",
+              false,
+              "There is no override for this error, and changes computed against old state may act on facts that are no longer true."
+            ],
+            [
+              "Roll the state back to before the second pipeline",
+              false,
+              "That throws away correct work the second pipeline did. The first plan is out of date, not the state."
+            ],
+            [
+              "Give each pipeline its own separate state file",
+              false,
+              "Splitting state may help later, but the plan in hand still has to be rebuilt either way."
+            ],
+            [
+              "Plan again on current state, and stop overlapping runs",
+              true,
+              "A stale plan cannot be repaired. A fresh plan fixes the error, and running plan and apply in one job, or blocking other runs between them, fixes the cause."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Database Password Written Into the Code",
+      "context": "A reviewer reports that the database password now sits in the Git history for anyone who can read the repository.",
+      "lines": [
+        "variable \"db_password\" {",
+        "  type      = string",
+        "  sensitive = true",
+        "}",
+        "",
+        "resource \"aws_db_instance\" \"main\" {",
+        "  identifier        = \"app-db\"",
+        "  engine            = \"postgres\"",
+        "  instance_class    = \"db.t3.micro\"",
+        "  allocated_storage = 20",
+        "  username          = \"app\"",
+        "  password          = \"Summer2026!\"",
+        "}"
+      ],
+      "bad": 11,
+      "why": "Someone typed the password into a .tf file, so every clone of the repository carries it. Read it from the sensitive variable and pass the value at run time, and rotate the leaked password, because Git keeps the old commit.",
+      "fix": "  password          = var.db_password"
+    },
+    {
+      "title": "A Staging Backend Copied From Production",
+      "context": "This file sits in the staging folder. Its first plan wants to change and destroy servers that belong to production.",
+      "lines": [
+        "terraform {",
+        "  backend \"s3\" {",
+        "    bucket       = \"example-tfstate\"",
+        "    key          = \"prod/terraform.tfstate\"",
+        "    region       = \"us-east-1\"",
+        "    use_lockfile = true",
+        "  }",
+        "}"
+      ],
+      "bad": 3,
+      "why": "The key names the state file, and this one points at production's state, so the staging plan compares staging's files with production's objects. Each environment needs its own key, such as staging/terraform.tfstate.",
+      "fix": "    key          = \"staging/terraform.tfstate\""
+    },
+    {
+      "title": "A Provider Pin That Still Allows a Major Upgrade",
+      "context": "The team meant to stay on major version 6 of the AWS provider, but a routine init -upgrade installed 7.0 and broke the next plan.",
+      "lines": [
+        "terraform {",
+        "  required_version = \">= 1.15.0\"",
+        "",
+        "  required_providers {",
+        "    aws = {",
+        "      source  = \"hashicorp/aws\"",
+        "      version = \">= 6.0\"",
+        "    }",
+        "  }",
+        "}"
+      ],
+      "bad": 6,
+      "why": "A bare >= 6.0 allows every later major release too, with no upper limit. The pinning pattern that refuses 7.0 while allowing 6.x releases is a pessimistic constraint, written as a tilde followed by the major and minor version.",
+      "fix": "      version = \"~> 6.0\""
+    },
+    {
+      "title": "A Shared Backend That Never Locks",
+      "context": "Two CI pipelines applied against the network state within the same minute. Neither run saw a lock error, and the changes from the first run are missing from state.",
+      "lines": [
+        "terraform {",
+        "  backend \"s3\" {",
+        "    bucket       = \"example-tfstate\"",
+        "    key          = \"network/terraform.tfstate\"",
+        "    region       = \"us-east-1\"",
+        "    encrypt      = true",
+        "    use_lockfile = false",
+        "  }",
+        "}"
+      ],
+      "bad": 6,
+      "why": "The S3 backend takes a lock only when use_lockfile is true, through a .tflock object beside the state. With false, or the line left out, both runs read the same state and the last write wins.",
+      "fix": "    use_lockfile = true"
+    },
+    {
+      "title": "A Moved Block That Names the Wrong Old Address",
+      "context": "This change moves the root-level resource aws_instance.web into the app module. The plan still destroys aws_instance.web and creates module.app.aws_instance.web.",
+      "lines": [
+        "module \"app\" {",
+        "  source        = \"./modules/app\"",
+        "  instance_type = \"t3.micro\"",
+        "}",
+        "",
+        "moved {",
+        "  from = aws_instance.webserver",
+        "  to   = module.app.aws_instance.web",
+        "}"
+      ],
+      "bad": 6,
+      "why": "A moved block tells Terraform that the object recorded at the from address now lives at the to address. No object in state sits at aws_instance.webserver, so the block matches nothing and Terraform plans a destroy and create for what is one real instance.",
+      "fix": "  from = aws_instance.web",
+      "level": "advanced"
+    },
+    {
+      "title": "An ignore_changes List That Names the Wrong Attribute",
+      "context": "The autoscaler sets the instance count. Every plan still proposes to change desired_capacity back to 2, undoing what the autoscaler set minutes earlier.",
+      "lines": [
+        "resource \"aws_autoscaling_group\" \"web\" {",
+        "  desired_capacity = 2",
+        "  min_size         = 2",
+        "  max_size         = 6",
+        "",
+        "  lifecycle {",
+        "    ignore_changes = [min_size]",
+        "  }",
+        "}"
+      ],
+      "bad": 6,
+      "why": "ignore_changes only hides differences in the attributes it lists. The autoscaler changes desired_capacity, not min_size, so Terraform still compares desired_capacity with the real value and plans to put it back.",
+      "fix": "    ignore_changes = [desired_capacity]",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Save the plan to the file release.tfplan, so a reviewer can read exactly what will run.",
+      "base": [
+        "terraform",
+        "plan"
+      ],
+      "flags": [
+        "-out=release.tfplan"
+      ],
+      "extras": [
+        "-var-file=release.tfplan",
+        "-refresh-only",
+        "-destroy"
+      ],
+      "why": "-out saves the plan to a file, and apply can later run exactly those changes. -var-file reads variable values, not a plan."
+    },
+    {
+      "prompt": "A reviewer approved the saved plan file release.tfplan. Run exactly that plan.",
+      "base": [
+        "terraform",
+        "apply",
+        "release.tfplan"
+      ],
+      "flags": [],
+      "extras": [
+        "plan",
+        "release.tfvars",
+        "-destroy"
+      ],
+      "why": "Apply with a plan file runs the reviewed changes and asks no question, so -auto-approve adds nothing. If the state moved since the plan was saved, apply refuses the file as stale."
+    },
+    {
+      "prompt": "Someone may have changed the servers by hand. Show only what changed outside Terraform, without proposing any change.",
+      "base": [
+        "terraform",
+        "plan"
+      ],
+      "flags": [
+        "-refresh-only"
+      ],
+      "extras": [
+        "apply",
+        "-destroy",
+        "-out=drift.tfplan"
+      ],
+      "why": "-refresh-only compares the real objects with state and proposes nothing, so the output shows drift alone. apply -refresh-only would write the real values into state, which is a change."
+    },
+    {
+      "prompt": "The run that held lock a98944e6-0044-4180-81d2-f4d73a78ff07 is confirmed dead and the state is backed up. Release that lock by hand.",
+      "base": [
+        "terraform",
+        "force-unlock",
+        "a98944e6-0044-4180-81d2-f4d73a78ff07"
+      ],
+      "flags": [],
+      "extras": [
+        "-lock-timeout=5m",
+        "state",
+        "unlock"
+      ],
+      "why": "force-unlock removes only the lock with the ID you give, and touches neither the infrastructure nor the state contents. -lock-timeout would wait for the lock instead, which never ends for a run that is already dead."
+    },
+    {
+      "prompt": "Before you release a stuck lock, save a copy of the current state to state.backup.json.",
+      "tiles": [
+        "terraform",
+        "state",
+        "pull",
+        ">",
+        "state.backup.json"
+      ],
+      "extras": [
+        "push",
+        "list",
+        "<"
+      ],
+      "why": "state pull prints the current state, and > writes it to a file you can restore from. state push does the opposite and uploads a file as the new state."
+    },
+    {
+      "prompt": "Plan the configuration with the variables file prod.tfvars and save the plan to prod.tfplan.",
+      "base": [
+        "terraform",
+        "plan"
+      ],
+      "flags": [
+        "-var-file=prod.tfvars",
+        "-out=prod.tfplan"
+      ],
+      "extras": [
+        "-var instance_count=3",
+        "-refresh=false",
+        "-destroy"
+      ],
+      "why": "-var-file loads a whole environment's values at once, and -out saves exactly what was reviewed so apply can run the same plan later.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A nightly job must detect drift without proposing any change, and exit 2 when something changed outside Terraform.",
+      "base": [
+        "terraform",
+        "plan"
+      ],
+      "flags": [
+        "-refresh-only",
+        "-detailed-exitcode"
+      ],
+      "extras": [
+        "-refresh=false",
+        "-destroy",
+        "apply"
+      ],
+      "why": "-refresh-only compares the real objects with state and proposes nothing, so the report shows drift alone. -detailed-exitcode turns the result into exit 0 for no drift and 2 for drift, which a scheduler can alert on.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "The VM aws_instance.web has a corrupted disk. Re-create it as part of an apply, so the replacement shows in the plan you approve.",
+      "base": [
+        "terraform",
+        "apply"
+      ],
+      "flags": [
+        "-replace=aws_instance.web"
+      ],
+      "extras": [
+        "-target=aws_instance.web",
+        "taint",
+        "-auto-approve"
+      ],
+      "why": "-replace plans the whole configuration and also re-creates one resource, and you see that replacement before you answer yes. -target would skip the rest of the configuration, and taint marks state before any plan anyone reviews.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "The backend block now points at a new bucket. Carry the existing state into the new backend.",
+      "base": [
+        "terraform",
+        "init"
+      ],
+      "flags": [
+        "-migrate-state"
+      ],
+      "extras": [
+        "-reconfigure",
+        "-upgrade",
+        "-lockfile=readonly"
+      ],
+      "why": "-migrate-state copies the state from the old backend into the new one. -reconfigure would start using the new backend without the state, so Terraform would forget every object it manages.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "CI runs on linux_amd64 and laptops on darwin_arm64. Add provider checksums for both platforms to the lock file.",
+      "base": [
+        "terraform",
+        "providers",
+        "lock"
+      ],
+      "flags": [
+        "-platform=linux_amd64",
+        "-platform=darwin_arm64"
+      ],
+      "extras": [
+        "-platform=windows_amd64",
+        "mirror",
+        "-upgrade"
+      ],
+      "why": "The lock file stores checksums per platform. Without an entry for the platform CI runs on, init in CI fails to match the provider even though it works on a laptop.",
+      "level": "advanced"
+    }
+  ]
+}

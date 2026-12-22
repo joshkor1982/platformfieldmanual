@@ -27,3 +27,23 @@ Each file of `pfm` carries signed proof of the workflow and commit that built it
 ```console
 $ gh attestation verify pfm-linux-amd64.tar.gz --repo joshkor1982/platformfieldmanual
 ```
+
+Every PDF and EPUB is attached to a release and carries the same proof. Check any book, for example the complete edition:
+
+```console
+$ gh attestation verify platform-field-manual-complete-2.0.0.pdf --repo joshkor1982/platformfieldmanual
+```
+
+A file that fails this check did not come from this repository. Do not open it.
+
+## Official Addresses
+
+The Platform Field Manual is published at two addresses only:
+
+- The site: `https://platformfieldmanual.com`
+- The source and the releases: `https://github.com/joshkor1982/platformfieldmanual`
+
+The project has no other domain, no mirror and no mailing list, and it never sends files by email. The site asks for no account, no password and no payment. A page or a message that says otherwise is not from this project.
+
+A PDF or EPUB from the site is a plain document. It runs no script, opens no link by itself and carries no attachment. If a file that claims to be a field manual asks to run something, to enable content or to sign in, close it and [report it](https://github.com/joshkor1982/platformfieldmanual/security/advisories/new).
+

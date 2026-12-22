@@ -1,0 +1,190 @@
+{
+  "title": "CRI-O",
+  "cards": [
+    {
+      "name": "kubelet",
+      "group": "Pipeline pieces",
+      "answer": "The agent on each node that asks the runtime to start containers",
+      "note": "Kubernetes decides what should run, but it never starts containers itself. The kubelet passes that work to CRI-O through the CRI socket and reports back what happened."
+    },
+    {
+      "name": "crio",
+      "group": "Pipeline pieces",
+      "answer": "Receives CRI calls from the kubelet over a local socket",
+      "note": "Only clients that speak the CRI over crio.sock drive the crio daemon, and nothing else on the node tells it what to do. Restarting crio does not stop any running container, because conmon keeps holding each one."
+    },
+    {
+      "name": "conmon",
+      "group": "Pipeline pieces",
+      "answer": "Holds a container's output streams and reports its exit status",
+      "note": "A conmon process starts for every container, so crio itself never has to stay attached to it. That separation is why restarting crio leaves every running container untouched."
+    },
+    {
+      "name": "OCI runtime",
+      "group": "Pipeline pieces",
+      "answer": "The low-level program, crun by default, that creates one container",
+      "note": "conmon calls an OCI runtime once for every container, most commonly crun or runc, which follow the same OCI specification. A node can offer several runtimes at once, and each pod picks one through RuntimeClass."
+    },
+    {
+      "name": "Pod sandbox",
+      "group": "Pipeline pieces",
+      "answer": "The tiny pause container that holds the network a pod's containers share",
+      "note": "crio pulls the pause image and runs the pod sandbox first, before it creates any of the pod's own containers inside it. A pod that needs its own network cannot finish starting until both the pause image and a working CNI plugin are ready."
+    },
+    {
+      "name": "crictl",
+      "group": "Pipeline pieces",
+      "answer": "Your command-line tool for reading what the runtime is doing",
+      "note": "It speaks the same interface the kubelet uses, straight to CRI-O, with no API server in the path. Give it CRI-O's socket in /etc/crictl.yaml so it never asks a different runtime."
+    },
+    {
+      "name": "CRI socket",
+      "group": "Operational concepts",
+      "answer": "The local path where the runtime listens for CRI calls",
+      "note": "On a node with more than one installed runtime, give unix:///var/run/crio/crio.sock directly to kubeadm and crictl, because kubeadm otherwise refuses to guess between them. Write the path once into crictl's own config file, and every later command can skip it."
+    },
+    {
+      "name": "Restarting crio",
+      "group": "Operational concepts",
+      "answer": "Leaves running containers alone, because conmon keeps holding them",
+      "note": "CRI-O reconnects to its containers when it starts again. That is why a configuration change that needs a restart does not take workloads down on the node."
+    },
+    {
+      "name": "Drain",
+      "group": "Operational concepts",
+      "answer": "Moves a node's pods elsewhere before you change its runtime",
+      "note": "Running kubectl drain first makes a runtime upgrade on that one node safe for the workloads scheduled there. After the change, a separate kubectl uncordon step returns the node to service."
+    },
+    {
+      "name": "Version alignment with Kubernetes",
+      "group": "Operational concepts",
+      "answer": "Matching the runtime's minor release to the cluster's own minor version",
+      "note": "CRI-O minor releases follow Kubernetes minor releases, and the project publishes a package repository per minor version. Each minor cluster upgrade needs a matching CRI-O upgrade on every node, one node at a time with a drain."
+    },
+    {
+      "name": "pause_image",
+      "group": "Config concepts",
+      "answer": "The small image CRI-O pulls once and reuses for every pod's sandbox",
+      "note": "Pinning pause_image to an exact value means every node in a fleet runs the identical tested image rather than whatever a default happened to resolve to. A disconnected site must copy that exact reference into its own local mirror before any pod can start there."
+    },
+    {
+      "name": "default_runtime",
+      "group": "Config concepts",
+      "answer": "Names which low-level program runs a pod with no other choice set",
+      "note": "A pod with no RuntimeClass falls back to whatever default_runtime names, crun on current CRI-O releases. It is one of the settings a SIGHUP live reload can apply, so changing it does not require a restart."
+    },
+    {
+      "name": "RuntimeClass",
+      "group": "Config concepts",
+      "answer": "A per pod choice of which low-level program runs it",
+      "note": "A RuntimeClass's handler name must exactly match a runtime entry already declared in crio.conf on that node. Most ordinary pods set no runtimeClassName at all and fall back to default_runtime instead."
+    },
+    {
+      "name": "short_name_mode",
+      "group": "Config concepts",
+      "answer": "Controls whether CRI-O refuses or guesses an unqualified image reference",
+      "note": "Its enforcing setting refuses to guess a registry whenever more than one configured source in registries.conf could plausibly match the given reference. Setting short_name_mode to disabled takes the first match, bringing back the ambiguity the enforcing default exists to prevent."
+    },
+    {
+      "name": "cgroup_manager",
+      "group": "Config concepts",
+      "answer": "Decides whether the kernel feature limiting resources uses systemd or not",
+      "note": "The kubelet reads cgroup_manager from CRI-O and follows that same choice, instead of setting its own separately. Changing cgroup_manager on a node that already runs pods can break re-creating those pods' sandboxes."
+    },
+    {
+      "name": "crictl info",
+      "group": "crictl commands",
+      "answer": "Shows the runtime's own readiness and network status for the node",
+      "note": "The RuntimeReady and NetworkReady conditions in crictl info's output say whether crio itself can run containers and whether a working CNI plugin is configured. When a node reports NotReady, check here before you blame anything further up in the cluster."
+    },
+    {
+      "name": "crictl pods",
+      "group": "crictl commands",
+      "answer": "Lists every pod sandbox currently known on this one node",
+      "note": "A pod missing from the crictl pods list, or showing as not yet ready, points straight at a failed sandbox step rather than anything happening inside a container. Checking that list is usually the first move once a pod seems stuck part way through starting."
+    },
+    {
+      "name": "crictl ps -a",
+      "group": "crictl commands",
+      "answer": "Lists every container on the node, including already exited ones",
+      "note": "A nonzero exit code in a row confirms only that something stopped unsuccessfully, not why. Read that exit code alongside the pod's own events and the kubelet's log to find the real cause."
+    },
+    {
+      "name": "crictl pull",
+      "group": "crictl commands",
+      "answer": "Downloads one image by hand, exactly as the runtime would for a pod",
+      "note": "Use it to test registry access and image names from the node itself. Give the fully qualified reference, such as registry.example.test/myapp:1.0, to avoid a short-name error."
+    },
+    {
+      "name": "crictl inspect",
+      "group": "crictl commands",
+      "answer": "Shows one container's full state exactly as the runtime reports it",
+      "note": "crictl inspect includes the exact image that container ran and the precise exit code it stopped with, laid out in one place. Pairing that detail with crictl ps -a is usually the next step once that listing shows something in an unexpected state."
+    },
+    {
+      "name": "crictl rmi --prune",
+      "group": "crictl commands",
+      "answer": "Removes every stored image that no container currently uses",
+      "note": "Freeing disk space this way can still delete an image a stopped pod would otherwise need again the next time it restarts. At a disconnected site this matters even more, since a later pull fails if the local mirror never held that exact image."
+    },
+    {
+      "name": "registries.conf",
+      "group": "Registry and mirror concepts",
+      "answer": "The shared file that configures registries, mirrors and short names",
+      "note": "CRI-O and Podman both read /etc/containers/registries.conf through the shared containers/image library. Comparing this file between a working node and a failing one is a fast way to spot drift."
+    },
+    {
+      "name": "Short name",
+      "group": "Registry and mirror concepts",
+      "answer": "An image reference given with no registry hostname attached at all",
+      "note": "More than one configured source in registries.conf can often match a short name, which is the ambiguity short_name_mode enforcing exists to refuse. A fully qualified reference removes the ambiguity and needs no special mode or setting."
+    },
+    {
+      "name": "Fully qualified image reference",
+      "group": "Registry and mirror concepts",
+      "answer": "Starts with the registry host, such as registry.example.test/myapp:1.0",
+      "note": "Naming the registry up front means CRI-O never has to guess where an image lives. Use this form in every workload manifest, not only when a pull fails."
+    },
+    {
+      "name": "Mirror registry",
+      "group": "Registry and mirror concepts",
+      "answer": "A second registry that holds copies of images from a public one",
+      "note": "A site with no internet pulls everything from a local copy like this, including the pause image. Copy each image into it before the site goes offline."
+    },
+    {
+      "name": "Live reload",
+      "group": "Operational concepts",
+      "answer": "Applies certain settings to the running daemon with no restart",
+      "note": "Settings such as log_level, pause_image and default_runtime support this lighter path, while many other changes still need a restart. Sending crio a SIGHUP makes it reread those settings without touching any running container.",
+      "level": "advanced"
+    },
+    {
+      "name": "Metrics endpoint",
+      "group": "Operational concepts",
+      "answer": "An HTTP port that exposes the daemon's own health and counters",
+      "note": "crio's metrics endpoint stays off by default and, once enabled, only listens on the node's own loopback address unless you configure a different one. A scraper on another host needs that address changed first, or the node refuses every connection attempt.",
+      "level": "advanced"
+    },
+    {
+      "name": "Registry remap",
+      "group": "Registry and mirror concepts",
+      "answer": "Rewriting every reference to a public registry into a local path",
+      "note": "CRI-O tries a mirror first and can fall back, but with a remap in registries.conf it never contacts the original public location for those references. Every image matching the rewritten prefix must then exist under that exact rewritten location in the local registry.",
+      "level": "advanced"
+    },
+    {
+      "name": "Mirror fallback",
+      "group": "Registry and mirror concepts",
+      "answer": "Trying the original registry when a configured mirror has no image",
+      "note": "On a connected host, mirror fallback can hide a mirror that is missing images, since the pull still succeeds through the fallback path to the primary location. A disconnected site cannot rely on mirror fallback, since no reachable original registry remains to fall back to.",
+      "level": "advanced"
+    },
+    {
+      "name": "Disconnected install",
+      "group": "Registry and mirror concepts",
+      "answer": "Installing packages and images from a local source with no internet",
+      "note": "You must stage every package and the pause image locally in advance, since nothing on a disconnected node can reach the public repository. Proving the setup works means joining a node with its external network disconnected, not assuming the staged copies are correct.",
+      "level": "advanced"
+    }
+  ]
+}

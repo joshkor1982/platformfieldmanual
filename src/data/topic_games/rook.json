@@ -1,0 +1,397 @@
+{
+  "order": [
+    {
+      "title": "An App Getting and Writing to a Ceph Volume",
+      "steps": [
+        "The app requests 5Gi from the storage class ceph-block",
+        "A driver creates the volume in Ceph",
+        "The driver attaches the volume to the node where the app runs",
+        "The app writes data to one disk daemon, an OSD",
+        "That OSD copies the write to OSDs on two other hosts"
+      ],
+      "why": "The driver must create the volume and attach it before the app can write to it. A write lands on one OSD first, and that OSD copies it to the other hosts, which is how Ceph keeps three copies on three machines."
+    },
+    {
+      "title": "Install Rook and Bring Up a First Ceph Cluster",
+      "steps": [
+        "Run lsblk -f on each node to confirm the disks are empty",
+        "Install the Rook operator with Helm",
+        "Install the cluster with a file naming the nodes and disks to use",
+        "Watch the CephCluster until its phase reads Ready",
+        "Run ceph status and confirm it reports HEALTH_OK"
+      ],
+      "why": "Rook skips a disk that still holds a filesystem, so you check the disks before anything else. The operator is what turns the cluster file into running Ceph, so it goes in before that file, and you can only check health once the cluster is Ready."
+    },
+    {
+      "title": "Find Out Why Ceph Reports a Warning",
+      "steps": [
+        "Open the toolbox, the container with Ceph's commands",
+        "Run ceph status to see the overall health",
+        "Run ceph health detail to read what each warning means",
+        "Run ceph osd tree to see which host holds the down OSD",
+        "Fix the disk or the node that the tree points at"
+      ],
+      "why": "Every ceph command runs from the toolbox, so it comes first. ceph status says whether something is wrong, health detail says what, and osd tree says where, which tells you whether to fix one disk or a whole machine."
+    },
+    {
+      "title": "Tear Down a Lab Cluster So Its Disks Can Be Reused",
+      "steps": [
+        "Set the CephCluster cleanup policy to yes-really-destroy-data",
+        "Uninstall the rook-ceph-cluster chart, which deletes the CephCluster",
+        "Wait until the rook-ceph-cleanup jobs complete on every node",
+        "Uninstall the ceph-csi-drivers chart",
+        "Uninstall the rook-ceph operator chart last"
+      ],
+      "why": "Rook reads the cleanup policy the moment you delete the CephCluster, so you must set it first or the disks keep their old data. The operator runs the cleanup jobs and the ceph-csi-operator inside its chart manages the drivers, so the operator chart goes last.",
+      "level": "advanced"
+    },
+    {
+      "title": "Upgrade Rook and Ceph in the Right Order",
+      "steps": [
+        "Confirm ceph status shows HEALTH_OK before you start",
+        "Upgrade the operator chart first",
+        "Upgrade the CSI drivers chart",
+        "Upgrade the cluster chart, which can also upgrade the Ceph image",
+        "Watch ceph status through the rollout as the operator replaces one daemon at a time",
+        "Confirm every daemon reports the same version with ceph versions"
+      ],
+      "why": "The operator replaces one daemon at a time and waits for health before moving on, so a warning that exists before the upgrade stalls the rollout or hides a problem the upgrade causes. The operator goes first because it carries out the rest of the rollout, and ceph versions can only agree once every daemon has restarted.",
+      "level": "advanced"
+    },
+    {
+      "title": "Replace a Failed OSD Disk",
+      "steps": [
+        "Read the OSD pod log and dmesg and find I/O errors that point to a failed disk",
+        "Scale the Rook operator to zero so it cannot recreate the OSD",
+        "Scale the OSD's own deployment to zero",
+        "Purge the OSD with the kubectl plugin, once ceph status shows the other copies are healthy",
+        "Replace the physical disk",
+        "Scale the operator back to one so it builds a new OSD on the clean disk",
+        "Watch ceph status until every PG shows active+clean"
+      ],
+      "why": "The operator reconciles OSD deployments, so it has to stop before you stop the OSD or it brings the OSD back. Purging deletes that OSD's copies for good, so it waits until the other copies are confirmed, and the operator can only build a new OSD once a clean disk is in place.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Disk Never Gets an OSD",
+      "stages": [
+        {
+          "evidence": "A node has a spare disk, sdc, named in the cluster file, but no rook-ceph-osd pod ever appears for it.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Run lsblk -f on the node and look at sdc", true, "Rook only takes a disk with no partitions and no filesystem. lsblk -f shows in one line whether sdc still carries an old filesystem, which is the most common reason Rook skips a disk."],
+            ["Restart the operator to rescan the disks", false, "A rescan helps when the disk arrived after the last scan. If Rook skipped sdc for a reason, it skips it again, so find the reason first."],
+            ["Swap sdc for a brand new disk from stock", false, "Nothing yet points at a hardware fault. Swapping the disk before you know why Rook skipped it may throw away a disk that was fine."],
+            ["Add a fourth node with more spare disks", false, "The cluster already has the nodes it needs. A new node does nothing for a disk Rook skipped on an existing one."]
+          ]
+        },
+        {
+          "evidence": "lsblk -f shows an old ext4 filesystem on sdc. Nobody needs the data on it.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Format sdc again with a fresh ext4", false, "Rook skips any disk with a filesystem, new or old. A fresh ext4 leaves sdc exactly as unusable as before."],
+            ["Wipe sdc, then let the operator rescan", true, "Rook needs a raw disk with no partitions and no filesystem, so the old ext4 is what made it skip sdc. Once you wipe the disk, the operator has to scan again to notice it."],
+            ["Mount sdc on the node so Rook can see it", false, "Rook works with the raw disk and skips one that is in use. A mounted filesystem is one more reason to skip it."],
+            ["Remove sdc from the cluster file for good", false, "That gives up the disk instead of fixing it. The only problem is the leftover filesystem, which a wipe removes."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The CephCluster Never Reaches Ready",
+      "stages": [
+        {
+          "evidence": "Long after install, kubectl -n rook-ceph get cephcluster still shows phase Progressing. Two monitor pods are Running and the third is Pending.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Read the log of each OSD pod that is running", false, "The cluster cannot settle without its monitors, so the Pending monitor is the more likely blocker. The OSD logs come later."],
+            ["Describe the Pending pod and read its events", true, "The scheduler has not placed a Pending pod on a node yet, and its events say why it cannot place it. Monitors come first because nothing else settles until they agree."],
+            ["Delete the Pending pod so Kubernetes remakes it", false, "The new pod meets the same scheduling problem and stays Pending too. Read why it is stuck before you replace it."],
+            ["Run ceph df to see if the disks are full", false, "Full disks block writes, not the scheduling of a pod. The Pending monitor is the thing to explain first."]
+          ]
+        },
+        {
+          "evidence": "The events say one node is unschedulable and the other two already run a monitor. That node was cordoned for maintenance last week, and the work is done.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Uncordon the node that finished maintenance", true, "Each monitor needs its own node, and the cordon is the only thing stopping the third one from landing on the third node. Uncordon it and the scheduler places the monitor."],
+            ["Allow two monitors to share one node", false, "Then losing that one node takes out two of three monitors, which breaks the majority the three monitors exist to keep."],
+            ["Lower the monitor count from three to one", false, "One monitor forms a majority alone, but losing it or its node then stops the whole cluster. That hides the problem by giving up fault tolerance."],
+            ["Restart the operator pod to retry it", false, "The Kubernetes scheduler decides where pods go, not Rook. A restarted operator meets the same cordoned node."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Writes Stop and Mons Are Down",
+      "stages": [
+        {
+          "evidence": "Apps can no longer write to their Ceph volumes, and ceph status hangs without an answer.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Run ceph df to see if a pool is full", false, "ceph df needs the cluster to answer, and right now ceph status does not. A cluster that cannot answer at all points at its monitors."],
+            ["Delete every OSD pod so Rook makes new ones", false, "OSDs hold the data, and new pods change nothing if the monitors cannot agree. It adds churn to an outage."],
+            ["Count the monitor pods still running", true, "Ceph accepts no change unless a majority of monitors agree. With three monitors two must be up, so the number still running tells you at once whether quorum is lost."],
+            ["Add a new disk to a node for more space", false, "Nothing so far says the cluster is short of space. A cluster that hangs points at the monitors first."]
+          ]
+        },
+        {
+          "evidence": "Two of the three monitor pods are not running. Both sat on nodes that were powered off together for a rack move.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Power the two nodes back on and let mons return", true, "The monitors and their data are intact on those nodes. Once they run again, three of three monitors agree and writes resume with nothing rebuilt."],
+            ["Lower the monitor count to one in the file", false, "That gives up the redundancy three monitors provide, to fix a problem that powering the nodes on solves."],
+            ["Delete the CephCluster and install it again", false, "That throws away a cluster whose data is still safe on the OSDs. A reinstall also meets the old keys left on each node."],
+            ["Clear /var/lib/rook on the running node", false, "That directory holds the surviving monitor's own state. Clearing it destroys the one monitor still healthy."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Mons Are Lost for Good",
+      "level": "advanced",
+      "stages": [
+        {
+          "evidence": "ceph status does not answer. Two of the three mon pods are not Running, and kubectl get nodes shows their two nodes are gone from the cluster.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Confirm whether the two nodes can come back", true, "Recovery first tries to get the existing mons back, since that restores quorum without rebuilding anything. Only once you confirm the nodes are gone for good do you rebuild around one mon."],
+            ["Run kubectl rook-ceph mons restore-quorum a", false, "Rebuilding quorum around one mon is the recovery for mons lost for good, not the first move while they might still return."],
+            ["Delete the mon pods and let Rook recreate them", false, "Deleting the pods does nothing about the missing nodes, so the new pods fail the same way."],
+            ["Scale the Rook operator down to zero replicas", false, "Stopping the operator does nothing for a mon whose node is gone, and it pauses the reconciling that would bring mons back."]
+          ]
+        },
+        {
+          "evidence": "The two missing mons are confirmed lost for good; their nodes are gone. One mon, lettered a, is still healthy.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Run kubectl rook-ceph mons restore-quorum a", true, "With the other mons gone for good, this is the documented way to form a working quorum again from the one mon that is still healthy."],
+            ["Wait for Kubernetes to reschedule the lost mons", false, "Their nodes are gone, so there is nothing left for the scheduler to reschedule the pods onto."],
+            ["Delete the CephCluster and start over", false, "That discards the data the surviving mon and the OSDs still protect, for a problem that has a recovery path."],
+            ["Scale the operator to 0 and back to 1", false, "A restart does not form a new quorum out of a minority of mons on its own."]
+          ]
+        },
+        {
+          "evidence": "ceph status now shows quorum with the one surviving mon.",
+          "ask": "Choose what to do next.",
+          "options": [
+            ["Let Rook add mons back to the configured three", true, "A cluster running on fewer mons than configured survives fewer further failures, so the recovery is not finished until the count is back."],
+            ["Leave it on one mon now that quorum is back", false, "One mon has no further quorum to fall back on if it is lost, which is a weaker position than the cluster was designed for."],
+            ["Lower the configured mon count to 1 permanently", false, "That removes the redundancy the original three-mon design was meant to provide, the opposite of recovering it."],
+            ["Create two mon pods by hand with kubectl apply", false, "Rook builds mons from the CephCluster spec, with keys and cluster map it manages. A pod you write by hand is not part of the quorum."]
+          ]
+        }
+      ]
+    }
+  ],
+  "fault": [
+    {
+      "title": "One Rebooting Node Stops Every Write",
+      "context": "A three-node cluster stopped accepting writes while one node rebooted for a kernel update. The team expected losing one node to be harmless, since every pool keeps three copies on three hosts.",
+      "lines": [
+        "cephClusterSpec:",
+        "  mon:",
+        "    count: 1",
+        "    allowMultiplePerNode: false",
+        "  storage:",
+        "    useAllNodes: false",
+        "    useAllDevices: false",
+        "    deviceFilter: \"^sd[b-d]\"",
+        "    nodes:",
+        "      - name: \"node-1\"",
+        "      - name: \"node-2\"",
+        "      - name: \"node-3\""
+      ],
+      "bad": 2,
+      "why": "Monitors hold the cluster map, and a majority must agree before Ceph accepts a change. With one monitor, the node that runs it rebooting leaves no majority at all. Three monitors on three nodes keep two in agreement when any one node goes down.",
+      "fix": "    count: 3"
+    },
+    {
+      "title": "A Host Failure Takes Every Copy of Some Data",
+      "context": "The team wants the block pool's three copies on three different hosts, so losing a whole host loses no data. failureDomain sets what the copies are spread across. After one node went offline for maintenance, every copy of some data became unavailable.",
+      "lines": [
+        "cephBlockPools:",
+        "  - name: ceph-blockpool",
+        "    spec:",
+        "      failureDomain: osd",
+        "      replicated:",
+        "        size: 3",
+        "    storageClass:",
+        "      enabled: true",
+        "      name: ceph-block",
+        "      isDefault: true"
+      ],
+      "bad": 3,
+      "why": "failureDomain: osd only guarantees the three copies land on different disks, which can all sit on the same host. failureDomain: host is what guarantees each copy lands on a different host, so losing one host cannot take every copy.",
+      "fix": "      failureDomain: host"
+    },
+    {
+      "title": "A Shared Volume Claim That Stays Pending",
+      "context": "Two pods on different nodes must write the same files, so the claim asks for ReadWriteMany, shared access from many nodes. The claim stays Pending, and its events say a block volume cannot be shared across nodes.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: PersistentVolumeClaim",
+        "metadata:",
+        "  name: uploads",
+        "  namespace: default",
+        "spec:",
+        "  accessModes: [\"ReadWriteMany\"]",
+        "  storageClassName: ceph-block",
+        "  resources:",
+        "    requests:",
+        "      storage: 5Gi"
+      ],
+      "bad": 7,
+      "why": "ceph-block serves RBD volumes, and an RBD filesystem volume mounts on one node at a time, so the provisioner refuses ReadWriteMany. CephFS is the Ceph mode built for many pods on many nodes sharing the same files.",
+      "fix": "  storageClassName: ceph-filesystem"
+    },
+    {
+      "title": "A Cluster That Builds No OSDs",
+      "context": "lsblk -f on each of the three nodes shows two empty disks, nvme1n1 and nvme2n1, with no filesystem. deviceFilter is a pattern that picks which disk names Rook uses. The monitors run, but no rook-ceph-osd pod ever appears.",
+      "lines": [
+        "cephClusterSpec:",
+        "  mon:",
+        "    count: 3",
+        "    allowMultiplePerNode: false",
+        "  storage:",
+        "    useAllNodes: false",
+        "    useAllDevices: false",
+        "    deviceFilter: \"^sd[b-d]\"",
+        "    nodes:",
+        "      - name: \"node-1\"",
+        "      - name: \"node-2\"",
+        "      - name: \"node-3\""
+      ],
+      "bad": 7,
+      "why": "deviceFilter is a regular expression matched against device names, and ^sd[b-d] matches only names such as sdb. With useAllDevices off, Rook considers only the disks the filter matches, so the NVMe disks are never prepared.",
+      "fix": "    deviceFilter: \"^nvme[12]n1\""
+    },
+    {
+      "title": "A One-Node Lab Where Two Mons Never Start",
+      "context": "A lab runs Rook on a single node with three spare disks. One mon pod runs, the other two never start, and the CephCluster never reaches Ready.",
+      "lines": [
+        "cephClusterSpec:",
+        "  mon:",
+        "    count: 3",
+        "    allowMultiplePerNode: false",
+        "  storage:",
+        "    useAllNodes: false",
+        "    useAllDevices: false",
+        "    deviceFilter: \"^sd[b-d]\"",
+        "    nodes:",
+        "      - name: \"lab-1\"",
+        "cephBlockPools:",
+        "  - name: ceph-blockpool",
+        "    spec:",
+        "      failureDomain: osd",
+        "      replicated:",
+        "        size: 3"
+      ],
+      "bad": 3,
+      "why": "allowMultiplePerNode: false places each mon on its own node, and this cluster has one node, so only one mon can be scheduled. A single-node lab needs it set to true, with the pool's failure domain at osd, which this file already has.",
+      "fix": "    allowMultiplePerNode: true",
+      "level": "advanced"
+    },
+    {
+      "title": "Pods on Older Nodes Never Mount Ceph Volumes",
+      "context": "Every storage node runs kernel 4.18, as uname -r shows. PVCs reach Bound, but every pod that uses one stays in ContainerCreating, and its events show a mount error.",
+      "lines": [
+        "operatorNamespace: rook-ceph",
+        "",
+        "cephClusterSpec:",
+        "  mon:",
+        "    count: 3",
+        "    allowMultiplePerNode: false",
+        "  network:",
+        "    connections:",
+        "      requireMsgr2: true",
+        "  storage:",
+        "    useAllNodes: false",
+        "    useAllDevices: false",
+        "    deviceFilter: \"^sd[b-d]\""
+      ],
+      "bad": 8,
+      "why": "requireMsgr2 forces every client, including the kernel on each node that mounts a volume, to speak Ceph's msgr2 protocol, which needs kernel 5.11 or newer. On a 4.18 kernel the mount fails, so the pod never starts.",
+      "fix": "      requireMsgr2: false",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "On a storage node, check whether a disk still carries a filesystem before Rook uses it.",
+      "base": ["lsblk"],
+      "flags": ["-f"],
+      "extras": ["-a", "-d", "-l"],
+      "why": "lsblk -f adds a FSTYPE column for each disk. Rook only takes a disk whose FSTYPE is empty, so this one line tells you whether Rook uses the disk or skips it."
+    },
+    {
+      "prompt": "With the kubectl plugin installed, show the cluster's overall health on one screen from your own machine.",
+      "base": ["kubectl", "rook-ceph", "ceph", "status"],
+      "flags": [],
+      "extras": ["versions", "df", "exec"],
+      "why": "The plugin passes ceph commands to the cluster without the toolbox. ceph status shows health, the monitors in quorum and how many OSDs are up on one screen, so it is the first command in any check."
+    },
+    {
+      "prompt": "Inside the toolbox, explain each current warning and what caused it.",
+      "base": ["ceph", "health", "detail"],
+      "flags": [],
+      "extras": ["status", "df", "versions"],
+      "why": "The HEALTH_WARN summary line rarely says enough. health detail prints one line per problem, each starting with a code such as OSD_DOWN that you can look up."
+    },
+    {
+      "prompt": "Inside the toolbox, show the disk daemons grouped by host, to tell one failed disk from a failed host.",
+      "base": ["ceph", "osd", "tree"],
+      "flags": [],
+      "extras": ["status", "df", "health"],
+      "why": "osd tree nests each OSD under its host, so several down OSDs under one host point at the node, and one down OSD among healthy neighbors points at its disk."
+    },
+    {
+      "prompt": "Inside the toolbox, show how much space each pool uses against the raw disks.",
+      "base": ["ceph", "df"],
+      "flags": [],
+      "extras": ["status", "tree", "versions"],
+      "why": "ceph df compares pool usage with the raw capacity of every disk. With three copies, each pool uses three times its data size, so the raw space fills faster than the data grows."
+    },
+    {
+      "prompt": "Open a shell in the Rook toolbox, the pod that holds the ceph CLI and admin key, in the rook-ceph namespace.",
+      "tiles": ["kubectl", "-n rook-ceph", "exec", "-it", "deploy/rook-ceph-tools", "--", "bash"],
+      "extras": ["run", "--rm", "logs"],
+      "why": "Every ceph command in a diagnosis runs from here, so this comes first. The -- ends kubectl's own flags, and everything after it runs inside the container.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Read why Rook skipped a disk on node-2, from the provision container of the prepare pod rook-ceph-osd-prepare-node-2-x7k9p.",
+      "base": ["kubectl", "logs", "rook-ceph-osd-prepare-node-2-x7k9p"],
+      "flags": ["-n rook-ceph", "-c provision"],
+      "extras": ["describe", "--previous", "-l app=rook-ceph-osd"],
+      "why": "The provision container is where the prepare pod records, disk by disk, whether Rook used each device or skipped it and why.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Scale the Rook operator deployment down to zero replicas in the rook-ceph namespace, before working on a failed OSD by hand.",
+      "base": ["kubectl", "scale", "deployment", "rook-ceph-operator"],
+      "flags": ["-n rook-ceph", "--replicas=0"],
+      "extras": ["rollout status", "delete", "get"],
+      "why": "The operator reconciles OSD deployments, so while it runs it recreates the OSD you are in the middle of removing. Scaling it to zero pauses that until you scale it back to one.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "OSD 3's disk failed. The operator and the OSD deployment are at zero, and ceph status shows the other copies healthy. Purge OSD 3.",
+      "base": ["kubectl", "rook-ceph", "rook", "purge-osd", "3"],
+      "flags": ["--force"],
+      "extras": ["ceph", "restore-quorum", "delete"],
+      "why": "purge-osd removes the OSD and its data permanently, which is only safe to run once you confirm the other copies of that data are healthy.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Restore mon quorum around the healthy mon lettered a, once you confirm the other mons are lost for good.",
+      "base": ["kubectl", "rook-ceph", "mons", "restore-quorum", "a"],
+      "flags": [],
+      "extras": ["ceph", "purge-osd", "rook"],
+      "why": "restore-quorum rebuilds a working quorum from the one mon that is still healthy, which is the recovery path once the rest cannot return.",
+      "level": "advanced"
+    }
+  ]
+}

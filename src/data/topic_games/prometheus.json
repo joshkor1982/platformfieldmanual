@@ -1,0 +1,573 @@
+{
+  "order": [
+    {
+      "title": "Validate and Reload a Configuration Change",
+      "steps": [
+        "Edit prometheus.yml with the new scrape or rule configuration",
+        "Validate the file with promtool before reloading",
+        "Reload the running server through the reload endpoint or a signal",
+        "Confirm the running configuration picked up the change"
+      ],
+      "why": "Checking the file with promtool before reloading catches a mistake while the old configuration is still running. Confirming afterward is the only way to know the new configuration took effect, not only that the reload call succeeded."
+    },
+    {
+      "title": "A Firing Alert's Path to a Person",
+      "steps": [
+        "The rule's expression turns true, and the alert shows as pending",
+        "The expression stays true for the whole for duration, and the alert becomes firing",
+        "Prometheus sends the firing alert to Alertmanager",
+        "Alertmanager checks its silences and picks a receiver from the alert's labels",
+        "The receiver delivers the notification to chat or email"
+      ],
+      "why": "An alert has to hold true for its for duration before Prometheus treats it as firing, and only firing alerts go to Alertmanager. Alertmanager can only silence, route and deliver an alert it has already received."
+    },
+    {
+      "title": "Start an Investigation Before Changing Anything",
+      "steps": [
+        "Confirm the server is up by asking it for its build information",
+        "Confirm the target you care about is scraped, and read its health and lastError",
+        "Run the query behind the panel or alert and confirm it evaluates as you expect",
+        "Change the configuration, rule or instrumentation that the checks pointed at"
+      ],
+      "why": "Each check depends on the one before it: a server that does not answer cannot report its targets, and a target that is not scraped cannot feed a query. Changing anything before the checks means guessing at a layer that may be fine."
+    },
+    {
+      "title": "Scrape a Kubernetes Service With a ServiceMonitor",
+      "steps": [
+        "Write a ServiceMonitor that selects the Service by label, names its metrics port and carries the release label",
+        "Apply the ServiceMonitor to the cluster",
+        "The Operator reads it and writes the scrape configuration into Prometheus's own config",
+        "The target appears in the targets list within a minute or two"
+      ],
+      "why": "The Operator only generates scrape configuration for ServiceMonitor objects that exist and that its Prometheus selects, so the object has to be correct and applied before the Operator can act, and the target only appears after the new configuration is loaded.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Node Exporter Target Shows Down",
+      "stages": [
+        {
+          "evidence": "An alert on up{job=\"node\"} == 0 fires for the instance 192.0.2.20:9100. Nothing changed in prometheus.yml this week.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the target's lastError in the targets API",
+              true,
+              "Prometheus records the exact error from its last scrape attempt, so this tells you whether the failure is a refusal, a timeout or a bad response before you touch anything."
+            ],
+            [
+              "Reload Prometheus to force a new scrape",
+              false,
+              "A reload rereads the same configuration and changes nothing on the target side. The next scrape fails the same way, and you still do not know why."
+            ],
+            [
+              "Raise scrape_timeout for the node job to 30s",
+              false,
+              "That only helps when the error is a timeout, and you do not know the error yet. It also cannot go above scrape_interval."
+            ],
+            [
+              "Remove the host from static_configs for now",
+              false,
+              "Removing the target silences the symptom and hides the outage. up == 0 is the signal you want while the host is broken."
+            ]
+          ]
+        },
+        {
+          "evidence": "lastError reads: connect: connection refused. curl -v http://192.0.2.20:9100/metrics from the Prometheus host is refused the same way.",
+          "ask": "Choose what this tells you.",
+          "options": [
+            [
+              "Nothing listens on port 9100 on that host",
+              true,
+              "A refusal means the host answered and no process holds that port. Check the exporter's service on the host and the port it binds."
+            ],
+            [
+              "A firewall between the hosts drops the traffic",
+              false,
+              "A dropped packet gets no answer at all, so the scrape times out instead of being refused."
+            ],
+            [
+              "The scrape interval is too short for the host",
+              false,
+              "A short interval means more frequent scrapes, not refused ones. A refusal comes from the host itself before any metrics are sent."
+            ],
+            [
+              "The Prometheus server has run out of disk space",
+              false,
+              "A full disk shows as write errors in Prometheus's own logs. It would not make a plain curl from the same host get refused."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Alerts Fire but No Notification Arrives",
+      "stages": [
+        {
+          "evidence": "HighErrorRatio shows firing in Prometheus. It also appears in Alertmanager's own alert list, but nobody was notified.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Look for an active silence that matches the alert",
+              true,
+              "A silence that matches more alerts than intended is the most common reason a firing alert never notifies, and listing the active silences takes one command."
+            ],
+            [
+              "Test the network path from Prometheus to Alertmanager",
+              false,
+              "The alert already shows in Alertmanager's own list, so that connection has worked."
+            ],
+            [
+              "Lower the rule's for duration so it fires sooner",
+              false,
+              "The alert is already firing, so the for duration has done its job. The problem sits after Prometheus hands the alert over."
+            ],
+            [
+              "Add a second receiver that sends email as well",
+              false,
+              "A second receiver can hit the same blocker, such as a silence, and it changes the configuration before you know what went wrong."
+            ]
+          ]
+        },
+        {
+          "evidence": "No active silence matches the alert. Tracing the route with the alert's labels prints the expected receiver, slack-oncall.",
+          "ask": "Choose what to check next.",
+          "options": [
+            [
+              "Read the Alertmanager logs for delivery errors",
+              true,
+              "With the alert present, routed correctly and unsilenced, the remaining place a notification can still fail is delivery to the receiver itself. Wrong credentials or an expired webhook show there as a delivery error."
+            ],
+            [
+              "Look through the routing tree for a typo",
+              false,
+              "The route trace already confirmed the correct receiver, so the tree is not the problem here."
+            ],
+            [
+              "Confirm Prometheus can still reach Alertmanager",
+              false,
+              "The alert is already visible inside Alertmanager, so that connection has already worked."
+            ],
+            [
+              "Add an inhibition rule for related alerts",
+              false,
+              "Nothing in the evidence points at too many notifications, and an inhibition rule can only mute alerts, never deliver one."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Memory Grows Until the Process Is Killed",
+      "stages": [
+        {
+          "evidence": "kubectl -n monitoring describe pod shows Last State: Terminated, Reason: OOMKilled. This started right after a deploy that added a new label to a metric.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Compare the series count with its normal value",
+              true,
+              "A new label that turns one metric into many series shows up first as a jump in the active series count, numSeries, which the TSDB status endpoint reports directly."
+            ],
+            [
+              "Check how full the data volume is right now",
+              false,
+              "This is a memory problem, reported as OOMKilled, not a disk space problem."
+            ],
+            [
+              "Give the pod a higher memory limit and wait",
+              false,
+              "More memory buys time, but the new label keeps adding series, so the process grows into the new limit too."
+            ],
+            [
+              "Read the logs of the app that was deployed",
+              false,
+              "The app's logs say nothing about how many series Prometheus now holds. The series count on the Prometheus side is the direct measure."
+            ]
+          ]
+        },
+        {
+          "evidence": "numSeries is far above normal, and the jump lines up with the new label.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Fix the instrumentation that adds the label",
+              true,
+              "Fixing the source stops new series from being created. If the source cannot change soon, drop the metric at scrape time, then restart to free the memory."
+            ],
+            [
+              "Drop the label with labeldrop at scrape time",
+              false,
+              "If the remaining labels no longer tell series apart, dropping one merges series together, and Prometheus keeps one and rejects the other's samples. Check for collisions first."
+            ],
+            [
+              "Shorten retention so less data stays in memory",
+              false,
+              "Retention decides how many days stay on disk. The head block in memory grows with active series, so shorter retention frees no memory."
+            ],
+            [
+              "Schedule a nightly restart to free memory",
+              false,
+              "A restart only clears the symptom for a while; the same growth resumes as soon as the new label is scraped again."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A ServiceMonitor Target Never Appears",
+      "stages": [
+        {
+          "evidence": "A ServiceMonitor was applied. The target never shows in the targets list, not even as down.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Compare its labels with the Prometheus selector",
+              true,
+              "A ServiceMonitor that the Prometheus resource does not select is never turned into scrape configuration, so it produces no target at all, not even a down one."
+            ],
+            [
+              "Delete and reapply the Service it points at",
+              false,
+              "The Service is not the problem yet: Prometheus has not read the ServiceMonitor at all, so recreating the Service changes nothing."
+            ],
+            [
+              "Roll the Prometheus pod so it rereads config",
+              false,
+              "Restarting does not change a label or selector mismatch between objects. The generated configuration comes out the same."
+            ],
+            [
+              "Read the target's lastError in the targets API",
+              false,
+              "The target never appears in that list at all, so there is no lastError to read yet."
+            ]
+          ]
+        },
+        {
+          "evidence": "kubectl -n monitoring get prometheus shows serviceMonitorSelector matching release: prometheus. The ServiceMonitor's own labels show no release label at all.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Add release: prometheus to its metadata labels",
+              true,
+              "The Prometheus resource only selects ServiceMonitor objects carrying this label, so adding it is what lets the Operator pick the object up."
+            ],
+            [
+              "Set endpoints[].port to the number 8080",
+              false,
+              "The port field has to match the name of a Service port; a number does not work there, so this makes the configuration worse."
+            ],
+            [
+              "Add a Role and RoleBinding in the app namespace",
+              false,
+              "That fixes a forbidden error in the Prometheus pod logs, a different cause from a missing selector label."
+            ],
+            [
+              "Point spec.selector at a different Service",
+              false,
+              "The selector decides which Service is scraped once Prometheus reads the ServiceMonitor. Here Prometheus never reads it, because the release label it selects on is missing."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "An Alert Pages on Every Short Blip",
+      "context": "This alert pages the on-call engineer for error spikes that clear within seconds, several times a night.",
+      "lines": [
+        "groups:",
+        "  - name: http",
+        "    rules:",
+        "      - alert: HighErrorRate",
+        "        expr: rate(http_requests_total{code=\"500\"}[5m]) > 1",
+        "        for: 0m",
+        "        labels:",
+        "          severity: page",
+        "        annotations:",
+        "          summary: More than one server error per second"
+      ],
+      "bad": 5,
+      "why": "for: 0m fires on the first evaluation where the expression is true, so every short spike pages someone. A for duration of several minutes keeps the alert pending until the problem has lasted long enough to need a person.",
+      "fix": "        for: 10m"
+    },
+    {
+      "title": "An Alert That Never Clears",
+      "context": "Once the service has served 100 server errors since its last restart, this alert fires and stays firing, even on quiet days with no errors at all.",
+      "lines": [
+        "groups:",
+        "  - name: http",
+        "    rules:",
+        "      - alert: TooManyErrors",
+        "        expr: http_requests_total{code=\"500\"} > 100",
+        "        for: 10m",
+        "        labels:",
+        "          severity: page",
+        "        annotations:",
+        "          summary: Server errors are high"
+      ],
+      "bad": 4,
+      "why": "A counter only climbs, so its raw total stays above 100 until the process restarts. rate turns it into errors per second right now, which falls back to zero when the errors stop.",
+      "fix": "        expr: rate(http_requests_total{code=\"500\"}[5m]) > 1"
+    },
+    {
+      "title": "A Scrape Job Is Rejected at Startup",
+      "context": "Prometheus refuses to start with this configuration file and reports an invalid scrape configuration.",
+      "lines": [
+        "scrape_configs:",
+        "  - job_name: node",
+        "    scrape_interval: 15s",
+        "    scrape_timeout: 20s",
+        "    metrics_path: /metrics",
+        "    static_configs:",
+        "      - targets:",
+        "          - 192.0.2.11:9100",
+        "        labels:",
+        "          env: staging"
+      ],
+      "bad": 3,
+      "why": "scrape_timeout cannot be longer than scrape_interval. Prometheus rejects a configuration where it is, so this job never runs at all.",
+      "fix": "    scrape_timeout: 10s"
+    },
+    {
+      "title": "An Error Alert That Never Fires",
+      "context": "Prometheus scrapes this service once a minute. During an outage the alert stays silent, and a graph of its expression shows mostly gaps.",
+      "lines": [
+        "groups:",
+        "  - name: api",
+        "    rules:",
+        "      - alert: ApiErrors",
+        "        expr: rate(http_requests_total{code=\"500\"}[1m]) > 1",
+        "        for: 10m",
+        "        labels:",
+        "          severity: page"
+      ],
+      "bad": 4,
+      "why": "rate needs at least two samples inside its window. With one scrape a minute, a 1m window usually holds only one, so the expression returns nothing; a window of at least four scrape intervals, such as 5m, always holds enough.",
+      "fix": "        expr: rate(http_requests_total{code=\"500\"}[5m]) > 1"
+    },
+    {
+      "title": "A Critical Alert Mutes Unrelated Warnings",
+      "context": "Once any critical alert fires anywhere, warning alerts for unrelated jobs stop notifying too.",
+      "lines": [
+        "route:",
+        "  receiver: default-slack",
+        "  group_by: [\"alertname\", \"job\"]",
+        "receivers:",
+        "  - name: default-slack",
+        "    slack_configs:",
+        "      - channel: \"#alerts\"",
+        "inhibit_rules:",
+        "  - source_matchers:",
+        "      - severity = \"critical\"",
+        "    target_matchers:",
+        "      - severity = \"warning\"",
+        "    equal: []"
+      ],
+      "bad": 12,
+      "why": "equal lists the labels the source and target alerts must share before the target is muted. An empty list requires nothing in common, so any critical alert anywhere mutes every warning instead of only the warnings from the same outage.",
+      "fix": "    equal: [\"alertname\", \"job\"]",
+      "level": "advanced"
+    },
+    {
+      "title": "A p99 Latency Panel Goes Blank",
+      "context": "The p99 latency recording rule produces no usable value, even while the service handles steady traffic.",
+      "lines": [
+        "groups:",
+        "  - name: latency",
+        "    rules:",
+        "      - record: job:http_latency:p99",
+        "        expr: >",
+        "          histogram_quantile(",
+        "            0.99,",
+        "            sum by (job) (",
+        "              rate(http_request_duration_seconds_bucket[5m])",
+        "            )",
+        "          )"
+      ],
+      "bad": 7,
+      "why": "This is a classic histogram, so each bucket is its own series with an le label holding the bucket's upper bound. Summing by job alone throws le away and merges the buckets, which leaves histogram_quantile no buckets to interpolate between.",
+      "fix": "            sum by (job, le) (",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check prometheus.yml for syntax errors before you reload it.",
+      "base": [
+        "promtool",
+        "check",
+        "config",
+        "prometheus.yml"
+      ],
+      "flags": [],
+      "extras": [
+        "rules",
+        "test",
+        "lint"
+      ],
+      "why": "Validating the file before a reload catches a mistake while the server is still running the old, working configuration."
+    },
+    {
+      "prompt": "Without curl's progress meter, read the raw metrics page that the node exporter on 192.0.2.20 serves on port 9100.",
+      "base": [
+        "curl",
+        "http://192.0.2.20:9100/metrics"
+      ],
+      "flags": [
+        "-s"
+      ],
+      "extras": [
+        "-X POST",
+        "http://192.0.2.20:9090/metrics",
+        "http://192.0.2.20:9100/-/reload"
+      ],
+      "why": "Fetching the page Prometheus scrapes, from the Prometheus host, shows whether the exporter answers at all. -s hides curl's progress meter, and port 9090 is Prometheus itself, not the exporter."
+    },
+    {
+      "prompt": "Without curl's progress meter, ask the server at 192.0.2.10 for its scrape targets, with each one's health and last error.",
+      "base": [
+        "curl",
+        "http://192.0.2.10:9090/api/v1/targets"
+      ],
+      "flags": [
+        "-s"
+      ],
+      "extras": [
+        "-X POST",
+        "http://192.0.2.10:9090/api/v1/alerts",
+        "http://192.0.2.10:9090/-/reload"
+      ],
+      "why": "The targets API lists every target with its health and lastError, the exact error from its last scrape. The alerts API lists firing alerts instead."
+    },
+    {
+      "prompt": "Check the rule file rules/http.yml for syntax errors and duplicate rules.",
+      "base": [
+        "promtool",
+        "check",
+        "rules",
+        "rules/http.yml"
+      ],
+      "flags": [],
+      "extras": [
+        "config",
+        "test",
+        "analyze"
+      ],
+      "why": "check rules parses the file and reports syntax errors and duplicate rules without running anything, so it is the quick safety check before a reload. Testing what the rules compute is a separate step."
+    },
+    {
+      "prompt": "Tell the server at 192.0.2.10 to reload prometheus.yml without restarting. It runs with --web.enable-lifecycle.",
+      "base": [
+        "curl",
+        "http://192.0.2.10:9090/-/reload"
+      ],
+      "flags": [
+        "-X POST"
+      ],
+      "extras": [
+        "-X GET",
+        "http://192.0.2.10:9090/-/quit",
+        "-X DELETE"
+      ],
+      "why": "The reload endpoint only answers a POST, and only when the server started with --web.enable-lifecycle. The same flag turns on /-/quit, which stops the server, so keep the port for operators."
+    },
+    {
+      "prompt": "Run the unit tests in tests/http_test.yml against the rules they cover.",
+      "base": [
+        "promtool",
+        "test",
+        "rules",
+        "tests/http_test.yml"
+      ],
+      "flags": [],
+      "extras": [
+        "check",
+        "config",
+        "analyze"
+      ],
+      "why": "test rules feeds the synthetic input series in the test file through the rules and checks the expected alert and recorded values."
+    },
+    {
+      "prompt": "List the silences currently active on the Alertmanager at 192.0.2.15:9093.",
+      "base": [
+        "amtool",
+        "silence",
+        "query"
+      ],
+      "flags": [
+        "--alertmanager.url=http://192.0.2.15:9093"
+      ],
+      "extras": [
+        "alert query",
+        "check-config",
+        "config routes test"
+      ],
+      "why": "An unexpectedly broad silence is the most common reason a firing alert never notifies, so checking active silences comes early in that investigation.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Show which receiver an alert with severity page and team payments would reach, using alertmanager.yml.",
+      "base": [
+        "amtool",
+        "config",
+        "routes",
+        "test",
+        "severity=page",
+        "team=payments"
+      ],
+      "flags": [
+        "--config.file=alertmanager.yml"
+      ],
+      "extras": [
+        "silence add",
+        "alert query",
+        "check-config"
+      ],
+      "why": "This traces the routing tree for a given set of labels without sending any real notification.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Silence DiskFillingUp on 192.0.2.12:9100 for two hours during a planned disk replacement, on the Alertmanager at 192.0.2.15.",
+      "base": [
+        "amtool",
+        "silence",
+        "add",
+        "alertname=DiskFillingUp",
+        "instance=192.0.2.12:9100"
+      ],
+      "flags": [
+        "--alertmanager.url=http://192.0.2.15:9093",
+        "--duration=2h",
+        "--comment=\"disk replacement scheduled\""
+      ],
+      "extras": [
+        "silence query",
+        "--expires=0",
+        "severity=warning"
+      ],
+      "why": "Matching on both the alert name and the instance keeps the silence narrow, so other hosts still page. A duration ends it on its own, and the comment tells the next person on call why the alert is quiet.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "The server is too slow to answer API calls after a cardinality jump. Find which metrics hold the most series from its data directory, /var/lib/prometheus/data.",
+      "base": [
+        "promtool",
+        "tsdb",
+        "analyze",
+        "/var/lib/prometheus/data"
+      ],
+      "flags": [],
+      "extras": [
+        "check config",
+        "test rules",
+        "tsdb list"
+      ],
+      "why": "tsdb analyze reads the blocks on disk directly, so it works when the API is slow or the server is overloaded. Point it at the directory the running server uses, or the counts describe different data.",
+      "level": "advanced"
+    }
+  ]
+}

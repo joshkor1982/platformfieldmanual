@@ -1,0 +1,163 @@
+{
+  "title": "Fluent Bit",
+  "cards": [
+    {
+      "name": "Input",
+      "group": "Pipeline Stages",
+      "answer": "Reads data in from a file a socket or a metric",
+      "note": "An input is the first pipeline stage, reading a log file, a network socket, or a system metric into Fluent Bit. Every record it produces carries a tag that later stages use to decide what happens to it."
+    },
+    {
+      "name": "Parser",
+      "group": "Pipeline Stages",
+      "answer": "Turns unstructured text into named fields for use later",
+      "note": "A parser turns unstructured text, such as a web log line or a JSON object, into named fields like a timestamp or a status code. A backend can then search or count by a field instead of parsing raw text again."
+    },
+    {
+      "name": "Filter",
+      "group": "Pipeline Stages",
+      "answer": "Changes or enriches a record already inside the pipeline",
+      "note": "A filter runs on every record whose tag fits its match pattern, in the order the pipeline lists filters, and can add, drop, or rename fields. Put a filter that needs the raw record before one that changes it."
+    },
+    {
+      "name": "Output",
+      "group": "Pipeline Stages",
+      "answer": "Sends a finished record to a backend over the network",
+      "note": "An output is the last pipeline stage, and its match pattern decides which records it ships; a record whose tag matches no output never leaves Fluent Bit. Loki, Kafka, and an OpenTelemetry Collector are common destinations."
+    },
+    {
+      "name": "Tag",
+      "group": "Core Concepts",
+      "answer": "A short dotted name on a record used for routing",
+      "note": "The input that reads a record sets this name, and every filter and output below it acts only on records whose tag fits its own match pattern. A record with a tag no output claims never reaches a backend."
+    },
+    {
+      "name": "Tail Input",
+      "group": "Inputs and Parsers",
+      "answer": "Reads new lines as programs append them to a log file",
+      "note": "On Kubernetes the tail input reads the container log files the runtime already writes under /var/log/containers. Pair it with a position database, or a restart loses track of what it already read."
+    },
+    {
+      "name": "JSON Parser",
+      "group": "Inputs and Parsers",
+      "answer": "Decodes a structured object on each line straight into fields",
+      "note": "A JSON parser decodes one object per line straight into named fields with no regular expression at all, and an unexpected character inside a message does not break it. Prefer it whenever the application already writes structured lines."
+    },
+    {
+      "name": "kubernetes Filter",
+      "group": "Core Concepts",
+      "answer": "Adds the pod name, namespace, and labels to each log record",
+      "note": "The kubernetes filter works out which pod wrote a record from the record's tag alone, then looks up the rest of the metadata from the API server or the local kubelet. It caches what it finds so it does not query again for every line."
+    },
+    {
+      "name": "Position File",
+      "group": "Inputs and Parsers",
+      "answer": "Records how far each log was read, so a restart resumes there",
+      "note": "The tail input's db setting names this small SQLite file, which stores each log's inode (the file's ID on disk) and byte offset. Give every tail input its own file to avoid position conflicts."
+    },
+    {
+      "name": "Multiline Parser",
+      "group": "Core Concepts",
+      "answer": "Joins several lines of one log entry into one record",
+      "note": "A multiline parser recognizes the first line of an entry with one pattern and continuation lines with another, so a stack trace arrives as one record. Given a list of parsers, Fluent Bit uses only the first that matches, never several in turn."
+    },
+    {
+      "name": "Regex Parser",
+      "group": "Inputs and Parsers",
+      "answer": "Pulls fields out of a plain text line with a matching pattern",
+      "note": "Each named capture group in a regex parser's pattern becomes one field in the record, which suits a line with no structure of its own such as an access log. A regex parser costs more to run than decoding JSON directly."
+    },
+    {
+      "name": "Chunk",
+      "group": "Core Concepts",
+      "answer": "An internal group of records held before delivery completes",
+      "note": "Fluent Bit groups records into one chunk, around two megabytes on average, before an output ever tries to send them. Where a chunk lives while it waits depends on the input's storage.type setting."
+    },
+    {
+      "name": "storage.type",
+      "group": "Buffering and Delivery",
+      "answer": "Picks where waiting chunks live: memory, disk, or a ring buffer",
+      "note": "Memory is fastest but loses unsent data on a crash, filesystem survives a restart at the cost of disk writes, and a fixed ring buffer drops the oldest chunk instead of ever pausing. Pick the trade-off that matches what a node can afford to lose."
+    },
+    {
+      "name": "retry_limit",
+      "group": "Buffering and Delivery",
+      "answer": "Sets how many delivery attempts happen before giving up",
+      "note": "retry_limit defaults to one, so Fluent Bit discards a chunk after one failed retry, which is far too low for an outage lasting minutes. Set retry_limit to no_limits so chunks wait until delivery works or the disk cap removes the oldest."
+    },
+    {
+      "name": "storage.total_limit_size",
+      "group": "Buffering and Delivery",
+      "answer": "Limits disk space an output's waiting chunks may use",
+      "note": "Set on each output, storage.total_limit_size caps the disk space chunks waiting for that output may use, dropping the oldest chunk first once the cap is reached. Recent logs survive an outage this way, while the input keeps reading instead of stopping."
+    },
+    {
+      "name": "mem_buf_limit",
+      "group": "Buffering and Delivery",
+      "answer": "Caps unsent data an input may hold before it pauses",
+      "note": "When unsent data for one input reaches mem_buf_limit, that input pauses until an output clears enough space, which is backpressure rather than a crash. Leaving mem_buf_limit unset lets the buffer grow until memory runs out."
+    },
+    {
+      "name": "Paused Tail Input",
+      "group": "Buffering and Delivery",
+      "answer": "Hit its buffer limit because the output sends slower than it reads",
+      "note": "A paused tail input stops reading, and if the runtime rotates and deletes a log file first, those lines are lost. Switch to filesystem buffering so data waits on disk instead of pausing."
+    },
+    {
+      "name": "Fluent Bit Versus Fluentd",
+      "group": "Core Concepts",
+      "answer": "A smaller per-node agent; the other has more plugins and uses more memory",
+      "note": "Fluentd's Ruby runtime and larger plugin catalog suit a central aggregation tier, while a small agent on every node favors Fluent Bit. The two can forward to each other during a gradual move.",
+      "level": "advanced"
+    },
+    {
+      "name": "read_from_head",
+      "group": "Inputs and Parsers",
+      "answer": "Reads a file from its start when no position is stored",
+      "note": "read_from_head defaults to false, so a restarted agent with no stored position starts at the end of a file and skips lines written while it was down. The Helm chart sets read_from_head to true, which sends duplicates on every new pod instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "merge_log",
+      "group": "Kubernetes Filter Settings",
+      "answer": "Parses a record's log field as JSON and merges it in",
+      "note": "Turning on merge_log parses the record's raw log field as JSON and merges those fields straight into the record, instead of leaving the application's own structured line buried inside one string. Its default leaves the field untouched.",
+      "level": "advanced"
+    },
+    {
+      "name": "Processor",
+      "group": "Core Concepts",
+      "answer": "Attaches a filter directly to one input with no match pattern",
+      "note": "YAML lets you wire a processor straight onto one input, so there is no separate match pattern to get wrong, and the Helm chart's default pipeline uses this form for the kubernetes filter. Classic conf files cannot use a processor at all.",
+      "level": "advanced"
+    },
+    {
+      "name": "kube_tag_prefix",
+      "group": "Kubernetes Filter Settings",
+      "answer": "Names the tag portion removed before reading pod names",
+      "note": "kube_tag_prefix is the part of the tag the filter strips away before it reads the pod, namespace, and container names out of what remains. Change kube_tag_prefix whenever you change the input's own tag scheme, or lookups fail silently.",
+      "level": "advanced"
+    },
+    {
+      "name": "use_kubelet",
+      "group": "Kubernetes Filter Settings",
+      "answer": "Queries the local node agent instead of the API server",
+      "note": "Turning on use_kubelet moves metadata lookups off the shared API server and onto the node's own agent, which matters most in a large cluster with many nodes querying at once. The pod then needs host networking to reach that agent.",
+      "level": "advanced"
+    },
+    {
+      "name": "kube_meta_cache_ttl",
+      "group": "Kubernetes Filter Settings",
+      "answer": "Sets how long cached pod metadata is reused before refresh",
+      "note": "kube_meta_cache_ttl defaults to zero, meaning cached pod metadata never expires on its own and leaves the cache only when it fills up. A pod whose labels change while it keeps running can keep stale labels until you set a real limit.",
+      "level": "advanced"
+    },
+    {
+      "name": "Dead Letter Queue",
+      "group": "Buffering and Delivery",
+      "answer": "Stores chunks that delivery gave up on for later review",
+      "note": "Turning on storage.keep.rejected sends a chunk Fluent Bit gave up delivering to the dead letter queue instead of discarding it, keeping it in a directory under the storage path for later review. Nothing reads or resends from that directory automatically.",
+      "level": "advanced"
+    }
+  ]
+}

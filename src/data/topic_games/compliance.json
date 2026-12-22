@@ -1,0 +1,561 @@
+{
+  "order": [
+    {
+      "title": "A STIG Rule Becomes a Fix Plan Line",
+      "steps": [
+        "Run the STIG check against the live cluster settings",
+        "The rule fails and cites its CCI number",
+        "The CCI links the failure to a security control",
+        "You record the finding against that control",
+        "An unfixed finding becomes a fix plan line with a date"
+      ],
+      "why": "The CCI on the rule is the only link between a scanner result and a control, so you cannot record a finding against a control until you follow that link. Only a recorded finding that is not fixed now goes into the fix plan, with a date."
+    },
+    {
+      "title": "The Seven Steps to an Approval",
+      "steps": [
+        "Prepare: set roles, risk tolerance and the system's boundary",
+        "Categorize: rate how much harm a breach would do",
+        "Select: take the control set for that rating",
+        "Implement: build each control and describe it in the security plan",
+        "Assess: an independent assessor tests every control",
+        "Authorize: the signing official accepts or rejects the risk",
+        "Monitor: rerun checks on a schedule and fix new findings"
+      ],
+      "why": "Each step reads what the one before it produced: you cannot pick controls before you know the rating, or test controls nobody has built. Monitoring comes last and never stops, because the approval holds only while the evidence stays current."
+    },
+    {
+      "title": "Inherit Controls From a Certified Cloud",
+      "steps": [
+        "Get the provider's FedRAMP package from its Marketplace listing",
+        "Check that every service you use sits inside the certified boundary",
+        "Sort each control into inherited, shared, or yours",
+        "Build your share and name the provider in the security plan"
+      ],
+      "why": "A service outside the certified boundary inherits nothing, so the boundary check comes before any sorting. A control can be inherited, shared (the provider does part and you do part), or wholly yours, and the security plan claims only your part once you sort every control."
+    },
+    {
+      "title": "The OSCAL Document Chain",
+      "steps": [
+        "A catalog holds the controls themselves",
+        "A profile selects and tailors catalog controls into a baseline",
+        "An SSP imports the profile and states how this system meets each control",
+        "An assessment plan imports the SSP and names what to test",
+        "Assessment results import the plan and record what the tests found",
+        "A POA&M lists the open findings from those results, with fix dates"
+      ],
+      "why": "Each document imports the one before it, so you can trace a POA&M line back through the results, the plan and the SSP to the exact catalog control it fails. A document cannot exist before the one it imports.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Batch of Not Applicable Results Gets Rejected",
+      "stages": [
+        {
+          "evidence": "Assessor note: 14 Kubernetes STIG rules marked Not Applicable,\neach with the reason \"kubeadm path not present\". The cluster\nruns RKE2, a Kubernetes distribution that keeps the same\nstatic pod files under its own path.",
+          "ask": "Decide what you do with every rejected rule.",
+          "options": [
+            [
+              "Change all 14 rules to Open and add fix plan lines",
+              false,
+              "An equivalent path may already meet some of those rules, so marking them Open throws away evidence you already have."
+            ],
+            [
+              "Reread each rule's check and ask if its condition exists here",
+              true,
+              "Not Applicable only fits a condition that does not exist at all. Rereading the check text tells you whether that is true here."
+            ],
+            [
+              "Resubmit the same statuses with a cover note about RKE2",
+              false,
+              "The statuses are what the assessor rejected. Resubmitting them unchanged does not answer the finding."
+            ],
+            [
+              "Ask the assessor to accept the batch and cite the RKE2 docs",
+              false,
+              "The files the rules check exist on this cluster under a different path, so the assessor's reading is correct."
+            ]
+          ]
+        },
+        {
+          "evidence": "The static pod manifests exist under\n/var/lib/rancher/rke2/agent/pod-manifests,\nnot the kubeadm path the rule checks.",
+          "ask": "Decide the status and the fix for these rules.",
+          "options": [
+            [
+              "Not Applicable, since the path the rule names is missing",
+              false,
+              "The rule's condition, a static pod manifest, does exist. Only the path differs, so Not Applicable does not fit."
+            ],
+            [
+              "Not Reviewed, until a newer STIG release is published",
+              false,
+              "There is already enough evidence to decide the status now. Waiting for a new release delays a decision you can make today."
+            ],
+            [
+              "Not a Finding, with the RKE2 path recorded as evidence",
+              true,
+              "The files exist and the rule's intent is met on a different path, so the equivalent implementation is Not a Finding, not Not Applicable."
+            ],
+            [
+              "Open, with a fix plan line to move the files to that path",
+              false,
+              "Moving working files to match a path the rule assumes adds risk for no security benefit. The fix is recording the path mapping, not relocating files."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Assessor Rejects a FIPS Cryptography Claim",
+      "stages": [
+        {
+          "evidence": "Security plan text: \"Transport is encrypted and FIPS compliant.\"\nAssessor: finding opened.",
+          "ask": "Decide what is wrong with the claim as written.",
+          "options": [
+            [
+              "It should name the TLS version the service uses",
+              false,
+              "A TLS version alone still does not name the validated module behind the cryptography."
+            ],
+            [
+              "Nothing; the assessor misread a valid claim",
+              false,
+              "NIST treats cryptography from a module without validation as giving no protection, so the assessor's finding is correct."
+            ],
+            [
+              "It names approved algorithms, not a validated module",
+              true,
+              "FIPS compliant only means the code uses approved algorithms. Validated means one exact module holds a certificate from the CMVP, the government program that tests crypto modules, and the claim names none."
+            ],
+            [
+              "It needs more detail about each algorithm's key length",
+              false,
+              "Key length is not what the assessor is testing. The missing fact is the validated module and its certificate."
+            ]
+          ]
+        },
+        {
+          "evidence": "The service is a Go binary. Go ships its own validated\ncrypto module, chosen when the binary is built.",
+          "ask": "Decide what evidence closes the finding.",
+          "options": [
+            [
+              "The host's FIPS status from fips-mode-setup --check",
+              false,
+              "A static Go binary does its own cryptography and does not call the OS libraries that host FIPS mode configures, so host state proves nothing about this binary."
+            ],
+            [
+              "The module, its certificate, and proof approved mode is on",
+              true,
+              "Naming the module and its CMVP certificate shows it is validated. For Go, go version -m output shows which module the build chose, and a runtime log of crypto/fips140.Enabled() shows approved mode is active."
+            ],
+            [
+              "A link to the Go documentation page about FIPS 140",
+              false,
+              "A documentation link is not evidence about this build or this deployment."
+            ],
+            [
+              "A scan showing the service offers only strong ciphers",
+              false,
+              "Strong ciphers still say nothing about which module runs them or whether that module is validated."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A cATO Request Is Rejected",
+      "stages": [
+        {
+          "evidence": "DoD CIO response: cATO request denied,\ncompetency evidence incomplete.",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Resubmit the same package with a stronger cover letter",
+              false,
+              "Resubmitting unchanged evidence does not answer a finding about missing evidence."
+            ],
+            [
+              "List the evidence you hold for each of the three areas",
+              true,
+              "A cATO needs evidence for continuous monitoring, active cyber defense, and a secure software supply chain. The area with no evidence is what to fix."
+            ],
+            [
+              "Start on active cyber defense, since it is hardest to show",
+              false,
+              "Guessing which area is missing can send you to fix the wrong thing while the real gap stays open."
+            ],
+            [
+              "Escalate the denial to the Authorizing Official",
+              false,
+              "The denial already names missing evidence. Escalating changes who reads the package, not what is in it."
+            ]
+          ]
+        },
+        {
+          "evidence": "Review finds a CI pipeline with scanning and\nsigning, but no named team watching the boundary\nin real time.",
+          "ask": "Decide what closes the gap.",
+          "options": [
+            [
+              "Add more automated scans and signing to the CI pipeline",
+              false,
+              "More scanning strengthens the supply chain area, which was not the one missing evidence."
+            ],
+            [
+              "Name the team that watches the boundary and how fast it acts",
+              true,
+              "Active cyber defense means the ability to respond to threats in real time, usually a CSSP, a cyber defense service provider. A pipeline alone proves the supply chain area, not this one."
+            ],
+            [
+              "Argue that the software factory already covers this area",
+              false,
+              "A software factory alone is not enough for cATO, and it does not stand in for active cyber defense."
+            ],
+            [
+              "Wait and resubmit at the next scheduled reauthorization",
+              false,
+              "cATO replaces a fixed reauthorization date with ongoing evidence, so waiting does not produce the missing area."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A Pipeline Fails With oscap Exit Code 2",
+      "stages": [
+        {
+          "evidence": "$ docker compose run --rm scan\n...\nexit code: 2",
+          "ask": "Decide what exit code 2 means before you touch the pipeline.",
+          "options": [
+            [
+              "Read it as: the profile ID was wrong, so nothing ran",
+              false,
+              "A wrong profile ID produces exit code 1, an execution error, not exit code 2."
+            ],
+            [
+              "Read it as: the scanner crashed partway through",
+              false,
+              "A crash is also an execution error, reported as exit code 1, not 2."
+            ],
+            [
+              "Read it as: the scan finished and found results to review",
+              true,
+              "Exit code 2 is a result, not a crash. The scan completed and found something to review."
+            ],
+            [
+              "Read it as: every rule passed and the step is misconfigured",
+              false,
+              "Exit code 0 means no rule returned fail, unknown, or error. This run returned 2."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ oscap info --profiles ssg-rhel9-ds.xml\n...\nxccdf_org.ssgproject.content_profile_stig",
+          "ask": "The profile ID you used matches the one listed. What do you run next?",
+          "options": [
+            [
+              "Switch to another STIG profile ID from that list",
+              false,
+              "The profile ID already matches what the data stream lists, so changing it fixes nothing."
+            ],
+            [
+              "Mark every failing rule Not Applicable and rerun",
+              false,
+              "Not Applicable is for a condition that does not exist on the system, not a way to clear a failing scan."
+            ],
+            [
+              "Count the results by value with grep and uniq -c",
+              true,
+              "Counting fail, unknown, error, and notapplicable results tells you whether the findings are real or the content does not match the target."
+            ],
+            [
+              "Rerun the same command to rule out a one-off flake",
+              false,
+              "The content and the host have not changed, so a rerun returns the same result."
+            ]
+          ]
+        },
+        {
+          "evidence": "Result counts: fail 2, notapplicable 61, pass 29",
+          "ask": "Most results are notapplicable. What is the cause?",
+          "options": [
+            [
+              "The two fail results are scanner false positives",
+              false,
+              "Nothing in the evidence says the two fail results are wrong. Read and fix those separately from the notapplicable count."
+            ],
+            [
+              "The content targets a different system than the one scanned",
+              true,
+              "Rules report notapplicable when the thing they check is absent, so a flood of them means the wrong data stream for this OS, or host rules run against a container."
+            ],
+            [
+              "The host is hardened so well that rules have nothing to check",
+              false,
+              "Strong hardening shows up as pass results, not notapplicable ones."
+            ],
+            [
+              "The scanner is too old to evaluate most of the rules",
+              false,
+              "An outdated scanner reports a version error, not a flood of notapplicable results."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Checklist Entry With the Wrong Status",
+      "context": "The assessor rejects this checklist entry. The controller manager is running, and its manifest sets no minimum TLS version.",
+      "lines": [
+        "vuln-id: V-242376",
+        "stig: Kubernetes STIG V2R6",
+        "severity: CAT II",
+        "cci: CCI-000068",
+        "control: AC-17(2)",
+        "check: the controller manager sets --tls-min-version",
+        "result: --tls-min-version is not set in the manifest",
+        "status: Not Applicable",
+        "scanned: 2026-12-01 on node cp-1"
+      ],
+      "bad": 7,
+      "why": "Not Applicable is only for a condition that cannot exist on the system. The controller manager runs and the check failed, so the rule is Open, and the finding goes into the fix plan with a date.",
+      "fix": "status: Open"
+    },
+    {
+      "title": "A Fix Plan Line Closed Too Early",
+      "context": "At the monthly fix plan review, yesterday's scan still reports V-242376 as failing on every control plane node.",
+      "lines": [
+        "- weakness: \"V-242376: controller manager sets no --tls-min-version\"",
+        "  source: Kubernetes STIG V2R6 scan, 2026-11-02",
+        "  control: AC-17(2) through CCI-000068",
+        "  severity: CAT II",
+        "  planned-fix: set --tls-min-version=VersionTLS12 and restart",
+        "  milestone: fix deployed and rescanned by 2026-12-15",
+        "  status: closed"
+      ],
+      "bad": 6,
+      "why": "A fix plan line closes only when a rescan shows the fix worked. The latest scan still fails, so the line stays open, and you check its milestone date at each monthly review.",
+      "fix": "  status: open"
+    },
+    {
+      "title": "An Inherited Control the Cloud Does Not Cover",
+      "context": "The assessor accepts every inherited control but one. That one relies on a cloud service the provider's certified package does not list.",
+      "lines": [
+        "# Control inheritance, security plan appendix",
+        "provider: Example Cloud, FedRAMP High",
+        "certified-services: [compute, block-storage, object-storage]",
+        "controls:",
+        "  - {id: PE-3, owner: inherited, service: compute}",
+        "  - {id: AU-2, owner: shared, service: object-storage}",
+        "  - {id: SC-28, owner: inherited, service: preview-search}",
+        "  - {id: CM-6, owner: system team, service: compute}"
+      ],
+      "bad": 6,
+      "why": "A service outside the provider's certified boundary inherits nothing. preview-search is not in the certified list, so the system team must build and prove SC-28 itself, or move that data to a covered service.",
+      "fix": "  - {id: SC-28, owner: system team, service: preview-search}"
+    },
+    {
+      "title": "An RKE2 Cluster That Fails Its FIPS Claim",
+      "context": "The SSP claims FIPS-validated encryption of Secrets at rest under SC-28, but the assessor rejects the claim after reading this cluster configuration.",
+      "lines": [
+        "# /etc/rancher/rke2/config.yaml",
+        "profile: \"cis\"",
+        "secrets-encryption-provider: \"secretbox\"",
+        "audit-policy-file: \"/etc/rancher/rke2/audit-policy.yaml\"",
+        "kube-apiserver-arg:",
+        "  - \"audit-log-maxage=30\"",
+        "  - \"audit-log-maxbackup=10\""
+      ],
+      "bad": 2,
+      "why": "RKE2 documents FIPS compliance only with the aescbc secrets encryption provider. secretbox is a valid RKE2 option, but RKE2's FIPS documentation does not cover it, so an assessor rejects the SC-28 data-at-rest claim.",
+      "fix": "secrets-encryption-provider: \"aescbc\"",
+      "level": "advanced"
+    },
+    {
+      "title": "A Control ID a Tool Cannot Find",
+      "context": "A tool that cross-references this component definition against the SP 800-53 catalog reports no match for the only control it names, although sc-8 is a real control in the catalog.",
+      "lines": [
+        "component-definition:",
+        "  uuid: 5d4b3a2e-1f6c-4e8a-9b7d-0c2e4f6a8b10",
+        "  metadata:",
+        "    title: Example Service",
+        "    oscal-version: 1.2.3",
+        "  components:",
+        "    - uuid: 7a1c9e42-3b5d-4f60-8e21-6d9c0b4a2f37",
+        "      type: software",
+        "      control-implementations:",
+        "        - uuid: 2e8f6d14-9a3c-4b57-a1e0-c5d7f9b3e862",
+        "          implemented-requirements:",
+        "            - uuid: 9c3e1b7a-6d24-4f8e-b059-1a7e3c5d9f20",
+        "              control-id: SC-8"
+      ],
+      "bad": 12,
+      "why": "OSCAL writes control IDs in lowercase, such as sc-8. Tooling that maps control-id values to the catalog looks for the lowercase form and does not match SC-8, the way NIST's own prose writes it.",
+      "fix": "              control-id: sc-8",
+      "level": "advanced"
+    },
+    {
+      "title": "A Mapping Script That Finds No Rules",
+      "context": "The STIG XCCDF file's root element declares xmlns=\"http://checklists.nist.gov/xccdf/1.1\". The script runs with no errors but prints rules by severity: {}, as if the file held no rules.",
+      "lines": [
+        "import collections",
+        "import sys",
+        "import xml.etree.ElementTree as ET",
+        "XCCDF = {\"x\": \"http://checklists.nist.gov/xccdf/1.0\"}",
+        "CCI = \"{http://iase.disa.mil/cci}\"",
+        "stig_file, cci_file = sys.argv[1], sys.argv[2]",
+        "cci_to_control = {}",
+        "for item in ET.parse(cci_file).getroot().iter(CCI + \"cci_item\"):",
+        "    for ref in item.iter(CCI + \"reference\"):",
+        "        if ref.get(\"title\") == \"NIST SP 800-53 Revision 5\":",
+        "            cci_to_control[item.get(\"id\")] = ref.get(\"index\")",
+        "counts = collections.Counter()",
+        "for rule in ET.parse(stig_file).getroot().iterfind(\".//x:Rule\", XCCDF):",
+        "    counts[rule.get(\"severity\")] += 1",
+        "print(\"rules by severity:\", dict(counts))"
+      ],
+      "bad": 3,
+      "why": "ElementTree matches a namespaced tag only when the namespace URI is exact. The file uses the 1.1 URI and the script asks for 1.0, so the search for Rule elements finds none and the counter stays empty without raising an error.",
+      "fix": "XCCDF = {\"x\": \"http://checklists.nist.gov/xccdf/1.1\"}",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Use Red Hat's FIPS setup tool to report whether FIPS mode is on for this host, changing nothing.",
+      "base": [
+        "fips-mode-setup"
+      ],
+      "flags": [
+        "--check"
+      ],
+      "extras": [
+        "--enable",
+        "--disable"
+      ],
+      "why": "--check reports whether FIPS mode is on without changing anything."
+    },
+    {
+      "prompt": "Print the kernel's FIPS flag file, /proc/sys/crypto/fips_enabled, where 1 means FIPS mode is on.",
+      "tiles": [
+        "cat",
+        "/proc/sys/crypto/fips_enabled"
+      ],
+      "extras": [
+        "echo",
+        "/proc/cmdline",
+        "grep"
+      ],
+      "why": "The kernel flag is the plainest proof of host FIPS state: 1 means on and 0 means off. Keep the output with the date and host as evidence."
+    },
+    {
+      "prompt": "Show which FIPS module the Go binary app was built with, read from the build information inside the binary.",
+      "tiles": ["go", "version", "-m", "app"],
+      "extras": [
+        "build",
+        "env",
+        "ldd"
+      ],
+      "why": "go version -m prints the build's embedded GOFIPS140 and DefaultGODEBUG settings, which is proof of the module selected, not of runtime behavior."
+    },
+    {
+      "prompt": "oscap is the SCAP scanner. List the profiles, such as the STIG profile, in the RHEL 9 data stream file /usr/share/xml/scap/ssg/content/ssg-rhel9-ds.xml.",
+      "tiles": ["oscap", "info", "--profiles", "/usr/share/xml/scap/ssg/content/ssg-rhel9-ds.xml"],
+      "extras": ["--report", "eval", "--results"],
+      "why": "--profiles lists the profile IDs in a data stream, which is how you find the exact STIG profile ID before you run it."
+    },
+    {
+      "prompt": "Run the binary app in FIPS-only mode so any non-approved algorithm panics.",
+      "base": [
+        "GODEBUG=fips140=only",
+        "./app"
+      ],
+      "flags": [],
+      "extras": [
+        "GODEBUG=fips140=on",
+        "GODEBUG=fips140=off",
+        "go run"
+      ],
+      "why": "fips140=only makes non-approved algorithms error or panic at runtime, which finds them before you rely on FIPS mode in production.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Build the Go binary app with the certified FIPS 140 module v1.26.0.",
+      "tiles": ["GOFIPS140=v1.26.0", "go", "build", "-o app", "."],
+      "extras": ["go install", "GODEBUG=fips140=only", "build -tags fips"],
+      "why": "GOFIPS140 selects which certified Go Cryptographic Module version the build links against.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Download the NIST SP 800-53 Revision 5 OSCAL catalog so every build reads the same content, including a Lula 1 step.",
+      "tiles": ["curl", "-sfLO", "https://raw.githubusercontent.com/usnistgov/oscal-content/v1.4.0/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json"],
+      "extras": ["https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json", "-X POST", "wget"],
+      "why": "A tag never moves, while main now carries OSCAL 1.2.3 content. Lula 1 reads only OSCAL 1.1.x, so it needs the v1.4.0 tag (OSCAL 1.1.3), and a main URL breaks it the day the content changes.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Validate the OSCAL component definition component.yaml with oscal-cli running in a container.",
+      "tiles": [
+        "docker",
+        "run",
+        "--rm",
+        "-v $PWD:/data:ro",
+        "ghcr.io/metaschema-framework/oscal-cli:3.2.0",
+        "validate",
+        "/data/component.yaml"
+      ],
+      "extras": [
+        "convert",
+        "resolve-profile",
+        "--pull"
+      ],
+      "why": "oscal-cli validate checks the document against its declared OSCAL version's schema and exits 1 with the failing path if it does not match.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Evaluate the host against the STIG profile and write results, a report, and a STIG Viewer file.",
+      "tiles": [
+        "sudo",
+        "oscap",
+        "xccdf",
+        "eval",
+        "--profile xccdf_org.ssgproject.content_profile_stig",
+        "--results stig-results.xml",
+        "--report stig-report.html",
+        "--stig-viewer stig-viewer.xml",
+        "/usr/share/xml/scap/ssg/content/ssg-rhel9-ds.xml"
+      ],
+      "extras": [
+        "--benchmark-id",
+        "--rule",
+        "validate"
+      ],
+      "why": "Each output flag writes one file: machine-readable results, an HTML report, and a checklist file STIG Viewer can import.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Scan a container image by its image ID with the same profile and content used for hosts.",
+      "tiles": [
+        "sudo",
+        "oscap-podman",
+        "<image-id>",
+        "xccdf",
+        "eval",
+        "--profile xccdf_org.ssgproject.content_profile_stig",
+        "--report image-report.html",
+        "/usr/share/xml/scap/ssg/content/ssg-rhel9-ds.xml"
+      ],
+      "extras": [
+        "podman exec",
+        "--results",
+        "oscap eval"
+      ],
+      "why": "oscap-podman mounts the image from outside and scans it without changing it or adding tools to it.",
+      "level": "advanced"
+    }
+  ]
+}

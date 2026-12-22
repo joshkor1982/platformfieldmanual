@@ -1,0 +1,356 @@
+{
+  "order": [
+    {
+      "title": "Working Out How Long a 2 TB Copy Takes",
+      "steps": [
+        "Start from the size in bytes: 2 TB",
+        "Multiply by 8 for bits: 16 terabits",
+        "Divide by the real speed, 90 of the link's 100 Mbps: about 178,000 seconds",
+        "Divide by 3,600 for hours: about 49 hours, two days"
+      ],
+      "why": "Links are rated in bits and disks in bytes, so the size becomes bits before you divide by the speed. Real links deliver less than their label, so you divide by the speed you can expect, not the rated one."
+    },
+    {
+      "title": "Sizing the Disk for 30 Days of Logs",
+      "steps": [
+        "Measure what lands on disk in a busy day: 100 GB",
+        "Keep it 30 days: 3 TB of data",
+        "Store three copies: 9 TB",
+        "Divide by 0.95 for the 5 percent ext4 keeps for root: about 9.5 TB",
+        "Divide by 0.75 to stay at 75 percent full: about 12.6 TB raw to buy"
+      ],
+      "why": "Each factor multiplies or divides the running total, so 3 TB of logs becomes a 12.6 TB raw disk order. Skip the factors and a 3 TB disk fills in about a week."
+    },
+    {
+      "title": "From Free Space to an Order Date",
+      "steps": [
+        "Find the stop point: 75 percent of 40 TB usable is 30 TB",
+        "Take away the 18 TB used now: 12 TB of room left",
+        "Divide the room by 40 GB of growth a day: 300 days left",
+        "Take away 100 days for purchase, delivery and install",
+        "Place the order within about 200 days, sooner if growth speeds up"
+      ],
+      "why": "Each number needs the one before it: the room comes from the stop point, the days left from the room, and the order date from the days left minus the lead time. Growth that compounds fills the room sooner, so recompute the rate every month."
+    },
+    {
+      "title": "Sizing a Cluster So Every Pod Places",
+      "steps": [
+        "Compute the nodes that CPU, memory and pod count each need at the target fill",
+        "Take the largest of the three and round it up",
+        "Place every pod with its full request and constraints on that many nodes",
+        "Add nodes until every pod places",
+        "Add one node of failure headroom on top of the placement that works"
+      ],
+      "why": "The aggregate ratio is only a first guess: six pods requesting 8 CPUs each total 48 CPUs and suggest 4 nodes of 12 usable CPUs, yet only one such pod fits on a 15-CPU node. Headroom goes on top of a placement that works, or the spare node protects a layout that never fit."
+    },
+    {
+      "title": "A CPU Limit Slowing a Request While Average CPU Stays Low",
+      "steps": [
+        "The kubelet turns a 500m CPU limit into 50 ms of quota per 100 ms period",
+        "A request arrives and four threads start working on it at once",
+        "The four threads spend the whole 50 ms quota in 12.5 ms of wall time",
+        "The kernel throttles the container for the remaining 87.5 ms of the period",
+        "The request finishes several periods later than its work alone needs",
+        "Average CPU over a minute stays low while p99 latency climbs"
+      ],
+      "why": "Quota is counted across all threads, so parallel work drains it early in each period and the whole container waits out the rest. The waiting shows up as latency, not as CPU use, which is why the average looks healthy.",
+      "level": "advanced"
+    },
+    {
+      "title": "A Ceph Cluster at 80 Percent Failing to Recover From a Node Loss",
+      "steps": [
+        "One of four equal Ceph nodes fails, and every copy it held is gone",
+        "Objects that had a copy on that node drop below three replicas",
+        "Ceph backfills the missing copies onto the three surviving nodes",
+        "Each survivor must now hold a third more data, from 80 toward 107 percent",
+        "Backfill stops on each OSD that reaches the 0.90 backfillfull ratio",
+        "The cluster stays degraded, with objects still short of a copy"
+      ],
+      "why": "Recovery copies the lost node's data onto the survivors, so they need free room for it before the failure happens. That is why safe fill for four nodes is 3/4 x 0.90, about 67.5 percent, not the 85 percent nearfull warning.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The Disk Filled Faster Than Planned",
+      "stages": [
+        {
+          "evidence": "$ df -h /var\n/dev/sdb1   2.0T  1.84T  160G  92% /var\n\nPlanned to last 6 months; only 6 weeks have passed.",
+          "ask": "Which check comes first?",
+          "options": [
+            [
+              "Find which directory under /var grew",
+              true,
+              "du, for example sudo du -xh --max-depth=1 /var | sort -h, shows which directory grew. That tells you whether a new source of writes appeared, not only that the disk as a whole is full."
+            ],
+            [
+              "Recompute growth from this week alone",
+              false,
+              "A single busy week does not say whether the growth is a one-time event or an ongoing new source of writes; find the directory first."
+            ],
+            [
+              "Add a disk and extend the filesystem",
+              false,
+              "Adding capacity before you know the cause only delays the same problem at a new, larger size."
+            ],
+            [
+              "Shrink ext4's reserved space for root",
+              false,
+              "That frees a few percent on an ext4 volume but does not explain a volume growing eight times faster than planned."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo du -xh --max-depth=1 /var | sort -h\n...\n120G  /var/lib\n310G  /var\n\nOn the same filesystem, df reports 1.84T used.",
+          "ask": "du finds about 310G of files, but df reports 1.84T used. What do you check next?",
+          "options": [
+            [
+              "List deleted files still held open",
+              true,
+              "du counts files it can find by name; df counts used blocks. A deleted file that a process still holds open has no name but keeps its blocks, and sudo lsof +L1 lists exactly those files."
+            ],
+            [
+              "Cut log retention from 7 days to 2",
+              false,
+              "Retention deletes files by name. If deleted files are still held open, deleting more of them frees nothing until the process lets go."
+            ],
+            [
+              "Check for decimal versus binary units",
+              false,
+              "Units explain a 9 percent gap between a drive label and df. Here df and du use the same units and differ by a factor of six."
+            ],
+            [
+              "Run fsck on the /var filesystem",
+              false,
+              "Nothing points at filesystem damage, and fsck on a mounted volume is unsafe. A gap between df and du has a common, harmless cause to check first."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo lsof +L1\nCOMMAND PID ... SIZE/OFF NLINK NAME\napp    4821 ... 1.5T       0 /var/lib/app/logs/old.log (deleted)",
+          "ask": "What is the cause, and what do you do?",
+          "options": [
+            [
+              "A deleted log is held open; restart its process",
+              true,
+              "A file with NLINK 0 keeps its blocks until every process holding it open closes it or exits, so the restart frees the space. Then fix the writer so it reopens its log after rotation."
+            ],
+            [
+              "The disk is too small for this retention policy",
+              false,
+              "The retention policy deletes at 7 days; the problem is that a held-open file never released its space, not that the policy is wrong."
+            ],
+            [
+              "Snapshots on the same pool hold the old blocks",
+              false,
+              "Snapshots can do this on ZFS or LVM thin pools, but this is a plain ext4 partition, and lsof names a held-open deleted file directly."
+            ],
+            [
+              "The growth-rate calculation used the wrong units",
+              false,
+              "The plan's arithmetic is not in question; one deleted file holds 1.5T of space, which lsof shows directly."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Pods Stay Pending With Insufficient Memory but the Node Looks Half Empty",
+      "stages": [
+        {
+          "evidence": "$ kubectl get pods\napi-7f9c   0/1  Pending\n\nFailedScheduling: Insufficient memory\n\nMonitoring dashboard: node memory use at 48 percent.",
+          "ask": "Which check comes first?",
+          "options": [
+            [
+              "Run kubectl describe nodes",
+              true,
+              "Comparing requests already placed against allocatable, in the Allocated resources section, shows what the scheduler sees, which is not the same number the monitoring dashboard shows."
+            ],
+            [
+              "Add another node to the cluster",
+              false,
+              "Adding capacity before confirming why the scheduler sees no room treats the symptom, and the extra node may not be needed at all."
+            ],
+            [
+              "Restart the kubelet on the node",
+              false,
+              "Nothing suggests the kubelet is malfunctioning. The scheduler is making a correct decision based on requests, not a broken one."
+            ],
+            [
+              "Lower the pod's memory limit",
+              false,
+              "The scheduler places pods by their memory request, not their limit. Changing the limit does not change what the scheduler compares against allocatable."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl describe nodes\nCapacity:     memory 64Gi\nAllocatable:  memory 58Gi\nAllocated resources:\n  memory requests: 56Gi (96%)\n\nMonitoring: memory in use 28Gi (48%)",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "Requests, not real use, have filled the node",
+              true,
+              "The scheduler places pods only where their requests fit in allocatable minus requests already placed. Actual use never enters that decision, so a node can be nearly full by requests while half-idle by use."
+            ],
+            [
+              "The node's allocatable value is misconfigured",
+              false,
+              "Holding back 6Gi of 64Gi for the system, the kubelet and eviction is normal. The problem is the 56Gi of requests, not the 58Gi of allocatable."
+            ],
+            [
+              "The eviction threshold is too aggressive",
+              false,
+              "Eviction thresholds affect pods already running under memory pressure. This pod has not even been scheduled yet."
+            ],
+            [
+              "DaemonSet pods are consuming all the headroom",
+              false,
+              "The allocated total already includes every pod's requests, DaemonSets included; the figures here do not isolate DaemonSets as the cause."
+            ]
+          ]
+        },
+        {
+          "evidence": "Measured steady-state use of the pending pod's siblings: about 1.2Gi each.\nCurrent request on every pod of this kind: 4Gi.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Lower requests to measured use plus headroom",
+              true,
+              "The scheduler reserves what pods request, so requests set near the measured 1.2Gi plus some headroom fit the same workload in far less reserved memory. If that is still not enough room, add nodes or use larger ones."
+            ],
+            [
+              "Remove the pods' memory requests entirely",
+              false,
+              "Removing requests outright changes scheduling behavior and the pod's quality-of-service class; set them from measured use instead of dropping them."
+            ],
+            [
+              "Raise the node's memory eviction threshold",
+              false,
+              "The kubelet subtracts the eviction threshold from capacity to get allocatable, so raising it leaves even less room for requests."
+            ],
+            [
+              "Raise maxPods, the node's pod count limit",
+              false,
+              "This node is short on memory headroom, not pod-count headroom; raising the pod limit does not create more allocatable memory."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A One-Hour Transfer Takes a Day",
+      "stages": [
+        {
+          "evidence": "A 2 TB copy was planned to take about an hour over a 1 Gbps link.\nIt started at 18:00 and is still running at 08:00, 14 hours later.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Redo the plan: 2 TB x 8 bits / 1 Gbps",
+              true,
+              "That is about 4.4 hours at full line rate and nearly 5 at 0.9 efficiency, so the plan confused bits and bytes. The copy is still about three times slower than the corrected figure, so something else is slow too."
+            ],
+            [
+              "Raise the TCP buffer maximums on both hosts",
+              false,
+              "That is a fix for one specific cause. Before tuning anything, check whether the one-hour plan was ever possible."
+            ],
+            [
+              "Restart the transfer from the beginning",
+              false,
+              "Nothing has been diagnosed, so a restart has no reason to run faster, and it throws away 14 hours of progress if the tool cannot resume."
+            ],
+            [
+              "Swap the network cable for a new one",
+              false,
+              "Nothing points at the physical link yet. The cheapest check is the arithmetic behind the plan."
+            ]
+          ]
+        },
+        {
+          "evidence": "Corrected plan: about 5 hours.\nThe copy has run 14 hours and is about two thirds done.",
+          "ask": "Which measurement separates the network from the disks?",
+          "options": [
+            [
+              "Measure the network alone with iperf3",
+              true,
+              "iperf3 sends data between memory buffers and touches no disk, so it measures the network path alone. Run it with four parallel streams (-P 4) and with one, to see whether a limit applies per connection."
+            ],
+            [
+              "Watch the copy's progress for another hour",
+              false,
+              "That confirms the copy is slow, which you know already. It cannot say whether the network or a disk is the cause."
+            ],
+            [
+              "Benchmark the receiving disk with fio",
+              false,
+              "fio tests disks. A slow disk is one possible cause, but several likely causes sit in the network, so measure the path first and test the disks if it is fast."
+            ],
+            [
+              "Ping the receiver to time a round trip",
+              false,
+              "One ping gives the round-trip time, which helps later, but says nothing about how much data the path can carry."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "One Stream Is Far Slower Than Four",
+      "stages": [
+        {
+          "evidence": "A 2 TB copy over a 1 Gbps link runs far slower than planned.\n\n$ iperf3 -c receiver -t 30 -P 4\n[SUM] 0.00-30.00 sec 3.29 GBytes 941 Mbits/sec\n\n$ iperf3 -c receiver -t 30\n[  5] 0.00-30.00 sec 1.17 GBytes 335 Mbits/sec",
+          "ask": "Four streams reach 941 Mbps; one stream reaches 335 Mbps. What does this show?",
+          "options": [
+            [
+              "Each connection has its own limit",
+              true,
+              "Four streams together fill the link, so the path has room; a single stream does not, so the limit applies per connection, such as the TCP window or one CPU core. Check CPU, RTT and retransmissions before changing buffers."
+            ],
+            [
+              "The link is slower than 1 Gbps",
+              false,
+              "941 Mbps is close to the full TCP payload rate of a 1 Gbps link, about 117 MB/s, so the link itself is fine."
+            ],
+            [
+              "The receiving disk is too slow",
+              false,
+              "iperf3 writes nothing to either disk, so this result says nothing about storage."
+            ],
+            [
+              "Other traffic congests the link",
+              false,
+              "Congestion slows every stream. Here four streams together reach line rate, so the path has spare room."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sysctl net.ipv4.tcp_rmem\nnet.ipv4.tcp_rmem = 4096  131072  4194304\n\nRTT to the receiver: 100 ms. Link: 1 Gbps.\nCPU on both hosts under 20 percent; no retransmissions.",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "The 4 MiB window is too small for the RTT",
+              true,
+              "1 Gbps x 100 ms needs 12.5 MB in flight, the bandwidth-delay product, and a 4 MiB window caps one connection at about 335 Mbps, which matches the single stream. Raise the buffer maximums or copy with parallel streams."
+            ],
+            [
+              "The 100 ms RTT cannot be fixed, so accept it",
+              false,
+              "The RTT is fixed, but the window is not. Raising the buffer limit or running several streams recovers most of the link."
+            ],
+            [
+              "One CPU core limits each single stream",
+              false,
+              "CPU sits under 20 percent on both hosts, which rules out a per-core bottleneck, and the window math alone explains 335 Mbps."
+            ],
+            [
+              "The link is dropping packets on the way",
+              false,
+              "There are no retransmissions, so loss is not throttling the connection."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ]
+}

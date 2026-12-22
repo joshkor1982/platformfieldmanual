@@ -1,0 +1,384 @@
+{
+  "order": [
+    {
+      "title": "Diagnosing a Failed Parse",
+      "steps": [
+        "Read the error message for the line and column it reports",
+        "Read upward from that line, since the real mistake is often the line before it",
+        "Compare that line's indentation with the lines at the same level",
+        "Fix the indentation so the line lines up with the others",
+        "Run yamllint on the file to confirm it parses"
+      ],
+      "why": "Parsers report where they gave up, not where the mistake is, so you work backward from the error to the actual line before you change anything."
+    },
+    {
+      "title": "A Plain Value Turning Into the Wrong Type on the Server",
+      "steps": [
+        "You write a plain value such as yes in the file",
+        "The parser checks it against its true-or-false patterns first",
+        "The parser turns the value into the boolean true",
+        "kubectl sends that boolean to a field that takes only text",
+        "The API server rejects the request with a type mismatch error"
+      ],
+      "why": "The parser's pattern matching decides the type once, long before the value reaches the API server, so the fix belongs in the YAML file, not on the server side."
+    },
+    {
+      "title": "Checking a Manifest Before It Reaches the Cluster",
+      "steps": [
+        "Lint the file with yamllint to catch syntax errors and risky values like yes or 0755",
+        "Run kubectl apply --dry-run=client to parse the file and resolve each kind",
+        "Run kubectl apply --dry-run=server for full field validation against the API",
+        "Apply the file for real once every earlier check passes"
+      ],
+      "why": "Each check is more expensive and more thorough than the one before it, so a mistake caught at the cheapest step saves you from waiting on the server, or on a real apply, to find it."
+    },
+    {
+      "title": "Diagnosing a Merge Key That Does Nothing",
+      "steps": [
+        "Notice the merged keys are missing and a literal << key appears in the parsed data",
+        "Expand the file with yq 'explode(.)' to resolve every alias and merge",
+        "Confirm the merged keys appear in place, which proves the file itself is correct",
+        "Look up whether the tool reading the file supports merge keys at all",
+        "Replace the merge with aliases of whole nodes or the tool's own reuse feature"
+      ],
+      "why": "The merge key is a YAML 1.1 type that YAML 1.2 dropped, so the same file merges in one tool and not in another. Proving the file correct first tells you to change how you reuse values, not to keep editing the anchor.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A ConfigMap Value the API Rejects",
+      "stages": [
+        {
+          "evidence": "$ kubectl apply -f deployment.yaml\nerror: json: cannot unmarshal bool into Go struct field\nConfigMap.data of type string",
+          "ask": "Choose the first command to run.",
+          "options": [
+            [
+              "Upgrade kubectl to the newest release",
+              false,
+              "kubectl still reads yes, no, on and off as booleans under the older YAML 1.1 rules, so a newer client sends the same boolean."
+            ],
+            [
+              "Run yamllint on the file with truthy on",
+              true,
+              "The error names a bool where text belongs. yamllint's truthy rule lists every plain yes, no, on, off, true and false, which are the values a parser can turn into a boolean."
+            ],
+            [
+              "Rename the ConfigMap and apply it again",
+              false,
+              "The ConfigMap's name is not in question. The parser read one of its data values as a boolean, and a new name keeps the same value."
+            ],
+            [
+              "Apply the same file a second time",
+              false,
+              "The file still holds the same boolean, so the parser makes the same choice and the API rejects it the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ yamllint -d '{extends: default, rules: {truthy: enable}}' deployment.yaml\ndeployment.yaml\n  12:12  warning  truthy value should be one of [false, true]  (truthy)",
+          "ask": "yamllint flags line 12. What do you look for on that line?",
+          "options": [
+            [
+              "A key name that is spelled wrong",
+              false,
+              "The truthy rule does not read key names. It flags a value, which matches the error's complaint about a bool."
+            ],
+            [
+              "A plain yes, no, on or off value",
+              true,
+              "The truthy rule flags exactly these unquoted words. Finding one on line 12 confirms the cause, since the parser turned it into true or false."
+            ],
+            [
+              "A missing namespace for the map",
+              false,
+              "A missing namespace does not stop an apply; the object lands in the current namespace. This error is about a value's type."
+            ],
+            [
+              "The wrong apiVersion on the object",
+              false,
+              "A wrong apiVersion gives a different error about the kind. This one is about a single value being a boolean."
+            ]
+          ]
+        },
+        {
+          "evidence": "data:\n  enabled: yes",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Change yes to true",
+              false,
+              "true is a boolean in YAML 1.1 and 1.2 alike, so the text field still rejects it. The field needs text, which only quotes give it."
+            ],
+            [
+              "Change yes to 1",
+              false,
+              "1 becomes the number 1, which a text field still rejects. The field needs text, not a different wrong type."
+            ],
+            [
+              "Quote it: \"yes\"",
+              true,
+              "Quotes stop the parser from matching its boolean pattern, so every tool reads the text yes, which is what a ConfigMap value must be."
+            ],
+            [
+              "Delete the line",
+              false,
+              "That removes a setting the application reads instead of writing it the way a text field needs."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Setting the Application Never Sees",
+      "stages": [
+        {
+          "evidence": "An application loads settings.yaml with PyYAML at startup.\nThe file sets timeout: 30 under database, but the application logs:\n  database timeout: default (5s)\nThe file loads with no error.",
+          "ask": "Choose the first thing to check.",
+          "options": [
+            [
+              "Restart the application to reload it",
+              false,
+              "The application parses the same file the same way again, so a value lost in parsing stays lost."
+            ],
+            [
+              "Print what PyYAML loads for database",
+              true,
+              "That shows what the parser handed the application. If timeout is missing there, the file lost it and the application code is not to blame."
+            ],
+            [
+              "Search the code for the 5s default",
+              false,
+              "That explains where 5s comes from, not why the 30 in the file never arrived."
+            ],
+            [
+              "Quote the value as timeout: \"30\"",
+              false,
+              "Plain 30 already becomes the number 30, which suits a timeout. Quoting turns it into text the application may reject."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ python3 -c 'import yaml; print(yaml.safe_load(open(\"settings.yaml\"))[\"database\"])'\n{'host': 'db.example.com', 'pool': 10}",
+          "ask": "timeout is gone from the loaded data, and nothing warned. What do you run next?",
+          "options": [
+            [
+              "yamllint -d '{rules: {truthy: enable}}' settings.yaml",
+              false,
+              "truthy flags plain yes, no, on and off. A missing key is not a value that changed type."
+            ],
+            [
+              "yamllint -d '{rules: {key-duplicates: enable}}' settings.yaml",
+              true,
+              "A value that vanishes with no error is the sign of a key written twice. PyYAML keeps the last one and drops the rest without a warning, and this rule finds the pair."
+            ],
+            [
+              "grep -n \"$(printf '\\t')\" settings.yaml",
+              false,
+              "A tab in the indentation stops the file from loading at all. This file loaded."
+            ],
+            [
+              "python3 -m pip install --upgrade pyyaml",
+              false,
+              "PyYAML keeps the last of two duplicate keys in every release, so an upgrade changes nothing here."
+            ]
+          ]
+        },
+        {
+          "evidence": "settings.yaml\n  5:1  error  duplication of key \"database\" in mapping  (key-duplicates)\n\ndatabase:\n  timeout: 30\nlogging:\n  level: info\ndatabase:\n  host: db.example.com\n  pool: 10",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Move the first database block to the end",
+              false,
+              "The parser still keeps only the last block, so this time host and pool disappear instead of timeout."
+            ],
+            [
+              "Rename the first block database_timeout",
+              false,
+              "The file then loads both blocks, but the application reads timeout under database and still uses its default."
+            ],
+            [
+              "Put all keys under a single database",
+              true,
+              "A map holds each key once. The second database replaced the first whole, so timeout went with it; one block with every key keeps every value."
+            ],
+            [
+              "Add a --- line between the two blocks",
+              false,
+              "That splits the file into two documents, and yaml.safe_load refuses a file with more than one document."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Field kubectl Says It Does Not Know",
+      "stages": [
+        {
+          "evidence": "$ kubectl apply -f deployment.yaml\nerror: error validating \"deployment.yaml\": error validating data:\nstrict decoding error: unknown field\n\"spec.template.spec.containers[0].ports[0].resources\"",
+          "ask": "Choose the first command to run.",
+          "options": [
+            [
+              "kubectl apply --dry-run=client -f deployment.yaml",
+              false,
+              "A client dry run only parses the file and looks up each kind. It does not check field names, so it cannot reproduce this error."
+            ],
+            [
+              "kubectl explain deployment.spec.template.spec.containers",
+              true,
+              "The message names the exact path the server rejected. explain shows the real shape of that part of the object, so you can see where the field belongs."
+            ],
+            [
+              "Delete the resources block from the file",
+              false,
+              "That silences the error without telling you whether the application needs the setting, or where it belongs."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl explain deployment.spec.template.spec.containers\n...\nFIELDS:\n  ports     <[]Object>\n  resources <Object>",
+          "ask": "explain shows ports and resources as siblings under containers, not one inside the other. What do you look at in the file?",
+          "options": [
+            [
+              "The spelling of the resources key",
+              false,
+              "The error is an unknown field at a specific path, not a typo report. The name is fine; its position in the file is not."
+            ],
+            [
+              "Whether resources sits inside ports[0]",
+              true,
+              "The error path, containers[0].ports[0].resources, is where the server found the field: one level too deep, inside a port entry instead of beside it."
+            ],
+            [
+              "The apiVersion of the Deployment",
+              false,
+              "resources under containers is correct for every apps/v1 Deployment. The API version is not in question here."
+            ],
+            [
+              "Whether another container owns it",
+              false,
+              "The error names one exact path inside containers[0]. Every container may have its own resources; the question is where it sits inside this one."
+            ]
+          ]
+        },
+        {
+          "evidence": "containers:\n  - name: web\n    image: nginx\n    ports:\n      - name: http\n        containerPort: 80\n        resources:\n          requests: {cpu: 50m}",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Quote the key as \"resources\"",
+              false,
+              "Quoting changes how the parser types a value. The parser already reads the key name correctly; the indentation is wrong."
+            ],
+            [
+              "Rewrite requests as a block map",
+              false,
+              "The one-line form of requests is valid and parses to the same map. The error points at resources itself, not at its contents."
+            ],
+            [
+              "Move resources two spaces left",
+              true,
+              "Two spaces too deep, the parser reads resources as part of the port, which has no such field. Level with ports, it belongs to the container."
+            ],
+            [
+              "Add resources at the file's top",
+              false,
+              "A Deployment has no top-level resources field. It belongs under each container, only not nested as deep as it is here."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Colon Inside an Unquoted Value",
+      "context": "The file fails to parse with mapping values are not allowed here, pointing at the second colon on this line.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: ConfigMap",
+        "metadata:",
+        "  name: web-config",
+        "data:",
+        "  command: echo note: done",
+        "  level: info"
+      ],
+      "bad": 5,
+      "why": "A plain value cannot contain a colon followed by a space; the parser reads that second colon as the start of a new mapping. Quoting the whole value keeps it as plain text.",
+      "fix": "  command: \"echo note: done\""
+    },
+    {
+      "title": "A Version Number That Loses a Digit",
+      "context": "The application reads app.version as text, but at startup it logs version 1.1 instead of 1.10.",
+      "lines": [
+        "app:",
+        "  name: web",
+        "  version: 1.10",
+        "  port: 8080",
+        "logging:",
+        "  level: info"
+      ],
+      "bad": 2,
+      "why": "Unquoted, 1.10 looks like a decimal number, and the number 1.10 is the same as 1.1, so the last digit is lost. Quotes keep it the text 1.10; port can stay a plain number because the application wants a number there.",
+      "fix": "  version: \"1.10\""
+    },
+    {
+      "title": "A Startup Script Folded Into One Line",
+      "context": "The mounted start.sh holds the whole script on a single line, and the container exits without starting the server.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: ConfigMap",
+        "metadata:",
+        "  name: web-scripts",
+        "data:",
+        "  start.sh: >",
+        "    #!/bin/sh",
+        "    set -e",
+        "    echo starting",
+        "    exec /app/server"
+      ],
+      "bad": 5,
+      "why": "The folded style > turns each single line break into a space, so the four lines arrive as one. The literal style | keeps every line break, which a script needs.",
+      "fix": "  start.sh: |"
+    },
+    {
+      "title": "A Token With an Extra Trailing Newline",
+      "context": "A token stored in a Secret's stringData fails authentication even though it looks correct when printed, and yq shows it ending in \\n.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Secret",
+        "metadata:",
+        "  name: api-token",
+        "type: Opaque",
+        "stringData:",
+        "  token: |",
+        "    s3cr3t-value"
+      ],
+      "bad": 6,
+      "why": "A literal block with no chomping indicator keeps exactly one trailing newline in the value. The application compares the token byte for byte, and that extra newline makes it fail even though the text looks identical when printed.",
+      "fix": "  token: |-",
+      "level": "advanced"
+    },
+    {
+      "title": "A File Mode Outside the Range the API Accepts",
+      "context": "kubectl apply fails with spec.volumes[0].configMap.defaultMode: Invalid value: 644: must be a number between 0 and 0777 (octal), both inclusive.",
+      "lines": [
+        "volumeMounts:",
+        "  - name: config",
+        "    mountPath: /etc/nginx/conf.d",
+        "    readOnly: true",
+        "volumes:",
+        "  - name: config",
+        "    configMap:",
+        "      name: web-config",
+        "      defaultMode: 644"
+      ],
+      "bad": 8,
+      "why": "The author meant the permissions 0644, but wrote 644, which every parser reads as the decimal number 644, far above 0777 (511). Writing the mode in decimal, 420, means the same number to every YAML version.",
+      "fix": "      defaultMode: 420",
+      "level": "advanced"
+    }
+  ]
+}

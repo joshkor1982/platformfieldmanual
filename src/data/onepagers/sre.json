@@ -1,0 +1,114 @@
+{
+  "title": "Site Reliability Engineering",
+  "one_line": "Site reliability engineering runs live services with software methods, sets a reliability target below 100 percent, and uses the gap to decide when to ship.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Measure users", "Set a target", "Ship or fix"]
+      },
+      "bullets": [
+        "SRE means running production services with software engineering methods.",
+        "Perfect reliability is the wrong goal, because users cannot tell past a point.",
+        "Each extra step of reliability costs more and slows every change."
+      ]
+    },
+    {
+      "title": "Measure What Users Feel",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["All requests", "Good requests", "Share that worked"]
+      },
+      "bullets": [
+        "Count requests at the load balancer, the point closest to users.",
+        "Example: checkout requests with no server error, answered under 2 seconds.",
+        "That measured share is the service level indicator, or SLI."
+      ]
+    },
+    {
+      "title": "Set a Target",
+      "diagram": {
+        "kind": "stack",
+        "container": "Three Numbers",
+        "nodes": ["Measurement (SLI)", "Your target (SLO)", "Contract (SLA)"],
+        "note": "Keep the contract looser than your own target."
+      },
+      "bullets": [
+        "The SLO is your own target, such as 99.9 percent over 30 days.",
+        "An SLA is a promise to customers with a penalty, like service credits.",
+        "A looser SLA lets you react long before you owe anything."
+      ]
+    },
+    {
+      "title": "The Error Budget",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Target 99.9%", "Budget 0.1%", "43 minutes"]
+      },
+      "bullets": [
+        "The error budget is the failure your target allows: one minus the SLO.",
+        "At 99.9 percent, that is about 43 minutes of outage per 30 days.",
+        "Every failed request spends from that budget, whatever caused it."
+      ]
+    },
+    {
+      "title": "Ship or Fix",
+      "diagram": {
+        "kind": "set",
+        "container": "Error Budget Policy",
+        "nodes": ["Budget left: ship", "Budget spent: fix"]
+      },
+      "bullets": [
+        "With budget left, the team ships features at normal speed.",
+        "With the budget spent, feature releases stop until reliability recovers.",
+        "Product owners sign this policy in advance, so nobody argues later."
+      ]
+    },
+    {
+      "title": "Each Nine Costs More",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["99%: 7.2 hours", "99.9%: 43 min", "99.99%: 4 min"]
+      },
+      "bullets": [
+        "Each extra nine cuts the allowed downtime per 30 days tenfold.",
+        "Five parts in a row at 99.9 percent give only 99.5 percent.",
+        "Dependencies cap your target; lower it, or cache and degrade gracefully."
+      ]
+    },
+    {
+      "title": "Alert on Burn Rate",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Errors now", "Burn rate", "Page on call"]
+      },
+      "bullets": [
+        "Burn rate says how fast current errors spend the budget.",
+        "A burn rate of 1 spends the budget exactly over the window.",
+        "At 14.4 the budget lasts 50 hours, so the alert pages someone."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Noisy pager", "SLA missed, SLO fine", "Budget ignored"]
+      },
+      "bullets": [
+        "Alerts on CPU or one restart page people for nothing users feel.",
+        "An SLA measured differently from your SLO can fail while yours looks fine.",
+        "A spent budget with no signed policy changes nothing."
+      ]
+    }
+  ],
+  "nuggets": [
+    "Health checks can stay green while 2 percent of requests fail.",
+    "Count requests, not minutes, so failures weigh by users hurt.",
+    "Start targets from current performance, then review them monthly.",
+    "Average repair time is too noisy to show a trend.",
+    "On call: at most two incidents per 12-hour shift.",
+    "Keep manual repetitive work below half of each engineer's time."
+  ],
+  "remember": "Pick a target below 100 percent and let the leftover budget decide ship or fix."
+}

@@ -1,0 +1,467 @@
+{
+  "order": [
+    {
+      "title": "The Life of a System",
+      "steps": [
+        "Requirements: decide what the system must do and how well",
+        "Design: choose the parts and how they connect",
+        "Build: construct each part",
+        "Integrate: join the parts and make the connections work",
+        "Test: prove each requirement is met",
+        "Operate: run, upgrade and change the system"
+      ],
+      "why": "Each step depends on a decision the step before it made. You cannot design before you know what the system must do, you cannot join parts that are not built, and you can only prove a requirement once the joined system exists to test."
+    },
+    {
+      "title": "Listing the Ways One Part Can Fail",
+      "steps": [
+        "Pick one part of the design, such as the nightly backup job",
+        "List each way that part can fail",
+        "Write what happens to users when each failure occurs",
+        "Rate each failure from 1 to 10, starting with how bad its result is",
+        "Give an action and an owner to every failure rated 9 or 10 for severity"
+      ],
+      "why": "You need a part before you can ask how it fails, and you need the failure before you can say what it does to users. A severity rating judges that result, and only a rated row can be picked out for action."
+    },
+    {
+      "title": "Comparing Options in a Trade Study",
+      "steps": [
+        "Drop every option that fails a hard requirement",
+        "Agree the criteria and their weights, and commit them",
+        "Score each remaining option on every criterion",
+        "Shift each weight a little to see whether the winner changes",
+        "Record the decision and why the winner won"
+      ],
+      "why": "Scoring an option that fails a hard requirement wastes time, and weights fixed after scoring can be tuned to favor a choice. The weight shift tests a winner, so a winner must exist first, and the record comes last because it holds every result."
+    },
+    {
+      "title": "A One-Hour Design Review",
+      "steps": [
+        "Two working days before, the author shares a short design doc with requirements, interfaces, any trade study and FMEA rows for stateful parts",
+        "The author states the problem and the decision asked for",
+        "Reviewers work through the checklist and raise issues",
+        "Each issue is sorted into fix before build, fix during build, or accepted risk",
+        "The review approves, approves with conditions, or sends the design back"
+      ],
+      "why": "Reviewers need the design in hand before the meeting to raise real issues instead of reading it live, and the team has to raise and sort issues before anyone can approve, so the agenda itself enforces the order.",
+      "level": "advanced"
+    },
+    {
+      "title": "Working an FMEA Row From Rating to Proven Fix",
+      "steps": [
+        "Write a short scale for severity, occurrence and detection before the session",
+        "Rate each failure mode's severity, occurrence and detection",
+        "Multiply the three ratings into a risk priority number and sort the rows",
+        "Give an action and an owner to the top rows and to every row with severity 9 or 10",
+        "Prove each action works, such as an alert firing in a test",
+        "Rate the row again from the proven result"
+      ],
+      "why": "Two people rate the same failure alike only if the scale exists before anyone rates, and there is nothing to sort until all three ratings exist. A new rating is only a claim until the fix is proven, so rerating comes last.",
+      "level": "advanced"
+    },
+    {
+      "title": "Setting a Baseline as a Platform Matures",
+      "steps": [
+        "The functional baseline sets the system requirements and how each is verified",
+        "The allocated baseline assigns requirements and interfaces to each component",
+        "The product baseline fixes the built system down to exact versions",
+        "The as-deployed baseline is what is running now, tracked by GitOps and drift detection"
+      ],
+      "why": "Each baseline narrows the one before it. You cannot assign a requirement to a component before the requirement is approved, and you cannot pin exact versions before you define the components that carry them. You check what is running against the baseline that came before it, not the other way around.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Every Test Passes and Site Teams Still Cannot Work",
+      "stages": [
+        {
+          "evidence": "Release review: all 42 requirements verified, every test green.\nFirst week at two sites: site teams open tickets saying they cannot find the logs for their own workloads.",
+          "ask": "What does this tell you first.",
+          "options": [
+            [
+              "A test is wrong and passes when it should have failed",
+              false,
+              "Possible, but no requirement is reported failing. The complaint is about something none of the 42 requirements describe."
+            ],
+            [
+              "The system passed verification and failed validation",
+              true,
+              "Verification proves the written requirements; validation proves the users' needs. Green tests with blocked users mean a need never became a requirement."
+            ],
+            [
+              "The site teams need training on the logging tool",
+              false,
+              "Training assumes the system is right. Nothing yet shows the logs are anywhere a site team would look."
+            ],
+            [
+              "The release broke the logs and needs a rollback",
+              false,
+              "Nothing broke: no requirement fails, and rolling back gives users nothing they lacked before. The gap is in what was asked for, not in a change."
+            ]
+          ]
+        },
+        {
+          "evidence": "Trace from needs to requirements: NEED-4, site teams diagnose their own workloads, has no requirement under it. No row says who reads logs or where.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Add more tests to the existing logging component",
+              false,
+              "Tests verify requirements. With no requirement about who reads logs, more tests prove more of the wrong thing."
+            ],
+            [
+              "Have the platform team demo log search at a review",
+              false,
+              "A demo by the people who built it is not validation. Validation needs real users doing a real task in the real setting."
+            ],
+            [
+              "Write a requirement for NEED-4, then try it with users",
+              true,
+              "The missing need becomes a requirement with a check, and a site team running its own workload confirms the result serves the people it is for. That second part is validation."
+            ],
+            [
+              "Mark NEED-4 out of scope so the release can close on time",
+              false,
+              "The need is still real and the site teams still cannot work. Declaring it out of scope moves the failure to the next release."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Integration Fails at the End Because Interfaces Were Never Written Down",
+      "stages": [
+        {
+          "evidence": "Integration week: the site store cannot reach the hub.\nEach team's own tests passed before this week.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Who opens each connection, compared with the firewall",
+              true,
+              "List every connection as who dials whom and compare it with the firewall rules. Each side's tests passed because each tested only its own half, so the connection itself is where the design was never agreed."
+            ],
+            [
+              "Rerun each team's own unit tests to find the failing one",
+              false,
+              "Each side's tests already passed. The problem sits between the teams, not inside either one's own tests."
+            ],
+            [
+              "Find which team built last and hold it responsible",
+              false,
+              "No component was wrong here. The system design never said who connects to whom, which is a gap neither team could have caught alone."
+            ],
+            [
+              "Roll both teams back to last week's working code",
+              false,
+              "Rolling back does not answer who was supposed to open the connection, so the same mismatch returns on the next integration attempt."
+            ]
+          ]
+        },
+        {
+          "evidence": "Who-dials-whom table: \"Hub deploy service to Site cluster API:\nnot allowed.\" The hub team's design assumed the hub could\nreach the site.",
+          "ask": "What does this tell you.",
+          "options": [
+            [
+              "The hub expected to dial in, but sites only dial out",
+              true,
+              "The table makes the design rule visible: sites accept no inbound connections, and every exchange has to start at the site."
+            ],
+            [
+              "The site firewall is wrong and should be opened",
+              false,
+              "The design intends sites to accept no inbound connections. The firewall is doing its job; the hub's assumption is what is wrong."
+            ],
+            [
+              "The TLS certificate on the hub side has expired",
+              false,
+              "Nothing here shows a certificate problem. The issue is which side is allowed to open the connection at all."
+            ],
+            [
+              "The message format differs between the two teams",
+              false,
+              "The connection never opens, so no data has been exchanged yet for a schema mismatch to show up."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: the connection direction was never recorded or agreed between the two teams.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Write a versioned interface document that both teams test",
+              true,
+              "An interface control document records which side opens the connection and what both sides agreed to, and contract tests in both pipelines keep that agreement from breaking unnoticed."
+            ],
+            [
+              "Have the hub team work around the firewall rule alone",
+              false,
+              "Working around the agreed design hides the mismatch instead of recording the decision for both sides."
+            ],
+            [
+              "Let the site team write the document without the hub team",
+              false,
+              "An interface needs agreement from both sides, and the hub team is the one whose assumption caused this."
+            ],
+            [
+              "Skip the document, since the fix this time is small",
+              false,
+              "The fix may be small, but nothing yet records which side is supposed to open the connection, so the same assumption can resurface on the next change."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Trade Study Confirmed a Choice Made Before It Started",
+      "stages": [
+        {
+          "evidence": "A trade study scored three options. Git history shows the\nweights were edited the day after draft scores were shared.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "The file history: did weights change after the scores",
+              true,
+              "The order of events is the question that matters here. A weighted table only has value if someone fixed the weights before anyone saw the scores."
+            ],
+            [
+              "Recompute the weighted totals by hand to check the sums",
+              false,
+              "The arithmetic can be correct and the study still be rigged by edited weights. Checking sums does not check the timing."
+            ],
+            [
+              "Ask each team member whether the study was fair",
+              false,
+              "Asking does not substitute for checking the recorded history, which already holds the evidence either way."
+            ],
+            [
+              "Accept the result, since a table of numbers looks rigorous",
+              false,
+              "A table of numbers is not the same as a rigorous process. The weights still need to have been fixed before scoring."
+            ]
+          ]
+        },
+        {
+          "evidence": "git log: \"add draft scores\", then the next day,\n\"adjust hardware_cost weight from 15 to 20\". No new evidence\nis cited in the second commit.",
+          "ask": "What does this show.",
+          "options": [
+            [
+              "A weight moved after the scores, with no evidence cited",
+              true,
+              "New evidence can justify a weight change at any time. A change with no cited reason, made right after scores appeared, is the pattern this failure mode warns about."
+            ],
+            [
+              "The hardware cost criterion was set wrong from the start",
+              false,
+              "Nothing shows the original weight was wrong. What stands out is the unexplained timing of the change, not the original value."
+            ],
+            [
+              "The commit message is too short to mean anything",
+              false,
+              "A short message is not the issue by itself. The issue is that no evidence justifies a weight change made after seeing scores."
+            ],
+            [
+              "This is normal iteration on a draft trade study table",
+              false,
+              "Iterating is fine when new evidence drives it. An unexplained change right after scores appear is a different pattern."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: a weight changed after scores were visible, with no evidence cited.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Commit the weights before scoring, then score again",
+              true,
+              "Fixing the weights before anyone scores removes the chance to tune them. Tie each criterion to a requirement, then shift each weight a little to see whether the winner holds."
+            ],
+            [
+              "Remove the hardware cost criterion from the study",
+              false,
+              "Dropping a legitimate criterion does not fix a process problem about when weights were set."
+            ],
+            [
+              "Let the person who changed the weight finalize it",
+              false,
+              "That repeats the exact failure mode instead of correcting it with weights fixed before anyone scores."
+            ],
+            [
+              "Keep the weights, since the result looks right",
+              false,
+              "Matching expectations is exactly the risk here. The fix is to pin weights before scoring, not to keep a result that may have been tuned."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The FMEA Was Done Once and Filed Away",
+      "stages": [
+        {
+          "evidence": "An outage matches failure mode F-2 from a failure analysis (FMEA)\nworksheet last touched eight months ago. The backup job has\nchanged twice since then.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "When the worksheet last changed against when the job did",
+              true,
+              "The gap between when the worksheet last changed and when the component last changed shows whether the analysis was kept current or filed away."
+            ],
+            [
+              "Rerate F-2's severity now that the failure has happened",
+              false,
+              "Rerating one row does not tell you whether the rest of the worksheet still describes a job that changed twice since anyone looked."
+            ],
+            [
+              "Trust the worksheet, since the failure mode was listed",
+              false,
+              "Matching one failure mode does not mean the other rows, ratings or actions still reflect a job that changed twice since anyone looked."
+            ],
+            [
+              "Remove F-2 from the worksheet now that it has happened once",
+              false,
+              "A failure mode that already happened is evidence it is real, not a reason to remove it from the list."
+            ]
+          ]
+        },
+        {
+          "evidence": "Component history: two design changes to the backup job in\neight months. FMEA history: no changes in the same period.",
+          "ask": "What does this gap show.",
+          "options": [
+            [
+              "It was written once and never updated with the design",
+              true,
+              "A worksheet that stops changing while its component keeps changing has stopped describing the real system."
+            ],
+            [
+              "The backup job's changes were too small to matter",
+              false,
+              "Two changes to the component with zero to the worksheet is the pattern itself, whatever the size of each individual change."
+            ],
+            [
+              "The detection rating on F-2 was wrong from the start",
+              false,
+              "Nothing yet shows which rating was wrong. The gap shows the worksheet stopped tracking the component, not which number is bad."
+            ],
+            [
+              "FMEA worksheets need no updates once written",
+              false,
+              "This is the exact belief this failure mode describes, and it is what let a known failure mode sit unaddressed until the outage."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: the worksheet was never updated alongside two design changes to the component.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Update it in the same pull request as each design change",
+              true,
+              "Updating the worksheet in the pull request that changes the component keeps it current, and proving each action before rerating keeps the ratings honest."
+            ],
+            [
+              "Hold one more FMEA session and file it the same way",
+              false,
+              "Repeating the session without changing how the team maintains the worksheet reproduces the same failure mode."
+            ],
+            [
+              "Raise every rating to the maximum so nothing is missed",
+              false,
+              "Inflating every rating erases the ranking the worksheet exists to provide, instead of fixing the real problem of it never being updated."
+            ],
+            [
+              "Move the worksheet into a slide deck for more visibility",
+              false,
+              "Visibility is not the gap here. The gap is that the worksheet never changed alongside the component it describes."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Requirement Nobody Can Fail",
+      "context": "The requirements review stops on one row: nobody can say what result would make it pass or fail. Every other row names a condition someone can check.",
+      "lines": [
+        "id,need,text,method",
+        "REQ-001,NEED-1,Store shall deliver locally while the hub link is down,test",
+        "REQ-002,NEED-1,Store shall accept writes with one of three nodes down,test",
+        "REQ-003,NEED-1,Store shall be fast under load,test",
+        "REQ-004,NEED-1,Store shall drain a 24 h backlog within 2 h,test",
+        "REQ-005,NEED-3,Cluster shall refuse an image with no valid signature,test",
+        "REQ-006,NEED-2,Disks shall hold 7 days of messages with 25% free,analysis"
+      ],
+      "bad": 3,
+      "why": "Fast describes a feeling, not a condition, so no test result can prove the row met or missed. A testable version names a percentile, a time with its unit and the load it applies under.",
+      "fix": "REQ-003,NEED-1,Store shall deliver 95% within 500 ms at 2000 msg/s,test"
+    },
+    {
+      "title": "A Top Risk With Nobody to Act on It",
+      "context": "The risk review finds the highest-scoring risk unchanged for four planning cycles. Every other risk has had work done on it.",
+      "lines": [
+        "id,risk,likelihood,impact,score,owner",
+        "R-1,If site 3 hardware is late then its acceptance slips,3,4,12,project lead",
+        "R-2,If one engineer alone knows upgrades then upgrades stall,4,4,16,none",
+        "R-3,If the hub link is slow then the backlog drains late,3,5,15,network owner",
+        "R-4,If the store release loses support then fixes stop,2,3,6,store owner",
+        "R-5,If the build server is lost then releases stop,2,4,8,platform lead"
+      ],
+      "bad": 2,
+      "why": "A risk with no owner has nobody whose job is to act on it, so it sits in the register while its score stays the highest. Every risk needs a named owner who reviews it each cycle.",
+      "fix": "R-2,If one engineer alone knows upgrades then upgrades stall,4,4,16,platform lead"
+    },
+    {
+      "title": "A Connection Table That Breaks the Site Firewall Rule",
+      "context": "Design rule: sites accept no inbound connections, so every exchange starts at the site. The site firewall review rejects this table.",
+      "lines": [
+        "# from (opens it) -> to: protocol and port, crosses",
+        "site store -> hub store: TLS 443, site firewall outbound",
+        "site agent -> hub metrics: HTTPS 443, site firewall outbound",
+        "hub deploy service -> site cluster API: HTTPS 6443, site firewall inbound",
+        "site cluster -> site registry mirror: HTTPS 443, inside the site",
+        "site cluster -> hub config repo: HTTPS 443, site firewall outbound"
+      ],
+      "bad": 3,
+      "why": "A hub that dials into a site needs an inbound opening in every site firewall, which the design rule forbids. Writing the row as not allowed forces the design that works: the site pulls its configuration from the hub.",
+      "fix": "hub deploy service -> site cluster API: none, not allowed (sites pull)"
+    },
+    {
+      "title": "An Interface Rule That Lets a Minor Version Break Consumers",
+      "context": "The hub team renamed the field site_id to origin in version 2.2 of this interface. Every site consumer broke on upgrade, though the ICD treats 2.2 as a compatible release.",
+      "lines": [
+        "# ICD-003: Site store to hub store",
+        "Owner: hub team. Consumers: every site team.",
+        "Status: approved, version 2.2",
+        "",
+        "## Versioning",
+        "Minor versions may add, rename or remove fields.",
+        "A major version runs beside the old one for at least 90 days.",
+        "",
+        "## Verification",
+        "Contract tests: tests/contract/test_site_hub.py (both pipelines)."
+      ],
+      "bad": 5,
+      "why": "Consumers ignore fields they do not know, so adding an optional field is safe, but a rename takes away a field a consumer reads. Renames and removals are breaking changes that need a new major version running beside the old one.",
+      "fix": "Minor versions add optional fields only.",
+      "level": "advanced"
+    },
+    {
+      "title": "A Loud Failure Rated as Unnoticeable",
+      "context": "When storage credentials expire, the upload job exits nonzero and pages the on-call engineer. Reviewers ask why F-3 ranks first in the sorted worksheet, above failures nobody would see.",
+      "lines": [
+        "id,failure_mode,detection,S,O,D",
+        "F-1,Job does not run,no alert on backup age,8,4,7",
+        "F-2,Archive cut short,archive never read back,9,3,8",
+        "F-3,Upload fails,job fails loudly and pages,8,5,9",
+        "F-4,Restore too slow,restore never timed,7,4,6",
+        "F-5,Key lost with host,none until a restore,10,2,9"
+      ],
+      "bad": 3,
+      "why": "The detection rating runs from 1, caught at once, to 10, no way to notice. A failure that pages someone is caught at once, so rating it 9 gives it an RPN of 360 and pushes it above silent failures such as F-2.",
+      "fix": "F-3,Upload fails,job fails loudly and pages,8,5,3",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,207 @@
+{
+  "title": "cert-manager",
+  "cards": [
+    {
+      "name": "CA",
+      "group": "Core Vocabulary",
+      "answer": "the party whose signing key makes clients trust a certificate",
+      "note": "Clients decide whether to accept any certificate based only on whether they already trust the particular authority that signed it. A server often sends an intermediate certificate alongside its own leaf so a client can build the full trust chain back to this authority."
+    },
+    {
+      "name": "Certificate",
+      "group": "Core Vocabulary",
+      "answer": "an object listing the names you want, which CA signs them, and the destination Secret",
+      "note": "It states what you want, and cert-manager creates a CertificateRequest, gets it signed and writes the key and certificate into the Secret. Before expiry, at two-thirds of the lifetime by default, it repeats the process without anyone running a command."
+    },
+    {
+      "name": "Issuer",
+      "group": "Core Vocabulary",
+      "answer": "names the CA that signs certificates inside its own namespace only",
+      "note": "An Issuer is scoped to the one namespace it lives in, and can point at a private CA, an ACME server, HashiCorp Vault or an external plugin. A certificate request that names an Issuer must sit inside that same namespace to use it."
+    },
+    {
+      "name": "ClusterIssuer",
+      "group": "Core Vocabulary",
+      "answer": "names the CA that signs certificates for every namespace at once",
+      "note": "Its Secrets, such as a CA key or an ACME account key, live in the cluster resource namespace, cert-manager by default. A Certificate that uses one must say kind: ClusterIssuer in its issuerRef, or cert-manager looks for a namespaced Issuer instead."
+    },
+    {
+      "name": "Secret",
+      "group": "Resource Chain",
+      "answer": "the Kubernetes object holding the signed certificate and its private key",
+      "note": "cert-manager writes the finished certificate into the Secret a Certificate names, such as portal-tls, and an Ingress or pod reads it from there. Never delete it to force a renewal, because that removes a working certificate before a new one exists."
+    },
+    {
+      "name": "CertificateRequest",
+      "group": "Resource Chain",
+      "answer": "what cert-manager sends to the CA each time it needs a cert signed",
+      "note": "When a Certificate is stuck, the request shows whether it was approved and whether the issuer it names is Ready. Reading its conditions and events is the next step after the Certificate itself."
+    },
+    {
+      "name": "Order and Challenge",
+      "group": "Resource Chain",
+      "answer": "a request to a public CA such as Let's Encrypt and the proof you own one name",
+      "note": "An Order is one request sent to the ACME server, while a Challenge proves control of exactly one name. Walking through a stuck Order into its Challenge is how you trace an ACME issuance problem."
+    },
+    {
+      "name": "tls.crt, tls.key, ca.crt",
+      "group": "Resource Chain",
+      "answer": "the certificate chain, its private key, and the signing CA's own certificate",
+      "note": "tls.crt holds the leaf certificate followed by its intermediates, and tls.key holds the matching private key. Most issuers also add ca.crt, which holds the separate certificate belonging to the issuing authority."
+    },
+    {
+      "name": "ACME",
+      "group": "ACME Challenges",
+      "answer": "the protocol public CAs such as Let's Encrypt use to issue certificates automatically",
+      "note": "Proving control of a requested name is what ACME requires before any public authority signs a certificate for it. A private authority running inside one cluster needs no such outside protocol to issue its own certificates."
+    },
+    {
+      "name": "HTTP-01",
+      "group": "ACME Challenges",
+      "answer": "proves control of a name by serving a token at a fixed web path",
+      "note": "Serving the expected token on the ordinary web port is what HTTP-01 requires, so the name itself must be reachable from the public internet. HTTP-01 alone can never get you a wildcard certificate."
+    },
+    {
+      "name": "DNS-01",
+      "group": "ACME Challenges",
+      "answer": "proves control of a name by publishing a text record in its zone",
+      "note": "cert-manager needs write access to the zone, which delegating _acme-challenge with a CNAME to a smaller zone can limit. Use it when the name is not reachable on port 80 or when you need a wildcard, which only DNS-01 can issue."
+    },
+    {
+      "name": "Staging Server",
+      "group": "ACME Challenges",
+      "answer": "Let's Encrypt's test endpoint, with higher limits, issuing certs browsers do not trust",
+      "note": "Proving a solver against staging avoids spending production's limits while you fix mistakes. Its certificates carry issuer names starting with (STAGING), the first thing to check when browsers reject a Ready certificate."
+    },
+    {
+      "name": "Rate Limits",
+      "group": "ACME Challenges",
+      "answer": "caps on new certificates per domain, repeat certificates and failed validations",
+      "note": "Production allows 50 new certificates per registered domain every 7 days and 5 failed validations per name per account per hour. A solver that retries in a loop hits them, so fix it on staging first."
+    },
+    {
+      "name": "Self-signed Root CA",
+      "group": "Trust and Operations",
+      "answer": "a CA that vouches for itself, used to sign internal-only names",
+      "note": "No public CA signs a name that exists only inside your network, so you run your own root and sign those names with it. Every client must be told to trust that root, which is the job trust-manager does."
+    },
+    {
+      "name": "Default Renewal Point",
+      "group": "Trust and Operations",
+      "answer": "after two-thirds of the lifetime, around day 60 of a 90-day certificate",
+      "note": "Renewing early leaves a month to notice and fix a failed attempt before the old certificate expires. Each renewal also generates a fresh private key by default."
+    },
+    {
+      "name": "trust-manager Bundle",
+      "group": "Trust and Operations",
+      "answer": "a resource that copies one CA certificate into many chosen namespaces",
+      "note": "It reads sources only from its trust namespace, cert-manager by default, so you copy only the public CA certificate there and never the key. A namespaceSelector on the target, such as the label trust=lab, decides which namespaces receive the ConfigMap."
+    },
+    {
+      "name": "Secret Propagation",
+      "group": "Trust and Operations",
+      "answer": "the delay before renewed key files reach the volume a running pod mounted",
+      "note": "A Secret mounted with subPath is never updated once a pod has already started running. Many ordinary servers also read whatever certificate was present at startup, so a renewed Secret alone is not enough without a reload or restart."
+    },
+    {
+      "name": "renewBefore versus renewBeforePercentage",
+      "group": "Trust and Operations",
+      "answer": "settings that move how early before expiry cert-manager starts a new issuance",
+      "note": "With neither set, renewal starts once two-thirds of the lifetime has passed. A fixed renewBefore breaks when the CA shortens lifetimes, while a percentage scales with whatever lifetime the CA issues."
+    },
+    {
+      "name": "Browser Says Untrusted",
+      "group": "Failure Modes",
+      "answer": "the issuer was Let's Encrypt staging; switch the issuer to production",
+      "note": "Staging signs test certificates that browsers do not trust, and its issuer names start with (STAGING). Create the production ClusterIssuer and point the Certificate or Ingress annotation at it."
+    },
+    {
+      "name": "HTTP-01 Stuck Pending",
+      "group": "Failure Modes",
+      "answer": "the CA cannot fetch the token; check ingress class, firewall, then DNS",
+      "note": "The challenge waits until the token is reachable from the internet on port 80. Fetch the token URL from outside the cluster yourself to see which of those three is in the way."
+    },
+    {
+      "name": "Certificate Stays Not Ready",
+      "group": "Failure Modes",
+      "answer": "walk the chain in order, request then issuer then challenge, and stop at the first error",
+      "note": "Stopping at the first resource in the chain from Certificate to CertificateRequest to Issuer that reports a real problem is the fastest way to find the true cause. Deleting the destination Secret to force a fresh attempt instead removes a working certificate before any replacement exists."
+    },
+    {
+      "name": "Application Still Serves the Old Certificate",
+      "group": "Failure Modes",
+      "answer": "a Secret that renewed correctly while the running process never reloaded",
+      "note": "Comparing the fingerprint stored in the Secret against the one a live connection presents is the only reliable way to catch this particular failure. A Ready status on the Certificate object itself proves nothing about whether the running application picked up the change."
+    },
+    {
+      "name": "Leaf Certificate",
+      "group": "Core Vocabulary",
+      "answer": "the certificate a server or client presents for itself",
+      "note": "It sits at the end of the chain and cannot sign other certificates. A CA issuer does not check a leaf's lifetime against the CA's, so a leaf can outlive the CA that signed it, and you track expiry for the whole chain.",
+      "level": "advanced"
+    },
+    {
+      "name": "Intermediate",
+      "group": "Core Vocabulary",
+      "answer": "a CA certificate that sits between the leaf and the root authority",
+      "note": "Sending an intermediate together with the leaf is how a connecting client builds the complete chain back to a trusted root. Leaving the intermediate out of what a server sends is a common reason a chain fails to verify.",
+      "level": "advanced"
+    },
+    {
+      "name": "revisionHistoryLimit",
+      "group": "Resource Chain",
+      "answer": "how many old signing requests the controller keeps around per certificate",
+      "note": "It defaults to 1 since 1.18, so only one old request remains after renewals. Read the newest request when you trace a problem, because older failures may already be gone.",
+      "level": "advanced"
+    },
+    {
+      "name": "rotationPolicy",
+      "group": "Resource Chain",
+      "answer": "whether a fresh private key is generated on every single renewal",
+      "note": "The default is Always since 1.18, so every renewal generates a new key; before 1.18 it was Never. A self-signed root with this default gets a new key when it renews, and clients that trust only the old root stop trusting new leaves.",
+      "level": "advanced"
+    },
+    {
+      "name": "ACME Renewal Information",
+      "group": "ACME Challenges",
+      "answer": "an experimental signal telling a client exactly when it should renew",
+      "note": "With the ACMEUseARI feature gate on, the CA rather than a fixed local schedule decides when to renew. Let's Encrypt exempts renewals timed by ARI from its rate limits.",
+      "level": "advanced"
+    },
+    {
+      "name": "Approver",
+      "group": "Trust and Operations",
+      "answer": "the component that must agree a signing request is allowed",
+      "note": "The built-in approver approves requests for the Issuer and ClusterIssuer types automatically. A request for an external issuer not listed in approveSignerNames, or any request when auto-approval is off, stays unapproved until an approval policy approves it.",
+      "level": "advanced"
+    },
+    {
+      "name": "CRL and OCSP",
+      "group": "Trust and Operations",
+      "answer": "two separate ways a client checks whether a certificate was revoked early",
+      "note": "A CA issuer only writes the URLs for them into the certificates it issues and runs neither service. Until you run the matching service yourself, those fields give a client nothing to check.",
+      "level": "advanced"
+    },
+    {
+      "name": "Webhook Timeout",
+      "group": "Failure Modes",
+      "answer": "the control plane failing to reach the validating webhook pod",
+      "note": "Check whether the cert-manager-webhook Service has endpoints: none means the webhook pod is not Ready, while endpoints plus an i/o timeout mean a network block. On private clusters and with network policies, allow the control plane to reach the webhook on TCP 10250.",
+      "level": "advanced"
+    },
+    {
+      "name": "Backup Scope",
+      "group": "Failure Modes",
+      "answer": "keep intent objects and hard to recreate keys, skip one time events",
+      "note": "Orders, Challenges and one-time signing requests record events a backup tool cannot restore the real status of, so a restored copy only confuses the controller. CA signing keys and ACME account keys are instead exactly the material that is expensive or impossible to recreate from nothing.",
+      "level": "advanced"
+    },
+    {
+      "name": "Compromised CA",
+      "group": "Failure Modes",
+      "answer": "a rotation where the attacker's own certificates stay valid throughout",
+      "note": "A planned rotation keeps an overlap window open so every client can trust the new authority before servers switch. When the CA is compromised, that window keeps the attacker's certificates valid too, so weigh an outage against it with the service owners.",
+      "level": "advanced"
+    }
+  ]
+}

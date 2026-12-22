@@ -1,0 +1,219 @@
+{
+  "title": "YAML",
+  "cards": [
+    {
+      "name": "Parser",
+      "group": "The building blocks",
+      "answer": "The program that reads a YAML file and turns it into data",
+      "note": "Kubernetes, Docker Compose and Ansible each run one before they use your file. The parser also decides what type each plain value is, such as text or a number."
+    },
+    {
+      "name": "Scalar",
+      "group": "The building blocks",
+      "answer": "A single value: text, a number, true or false, or null",
+      "note": "name: web holds the text web, and replicas: 3 holds the number 3. Without quotes the parser picks the type from how the value is spelled."
+    },
+    {
+      "name": "Mapping",
+      "group": "The building blocks",
+      "answer": "A map: keys paired with values, one key and colon per line",
+      "note": "It holds the same thing as a JSON object, such as name: web under metadata. Each key may appear only once in a map, or the last one silently wins."
+    },
+    {
+      "name": "Sequence",
+      "group": "The building blocks",
+      "answer": "A list: each item on its own line after a dash and a space",
+      "note": "ports: followed by - 80 and - 443 is a list of two numbers. An item can itself be a map, with its keys lined up two spaces past the dash."
+    },
+    {
+      "name": "Indentation",
+      "group": "The building blocks",
+      "answer": "Shows which key each line belongs to, written with spaces and never tabs",
+      "note": "Lines indented under a key belong to that key, usually two spaces further in. Lines at one level must line up exactly, or the parser cannot tell where they belong."
+    },
+    {
+      "name": "Comment",
+      "group": "The building blocks",
+      "answer": "Text from a # to the end of the line, which the parser ignores",
+      "note": "The # must start the line or follow a space, so a#b stays plain text. Use it to explain why you wrote a value the way you did."
+    },
+    {
+      "name": "Brackets [] and {}",
+      "group": "The building blocks",
+      "answer": "Write an empty list and an empty map on one line",
+      "note": "This is flow style, which looks like JSON and fits short values on one line. Use the indented block style for anything nested."
+    },
+    {
+      "name": "Where you meet YAML",
+      "group": "Documents and tools",
+      "answer": "Kubernetes manifests, Docker Compose files, Ansible playbooks and most build pipelines",
+      "note": "All of them read settings and other structured data from plain text files. Learning the format once lets you read every one of those files."
+    },
+    {
+      "name": "Document separator",
+      "group": "Documents and tools",
+      "answer": "A line of three dashes that starts a new document in one file",
+      "note": "One file can hold a Deployment and a Service this way. kubectl apply -f applies each document in the file in turn."
+    },
+    {
+      "name": "Literal block style",
+      "group": "Long text and reuse",
+      "answer": "A pipe | after the key, which keeps every line break as written",
+      "note": "Quotes, # and colons inside the block are plain text, so nothing needs escaping. That makes it the safe way to embed a shell script or a certificate."
+    },
+    {
+      "name": "Folded block style",
+      "group": "Long text and reuse",
+      "answer": "A greater-than sign > after the key, which joins the lines into one",
+      "note": "It suits a long paragraph that wraps in the source file. A script written this way arrives as a single line and fails."
+    },
+    {
+      "name": "Anchor",
+      "group": "Long text and reuse",
+      "answer": "&name written before a block, labelling it for reuse elsewhere",
+      "note": "It lets you write shared settings once, such as default resource limits. The anchor must appear in the file before anything that refers to it."
+    },
+    {
+      "name": "Alias",
+      "group": "Long text and reuse",
+      "answer": "*name, which repeats a labelled block somewhere else in the file",
+      "note": "It saves copying the same settings into several places. Keep it close to its anchor so a reviewer can follow where the values come from."
+    },
+    {
+      "name": "Leaving a value unquoted",
+      "group": "Types and quoting",
+      "answer": "Lets the parser pick its type: number, true or false, or text",
+      "note": "That is how replicas: 3 becomes the number 3. It is also how yes or 1.10 can stop being the text you meant."
+    },
+    {
+      "name": "Quoting a value",
+      "group": "Types and quoting",
+      "answer": "Keeps it a string, which is text, whatever it looks like",
+      "note": "version: \"1.10\" stays the text 1.10 and country: \"NO\" stays the text NO. Quote any value the program reading it expects as text."
+    },
+    {
+      "name": "Found Character That Cannot Start Any Token",
+      "group": "Failure modes",
+      "answer": "A tab sits in the indentation; replace it with spaces",
+      "note": "YAML forbids tabs in indentation, and the message usually shows the tab as \\t. Set your editor to insert spaces when you press the Tab key."
+    },
+    {
+      "name": "Mapping Values Not Allowed",
+      "group": "Failure modes",
+      "answer": "An unquoted colon inside a value, or a key indented one level too deep",
+      "note": "The line and column point at the colon the parser rejected. Quote a value that contains a colon and a space, or line a key up with its siblings."
+    },
+    {
+      "name": "A Setting Is Silently Ignored",
+      "group": "Failure modes",
+      "answer": "A key appears twice in one map, and only the last value survives",
+      "note": "No error or warning appears, because the parser drops the earlier value. yamllint finds the duplicate, and merging the two blocks into one fixes it."
+    },
+    {
+      "name": "yamllint",
+      "group": "Documents and tools",
+      "answer": "A checker that finds tabs, duplicate keys and risky values before a tool reads the file",
+      "note": "Run yamllint --strict on your files before you commit them. It checks the format only, so a field in the wrong place can still pass."
+    },
+    {
+      "name": "YAML 1.1",
+      "group": "Documents and tools",
+      "answer": "The older rules that read yes, no, on and off as true or false",
+      "note": "kubectl, Helm and Ansible still follow these rules for those words. A YAML 1.2 tool reads the same words as text, so quote them."
+    },
+    {
+      "name": "The Norway problem",
+      "group": "Types and quoting",
+      "answer": "An older YAML 1.1 parser reads the country code NO as false",
+      "note": "Every other code in the list stays text, so the bug hides until a program reads Norway's row. Quoting the value as \"NO\" fixes it for every parser."
+    },
+    {
+      "name": "Unquoted version 1.10",
+      "group": "Types and quoting",
+      "answer": "Becomes the number 1.1 and loses its last digit",
+      "note": "The parser sees a decimal number, and 1.10 and 1.1 are the same number. Write version strings in quotes, such as \"1.10\"."
+    },
+    {
+      "name": "API Cannot Unmarshal Bool Into String",
+      "group": "Failure modes",
+      "answer": "A plain yes, on or true landed in a field that takes only text",
+      "note": "The field name in the message, such as ConfigMap.data, says which part of the file to read. Quoting the value, such as \"yes\", fixes it."
+    },
+    {
+      "name": "kubectl Says Field Unknown",
+      "group": "Failure modes",
+      "answer": "A field is misplaced, misspelled or from a newer API version",
+      "note": "The path in the message shows where the server found the field, so compare it with where it belongs. A file can pass yamllint and still fail this way."
+    },
+    {
+      "name": "Single-quoted scalar",
+      "group": "Types and quoting",
+      "answer": "Is always a string, with no backslash escapes at all",
+      "note": "The only special sequence is two single quotes, which write one quote. Use it for paths and regular expressions full of backslashes.",
+      "level": "advanced"
+    },
+    {
+      "name": "Double-quoted scalar",
+      "group": "Types and quoting",
+      "answer": "Is always a string, and reads backslash escapes such as \\n",
+      "note": "Use it when a value needs a real newline, a tab or a Unicode character. A Windows path inside it needs every backslash doubled.",
+      "level": "advanced"
+    },
+    {
+      "name": "Chomping indicator",
+      "group": "Long text and reuse",
+      "answer": "Sets how many trailing newlines a block value ends with",
+      "note": "With none, the value keeps exactly one; - strips them all and + keeps every one. A token compared byte for byte needs |-, or the newline breaks authentication.",
+      "level": "advanced"
+    },
+    {
+      "name": "yamllint --strict in CI",
+      "group": "Documents and tools",
+      "answer": "Makes warnings such as truthy values fail the build with status 2",
+      "note": "Without it, yamllint exits 0 when it finds only warnings, so a plain yes slips through. Run it on rendered Helm output, since templates are not YAML until rendered.",
+      "level": "advanced"
+    },
+    {
+      "name": "Python Expected a Single Document",
+      "group": "Failure modes",
+      "answer": "The script loads a file of several documents with a one-document loader",
+      "note": "yaml.safe_load accepts one document and stops at the second ---. Switch to yaml.safe_load_all, which returns one result per document.",
+      "level": "advanced"
+    },
+    {
+      "name": "Extension field",
+      "group": "Documents and tools",
+      "answer": "A top-level x- key that Compose ignores, a home for anchored defaults",
+      "note": "It lets a Compose file define shared settings once without Compose reading them as a service. Each service still pulls them in with an ordinary alias or merge.",
+      "level": "advanced"
+    },
+    {
+      "name": "Merge key",
+      "group": "Long text and reuse",
+      "answer": "Copies an anchored mapping's keys into the current mapping",
+      "note": "Keys written by hand beside << win over the merged ones. It was a YAML 1.1 type that 1.2 dropped, so a strict parser reads << as an ordinary key.",
+      "level": "advanced"
+    },
+    {
+      "name": "Merge Key Does Nothing or Fails",
+      "group": "Failure modes",
+      "answer": "The tool reading the file follows YAML 1.2 and has no merge key",
+      "note": "Expand the file with yq 'explode(.)' first: if the merged keys appear, the file is fine and the tool is the problem. Reuse whole nodes with plain aliases instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "Tag",
+      "group": "Types and quoting",
+      "answer": "Forces a type onto a value, such as !!str or !!int before it",
+      "note": "Quoting is clearer for strings, so most platform files never need one. Local tags with one !, such as CloudFormation's !Ref, make a general loader like PyYAML's safe loader refuse the file.",
+      "level": "advanced"
+    },
+    {
+      "name": "Unquoted file mode 0644",
+      "group": "Types and quoting",
+      "answer": "Is octal, decimal 420, to kubectl but decimal 644 to a YAML 1.2 tool",
+      "note": "A generator built on a YAML 1.2 library writes 644 into its output, and the API rejects it. Write Kubernetes modes as decimal integers, such as 420 for 0644.",
+      "level": "advanced"
+    }
+  ]
+}

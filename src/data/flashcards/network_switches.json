@@ -1,0 +1,260 @@
+{
+  "title": "Network Switches",
+  "cards": [
+    {
+      "name": "Frame",
+      "group": "switch architecture",
+      "answer": "One chunk of data sent across an Ethernet cable.",
+      "note": "Each one carries a source and a destination MAC address, and the switch reads the destination to pick the output port. Standard Ethernet carries up to 1500 bytes of payload in one, and jumbo frames carry about 9000."
+    },
+    {
+      "name": "MAC address table",
+      "group": "switch architecture",
+      "answer": "Records which port each sender's hardware ID was last seen on.",
+      "note": "A switch builds this forwarding database by watching source MACs on incoming frames, then uses it to forward later traffic port to port. An address missing from it, or a frame to an unknown MAC, gets flooded out every other port in the VLAN instead."
+    },
+    {
+      "name": "Broadcast domain",
+      "group": "switch architecture",
+      "answer": "The set of ports that see each other's flooded traffic.",
+      "note": "ARP and DHCP both work by reaching everyone in it, so a host outside the domain never finds those neighbors or that DHCP server. A VLAN cuts one switch into several of these, which is why traffic between VLANs must be routed."
+    },
+    {
+      "name": "Management plane",
+      "group": "switch architecture",
+      "answer": "How you reach a switch to run it: serial console, SSH and APIs.",
+      "note": "Serial console, a dedicated management port, SSH and APIs all belong to this layer rather than to the ports carrying production traffic. Keeping it on a separate network means it still works when the data plane is misconfigured."
+    },
+    {
+      "name": "VLAN",
+      "group": "VLAN and trunk concepts",
+      "answer": "Splits one switch into separate broadcast domains at layer two.",
+      "note": "Traffic between two of them must be routed rather than switched, because they no longer share one flooding domain. A numeric ID from 1 to 4094 under the 802.1Q standard identifies each one."
+    },
+    {
+      "name": "Access port",
+      "group": "VLAN and trunk concepts",
+      "answer": "Belongs to one VLAN and carries its frames untagged.",
+      "note": "A host plugged into one never sees any VLAN tag, which suits a single-purpose device such as a management controller. Configuring a device for tagged traffic on a port set this way means nothing gets through."
+    },
+    {
+      "name": "Trunk port",
+      "group": "VLAN and trunk concepts",
+      "answer": "Carries several VLANs over one link, each frame tagged.",
+      "note": "A trunk port links two switches, or a switch and a host that needs more than one VLAN on one cable. The trunk still lets one VLAN cross untagged, the native VLAN."
+    },
+    {
+      "name": "Native VLAN",
+      "group": "VLAN and trunk concepts",
+      "answer": "The one network whose frames cross a trunk without a tag.",
+      "note": "Setting it to an unused ID such as 999, with no hosts on either end, avoids silently bridging two different VLANs together by mistake. Letting it equal a host's own VLAN instead opens a path for a crafted frame to hop into another VLAN."
+    },
+    {
+      "name": "LAG",
+      "group": "link aggregation",
+      "answer": "Several physical links between two devices acting as one logical link.",
+      "note": "Called a port-channel on EOS, a PortChannel on SONiC, or a bond on Linux, it spreads traffic across its members and survives one cable, optic or port failing. One flow still rides only one member, since a hash of addresses and ports picks one per flow."
+    },
+    {
+      "name": "LACP",
+      "group": "link aggregation",
+      "answer": "Lets both ends of a bundle agree which links belong in it.",
+      "note": "A link joins the bundle only once both sides agree in LACP `active` mode, so a miscabled link is kept out rather than silently forwarding. Running a static bundle without it instead risks loops or dropped traffic from a link that was never meant to be there."
+    },
+    {
+      "name": "One connection over a bundle",
+      "group": "link aggregation",
+      "answer": "Rides a single cable, so bundling adds no speed to it.",
+      "note": "A hash of addresses and ports picks one member link per flow, so many flows spread out but one TCP connection uses one link. Bundling adds total capacity and survives a cable failing, not single-transfer speed."
+    },
+    {
+      "name": "LACP fallback",
+      "group": "link aggregation",
+      "answer": "Lets one bundled port come up alone so a network boot works.",
+      "note": "Firmware doing a PXE boot cannot run LACP, so without this a bundled port stays down waiting for an address and the boot times out. Arista's `port-channel lacp fallback individual` with `fallback timeout 30` brings one member up alone until the installed OS starts its bundle and sends LACP."
+    },
+    {
+      "name": "Spanning tree",
+      "group": "spanning tree",
+      "answer": "Blocks redundant switch links so frames cannot circle forever.",
+      "note": "Ethernet frames have no time-to-live field, so a broadcast in a loop copies itself at every switch until links and CPUs saturate within seconds. A blocked port opens when a working link fails, so the redundancy is kept for when it is needed."
+    },
+    {
+      "name": "Edge port",
+      "group": "spanning tree",
+      "answer": "Lets a server's link forward at once instead of waiting on spanning tree.",
+      "note": "Without it a host port waits before forwarding, and PXE boots and DHCP requests time out. Pair it with BPDU guard, so a switch plugged into that port is shut out instead of joining the tree."
+    },
+    {
+      "name": "BPDU guard",
+      "group": "spanning tree",
+      "answer": "Shuts down a port the moment it receives a control frame.",
+      "note": "Ordinary hosts never send a BPDU, so one arriving on an edge port means another switch or a bridging loop is on that cable. BPDU guard error-disables that port, turning a potential outage into one disabled port rather than letting the loop spread."
+    },
+    {
+      "name": "Root bridge priority",
+      "group": "spanning tree",
+      "answer": "The number you lower so your chosen switch wins the election.",
+      "note": "It defaults to 32768 in steps of 4096, and with every switch at the default the lowest MAC wins, perhaps an old edge switch. Give both switches of the top-of-rack pair 4096 so the root stays where you planned it."
+    },
+    {
+      "name": "Serial console",
+      "group": "operating the network",
+      "answer": "The cable path into a switch that works before any network setup.",
+      "note": "Most switches default to 9600 baud, 8 data bits, no parity and 1 stop bit, and a wrong rate shows garbage or nothing. Keep it working, because it is how you rescue a switch whose network settings are broken."
+    },
+    {
+      "name": "Unsaved switch changes",
+      "group": "operating the network",
+      "answer": "Are lost at the next reboot, so save after each change.",
+      "note": "Commands change only the running configuration, and the switch loads its saved file at boot. Save with `sudo config save -y` on SONiC or `write memory` on EOS before you walk away."
+    },
+    {
+      "name": "Jumbo frame",
+      "group": "operating the network",
+      "answer": "An Ethernet packet carrying about 9000 bytes of payload instead of 1500.",
+      "note": "Every device on the path must accept the largest frame any sender uses, because switches drop oversized frames silently. If you cannot prove every hop with a don't-fragment ping, stay at 1500 everywhere."
+    },
+    {
+      "name": "LLDP",
+      "group": "operating the network",
+      "answer": "Each device announces its name and port to the device at the other end.",
+      "note": "Its frames never cross more than one link, so each neighbor entry describes exactly one cable. It shows at once when both links of a bond land on the same switch, and you turn it off on ports facing untrusted networks."
+    },
+    {
+      "name": "large transfers stall",
+      "group": "failure modes",
+      "answer": "One hop has a smaller MTU than the hosts and drops big frames.",
+      "note": "Switches send no fragmentation-needed message, so the sender never learns why its packets vanish. A don't-fragment ping with `-s 8972` that fails while `-s 1472` passes proves a hop is below 9000."
+    },
+    {
+      "name": "cannot reach the gateway",
+      "group": "failure modes",
+      "answer": "The VLAN is missing or not allowed on a switch or trunk on the path.",
+      "note": "ARP for the gateway then gets no answer, and `ip neigh` shows it as `FAILED`. Compare the VLAN, allowed VLANs and native VLAN on both ends of every trunk, using LLDP to confirm you read the right port."
+    },
+    {
+      "name": "port shut itself down",
+      "group": "failure modes",
+      "answer": "BPDU guard saw a switch behind it, or too many MACs appeared.",
+      "note": "A BPDU on a host port means a switch or bridge is behind it, and too many MACs means the same. Remove the cause before you bring the port back, or it shuts down again."
+    },
+    {
+      "name": "link comes up at 10 Mbps",
+      "group": "failure modes",
+      "answer": "A damaged cable or dirty optic is failing at the physical layer.",
+      "note": "A broken pair often makes a link fall back to 10 or 100 Mbps, and rising CRC errors in `show interfaces counters errors` confirm a physical fault. Replace the cable first, then clean or replace the optic, then match speed, autonegotiation and FEC."
+    },
+    {
+      "name": "a new switch takes down the network",
+      "group": "failure modes",
+      "answer": "A loop through an unprotected port, or it wins the root election.",
+      "note": "CPUs spike and logs show MACs flapping between ports, and `show spanning-tree` may name a root that is not yours. Disconnect the device first, then set root priority 4096, BPDU guard on edge ports and root guard toward other switches."
+    },
+    {
+      "name": "Data plane",
+      "group": "switch architecture",
+      "answer": "The switching chip that forwards traffic from programmed tables.",
+      "note": "The ASIC forwards at line rate, routing between VLANs included, from tables the control plane programs. It keeps forwarding with its last tables when the control plane hangs, so traffic flows until a MAC moves or a link changes.",
+      "level": "advanced"
+    },
+    {
+      "name": "Control plane",
+      "group": "switch architecture",
+      "answer": "The CPU running protocols, the CLI and the switch's APIs.",
+      "note": "It runs LACP, spanning tree, LLDP and routing, and programs the tables the chip forwards from. Watch its CPU and protocol state, not only link lights, because a hung control plane looks healthy until something changes.",
+      "level": "advanced"
+    },
+    {
+      "name": "SVI",
+      "group": "switch architecture",
+      "answer": "A routed interface that gives one VLAN its own gateway address.",
+      "note": "Hosts in that VLAN use its address as their default gateway when they need to leave their own broadcast domain. Routing between VLANs runs in the same forwarding chip as switching, so it still happens at line rate.",
+      "level": "advanced"
+    },
+    {
+      "name": "MLAG",
+      "group": "link aggregation",
+      "answer": "Lands one bundle's links on two switches acting as one partner.",
+      "note": "The host sees an ordinary bond, so the rack keeps working when a whole switch fails. Arista calls it MLAG, Cisco vPC, Dell VLT and SONiC MCLAG, and both switches of a pair must run the same vendor's OS.",
+      "level": "advanced"
+    },
+    {
+      "name": "Peer link",
+      "group": "link aggregation",
+      "answer": "The dedicated connection an aggregation pair uses to stay in sync.",
+      "note": "A peer link carries the shared MAC and LACP state between the two switches, and also carries host traffic whenever one switch loses a link. Sizing it like an ordinary uplink, with at least two members, keeps it from becoming the weak point of the whole pair.",
+      "level": "advanced"
+    },
+    {
+      "name": "Keepalive",
+      "group": "link aggregation",
+      "answer": "Lets each switch of a pair tell a dead peer from a dead peer link.",
+      "note": "It runs over a separate path, usually the management network, so it survives a peer-link failure. If the peer link fails while the keepalive answers, the switches know both are alive and do not both act as primary, the failure called split brain.",
+      "level": "advanced"
+    },
+    {
+      "name": "Root guard",
+      "group": "spanning tree",
+      "answer": "Blocks an interface whose neighbor claims it should lead the tree.",
+      "note": "Placing it on a link toward a switch outside your control, using `spanning-tree guard root` on EOS, stops that device from ever taking over as the root bridge. It protects the chosen topology without shutting the port down the way BPDU guard does.",
+      "level": "advanced"
+    },
+    {
+      "name": "Storm control",
+      "group": "protective port features",
+      "answer": "Caps broadcast, multicast or unknown traffic allowed on one port.",
+      "note": "Storm control limits how much damage a loop or a misbehaving device can do on broadcast, multicast or unknown-unicast traffic while spanning tree reacts and reconverges. It is a damage limiter running alongside the tree-building protocol, not a replacement for it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Port security",
+      "group": "protective port features",
+      "answer": "Limits how many source MACs one switch interface may learn.",
+      "note": "Crossing the configured MAC limit can drop the extra addresses, log them, or disable the port, depending on how it is set. A server port normally shows one MAC per network card, so a sudden jump in count usually means a bridge or hypervisor behind it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Access control list",
+      "group": "protective port features",
+      "answer": "Ordered rules that permit or deny traffic by address and port.",
+      "note": "Switch ACLs run in hardware at line rate but keep no connection state, so permitting a request does not permit its reply. Use them as a second layer, such as letting only the management subnet into the BMC VLAN.",
+      "level": "advanced"
+    },
+    {
+      "name": "DHCP snooping",
+      "group": "protective port features",
+      "answer": "Drops address offers arriving from any port not marked trusted.",
+      "note": "Only ports facing a real DHCP server are trusted, so a rogue server plugged in elsewhere cannot hand out working leases. Dynamic ARP inspection and IP source guard both depend on the lease table this feature builds, so turning it on is what makes either one work.",
+      "level": "advanced"
+    },
+    {
+      "name": "Equal MTU numbers across vendors",
+      "group": "operating the network",
+      "answer": "Do not prove a match, since makers differ on counting the Ethernet header.",
+      "note": "Jumbo frames are not in IEEE 802.3, so maximums such as 9100, 9214 and 9216 all appear. Only a don't-fragment ping carrying the full payload proves that a path carries the size the hosts send.",
+      "level": "advanced"
+    },
+    {
+      "name": "Source of truth",
+      "group": "operating the network",
+      "answer": "One system that records how the network should look, which automation enforces.",
+      "note": "With more than a few switches, hand-typed copies drift apart and nobody can say which is correct. With NetBox as the record, you fix the record and rerun the playbook instead of editing a switch by hand.",
+      "level": "advanced"
+    },
+    {
+      "name": "bond runs on one link",
+      "group": "failure modes",
+      "answer": "One cable has no LACP partner because its switch port sits outside the bundle.",
+      "note": "`/proc/net/bonding/bond0` shows a partner MAC of all zeros on that link. Check the cabling with LLDP, then put the port in the right port-channel or move the cable to the port that is configured.",
+      "level": "advanced"
+    },
+    {
+      "name": "MLAG pair inactive",
+      "group": "failure modes",
+      "answer": "The peer link or the keepalive path between the two switches is down.",
+      "note": "Bring the peer-link members up first, then check each switch reaches the other's keepalive address. `show mlag config-sanity` on EOS or `mclagdctl -i 1 dump state` on SONiC shows what still differs.",
+      "level": "advanced"
+    }
+  ]
+}

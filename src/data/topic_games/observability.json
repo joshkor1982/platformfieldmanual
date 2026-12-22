@@ -1,0 +1,673 @@
+{
+  "order": [
+    {
+      "title": "Set a First SLO for a New Service",
+      "steps": [
+        "List the four golden signals for the service",
+        "Pick the signal closest to what users feel, such as failed checkouts",
+        "Write the SLI as the share of good requests out of valid ones",
+        "Set an SLO the service meets today, such as 99.9 percent over 30 days",
+        "Work out the error budget the target allows"
+      ],
+      "why": "The golden signals give candidates, and only a signal users feel is worth turning into an SLI. A target means nothing until the ratio it judges exists, and the error budget is 100 percent minus that target, so it comes last."
+    },
+    {
+      "title": "Quiet a Pager Nobody Trusts",
+      "steps": [
+        "Rank alerts by how often they fired over the last 30 days",
+        "Mark which of the top alerts led anyone to act",
+        "Demote the ones nobody acted on to tickets or dashboards",
+        "Watch the next month's pages to confirm the noise dropped"
+      ],
+      "why": "The firing history names the noisiest alerts with evidence instead of guesses, and only the action record shows which of them were noise. You can judge the change only after a month of pages has run under it."
+    },
+    {
+      "title": "From a Failing Request to a Page",
+      "steps": [
+        "The checkout service counts a failed request in its error counter",
+        "Prometheus scrapes the counter and stores the new value",
+        "The burn-rate alert fires once its long and short windows both burn too fast",
+        "Alertmanager routes the alert by its severity label to the on-call receiver",
+        "The on-call engineer's phone receives the page"
+      ],
+      "why": "Prometheus pulls, so a failure is only a counter in the service until a scrape stores it. The alert reads only stored data, and Alertmanager, the alert router, can route only an alert Prometheus has sent it, so each hop waits on the one before."
+    },
+    {
+      "title": "Diagnose a Page That Never Arrived",
+      "steps": [
+        "Graph the alert's ALERTS series over the outage window to see whether it fired",
+        "If it fired, check alertmanager_notifications_failed_total for the same window",
+        "If delivery shows no failures, test the alert's labels with amtool config routes test",
+        "Add the coverage the gap called for: a black-box probe, an absent() alert or a dead man's switch"
+      ],
+      "why": "Each answer decides where to look next. If the alert never fired, delivery and routing are irrelevant; if delivery failed, routing is not the first suspect; and the coverage you add depends on which gap you found.",
+      "level": "advanced"
+    },
+    {
+      "title": "Build One SLO Alert From Nothing",
+      "steps": [
+        "Pick an SLI that sits as close to the user as you can measure",
+        "Set an SLO the service can meet today",
+        "Write recording rules that compute the error ratio over each alert window",
+        "Write burn-rate alerts that compare a long and a short window against the threshold",
+        "Prove the rules with a promtool unit test before relying on them"
+      ],
+      "why": "Each step needs the one before it. The error budget comes from the SLO, the alerts read the ratios the recording rules store, and a unit test can only check alerts that exist.",
+      "level": "advanced"
+    },
+    {
+      "title": "A Blackbox Scrape Finding the Target and the Exporter",
+      "steps": [
+        "The scrape job lists https://www.example.org, which starts out in __address__",
+        "The first rule copies __address__ into __param_target, the probe's target parameter",
+        "The second rule copies __param_target into the instance label",
+        "The third rule overwrites __address__ with the exporter's address, 192.0.2.40:9115",
+        "Prometheus scrapes the exporter's /probe, which tests the site and returns probe_success"
+      ],
+      "why": "Relabeling runs top to bottom, and the site starts out in __address__. It must be copied into the target parameter and the instance label before the last rule overwrites __address__ with the exporter, or the site's name would be lost before the probe could use it.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Pages Nobody Acts On",
+      "stages": [
+        {
+          "evidence": "For weeks the on-call engineer has acknowledged every page\nfrom the checkout service and done nothing.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Rank alerts by how long each fired over 30 days",
+              true,
+              "Firing history names the noisiest alerts with evidence, so you fix the ones costing the most attention instead of guessing which alert people have learned to ignore."
+            ],
+            [
+              "Turn off paging for the checkout service",
+              false,
+              "That removes the noise and every real page with it, including the outage that happens while paging is off."
+            ],
+            [
+              "Add more detail to every alert's runbook page",
+              false,
+              "A better runbook does not stop an alert that should never have paged. People still learn to ignore it."
+            ],
+            [
+              "Add two more people to the on-call rotation",
+              false,
+              "Spreading useless pages across more people does not reduce how many fire. Everyone learns to ignore them instead of one person."
+            ]
+          ]
+        },
+        {
+          "evidence": "topk(10, sum by (alertname)\n  (count_over_time(ALERTS{alertstate=\"firing\"}[30d])))\nHighRequestCPU                  41280\nCheckoutErrorBudgetFastBurn        12\n(Rules run once a minute: 30 days is 43,200 evaluations.)",
+          "ask": "What does this tell you?",
+          "options": [
+            [
+              "The CPU alert fires nearly all the time",
+              true,
+              "The count is rule evaluations spent firing, and 41,280 of 43,200 is nearly all month. A CPU alert that never stops is paging on a cause, while the burn-rate alert tied to user pain stays quiet because users are mostly fine."
+            ],
+            [
+              "The burn-rate alert is broken and too quiet",
+              false,
+              "A burn-rate alert stays quiet while the service is within budget. Firing rarely is what a good page looks like."
+            ],
+            [
+              "CPU on the checkout hosts is dangerously high",
+              false,
+              "The query counts how often an alert fired, not the CPU value. It describes the alert's behavior, not the load."
+            ],
+            [
+              "Both alerts are noisy and should be deleted",
+              false,
+              "Only HighRequestCPU looks noisy. Nothing here says the rarely firing burn-rate alert is wrong."
+            ]
+          ]
+        },
+        {
+          "evidence": "HighRequestCPU has no for duration and pages whenever one\nscrape shows CPU above 70 percent. Checkout's SLO has not\nbeen at risk this month.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Demote HighRequestCPU to a ticket or dashboard",
+              true,
+              "Page on symptoms, ticket on causes. High CPU that has not hurt users is context for an investigation, not a reason to wake someone, because users do not feel CPU directly."
+            ],
+            [
+              "Add a longer for duration and keep it as a page",
+              false,
+              "A for duration stops flapping, but CPU alone is still not something users feel, so it should not page however long it holds."
+            ],
+            [
+              "Lower the CPU threshold to catch problems early",
+              false,
+              "A lower threshold makes this cause alert fire even more, the opposite of what people who already ignore it need."
+            ],
+            [
+              "Route it to a different on-call rotation instead",
+              false,
+              "Moving a useless page to another person does not make it useful. It only trains a new person to ignore pages."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The SLO Looks Healthy While Users Complain",
+      "stages": [
+        {
+          "evidence": "The checkout SLI shows 99.95 percent success over the last\n30 days. Users keep reporting failed checkouts.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Compare the SLI's raw counts with load balancer logs",
+              true,
+              "When a good number meets real complaints, the usual cause is that the SLI counts the wrong events. Raw counts for the same window, set against what reached users, show whether health checks or missed failures skew it."
+            ],
+            [
+              "Lower the SLO target to 99.5 percent for now",
+              false,
+              "Changing the target changes what counts as acceptable. It does not explain a measurement that disagrees with users."
+            ],
+            [
+              "Restart the checkout service and watch the SLI",
+              false,
+              "Nothing says the service is down right now, and a restart erases the state you would investigate. The question is whether the SLI counts the right events."
+            ],
+            [
+              "Add a black-box probe and wait for it to fire",
+              false,
+              "A probe is worth adding, but waiting leaves today's question open: why the SLI says 99.95 percent while users fail. Check what it counts first."
+            ]
+          ]
+        },
+        {
+          "evidence": "Load balancer logs show a normal rate of HTTP 200\nresponses for checkout, matching the SLI. Users describe\nan error message on the confirmation page.",
+          "ask": "What does this point to?",
+          "options": [
+            [
+              "Errors are coming back as HTTP 200 responses",
+              true,
+              "The load balancer and the SLI both see 200s, yet users see error text, so the failure lives inside responses the server reports as successful, with the error in the response body."
+            ],
+            [
+              "The load balancer is dropping some requests",
+              false,
+              "Dropped requests would not appear as a normal rate of 200s in the load balancer's own logs."
+            ],
+            [
+              "Health checks are inflating the good count",
+              false,
+              "Health checks can inflate an SLI, but they cannot put an error message on a real user's page. The users are reading an answer the server sent."
+            ],
+            [
+              "The 30-day SLO window is too short to show it",
+              false,
+              "Window length changes how fast the SLO reacts. It does not change whether each event was counted as good or bad."
+            ]
+          ]
+        },
+        {
+          "evidence": "A failing session's confirmation page has status 200 and\nan error banner in the body.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Count a 200 with an error banner as a failure",
+              true,
+              "An SLI built on status codes alone counts these failures as good. It has to recognize the application's own error marker in a 200 response, or it measures transport, not what users get."
+            ],
+            [
+              "Raise the SLO target to 99.99 percent instead",
+              false,
+              "A stricter target over the same wrong measurement still counts these failures as successes."
+            ],
+            [
+              "Graph the dashboard over a longer time range",
+              false,
+              "No time range fixes an SLI that counts failures as good. The same undercount shows in every window."
+            ],
+            [
+              "Add more replicas to the checkout service",
+              false,
+              "The service answers at a normal rate. The problem is what those answers contain, not capacity."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Black-Box Probe Fails While the Site Works in a Browser",
+      "stages": [
+        {
+          "evidence": "probe_success is 0 for https://www.example.org, but the\nsite loads fine in your browser.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Run the probe by hand with debug=true",
+              true,
+              "With debug=true the response is a log that names the phase that failed, resolve, connect, TLS or HTTP status, and the status received, which splits the likely causes in one step."
+            ],
+            [
+              "Check the exporter's CPU and memory use",
+              false,
+              "A starved exporter would fail or slow many targets, not this one site. Nothing here points at the exporter's resources."
+            ],
+            [
+              "Treat the site as down and escalate it",
+              false,
+              "The site loads in a browser. The question is why the probe sees something different, not whether the site is up."
+            ],
+            [
+              "Run more blackbox_exporter replicas",
+              false,
+              "More replicas run the same failing probe. The problem is how the probe reaches this target, not capacity."
+            ]
+          ]
+        },
+        {
+          "evidence": "The debug log shows the HTTP phase completed with status\n401. The module is http_2xx.",
+          "ask": "What does this tell you?",
+          "options": [
+            [
+              "The login page's 401 fails the http_2xx check",
+              true,
+              "The target sends visitors without a session to a login that returns 401, and http_2xx accepts only 2xx codes. Your browser is already signed in and never sees the 401; the probe has no session and gets it every time."
+            ],
+            [
+              "The exporter does not trust the site's certificate",
+              false,
+              "A trust failure stops the probe in the TLS phase. This log shows the HTTP phase finishing with a status code."
+            ],
+            [
+              "The probe ran out of time before an answer",
+              false,
+              "A timeout leaves a phase unfinished. This probe finished the HTTP phase and received a definite status."
+            ],
+            [
+              "The name resolved to an address it cannot reach",
+              false,
+              "That fails in the resolve or connect phase, before the HTTP phase this log shows completing."
+            ]
+          ]
+        },
+        {
+          "evidence": "The endpoint is meant to require sign-in, so 401 is its\ncorrect answer to a visitor without a session.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Add 401 to the module's valid_status_codes",
+              true,
+              "valid_status_codes tells the module which codes are correct for this endpoint, so the probe fails only when the endpoint misbehaves and probe_success means that again."
+            ],
+            [
+              "Turn off TLS verification for this one target",
+              false,
+              "TLS was never the problem, and turning off verification removes a real check to fix an unrelated status code."
+            ],
+            [
+              "Set preferred_ip_protocol to ip6 for it",
+              false,
+              "The connection worked and the HTTP phase finished, so the address family is not the issue."
+            ],
+            [
+              "Raise the module's timeout to 30 seconds",
+              false,
+              "The probe finished and got a definite status code. More time changes nothing."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Recent Logs Are Missing From Loki",
+      "stages": [
+        {
+          "evidence": "Log agents across the fleet report HTTP 429, and recent\nlogs are missing from queries that used to return them.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "loki_discarded_samples_total, by reason",
+              true,
+              "This is Loki's own count of refused lines. A 429 means Loki refused them on purpose, and the reason label says which limit did it, the whole tenant's rate or one stream's rate, and the fixes differ."
+            ],
+            [
+              "Which agent version each host runs",
+              false,
+              "The agents are reporting Loki's refusal correctly. A different agent version does not change the limit doing the refusing."
+            ],
+            [
+              "How much disk space the Loki volume has left",
+              false,
+              "A 429 is a rate limit, not a full disk. Free space does not change how fast Loki accepts lines."
+            ],
+            [
+              "The network path from agents to Loki",
+              false,
+              "The agents reached Loki and got an answer back. A broken path would fail to connect, not return 429."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl -s \"$LOKI_ADDR/metrics\" | grep loki_discarded\nloki_discarded_samples_total{reason=\"per_stream_rate_limit\"} 48213",
+          "ask": "What does this reason tell you?",
+          "options": [
+            [
+              "One stream went over its own rate limit",
+              true,
+              "per_stream_rate_limit means a single label set, one stream, went over its own rate (3 MB/s by default) while the tenant as a whole did not. The tenant-wide limit shows up as rate_limited instead."
+            ],
+            [
+              "The whole tenant went over its rate limit",
+              false,
+              "That would show as reason=\"rate_limited\", the tenant-wide limit, not per_stream_rate_limit."
+            ],
+            [
+              "The compactor has stopped running on Loki",
+              false,
+              "The compactor applies retention after logs are stored. It plays no part in accepting or refusing incoming lines."
+            ],
+            [
+              "The schema's index period is set wrong",
+              false,
+              "The index period matters for storage and retention, not for whether the ingestion limiter accepts a line."
+            ]
+          ]
+        },
+        {
+          "evidence": "The stream over its limit carries every line from one\nchatty service, all sharing the same labels.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Cut log volume at the source, then split the stream",
+              true,
+              "Log cost is bytes, so dropping lines no one reads is the cheapest fix. If the volume is legitimate, another label spreads it across streams, each under its own per-stream limit."
+            ],
+            [
+              "Raise ingestion_rate_mb for the whole tenant",
+              false,
+              "The tenant limit is not the one refusing lines. Raising it leaves the per-stream limit on this one stream where it was."
+            ],
+            [
+              "Raise max_global_streams_per_user for the tenant",
+              false,
+              "That limit caps how many streams a tenant may have. The problem is one stream sending too fast, which a higher stream count does not change."
+            ],
+            [
+              "Turn on retention_enabled in the compactor",
+              false,
+              "Retention decides how long stored logs are kept. It has no effect on whether an incoming line is accepted."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Probe Alert That Pages on One Failed Scrape",
+      "context": "Prometheus scrapes the probe every 30 seconds. This alert paged three times last night, each time for a single failed probe that the next scrape cleared.",
+      "lines": [
+        "groups:",
+        "  - name: checkout-probes",
+        "    rules:",
+        "      - alert: CheckoutProbeFailing",
+        "        expr: probe_success{instance=\"https://www.example.org\"} == 0",
+        "        for: 0s",
+        "        labels:",
+        "          severity: page",
+        "        annotations:",
+        "          summary: \"The checkout site fails its outside probe\""
+      ],
+      "bad": 5,
+      "why": "for makes an alert wait until its condition has held that long, and 0s waits for nothing, so one failed scrape pages. A for longer than the scrape interval, such as 2 minutes, lets a single blip clear before anyone is woken.",
+      "fix": "        for: 2m"
+    },
+    {
+      "title": "A Cause Alert That Wakes Someone",
+      "context": "This alert woke the on-call engineer twice this week. Both times checkout's error rate and latency stayed normal, and no user noticed anything.",
+      "lines": [
+        "groups:",
+        "  - name: checkout-hosts",
+        "    rules:",
+        "      - alert: CheckoutHighCPU",
+        "        expr: |",
+        "          1 - avg by (instance) (",
+        "            rate(node_cpu_seconds_total{mode=\"idle\"}[5m])",
+        "          ) > 0.9",
+        "        for: 15m",
+        "        labels:",
+        "          severity: page",
+        "        annotations:",
+        "          summary: \"Checkout host CPU above 90 percent\"",
+        "          runbook_url: \"https://runbooks.example.org/checkout/cpu\""
+      ],
+      "bad": 10,
+      "why": "High CPU is a cause, and users feel only symptoms such as errors and slow pages. A cause that has not hurt users belongs in a ticket for working hours, so set its severity label to route it there instead of to a phone.",
+      "fix": "          severity: ticket"
+    },
+    {
+      "title": "A Heartbeat Routed to a Person",
+      "context": "The always-firing Watchdog alert keeps paging the on-call engineer, and the external dead man's switch service has never received a heartbeat.",
+      "lines": [
+        "route:",
+        "  receiver: team-tickets",
+        "  group_by: [alertname, job]",
+        "  routes:",
+        "    - matchers: ['severity=\"page\"']",
+        "      receiver: oncall-pager",
+        "    - matchers: ['severity=\"heartbeat\"']",
+        "      receiver: oncall-pager",
+        "receivers:",
+        "  - name: team-tickets",
+        "  - name: oncall-pager",
+        "  - name: deadman-watcher"
+      ],
+      "bad": 7,
+      "why": "The heartbeat must go to the outside watcher and to no person. Routed to the pager, it wakes someone for an alert that means all is well, and the watcher, hearing nothing, cannot tell a dead pipeline from a healthy one.",
+      "fix": "      receiver: deadman-watcher"
+    },
+    {
+      "title": "A Scrape Limit That Never Trips",
+      "context": "A deploy added a customer_id label that multiplied this target's series by 2,000. Prometheus memory climbed for hours, and the target never showed down.",
+      "lines": [
+        "scrape_configs:",
+        "  - job_name: checkout",
+        "    sample_limit: 0",
+        "    label_limit: 30",
+        "    static_configs:",
+        "      - targets: [192.0.2.21:8080]"
+      ],
+      "bad": 2,
+      "why": "A sample_limit of 0 means no limit, so Prometheus stored everything the target sent. A limit near twice the normal count fails the whole scrape instead, so the target shows down with sample limit exceeded within one scrape.",
+      "fix": "    sample_limit: 20000",
+      "level": "advanced"
+    },
+    {
+      "title": "A Blackbox Scrape That Never Reaches the Exporter",
+      "context": "blackbox_exporter runs at 192.0.2.40:9115 and answers when queried directly, and the site is healthy. Every scrape in this job fails.",
+      "lines": [
+        "scrape_configs:",
+        "  - job_name: blackbox-http",
+        "    metrics_path: /probe",
+        "    params:",
+        "      module: [http_2xx]",
+        "    static_configs:",
+        "      - targets:",
+        "          - https://www.example.org",
+        "    relabel_configs:",
+        "      - source_labels: [__address__]",
+        "        target_label: __param_target",
+        "      - source_labels: [__param_target]",
+        "        target_label: instance",
+        "      - target_label: __address__",
+        "        replacement: www.example.org:9115"
+      ],
+      "bad": 14,
+      "why": "The last rule decides where Prometheus connects. It must name the exporter, which then probes the site from the target parameter; pointing it at the site on port 9115 sends the scrape to a port the site never opens.",
+      "fix": "        replacement: 192.0.2.40:9115",
+      "level": "advanced"
+    },
+    {
+      "title": "A Fast-Burn Page That Arrives Late",
+      "context": "During a severe outage, at about 5 percent errors against a 99.9 percent SLO, this page arrives well over an hour after errors start. It should fire once about 2 percent of the budget is spent.",
+      "lines": [
+        "- alert: CheckoutErrorBudgetFastBurn",
+        "  expr: |",
+        "    (",
+        "      job:slo_errors_per_request:ratio_rate6h{job=\"checkout\"} > (14.4 * 0.001)",
+        "      and",
+        "      job:slo_errors_per_request:ratio_rate5m{job=\"checkout\"} > (14.4 * 0.001)",
+        "    )",
+        "  labels:",
+        "    severity: page",
+        "  annotations:",
+        "    summary: \"Checkout is spending its 30-day error budget too fast\""
+      ],
+      "bad": 3,
+      "why": "The 14.4 burn rate pairs a 1-hour long window with the 5-minute short one, twelve to one. Averaged over 6 hours, the error ratio takes six times as long to climb past the threshold, so the page fires after far more budget is gone.",
+      "fix": "      job:slo_errors_per_request:ratio_rate1h{job=\"checkout\"} > (14.4 * 0.001)",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "List every value the job label takes in Loki, to see which services send logs.",
+      "base": [
+        "logcli",
+        "labels",
+        "job"
+      ],
+      "flags": [],
+      "extras": [
+        "series",
+        "query",
+        "namespace"
+      ],
+      "why": "logcli labels with no name lists the label names, and with a name it lists that label's values. Each job value is one source of logs that queries can select by."
+    },
+    {
+      "prompt": "Search the last three hours of nginx logs in Loki for lines that contain error.",
+      "base": [
+        "logcli",
+        "query",
+        "'{job=\"nginx\"} |= \"error\"'"
+      ],
+      "flags": [
+        "--since=3h"
+      ],
+      "extras": [
+        "series",
+        "--tail",
+        "--since=30m"
+      ],
+      "why": "Loki indexes only labels, so every query starts with a stream selector, and the text filter then scans the lines inside those streams. logcli looks back one hour by default, so --since sets the longer range."
+    },
+    {
+      "prompt": "List the streams that the selector {job=\"nginx\"} matches, to see how many label combinations it has.",
+      "base": [
+        "logcli",
+        "series",
+        "'{job=\"nginx\"}'"
+      ],
+      "flags": [],
+      "extras": [
+        "labels",
+        "query",
+        "--tail"
+      ],
+      "why": "Each stream is one distinct label set, so this count is Loki's cardinality. A label holding request IDs would make it explode toward the per-tenant stream limit."
+    },
+    {
+      "prompt": "Run the alert rule unit tests in slo-checkout-test.yml.",
+      "base": [
+        "promtool",
+        "test",
+        "rules",
+        "slo-checkout-test.yml"
+      ],
+      "flags": [],
+      "extras": [
+        "check",
+        "query",
+        "tsdb"
+      ],
+      "why": "The test feeds synthetic series to the rules and prints SUCCESS only when every expected alert fires or stays quiet, so you prove the thresholds before an outage does."
+    },
+    {
+      "prompt": "Probe https://www.example.org by hand through the exporter at 192.0.2.40, with the http_2xx module and debug output on.",
+      "base": [
+        "curl",
+        "'http://192.0.2.40:9115/probe?module=http_2xx&target=https://www.example.org&debug=true'"
+      ],
+      "flags": [
+        "-s"
+      ],
+      "extras": [
+        "-v",
+        "--debug",
+        "-o /dev/null"
+      ],
+      "why": "debug=true turns the response into a log that names the phase that failed, resolve, connect, TLS or HTTP status, for this one probe.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Evaluate the per-host rate of nginx error lines at this instant, as a number rather than a list of lines.",
+      "base": [
+        "logcli",
+        "instant-query",
+        "'sum by (host) (rate({job=\"nginx\"} |= \"error\" [5m]))'"
+      ],
+      "flags": [],
+      "extras": [
+        "query",
+        "series",
+        "--tail"
+      ],
+      "why": "A metric query turns matching log lines into a rate you can graph or alert on like any metric, and instant-query evaluates it once instead of returning lines.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check which receiver an alert labeled severity=page and job=checkout reaches, using alertmanager.yml, before you change routing.",
+      "base": [
+        "amtool",
+        "config",
+        "routes",
+        "test",
+        "severity=page",
+        "job=checkout"
+      ],
+      "flags": [
+        "--config.file=alertmanager.yml"
+      ],
+      "extras": [
+        "alert add",
+        "check-config",
+        "silence add"
+      ],
+      "why": "An alert that reaches the wrong receiver is as silent as one that never fires. This prints the receiver name without sending anything.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Send a scheduled test page, alert name PipelineTest with severity page, to the Alertmanager at 192.0.2.30, to prove a person receives it.",
+      "base": [
+        "amtool",
+        "alert",
+        "add",
+        "alertname=PipelineTest",
+        "severity=page"
+      ],
+      "flags": [
+        "--alertmanager.url=http://192.0.2.30:9093"
+      ],
+      "extras": [
+        "config routes test",
+        "silence add",
+        "check-config"
+      ],
+      "why": "A rule that evaluates correctly proves nothing about the pager. This creates one real alert that pages the on-call person, so warn them first.",
+      "level": "advanced"
+    }
+  ]
+}

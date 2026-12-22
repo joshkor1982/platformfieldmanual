@@ -1,0 +1,100 @@
+{
+  "title": "Executable Standards",
+  "one_line": "Executable standards turn a team's written rules into programs that check every change and block one that breaks a rule.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Written rule", "Check program", "Gate", "Change blocked"] },
+      "bullets": [
+        "A standard is a rule a team agrees on, like no secrets committed.",
+        "A written rule is only a request; people and agents forget it.",
+        "Example: rule STD-001, no secrets, runs the Gitleaks scanner in CI."
+      ]
+    },
+    {
+      "title": "Find Your Rules",
+      "diagram": { "kind": "flow", "nodes": ["Collect rules", "Rank by damage", "Enforce top first"] },
+      "bullets": [
+        "Gather rules from READMEs, checklists and coding-agent instruction files.",
+        "Rank unenforced rules by the cost of breaking one once.",
+        "Delete a rule nobody follows and nobody misses."
+      ]
+    },
+    {
+      "title": "Pick the Strongest Check",
+      "diagram": { "kind": "stack", "container": "Strongest First", "nodes": ["Make it impossible", "Same answer always", "Policy on config", "Judgment call"], "note": "Use the first step that can express the rule." },
+      "bullets": [
+        "Types and schemas make the mistake impossible to write.",
+        "A linter or secret scanner gives the same answer every time.",
+        "Judgment by a model comes last, after you measure its errors."
+      ]
+    },
+    {
+      "title": "Enforcement Points",
+      "diagram": { "kind": "flow", "nodes": ["Local hook", "CI", "Host rules", "Platform"] },
+      "bullets": [
+        "A local hook warns in seconds, but anyone can skip it.",
+        "CI, the build server, reruns every check on each pull request.",
+        "The platform blocks what repository code cannot be trusted with."
+      ]
+    },
+    {
+      "title": "Lock the Gate",
+      "diagram": { "kind": "flow", "nodes": ["Check fails", "Host requires pass", "Merge refused"] },
+      "bullets": [
+        "A failing CI job does not stop a merge by itself.",
+        "The repository host must mark the check as required to merge.",
+        "Only accounts on a bypass list can skip a required check."
+      ]
+    },
+    {
+      "title": "Guard the Guards",
+      "diagram": { "kind": "set", "container": "Protect the Checks", "nodes": ["Owner review", "Check from main", "Expiring overrides"] },
+      "bullets": [
+        "Require an owner's review for changes to the rules and checks.",
+        "Run the test guard from main so a change cannot edit its judge.",
+        "Every exception names one rule, one path, an owner and an end date."
+      ]
+    },
+    {
+      "title": "Judgment Needs Proof",
+      "diagram": { "kind": "flow", "nodes": ["Label past changes", "Measure errors", "Warn, then block"] },
+      "bullets": [
+        "A model judging a rule makes mistakes you must count first.",
+        "Test it on labeled good and bad changes before it blocks.",
+        "Pin the exact model and prompt you measured."
+      ]
+    },
+    {
+      "title": "Roll Out New Rules",
+      "diagram": { "kind": "flow", "nodes": ["Report", "Warn", "Block"] },
+      "bullets": [
+        "Ship a new rule as report, then warn, then block.",
+        "Warn mode shows how often authors already agree with it.",
+        "A sudden blocking rule surprises teams and teaches them to bypass."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Habits of Good Checks",
+    "items": [
+      "Every failure message names the rule ID it broke.",
+      "Developers and CI run one command, such as scripts/check_all.sh.",
+      "Every policy has tests with known-good and known-bad inputs.",
+      "Every blocking rule has an entry in a reviewed rule registry.",
+      "Agent instruction files stay short and point at the check command.",
+      "Prove each gate fails on a deliberately bad change before trusting it."
+    ]
+  },
+  "nuggets": [
+    "A coding agent can drop a rule it never checks.",
+    "Put the blocking date in the warning, like blocks from 2027-02-01.",
+    "GitHub counts a skipped gate job as Success.",
+    "An unenforced rule teaches readers the whole document is optional.",
+    "A policy with no tests can pass everything unnoticed.",
+    "Some rules stay written because a check costs more than violations.",
+    "A judgment check that blocks good changes trains people to bypass.",
+    "An override that never expires becomes a permanent exception."
+  ],
+  "remember": "A gate you have never watched fail is a gate you only assume works."
+}

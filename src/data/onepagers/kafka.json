@@ -1,0 +1,181 @@
+{
+  "title": "Kafka",
+  "one_line": "Kafka is a shared, durable log: producers append records, and each consumer reads them at its own pace and can replay old ones.",
+  "panels": [
+    {
+      "title": "The Problem Kafka Solves",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Producers write",
+          "Kafka keeps records",
+          "Many readers"
+        ]
+      },
+      "bullets": [
+        "A plain queue deletes a message once one consumer takes it.",
+        "Kafka keeps every record, so many services read the same data.",
+        "After a bug fix, a service can rewind and reprocess yesterday's records."
+      ]
+    },
+    {
+      "title": "The Log and Offsets",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Producer appends",
+          "Record gets offset",
+          "Consumer reads on"
+        ]
+      },
+      "bullets": [
+        "A log is an append-only list of records kept on disk.",
+        "Each record gets a position number, its offset, that never changes.",
+        "Reading deletes nothing; each reader remembers its own offset."
+      ]
+    },
+    {
+      "title": "Topics and Partitions",
+      "diagram": {
+        "kind": "set",
+        "container": "One topic",
+        "nodes": [
+          "Partition 0",
+          "Partition 1",
+          "Partition 2"
+        ]
+      },
+      "bullets": [
+        "A topic is a named log for one stream, such as orders.",
+        "Each topic splits into partitions so several servers share the work.",
+        "Records stay in order only within one partition, not across them."
+      ]
+    },
+    {
+      "title": "Keys Keep Order",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Record key",
+          "Hash picks partition",
+          "Same key, in order"
+        ]
+      },
+      "bullets": [
+        "A record's key, such as a sensor ID, picks its partition.",
+        "Every record with that key lands in one partition, in order.",
+        "Adding partitions later moves keys and breaks that ordering."
+      ]
+    },
+    {
+      "title": "Copies Survive Failures",
+      "diagram": {
+        "kind": "stack",
+        "container": "One partition",
+        "nodes": [
+          "Leader broker",
+          "Follower copy",
+          "Follower copy"
+        ],
+        "note": "The leader takes every write; the followers copy it."
+      },
+      "bullets": [
+        "A broker is a Kafka server that stores partitions and serves clients.",
+        "Replication factor 3 keeps each partition on three different brokers.",
+        "Writes confirmed on two of three copies survive one broker dying."
+      ]
+    },
+    {
+      "title": "Groups Share the Work",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Group of consumers",
+          "Partitions split",
+          "Offsets saved"
+        ]
+      },
+      "bullets": [
+        "Consumers sharing a group name split a topic's partitions between them.",
+        "On four partitions, a fifth consumer in the group sits idle.",
+        "Separate groups keep separate offsets and never slow each other down."
+      ]
+    },
+    {
+      "title": "Retention Limits Storage",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Keep for a time",
+          "Keep up to a size",
+          "Keep latest per key"
+        ]
+      },
+      "bullets": [
+        "Records expire by age or size, whether or not anyone read them.",
+        "The default keeps records seven days with no size limit.",
+        "Compaction instead keeps only the newest record for each key."
+      ]
+    },
+    {
+      "title": "Lag Shows Trouble",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Latest offset",
+          "Minus saved offset",
+          "Equals lag"
+        ]
+      },
+      "bullets": [
+        "Lag rising on only a few partitions means a few busy keys.",
+        "Alert on growing lag; a stuck consumer still looks alive.",
+        "Time retention alone cannot stop a full disk; alert at 70 percent."
+      ]
+    }
+  ],
+  "commands_title": "Core Tools",
+  "commands": [
+    {
+      "code": "kafka-topics.sh --list",
+      "does": "List topics"
+    },
+    {
+      "code": "kafka-topics.sh --create --topic orders",
+      "does": "Create a topic"
+    },
+    {
+      "code": "kafka-topics.sh --describe --topic orders",
+      "does": "Partitions and copies"
+    },
+    {
+      "code": "kafka-console-producer.sh --topic orders",
+      "does": "Send test records"
+    },
+    {
+      "code": "kafka-console-consumer.sh --topic orders",
+      "does": "Read records"
+    },
+    {
+      "code": "kafka-consumer-groups.sh --list",
+      "does": "List consumer groups"
+    },
+    {
+      "code": "kafka-consumer-groups.sh --describe --group g",
+      "does": "Check consumer lag"
+    },
+    {
+      "code": "kafka-log-dirs.sh --describe",
+      "does": "Disk use per partition"
+    }
+  ],
+  "nuggets": [
+    "Every tool also needs --bootstrap-server with a broker address.",
+    "Kafka can add partitions to a topic but never remove them.",
+    "Skip Kafka when nobody needs replay; a lighter queue costs less.",
+    "Kafka 4.0 and later run without ZooKeeper.",
+    "Stop a group's consumers before you reset its offsets.",
+    "Make consumer writes safe to repeat; a crash can replay records."
+  ],
+  "remember": "Reading never deletes a record, so a slow or fixed consumer can always catch up."
+}

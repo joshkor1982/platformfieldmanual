@@ -1,0 +1,98 @@
+{
+  "title": "containerd",
+  "one_line": "containerd is the background service on a Linux machine that downloads container images and starts containers, doing the real work underneath Docker and Kubernetes.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Docker or Kubernetes", "containerd", "Running container"] },
+      "bullets": [
+        "A container is an app packaged with its files, run in isolation.",
+        "Docker and Kubernetes hand the job of running containers to containerd.",
+        "It runs on most container hosts, even if you never type its name."
+      ]
+    },
+    {
+      "title": "The Parts",
+      "diagram": { "kind": "set", "nodes": ["Image store", "Unpacker", "Shim", "runc"] },
+      "bullets": [
+        "The image store keeps every downloaded image layer as files.",
+        "The unpacker, called a snapshotter, turns layers into a usable filesystem.",
+        "A small shim process watches each container; runc creates it."
+      ]
+    },
+    {
+      "title": "Container Startup",
+      "diagram": { "kind": "flow", "nodes": ["Pull image", "Unpack layers", "Start shim", "runc creates it"] },
+      "bullets": [
+        "containerd downloads the image's layers from a registry, an image server.",
+        "The snapshotter unpacks the layers into one filesystem for the container.",
+        "runc asks the Linux kernel to build the isolated container."
+      ]
+    },
+    {
+      "title": "Restarts Are Safe",
+      "diagram": { "kind": "flow", "nodes": ["Service restarts", "Shim holds on", "Container runs on"] },
+      "bullets": [
+        "The shim, not containerd, is each container's parent process.",
+        "Restarting containerd for a config change stops no running container."
+      ]
+    },
+    {
+      "title": "containerd Clients",
+      "diagram": { "kind": "set", "nodes": ["Kubernetes agent", "Docker engine", "nerdctl", "ctr", "crictl"] },
+      "bullets": [
+        "The kubelet, the Kubernetes agent on each machine, drives it.",
+        "On a Kubernetes node, debug with crictl first: it shows the kubelet's view.",
+        "Use nerdctl for Docker-style work by hand; ctr only for deep internals."
+      ]
+    },
+    {
+      "title": "Separate Namespaces",
+      "diagram": { "kind": "set", "nodes": ["default", "moby (Docker)", "k8s.io (Kubernetes)"] },
+      "bullets": [
+        "containerd splits images and containers into named groups per client.",
+        "A tool sees only the group it asks for, so lists look empty.",
+        "Pass -n k8s.io to see what Kubernetes is running."
+      ]
+    },
+    {
+      "title": "Configure It",
+      "diagram": { "kind": "stack", "container": "config.toml", "nodes": ["Kubernetes support", "Cgroup driver", "Registry mirrors", "Proxy"], "note": "Restart containerd after every change so it reads the file." },
+      "bullets": [
+        "Docker's package ships disabled_plugins = [\"cri\"]; delete it for Kubernetes.",
+        "Set SystemdCgroup = true so containerd matches the kubelet.",
+        "A Docker Hub mirror goes in certs.d/docker.io/hosts.toml, spelled exactly."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Empty listing", "Unknown service", "ImagePullBackOff", "Disk filling"] },
+      "bullets": [
+        "Empty list from ctr or nerdctl: repeat it with -n k8s.io.",
+        "unknown service runtime.v1.RuntimeService: Kubernetes support is off; check disabled_plugins.",
+        "Pod stuck in ImagePullBackOff: run crictl pull on the node for the error."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "containerd --version", "does": "Show the version" },
+    { "code": "sudo ctr version", "does": "Check the service answers" },
+    { "code": "sudo ctr plugins ls | grep cri", "does": "Check Kubernetes support" },
+    { "code": "sudo crictl pods", "does": "List Kubernetes pods" },
+    { "code": "sudo crictl ps -a", "does": "List all containers" },
+    { "code": "sudo crictl pull <image>", "does": "Test an image download" },
+    { "code": "sudo crictl rmi --prune", "does": "Remove unused images" },
+    { "code": "sudo ctr -n k8s.io images ls", "does": "List Kubernetes images" },
+    { "code": "sudo nerdctl -n k8s.io ps -a", "does": "Docker-style listing" },
+    { "code": "sudo systemctl restart containerd", "does": "Apply a config change" }
+  ],
+  "nuggets": [
+    "containerd silently ignores a misspelled mirror folder; pulls go direct.",
+    "Mirror files apply on the next pull; config.toml needs a restart.",
+    "k3s and RKE2 run their own containerd on another socket.",
+    "The kubelet, not containerd, prunes images at 85 percent disk use.",
+    "Disk filling with few images: check /var/log/pods for logs.",
+    "crictl rmi --prune never touches pods or log files."
+  ],
+  "remember": "containerd runs the containers; the shim keeps each alive through restarts."
+}

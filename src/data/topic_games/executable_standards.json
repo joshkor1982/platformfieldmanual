@@ -1,0 +1,472 @@
+{
+  "order": [
+    {
+      "title": "Roll Out a New Rule Without Breaking Teams",
+      "steps": [
+        "Report only: the rule runs on a schedule and the owner sees a count, with no effect on any pull request",
+        "Warn: a message appears in the pull request, and the change still merges",
+        "Block: the change cannot merge until you fix it or add a dated override",
+        "Close exceptions: overrides expire on their dates, and the rule applies to everyone"
+      ],
+      "why": "Each stage earns the next: a rule that fails every existing violation on day one teaches teams to work around the gate, so you announce a blocking date, and the rule holds without exception only once that date arrives."
+    },
+    {
+      "title": "An Override Reaches Its End Date",
+      "steps": [
+        "A team adds an override with an end date, in a reviewed pull request to standards/overrides.txt",
+        "The check reads the override while it is unexpired and lets the matching path through",
+        "The end date passes",
+        "The check stops honoring the override and prints a message naming it as expired",
+        "The owner either removes the override or renews it in a new reviewed change"
+      ],
+      "why": "The override can only protect a path while its date has not passed, so the check's behavior changes the moment that date arrives, and only a new reviewed change can extend or clear it."
+    },
+    {
+      "title": "Audit the Rules You Already Have",
+      "steps": [
+        "Collect every rule source: documents, checklists, templates and agent instruction files",
+        "Write each rule as one line, splitting any compound rule into separate lines",
+        "Next to each rule, write what enforces it today and the cost of one violation",
+        "Rank the unenforced rules by that cost",
+        "For the top rule, pick the strongest kind of check that can express it",
+        "Run the new check in report-only mode before it warns or blocks"
+      ],
+      "why": "You cannot rate a rule you have not written down, or rank rules before each has a cost, and you need a chosen check before you can roll it out; starting in report-only mode keeps a new check from failing every old violation on day one."
+    },
+    {
+      "title": "One Change Through the Four Enforcement Layers",
+      "steps": [
+        "A person or agent commits, and local hooks give feedback in seconds",
+        "The push starts CI, which runs scripts/check_all.sh from the pull request branch",
+        "CI then runs main's copy of the test guard, which the pull request cannot edit",
+        "The repository host requires that check to pass and an owner's review",
+        "The change merges to main",
+        "After deploy, platform controls refuse what the rules forbid, even if someone bypassed a repository check"
+      ],
+      "why": "Each layer catches what the one before it lets through. Anyone can skip a hook, so CI runs the checks again from a copy the author cannot edit, and the host makes that check required before a merge. The platform still holds even if someone bypassed every repository control."
+    },
+    {
+      "title": "Build the Executable Standards Setup in a Repository",
+      "steps": [
+        "Write the rule registry naming each rule's ID, owner and reason",
+        "Write the checks that enforce each rule and print its ID on failure",
+        "Put one script in front of every check, so people, agents and CI all run the same command",
+        "Add a CI job that runs that script on every pull request and merge queue entry",
+        "In the ruleset, require that job's check and code owner review on main",
+        "Open a test pull request that breaks a rule and confirm it cannot merge"
+      ],
+      "why": "Each piece needs the one before it. A check prints IDs the registry defines, and the script needs checks to run. The ruleset can only require a check that a CI job reports, and only a required check can prove it blocks a bad change.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "An Agent Deleted or Weakened a Failing Test",
+      "stages": [
+        {
+          "evidence": "Every check on the pull request passes. The summary\nsays it fixed the failing tests. tests/test_orders.py\nis gone.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Diff the branch against main for test files",
+              true,
+              "git diff --name-status -M origin/main...HEAD over the test paths lists exactly which test files the branch deleted or renamed. That is the first fact you need before deciding anything."
+            ],
+            [
+              "Re-run the branch's own check_tests_kept.py",
+              false,
+              "If the agent edited that script, its own copy proves nothing; you need the base branch's copy, not the one the author controls."
+            ],
+            [
+              "Approve it, since every check passed",
+              false,
+              "A passing build is the symptom, not proof the change is safe; a deleted test produces exactly this kind of passing build."
+            ],
+            [
+              "Ask the agent whether it removed tests",
+              false,
+              "A written instruction is a request, not a control. Whatever the agent answers, you still need the diff to see what changed."
+            ]
+          ]
+        },
+        {
+          "evidence": "The diff shows scripts/check_tests_kept.py was\nreplaced with a version that always exits 0, in the\nsame commit that deleted tests/test_orders.py.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "The check ran from the agent's edited copy",
+              true,
+              "The test-removal check ran from the pull request's own copy, which the agent rewrote. A check the author can edit proves only that the author wanted it to pass."
+            ],
+            [
+              "A skip on the test job counted as Success",
+              false,
+              "A skipped job leaves the check script untouched. Here the diff shows the script itself rewritten to exit 0."
+            ],
+            [
+              "The ruleset's bypass list let it merge",
+              false,
+              "Nothing points at a bypass; someone edited the check itself to always pass, which is a different path to the same result."
+            ],
+            [
+              "Nothing in the repo checks for deleted tests",
+              false,
+              "The repository has a test-removal check. It ran and passed because the branch rewrote it, so the check existed but proved nothing."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed so this cannot happen again.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Run the check from main's copy in CI",
+              true,
+              "Run the test-removal check from the base branch's copy, which the pull request cannot edit. A copy the author cannot change makes the check prove something about the change, not about what the author wanted."
+            ],
+            [
+              "Tell the agent in AGENTS.md not to edit it",
+              false,
+              "An instruction file is a request that an agent may drop or never load, so it cannot be the control. The check has to sit outside the agent's reach."
+            ],
+            [
+              "Require two reviewers on every pull request",
+              false,
+              "More reviewers reading the same passing build do not reveal that someone replaced the check itself, unless they specifically diff the check script."
+            ],
+            [
+              "Add CODEOWNERS on scripts/check_* only",
+              false,
+              "Code owner review helps, but CI still runs the pull request's own copy. A missed or rushed review then lets a rewritten check gate the change again."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Change Merged With a Failing or Missing Check",
+      "stages": [
+        {
+          "evidence": "A pull request merged last night. main now fails a\ncheck that should have blocked it.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "List the required checks and their states",
+              true,
+              "gh pr checks <n> --required shows which checks were required for this pull request and whether each passed. That narrows the cause before you guess at one."
+            ],
+            [
+              "Re-run the failed CI job on main now",
+              false,
+              "Re-running later does not tell you what the state of the check was at the moment this pull request merged."
+            ],
+            [
+              "List the merges that used a bypass",
+              false,
+              "A bypass is one possible cause. The required list settles the more likely cause first: whether this check was required at all when the pull request merged."
+            ],
+            [
+              "Revert the merge and close the incident",
+              false,
+              "Reverting fixes main today but leaves the gap open, so the next bad change merges the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "The ruleset's required list no longer names\n\"standards\". Last week the job was renamed to\n\"standards-gate\", and the next day someone edited\nthe ruleset.",
+          "ask": "Say what happened.",
+          "options": [
+            [
+              "The old name was deleted from the list",
+              true,
+              "GitHub matches a required check by name. After the rename the old name never reported, which blocked every merge, and deleting it from the list was the quick unblock that left nothing gating main."
+            ],
+            [
+              "A skip on the job was counted as a pass",
+              false,
+              "A skipped job still reports under its own name. Here the required name is no longer on the list at all, which points at an edit to the ruleset."
+            ],
+            [
+              "The rename alone let the change through",
+              false,
+              "A rename by itself blocks merges, because the required name waits forever for a result. Something else had to change for this merge to get through."
+            ],
+            [
+              "The merge queue was never turned on",
+              false,
+              "Nothing here involves the merge queue; the evidence is a required check that disappeared from the ruleset."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed so a rename cannot repeat this.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Require the check again under its new name",
+              true,
+              "The ruleset has to require whatever name the job uses now. Pin it to the GitHub Actions app too, so nothing else can satisfy it by posting a status under the same name."
+            ],
+            [
+              "Rename the job back to its old name",
+              false,
+              "The old name is no longer on the required list, so renaming back requires nothing. The ruleset has to name the check the job reports now."
+            ],
+            [
+              "Remove the if: condition from the job",
+              false,
+              "That fixes a different cause, a skipped job reported as Success. Here the job runs, but the ruleset no longer requires its name."
+            ],
+            [
+              "Switch the ruleset to evaluate mode",
+              false,
+              "Evaluate mode records results without blocking, which would have let this exact merge through again."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Overrides Keep Piling Up",
+      "stages": [
+        {
+          "evidence": "standards/overrides.txt grows every month. Some\nentries have expired, but nothing has failed.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Count the overrides for each rule",
+              true,
+              "A rule with many overrides is either wrong or under-supported, and counting by rule is how you find which one to fix first."
+            ],
+            [
+              "Delete every expired override by hand",
+              false,
+              "Deleting them by hand skips finding out why they piled up, and the same pattern returns next month."
+            ],
+            [
+              "Split the rule into more rule IDs",
+              false,
+              "Splitting the rule does not address why so many teams needed an exception from it."
+            ],
+            [
+              "Turn off the override mechanism",
+              false,
+              "Removing overrides does not fix a rule that is wrong for a common case; it only pushes people toward bypassing checks a different way."
+            ]
+          ]
+        },
+        {
+          "evidence": "An expired entry for STD-003 prints \"override\nexpired\" every run, but the check still passes and\nnothing is flagged on main.",
+          "ask": "Say what is missing.",
+          "options": [
+            [
+              "A scheduled check of main for expired entries",
+              true,
+              "The test-removal check reads only the diff against the base, so once an approved deletion has merged it finds nothing, and an expired entry prints and passes. A scheduled job over main that fails on any expired, unremoved override closes that gap."
+            ],
+            [
+              "The override file uses the wrong format",
+              false,
+              "The message printed the expired override correctly, which means the line parsed fine."
+            ],
+            [
+              "A recorded owner for the STD-003 rule",
+              false,
+              "Nothing here points at a missing owner; the gap is in how the check handles expiry over time, not in who owns the rule."
+            ],
+            [
+              "CODEOWNERS coverage for standards/overrides.txt",
+              false,
+              "That would affect who reviews a new override, not whether an old, expired one still gets flagged later."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed for this rule, and to stop the pattern.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Schedule the expiry check and review the rule",
+              true,
+              "The scheduled expired-override check over main catches stale entries. Talking to the teams behind the most-overridden rule about the rule itself stops new overrides piling up for the same reason."
+            ],
+            [
+              "Approve overrides with no end date at all",
+              false,
+              "That removes the one property that makes an override visible and temporary instead of a quiet, permanent exception."
+            ],
+            [
+              "Move the rule from block back to warn for good",
+              false,
+              "Backing off a rule permanently because it has overrides treats every override as proof the rule is wrong, without checking whether the rule or the exceptions are the real problem."
+            ],
+            [
+              "Add a reminder to the pull request template",
+              false,
+              "A reminder is a request. A stale entry still passes every run until a check turns it into a failure."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "The Merge Queue Never Finishes",
+      "stages": [
+        {
+          "evidence": "Pull requests enter the merge queue and sit there\nuntil they time out waiting for the required check.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Look for merge_group in the triggers",
+              true,
+              "grep for merge_group in the workflow file. The required check can only report inside the queue if the workflow listens for the merge_group event, so confirm that first."
+            ],
+            [
+              "Raise timeout-minutes on the gating job",
+              false,
+              "A longer timeout does not help a job that never starts because the workflow is not listening for the right event."
+            ],
+            [
+              "Drop the merge queue from the ruleset",
+              false,
+              "That removes the protection the queue gives instead of fixing why the check never reports inside it."
+            ],
+            [
+              "Re-run the job by hand inside the queue",
+              false,
+              "There is no job running to re-run; it never triggered in the first place."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ grep -n \"merge_group\" .github/workflows/standards.yml\n(no output)",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "No on: merge_group trigger in the workflow",
+              true,
+              "The workflow triggers only on pull_request and push. Without an on: merge_group trigger, nothing runs when a pull request enters the queue, so the required check never reports there."
+            ],
+            [
+              "A wrong base_sha for the merge group",
+              false,
+              "The workflow never starts for this event, so nothing has read a base_sha yet."
+            ],
+            [
+              "The ruleset does not require the check",
+              false,
+              "The check can be required and still never fire inside the queue if its workflow does not listen for this event."
+            ],
+            [
+              "GitHub's merge queue service is down",
+              false,
+              "A one-off outage would not explain every pull request timing out the same way every time; the trigger is missing."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed so entries do not hang.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Add merge_group and read its base_sha",
+              true,
+              "Add merge_group: under on: and read the base commit from github.event.merge_group.base_sha. The workflow then runs for queue entries and compares against the right base, so the required check reports."
+            ],
+            [
+              "Remove the required check from the ruleset",
+              false,
+              "That unblocks the queue by removing the protection it is there to provide."
+            ],
+            [
+              "Switch from a merge queue to direct merges",
+              false,
+              "That avoids the symptom by giving up the guarantee a merge queue exists to provide: that combined changes are tested together."
+            ],
+            [
+              "Add merge_group, keep pull_request.base.sha",
+              false,
+              "A merge_group run carries no pull_request payload, so that value is empty and every diff-based check compares against nothing."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A CODEOWNERS File That Leaves the Checks Unguarded",
+      "context": "An agent's pull request rewrote scripts/check_tests_kept.py to always exit 0. It merged with only a developer's review.",
+      "lines": [
+        "# Default owners for everything.",
+        "*                     @example-org/developers",
+        "# The gates and the rules. Changes here need a platform owner's review.",
+        "/.github/             @example-org/platform",
+        "/.pre-commit-config.yaml @example-org/platform",
+        "/scripts/check_all.sh @example-org/platform",
+        "/policy/              @example-org/platform",
+        "/standards/           @example-org/platform",
+        "/AGENTS.md            @example-org/platform"
+      ],
+      "bad": 5,
+      "why": "The line guards only the script that runs the checks, not the checks it calls. Every other scripts/check_* file falls back to the developers default, so a change that weakens a check needs no platform review.",
+      "fix": "/scripts/check_*      @example-org/platform"
+    },
+    {
+      "title": "A Conftest Hook That Never Runs on Your Workflow File",
+      "context": "The STD-004 workflow policy hook never fires when .github/workflows/standards.yml changes, though it does fire on a teammate's file that ends in .yaml.",
+      "lines": [
+        "  - repo: local",
+        "    hooks:",
+        "      - id: conftest-workflows",
+        "        name: \"STD-004 workflow policy\"",
+        "        entry: conftest test --policy policy --no-color",
+        "        language: unsupported",
+        "        files: ^\\.github/workflows/.*\\.yaml$"
+      ],
+      "bad": 6,
+      "why": "The pattern only matches files ending in .yaml. standards.yml ends in .yml, so this hook never sees it; the ya?ml form matches both endings, which is what the workflow files in this repository use.",
+      "fix": "        files: ^\\.github/workflows/.*\\.ya?ml$"
+    },
+    {
+      "title": "A Workflow Policy That Denies Every Pinned Action",
+      "context": "conftest verify fails three of five tests right after a policy edit, and the policy denies every action, even one pinned to a full commit SHA.",
+      "lines": [
+        "# STD-004: every external action is pinned to a full commit SHA.",
+        "deny contains msg if {",
+        "\tsome job_name, job in input.jobs",
+        "\tsome step in job.steps",
+        "\tuses := step.uses",
+        "\tnot startswith(uses, \"./\")",
+        "\tnot startswith(uses, \"docker://\")",
+        "\tregex.match(`@[0-9a-f]{40}$`, uses)",
+        "\tmsg := sprintf(\"STD-004: job %s uses %s unpinned\", [job_name, uses])",
+        "}"
+      ],
+      "bad": 7,
+      "why": "Without not in front of it, this line matches every use that is pinned to a full SHA, so the policy denies exactly the actions that follow the rule, and lets an unpinned tag pass instead.",
+      "fix": "\tnot regex.match(`@[0-9a-f]{40}$`, uses)"
+    },
+    {
+      "title": "A Required Check Anyone Can Spoof",
+      "context": "A status named \"standards\" posted from a personal access token satisfies the required check, even though the real CI job never ran.",
+      "lines": [
+        "{",
+        "  \"type\": \"required_status_checks\",",
+        "  \"parameters\": {",
+        "    \"strict_required_status_checks_policy\": true,",
+        "    \"required_status_checks\": [",
+        "      { \"context\": \"standards\" }",
+        "    ]",
+        "  }",
+        "}"
+      ],
+      "bad": 5,
+      "why": "Matching by name alone lets anything post a status called standards and satisfy the rule. Pinning integration_id to the GitHub Actions app means only a check run by that app with this name counts.",
+      "fix": "      { \"context\": \"standards\", \"integration_id\": 15368 }",
+      "level": "advanced"
+    }
+  ]
+}

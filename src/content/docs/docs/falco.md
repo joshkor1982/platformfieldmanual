@@ -1136,15 +1136,15 @@ $ sudo falco -o syscall_event_drops.simulate_drops=true -M 30
 
 ### Container Exits Immediately Under Compose
 
-Symptom: `docker compose up` starts the container and it exits within seconds, with a tracefs or `bpf()` error in `docker compose logs falco`.
+Symptom: `docker compose up` starts the container and it exits within seconds, with a `bpf()` error in `docker compose logs falco`.
 
-The usual cause is tracefs at a different path than the mount expects. Check which path the host uses:
+One cause is a capability list that cannot load the modern eBPF probe. The probe needs `CAP_BPF` and `CAP_PERFMON`, and the Compose file drops every capability first. Check that `cap_add` in `compose.yaml` holds `SYS_ADMIN`, or both `BPF` and `PERFMON`, as in [With Docker Compose](#with-docker-compose), then restart. A second cause is a kernel without BTF. Confirm with `ls /sys/kernel/btf/vmlinux` as in [Driver Fails to Load](#driver-fails-to-load), and fall back to the kernel module on the host instead of the container, since the container image has no `kmod` path.
+
+A tracefs mount at the wrong path does not stop the container. Falco keeps running without TOCTOU mitigation. Check which path the host uses, and match the volume mount in `compose.yaml` to it:
 
 ```console
 $ mount | grep tracefs
 ```
-
-If it is `/sys/kernel/debug/tracing` rather than `/sys/kernel/tracing`, change the volume mount in `compose.yaml` to match and restart. A second cause is a kernel without BTF. Confirm with `ls /sys/kernel/btf/vmlinux` as in [Driver Fails to Load](#driver-fails-to-load), and fall back to the kernel module on the host instead of the container, since the container image has no `kmod` path.
 
 ### Falco Pods Restart in a Loop
 

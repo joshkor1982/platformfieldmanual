@@ -1,0 +1,692 @@
+{
+  "order": [
+    {
+      "title": "An A/B Update That Rolls Back on Its Own",
+      "steps": [
+        "Write the new image into the idle root slot",
+        "Set the one-shot trial flag and reboot into the idle slot",
+        "The bootloader boots the new slot once, as a trial",
+        "The health check confirms the network, the K3s agent and the node's Ready status",
+        "The device marks the new slot good so later boots keep it"
+      ],
+      "why": "The idle slot needs the new image before there is anything to try, and the trial boot has to happen before a health check can run on it. Marking the slot good comes last because a crash or reset before that point sends the bootloader back to the old slot unattended."
+    },
+    {
+      "title": "Flash and First-Boot a New SBC",
+      "steps": [
+        "Identify the exact target device with lsblk and unmount its filesystems",
+        "Write the verified golden image to the device",
+        "Compare the device against the image byte for byte",
+        "Mount the boot partition and add the first-boot user-data and network-config files",
+        "Boot the device and wait for cloud-init to finish"
+      ],
+      "why": "You must know which device is the target before you write to it. The byte comparison has to run before you add first-boot files, because those files change the boot partition and the device would no longer match the image. cloud-init reads them only at the next boot."
+    },
+    {
+      "title": "Join an Edge Node to K3s",
+      "steps": [
+        "Read the join token from the K3s server's node-token file",
+        "Place the token file and the agent config file, with the server address, labels and taints, on the device",
+        "Install the K3s agent pinned to the server's version",
+        "Confirm the agent service is running",
+        "Confirm the node appears with kubectl get nodes"
+      ],
+      "why": "The token comes from the server, so you read it there before you place it on the device. The agent reads its config file when it starts, so the file must exist before the install starts it, and the node can only appear in the cluster after the agent runs and registers."
+    },
+    {
+      "title": "Flash a Jetson Board From Native Linux",
+      "steps": [
+        "Verify the BSP download against its checksum and extract it on a native Linux host",
+        "Hold Force Recovery, press and release Power, then release Force Recovery",
+        "Confirm the host sees the board with lsusb | grep 0955",
+        "Run l4t_initrd_flash.sh from the Linux_for_Tegra directory",
+        "The board reboots into the newly flashed image"
+      ],
+      "why": "A damaged BSP produces a damaged flash, so you check it first. The host can only write to a board that waits in Force Recovery and shows up on USB, and the board boots the new image only after the script finishes writing it.",
+      "level": "advanced"
+    },
+    {
+      "title": "Replace a Failed Edge Unit",
+      "steps": [
+        "Drain the failed node to move its pods off, if it still answers",
+        "Delete the node object, which also removes its node password Secret",
+        "Install the K3s agent on the freshly flashed spare under the old name",
+        "Reapply the labels you added with kubectl rather than the agent config file",
+        "Confirm the node's pods came back"
+      ],
+      "why": "You can only drain a node object that still exists, and the server rejects the spare's agent until the old object and its password Secret are gone. Labels added with kubectl lived on the deleted object, so they go back on only after the new node registers, and its pods return after that.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Board Resets at Random",
+      "stages": [
+        {
+          "evidence": "$ uptime\n 14:32:07 up 0 min\n\nThe board has rebooted three times\ntoday with no command from anyone.",
+          "ask": "Choose the command to run first.",
+          "options": [
+            [
+              "vcgencmd get_throttled",
+              true,
+              "This bit field records undervoltage and throttling now and since boot, and a weak supply is the most common cause of random resets."
+            ],
+            [
+              "sudo journalctl --list-boots",
+              false,
+              "This shows how many times the board has booted, which you already know. It does not say why."
+            ],
+            [
+              "Swap in a new power supply",
+              false,
+              "That is a guess before you have read the one command that confirms or rules out undervoltage."
+            ],
+            [
+              "Check Wi-Fi power saving",
+              false,
+              "Power saving causes dropped connections, not full resets of the board."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ vcgencmd get_throttled\nthrottled=0x50005\n\nBits: 0x1 undervoltage now,\n0x4 throttled now,\n0x10000 undervoltage since boot,\n0x40000 throttled since boot",
+          "ask": "Decode the bits before deciding on a cause.",
+          "options": [
+            [
+              "Low voltage and throttling, both now and since boot",
+              true,
+              "0x50005 is 0x40000 plus 0x10000 plus 0x4 plus 0x1. The supply or cable is too weak, and that is causing both undervoltage and throttling."
+            ],
+            [
+              "A harmless status code; the board is healthy",
+              false,
+              "Any nonzero value here is a real event. Zero is the only clean result."
+            ],
+            [
+              "Only throttling happened, and the voltage stayed fine",
+              false,
+              "0x1 and 0x10000 are both set, so undervoltage is present now and has happened before."
+            ],
+            [
+              "The watchdog timer fired and rebooted the board",
+              false,
+              "The watchdog is not reported in this bit field. This field covers undervoltage and throttling only."
+            ]
+          ]
+        },
+        {
+          "evidence": "journalctl -b -1 shows the previous boot\nending abruptly, mid task, with no\nshutdown messages.",
+          "ask": "Name the cause and the fix.",
+          "options": [
+            [
+              "Weak supply or cable; fit the vendor supply and a short cable",
+              true,
+              "Undervoltage bits plus a boot that ends with no shutdown message point at a power problem, not a software hang. Fix the supply and cable, not the watchdog."
+            ],
+            [
+              "Set a longer systemd watchdog timeout so the board stops resetting",
+              false,
+              "The log shows no sign of a hung service. A longer watchdog timeout hides a power problem instead of fixing it."
+            ],
+            [
+              "Add a UPS first, then come back to the supply later",
+              false,
+              "A UPS helps with brownouts and outages, but the board still needs the correct wattage supply and a short cable first."
+            ],
+            [
+              "Reflash the card, since the image is probably corrupt",
+              false,
+              "Nothing here points at corrupted storage. The throttled bits point at voltage, not flash."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Freshly Flashed Board Never Accepts SSH",
+      "stages": [
+        {
+          "evidence": "The board boots and answers ping, but\nSSH refuses the connection or rejects\nevery key you try.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the boot output over the serial console",
+              true,
+              "The serial console works even if cloud-init misconfigured the network, and it shows exactly what happened at first boot."
+            ],
+            [
+              "Write the same image to the card again",
+              false,
+              "That repeats the same first-boot files and likely fails the same way, with nothing learned."
+            ],
+            [
+              "Scan the LAN for the board's new address",
+              false,
+              "Ping already answers, so the address is not the problem here."
+            ],
+            [
+              "Generate a fresh SSH key pair on your laptop",
+              false,
+              "That is a guess. Confirm what cloud-init applied before you change your key, or the board still holds the old one."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ cloud-init status --long\nstatus: done\nextended_status: done\n\n$ sudo journalctl -u ssh -b\nFailed publickey for ops from 192.0.2.22",
+          "ask": "cloud-init finished and SSH rejected a key for the right user. Decide what to check.",
+          "options": [
+            [
+              "Compare the key in user-data with the key you use",
+              true,
+              "cloud-init finished and the ops account exists, since SSH named it. The server refused the key itself, so a stale or mismatched key pair is the cause."
+            ],
+            [
+              "Run cloud-init schema to look for a YAML error",
+              false,
+              "A schema error shows as degraded done, with the error under recoverable_errors. Here it reports a clean done and SSH knows the ops user, so the file parsed."
+            ],
+            [
+              "Turn on the SSH server, which some images ship off",
+              false,
+              "The SSH server is running: it wrote this log line when it rejected the key. A disabled server would refuse the connection with no log at all."
+            ],
+            [
+              "Scan the network for a different board address",
+              false,
+              "This board logs the rejection, so your client reached the right device. The address is not the problem."
+            ]
+          ]
+        },
+        {
+          "evidence": "The user-data on the card holds a public\nkey from a laptop that was retired\nmonths ago.",
+          "ask": "State the fix.",
+          "options": [
+            [
+              "Put the current key in user-data, then reimage the card",
+              true,
+              "Fixing the card and reimaging keeps this unit consistent with the rest of the fleet, instead of leaving a one-off hand patch."
+            ],
+            [
+              "Set ssh_pwauth to true as a fallback login",
+              false,
+              "That weakens every unit's security to work around one wrong key."
+            ],
+            [
+              "Add the current key as a second cloud-init user",
+              false,
+              "That leaves the stale key enabled too, and the card no longer matches the fleet's golden image."
+            ],
+            [
+              "Set up SSH by hand over the serial console",
+              false,
+              "That makes this one unit different from the rest of the fleet and is not repeatable for the next one."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The K3s Agent Never Joins the Cluster",
+      "stages": [
+        {
+          "evidence": "$ sudo systemctl status k3s-agent\nactivating (auto-restart)\n\n$ kubectl get nodes\n(the node never appears)",
+          "ask": "Choose the command to run first.",
+          "options": [
+            [
+              "sudo journalctl -u k3s-agent -b",
+              true,
+              "The agent log for this boot names why it cannot register: the network, the token or the certificate."
+            ],
+            [
+              "kubectl get pods --all-namespaces",
+              false,
+              "The node has not joined yet, so there is nothing new to see cluster-wide."
+            ],
+            [
+              "Reboot the board and watch again",
+              false,
+              "A reboot restarts the same agent with the same broken state."
+            ],
+            [
+              "Rotate the cluster's join token",
+              false,
+              "That is a guess, and rotating the token without reading the log can break other agents still using the old one."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo journalctl -u k3s-agent -b\nx509: certificate has expired or is not\nyet valid",
+          "ask": "Decide what to check given the certificate error.",
+          "options": [
+            [
+              "timedatectl show -p NTPSynchronized --value",
+              true,
+              "A wrong clock makes a valid certificate look expired or not yet valid, and this device has no battery-backed clock."
+            ],
+            [
+              "Check the permissions on the token file",
+              false,
+              "A token problem reports as an authentication error, not a certificate validity error."
+            ],
+            [
+              "Check for a route to the server on port 6443",
+              false,
+              "A blocked port reports as a connection timeout or refusal, not a certificate error."
+            ],
+            [
+              "Check whether the memory cgroup is enabled",
+              false,
+              "A missing memory cgroup produces its own distinct error, not an x509 error."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ timedatectl show -p NTPSynchronized --value\nno",
+          "ask": "Name the cause and what to do.",
+          "options": [
+            [
+              "Clock not synced yet; make NTP reachable and wait for it",
+              true,
+              "Until NTPSynchronized reports yes, every TLS check including the K3s join keeps failing on the clock."
+            ],
+            [
+              "Wrong join token; request a new one from the server",
+              false,
+              "The error is about certificate validity, not authentication, so the token is not the cause here."
+            ],
+            [
+              "Server down; restart the k3s service on the server",
+              false,
+              "Nothing shown says the server is unreachable. The error is about time, not connectivity."
+            ],
+            [
+              "Version mismatch; put the agent on the server's version",
+              false,
+              "A version mismatch is not what an x509 validity error reports, so changing versions leaves the clock wrong."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "The Server Rejects a Replacement Node",
+      "stages": [
+        {
+          "evidence": "A reflashed unit takes the name of a\nfailed unit. Its agent log reports a\nrejected node password.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Look for the old node's password Secret",
+              true,
+              "Run kubectl get secret -n kube-system edge-04.node-password.k3s. The server keeps the old password hash in this Secret, so finding it tells you whether the old node object was ever removed."
+            ],
+            [
+              "Run the K3s agent install again on the unit",
+              false,
+              "Installing again keeps the same name and the same conflicting password, so nothing changes."
+            ],
+            [
+              "Give the new unit a different join token",
+              false,
+              "The token controls which server and cluster to join, not the per-node password the server rejects here."
+            ],
+            [
+              "Restart the K3s service on the server",
+              false,
+              "The server is working correctly: it refuses a password that does not match its stored hash, which is by design."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get secret -n kube-system edge-04.node-password.k3s\nNAME                        AGE\nedge-04.node-password.k3s   92d",
+          "ask": "Say what the Secret's age tells you.",
+          "options": [
+            [
+              "The failed unit's node object was never deleted",
+              true,
+              "Deleting the node object is what removes this Secret. Since it is still here, that step never ran, and the stored hash conflicts with the new unit."
+            ],
+            [
+              "The new unit shares a password with a live node",
+              false,
+              "Nothing here shows two live units; the Secret's age points at an old, undeleted node instead."
+            ],
+            [
+              "The Secret is corrupted and must be rebuilt",
+              false,
+              "The Secret is doing its job correctly, holding the hash of the old password. It is not corrupted."
+            ],
+            [
+              "The new unit registered once and owns it",
+              false,
+              "The Secret is 92 days old, far older than a unit flashed today, so it belongs to the failed unit that was never removed."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed before the new unit can\nregister under the old name.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Delete the old node object, then restart the agent",
+              true,
+              "Removing the node object clears the stored password hash with it, so the new unit can register fresh under that name."
+            ],
+            [
+              "Edit the Secret by hand to hold the new password hash",
+              false,
+              "The node object's lifecycle owns this Secret; editing it by hand leaves the old node object in place and does not fix the real conflict."
+            ],
+            [
+              "Reboot the new unit and let it try once more",
+              false,
+              "A reboot generates no new password and does not touch the server's stored Secret, so the same rejection happens again."
+            ],
+            [
+              "Rotate the cluster join token and rejoin the unit",
+              false,
+              "The join token is unrelated to the per-node password that the server is rejecting here."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A K3s Agent Config Pointed at the Wrong Port",
+      "context": "From the board, nc -vz k3s-server.example.org 6443 succeeds, yet k3s-agent keeps restarting and its log reports connection refused.",
+      "lines": [
+        "# /etc/rancher/k3s/config.yaml on the edge device",
+        "server: https://k3s-server.example.org:8443",
+        "token-file: /etc/rancher/k3s/token",
+        "node-label:",
+        "  - \"edge.example.com/site=site-a\"",
+        "node-taint:",
+        "  - \"edge.example.com/dedicated=true:NoSchedule\""
+      ],
+      "bad": 1,
+      "why": "K3s agents reach the server's API on TCP 6443. The server is listening there, as nc shows, but the agent dials 8443 where nothing listens, so every attempt fails with connection refused before the server ever checks the token.",
+      "fix": "server: https://k3s-server.example.org:6443"
+    },
+    {
+      "title": "A DaemonSet That Skips Every Edge Node",
+      "context": "The node exporter DaemonSet reports zero desired pods, even though five ARM64 boards are marked as edge nodes and Ready.",
+      "lines": [
+        "spec:",
+        "  selector:",
+        "    matchLabels:",
+        "      app.kubernetes.io/name: node-exporter",
+        "  template:",
+        "    spec:",
+        "      nodeSelector:",
+        "        kubernetes.io/arch: amd64",
+        "        node-restriction.kubernetes.io/edge: \"true\"",
+        "      tolerations:",
+        "        - key: edge.example.com/dedicated",
+        "          operator: Equal",
+        "          value: \"true\"",
+        "          effect: NoSchedule"
+      ],
+      "bad": 7,
+      "why": "The edge boards are ARM64, and Kubernetes records each node's architecture under this label. A selector that asks for amd64 matches none of them, so the DaemonSet has nowhere to place a pod.",
+      "fix": "        kubernetes.io/arch: arm64"
+    },
+    {
+      "title": "A Broker That Loses Messages on Restart",
+      "context": "Mosquitto runs with persistence on, but every queued and retained message disappears after the container restarts.",
+      "lines": [
+        "services:",
+        "  mosquitto:",
+        "    image: eclipse-mosquitto:2.1.4-alpine",
+        "    user: \"1883:1883\"",
+        "    configs:",
+        "      - source: mosquitto-conf",
+        "        target: /mosquitto/config/mosquitto.conf",
+        "    volumes:",
+        "      - mosquitto-data:/mosquitto/tmp",
+        "    restart: unless-stopped",
+        "configs:",
+        "  mosquitto-conf:",
+        "    content: |",
+        "      listener 1883",
+        "      persistence true",
+        "      persistence_location /mosquitto/data/",
+        "volumes:",
+        "  mosquitto-data:"
+      ],
+      "bad": 8,
+      "why": "The broker persists its data at /mosquitto/data, but the named volume is mounted at /mosquitto/tmp instead. Nothing backs /mosquitto/data, so every write there lives only in the container's own writable layer and disappears when the container restarts.",
+      "fix": "      - mosquitto-data:/mosquitto/data"
+    },
+    {
+      "title": "A user-data File cloud-init Ignores",
+      "context": "A new board boots and answers ping. cloud-init status reports done, but the hostname is still the image default, the ops account does not exist and SSH rejects your key.",
+      "lines": [
+        "# first-boot settings for edge-07",
+        "hostname: edge-07",
+        "users:",
+        "  - name: ops",
+        "    groups: [sudo]",
+        "    shell: /bin/bash",
+        "    lock_passwd: true",
+        "    ssh_authorized_keys:",
+        "      - ssh-ed25519 AAAA... ops@example.org",
+        "ssh_pwauth: false",
+        "timezone: Etc/UTC"
+      ],
+      "bad": 0,
+      "why": "cloud-init decides how to read user-data from its first line, and only #cloud-config marks the file as settings. With an ordinary comment there, cloud-init finishes without applying any of it, so the hostname, account and key never appear.",
+      "fix": "#cloud-config",
+      "level": "advanced"
+    },
+    {
+      "title": "An NFD Values File That Never Labels Edge Nodes",
+      "context": "Node Feature Discovery installs, but nfd-worker pods stay Pending on every edge node and no PCI or kernel labels appear there.",
+      "lines": [
+        "worker:",
+        "  tolerations:",
+        "    - key: edge.example.com/dedicated",
+        "      operator: Equal",
+        "      value: \"true\"",
+        "      effect: NoExecute",
+        "  config:",
+        "    core:",
+        "      sleepInterval: 300s",
+        "master:",
+        "  replicaCount: 1"
+      ],
+      "bad": 5,
+      "why": "A toleration must match the taint exactly, including its effect. The edge nodes carry a NoSchedule taint, so a toleration for NoExecute does not match it, and nfd-worker still cannot schedule there.",
+      "fix": "      effect: NoSchedule",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Unit edge-04 died for good. Remove its node object so a reflashed spare can join under the same name.",
+      "base": [
+        "kubectl",
+        "delete",
+        "node",
+        "edge-04"
+      ],
+      "flags": [],
+      "extras": [
+        "drain",
+        "cordon",
+        "taint"
+      ],
+      "why": "The server keeps a password for each node name. Deleting the old node object removes it, so the spare can register as edge-04."
+    },
+    {
+      "prompt": "Use the nvme tool to read the wear figures, such as percentage used, for the SSD at /dev/nvme0.",
+      "base": [
+        "nvme",
+        "smart-log",
+        "/dev/nvme0"
+      ],
+      "flags": [],
+      "extras": [
+        "id-ctrl",
+        "list",
+        "mmc"
+      ],
+      "why": "The SMART log reports percentage_used, media_errors and critical_warning, and a rising unsafe_shutdowns count means the device keeps losing power without a clean shutdown."
+    },
+    {
+      "prompt": "A new board has powered on. Wait until its first-boot setup finishes, then print the detailed result.",
+      "base": [
+        "cloud-init",
+        "status"
+      ],
+      "flags": [
+        "--wait",
+        "--long"
+      ],
+      "extras": [
+        "clean",
+        "analyze",
+        "--format"
+      ],
+      "why": "--wait blocks until cloud-init finishes, and --long adds the detail and any error, so you know whether cloud-init applied the first-boot file."
+    },
+    {
+      "prompt": "Without pulling it, check which CPU architectures the node exporter image provides, by its tag.",
+      "base": [
+        "docker",
+        "buildx",
+        "imagetools",
+        "inspect",
+        "quay.io/prometheus/node-exporter:v1.13.1"
+      ],
+      "flags": [],
+      "extras": [
+        "pull",
+        "create",
+        "build",
+        "push"
+      ],
+      "why": "imagetools inspect reads the index and prints a Platform line for each architecture it provides, without pulling anything."
+    },
+    {
+      "prompt": "Taint the node edge-04 so only workloads with a matching toleration land there.",
+      "base": [
+        "kubectl",
+        "taint",
+        "nodes",
+        "edge-04",
+        "edge.example.com/dedicated=true:NoSchedule"
+      ],
+      "flags": [],
+      "extras": [
+        "label",
+        "cordon",
+        "annotate",
+        "drain"
+      ],
+      "why": "A NoSchedule taint keeps general workloads off this node unless their own toleration says otherwise.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Drain the node edge-04 before you replace it, ignoring DaemonSet pods and deleting any emptyDir data.",
+      "base": [
+        "kubectl",
+        "drain",
+        "edge-04"
+      ],
+      "flags": [
+        "--ignore-daemonsets",
+        "--delete-emptydir-data"
+      ],
+      "extras": [
+        "cordon",
+        "delete",
+        "taint",
+        "--force"
+      ],
+      "why": "A DaemonSet pod reschedules itself on every node, so drain must ignore it, and --delete-emptydir-data confirms you accept losing that node's local scratch data.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Write the raw image edge.img to /dev/sda, flush every write before reporting success, and show progress as it goes.",
+      "base": [
+        "dd",
+        "if=edge.img",
+        "of=/dev/sda",
+        "bs=4M",
+        "conv=fsync",
+        "status=progress"
+      ],
+      "flags": [],
+      "extras": [
+        "rpi-imager",
+        "cmp",
+        "xz",
+        "zstd"
+      ],
+      "why": "conv=fsync flushes every write to the device before dd reports success, so a disconnect right after does not leave an unwritten tail.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Write edge.img.xz to /dev/sda with Raspberry Pi Imager, loading the cloud-init file user-data for first boot.",
+      "tiles": [
+        "rpi-imager",
+        "--cli",
+        "--cloudinit-userdata user-data",
+        "edge.img.xz",
+        "/dev/sda"
+      ],
+      "extras": [
+        "dd",
+        "--confirm",
+        "zstd",
+        "--cloudinit-networkconfig"
+      ],
+      "why": "--cloudinit-userdata writes your account and key into the image as it flashes it, so the board has them the moment it powers on.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Image pulls hang on an edge device while SSH works. Send three full-size 1500-byte packets to 192.0.2.10 with don't-fragment set.",
+      "base": [
+        "ping",
+        "192.0.2.10"
+      ],
+      "flags": [
+        "-c 3",
+        "-M do",
+        "-s 1472"
+      ],
+      "extras": [
+        "-s 1500",
+        "-M dont",
+        "traceroute"
+      ],
+      "why": "-M do forbids fragmenting, and 1472 bytes of payload plus 28 bytes of headers fill a 1500-byte packet. If that fails while smaller sizes pass, a hop on the path has a smaller MTU and drops the large packets.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Set the BMC at bmc-07.example.com to always power the server back on after an outage, signing in as admin with the password from the environment.",
+      "tiles": [
+        "ipmitool",
+        "-I lanplus",
+        "-H bmc-07.example.com",
+        "-U admin",
+        "-E",
+        "chassis",
+        "policy",
+        "always-on"
+      ],
+      "extras": [
+        "-P",
+        "redfish",
+        "status",
+        "power"
+      ],
+      "why": "-E reads the password from IPMI_PASSWORD so it never appears in your shell history, and always-on is the policy value that survives a power cut.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,663 @@
+{
+  "order": [
+    {
+      "title": "Save a Change and Share It",
+      "steps": [
+        "Check what changed with git status",
+        "Stage the file with git add <path>",
+        "Record a snapshot with git commit -m \"<message>\"",
+        "Send it to the remote with git push"
+      ],
+      "why": "You look before you stage, so you stage only what you meant to change. git commit saves only what is staged, and git push sends only commits, so each step needs the one before it."
+    },
+    {
+      "title": "Start Work on a New Branch and Merge It Back",
+      "steps": [
+        "Create the branch and move onto it with git switch -c fix-typo",
+        "Edit the file, then stage and commit the change",
+        "Move back to the main branch with git switch main",
+        "Bring the work in with git merge fix-typo",
+        "Delete the merged branch with git branch -d fix-typo"
+      ],
+      "why": "Commits land on whatever branch you are on, so the branch must exist before you commit. A merge brings the named branch into the current one, so you switch to main first, and a branch is safe to delete only once its work is merged."
+    },
+    {
+      "title": "Undo a Bad Commit That Is Already on Shared main",
+      "steps": [
+        "Find the bad commit's hash with git log --oneline -10",
+        "Run git revert <sha> to add a new commit that undoes it",
+        "Run the tests on the result",
+        "Publish the fix with a plain git push"
+      ],
+      "why": "A revert adds history instead of removing it, so everyone who already pulled the bad commit pulls one more commit and the push needs no force. You need the hash before you can revert, and you test the undo before anyone else gets it."
+    },
+    {
+      "title": "Resolve a Merge Conflict",
+      "steps": [
+        "Run git merge feature and see it stop with CONFLICT in app.py",
+        "Run git status to list every conflicted file",
+        "Edit app.py to the result you want and delete the conflict marker lines",
+        "Mark the file resolved with git add app.py",
+        "Finish the merge with git merge --continue"
+      ],
+      "why": "There is nothing to fix until Git reports a conflict, and status shows which files need you. Staging a file is how you tell Git it is resolved, so it follows the edit, and the merge finishes only once every conflicted file is staged."
+    },
+    {
+      "title": "Recover a Commit Lost to a Bad Hard Reset",
+      "steps": [
+        "Check that git status is clean before touching the branch again",
+        "Run git reflog to find the position HEAD held directly before the bad reset",
+        "Move the branch back to that position with git reset --hard HEAD@{n}",
+        "Confirm the lost commits are back with git log"
+      ],
+      "why": "A hard reset replaces your files, so confirming a clean status comes first; the reflog has to name the old position before you can reset to it; and you can only confirm the commits came back after the reset runs.",
+      "level": "advanced"
+    },
+    {
+      "title": "Use Bisect to Find the Commit That Broke a Test",
+      "steps": [
+        "Pick a known good point, such as the last release tag where the test passed",
+        "Start the search with git bisect start HEAD <good-tag>, marking both ends at once",
+        "Build and test the commit Git checks out, then answer git bisect good or git bisect bad",
+        "Keep answering until Git names the first bad commit",
+        "Return to where you started with git bisect reset"
+      ],
+      "why": "Bisect needs both ends before it can choose a midpoint, and each answer halves the range, so the next checkout depends on it. Reset comes last because it moves you off the commit under test and ends the search.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Push Rejected Because a Teammate Pushed First",
+      "stages": [
+        {
+          "evidence": "git push fails with \"! [rejected] main -> main\n(non-fast-forward)\". You committed twice this\nmorning; a teammate pushed to main an hour ago.",
+          "ask": "Choose what to do first.",
+          "options": [
+            [
+              "git fetch, to download the teammate's commits",
+              true,
+              "Fetching changes nothing on your branch, and it lets you see both sides before you combine them."
+            ],
+            [
+              "git push --force, to put your commits on main",
+              false,
+              "That overwrites your teammate's commit on the remote, so it vanishes from main for everyone."
+            ],
+            [
+              "Delete your clone and clone the repository again",
+              false,
+              "That throws away your two local commits, which are the work you were trying to push."
+            ],
+            [
+              "git reset --hard origin/main, to match the remote",
+              false,
+              "That discards your two local commits instead of combining them with your teammate's work."
+            ]
+          ]
+        },
+        {
+          "evidence": "git log --oneline --graph HEAD origin/main\nshows your two commits on one side and the\nteammate's one commit on the other, above a\nshared commit.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "Both sides added commits after the same base",
+              true,
+              "Your branch and origin/main split from one shared commit and each gained work since, so a push alone cannot move main forward."
+            ],
+            [
+              "The remote points at the wrong repository",
+              false,
+              "A wrong remote would share no history with yours; the graph shows a shared commit below the split."
+            ],
+            [
+              "Your two commits were never staged first",
+              false,
+              "The commits are in the graph, so they exist; staging matters before a commit, not before a push."
+            ],
+            [
+              "The teammate removed your access to main",
+              false,
+              "A permission problem prints an authentication or permission error, not a rejection about commits you lack."
+            ]
+          ]
+        },
+        {
+          "evidence": "You want your two commits on top of the\nteammate's, with no extra merge commit.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "git pull --rebase, then git push",
+              true,
+              "This replays your two commits on top of the teammate's, so main only moves forward and the remote accepts the push."
+            ],
+            [
+              "git push --force-with-lease origin main",
+              false,
+              "You already fetched, so the lease check passes and the push still replaces the teammate's commit on main."
+            ],
+            [
+              "git merge origin/main, then git push",
+              false,
+              "That gets the push accepted, but it records the extra merge commit you wanted to avoid."
+            ],
+            [
+              "git revert HEAD, then git push",
+              false,
+              "That undoes your own last change, and the push is still rejected because you still lack the teammate's commit."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Switch Refused: Local Changes Would Be Overwritten",
+      "stages": [
+        {
+          "evidence": "git switch release fails with \"error: Your local\nchanges to the following files would be\noverwritten by checkout: config.yaml\", then\nAborting.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "git status, to see which files hold edits",
+              true,
+              "Status lists the uncommitted changes Git is protecting, so you can decide whether to keep, set aside or discard them."
+            ],
+            [
+              "git switch --force release, to go anyway",
+              false,
+              "That discards your edits to config.yaml before you know whether you need them."
+            ],
+            [
+              "git reset --hard, to clear the working tree",
+              false,
+              "That throws away every uncommitted edit in every file, not only the one in the way, and you cannot undo it."
+            ],
+            [
+              "Clone the repository again into a new folder",
+              false,
+              "A fresh copy leaves the edits stranded in the old folder and does not tell you what they are."
+            ]
+          ]
+        },
+        {
+          "evidence": "git status shows config.yaml modified and not\nstaged. The edit is half-finished work you want\nto keep, but not commit yet.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "git stash, switch, and pop it when you return",
+              true,
+              "Stash sets the edit aside and cleans the working tree, so the switch succeeds; git stash pop brings the edit back on your own branch later."
+            ],
+            [
+              "git restore config.yaml, then switch",
+              false,
+              "That throws the edit away for good, and you want to keep it."
+            ],
+            [
+              "git add config.yaml, then switch",
+              false,
+              "Staging does not set the edit aside; Git still refuses, because the staged change would be overwritten too."
+            ],
+            [
+              "git commit -m \"wip\" on this branch, then switch",
+              false,
+              "That gets you onto release, but it records half-finished work as a commit, which you do not want yet."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Pull or Merge Refused: Unrelated Histories",
+      "level": "advanced",
+      "stages": [
+        {
+          "evidence": "git pull fails with \"fatal: refusing to merge\nunrelated histories\" right after you ran git init\nlocally and added a remote created on the hosting\nplatform with a README.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "git remote -v, to confirm the remote URL",
+              true,
+              "A wrong remote gives the same message, so confirming the URL rules out the other common cause before you join two histories."
+            ],
+            [
+              "git merge --allow-unrelated-histories origin/main",
+              false,
+              "That joins the histories before you have confirmed the remote even points at the right repository."
+            ],
+            [
+              "Delete the .git folder and run git init again",
+              false,
+              "That throws away any local commits and still leaves two histories with nothing in common."
+            ],
+            [
+              "git push --force, to replace the remote's README",
+              false,
+              "That would overwrite the remote's real history with a local repository that has none of it."
+            ]
+          ]
+        },
+        {
+          "evidence": "remote -v shows the correct repository URL, the\nsame one that was created on the hosting platform\nwith a README.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "The remote was created with a README; you ran git init",
+              true,
+              "Two separate first commits, one on the platform and one on your machine, means the histories share no commit at all."
+            ],
+            [
+              "The remote points at the wrong repository",
+              false,
+              "The previous step already confirmed the URL is correct."
+            ],
+            [
+              "The clone is shallow and missed the shared commits",
+              false,
+              "A shallow clone still shares real history with its origin; this pair shares none at all."
+            ],
+            [
+              "Someone force-pushed over the remote's history",
+              false,
+              "A force-push still leaves a related history under new hashes, not two histories with zero shared commits."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed. The failed pull already fetched\norigin/main.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "git merge --allow-unrelated-histories origin/main",
+              true,
+              "This joins the two histories once with a merge commit, which is the fix for two repositories that never shared a commit."
+            ],
+            [
+              "git pull --rebase origin main, then push",
+              false,
+              "Rebase needs a shared base to replay commits onto, and these two histories have none."
+            ],
+            [
+              "git fetch --unshallow, then pull again",
+              false,
+              "There is no shallow clone here to fix."
+            ],
+            [
+              "git push --force origin main, to replace the README",
+              false,
+              "That overwrites the remote's history with yours, destroying its README commit and anything built on it."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Push Over HTTPS Fails With Authentication Failed",
+      "level": "advanced",
+      "stages": [
+        {
+          "evidence": "git push over HTTPS fails with Authentication\nfailed or HTTP 403, although the token works fine\nin the browser.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "git config --show-origin --get-all credential.helper",
+              true,
+              "The helper list, in the order Git consults it, shows which of the likely causes applies before you guess at one."
+            ],
+            [
+              "Generate a new token on the hosting platform and retry",
+              false,
+              "A helper that already stored a token can keep handing Git the old one, so a new token may never reach the host."
+            ],
+            [
+              "Switch the remote from HTTPS to SSH instead",
+              false,
+              "That sidesteps the problem instead of finding which of the three causes applies."
+            ],
+            [
+              "Delete the repository folder and clone it again",
+              false,
+              "Recloning does not change which stored credential a helper hands to Git."
+            ]
+          ]
+        },
+        {
+          "evidence": "The list shows one helper, set in your global\nconfig. Its stored entry for the Git host holds a\ntoken created weeks ago, before you rotated it.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "A credential helper returns an old or expired token it stored earlier",
+              true,
+              "One helper answers every push with the token it stored before the rotation, so the host rejects a token that no longer exists while the browser uses your current sign-in."
+            ],
+            [
+              "The stored token belongs to a different account",
+              false,
+              "Nothing here points at another account. The stored token is older than the rotation, which explains the rejection on its own."
+            ],
+            [
+              "A second helper, set in another file, answers before the one you expect",
+              false,
+              "The list shows only one helper, so no other helper can answer ahead of it."
+            ],
+            [
+              "An unexpected URL rewrite sends the push somewhere else",
+              false,
+              "Nothing here points at a URL rewrite; the helper list alone explains the failure."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Run git credential reject for the host, then push",
+              true,
+              "This tells every helper to forget the stale token, so the next push asks for credentials again instead of reusing the old one."
+            ],
+            [
+              "Remove the origin remote and add it back",
+              false,
+              "That does not clear a helper's stored token."
+            ],
+            [
+              "Run gh auth setup-git, then push again",
+              false,
+              "That is useful when you want the GitHub CLI to supply credentials, but it does not clear a stale token another helper already stored."
+            ],
+            [
+              "Push again with --force-with-lease added",
+              false,
+              "That flag addresses a rewritten-history rejection, not an authentication failure."
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Script That Pushes a Brand New Branch",
+      "context": "The script stops at its last line with fatal: The current branch fix/readme-typo has no upstream branch. The commit exists on your machine but not on the remote.",
+      "lines": [
+        "#!/bin/sh",
+        "set -e",
+        "git switch main",
+        "git pull --ff-only",
+        "git switch -c fix/readme-typo",
+        "sed -i 's/recieve/receive/' README.md",
+        "git add README.md",
+        "git commit -m \"Fix a typo in the README\"",
+        "git push"
+      ],
+      "bad": 8,
+      "why": "A branch made with git switch -c exists only on your machine and has no upstream yet, so a bare git push does not know where to send it. -u origin with the branch name creates it on the remote and records it as the upstream, so later pushes need no arguments.",
+      "fix": "git push -u origin fix/readme-typo"
+    },
+    {
+      "title": "A Git Config Whose Pulls Keep Making Merge Commits",
+      "context": "Every git pull on this laptop adds a Merge branch 'main' commit, although the team wants local commits replayed on top of the remote's instead.",
+      "lines": [
+        "[user]",
+        "    name = Alex Example",
+        "    email = alex@example.org",
+        "[init]",
+        "    defaultBranch = main",
+        "[pull]",
+        "    rebase = false",
+        "[fetch]",
+        "    prune = true"
+      ],
+      "bad": 6,
+      "why": "git pull is a fetch followed by a merge or a rebase, and pull.rebase picks which. Set to false it merges, so every pull that finds new remote commits records a merge commit; true replays your commits on top instead.",
+      "fix": "    rebase = true"
+    },
+    {
+      "title": "A Script That Leaves a New File Out of the Commit",
+      "context": "The pushed commit changes README.md, but INSTALL.md is missing from it, and git status still lists INSTALL.md as untracked.",
+      "lines": [
+        "#!/bin/sh",
+        "set -e",
+        "git switch -c docs/install-guide",
+        "cp ../templates/install.md INSTALL.md",
+        "sed -i 's/VERSION/1.4.0/' README.md",
+        "git commit -am \"Add an install guide\"",
+        "git push -u origin docs/install-guide"
+      ],
+      "bad": 5,
+      "why": "git commit -a stages changes to files Git already tracks, and nothing else. INSTALL.md is new and untracked, so it stays out of every commit until a git add names it.",
+      "fix": "git add README.md INSTALL.md && git commit -m \"Add an install guide\""
+    },
+    {
+      "title": "A Rebase Todo List With a Fixup Left as Pick",
+      "context": "You ran git rebase -i main and edited the list to fold each fixup! commit into the commit above it. After the rebase, the second fixup! commit is still its own visible commit.",
+      "lines": [
+        "pick a1b2c3d Add retry to the upload client",
+        "fixup e4f5a6b fixup! Add retry to the upload client",
+        "pick b7c8d9e Add a timeout flag",
+        "pick c1d2e3f fixup! Add a timeout flag",
+        "pick d4e5f60 Write the changelog entry",
+        "pick f7a8b9c Fix a typo in the README"
+      ],
+      "bad": 3,
+      "why": "The word at the start of each line decides what the rebase does with that commit; the fixup! text in the message is only a label. Left as pick, the rebase replays the commit as its own commit instead of folding it into Add a timeout flag above it.",
+      "fix": "fixup c1d2e3f fixup! Add a timeout flag",
+      "level": "advanced"
+    },
+    {
+      "title": "A .gitconfig Rewrite That Never Matches",
+      "context": "Every clone with an HTTPS remote for GitHub still prompts for a username and password; the SSH rewrite set up for this host never applies to them.",
+      "lines": [
+        "[user]",
+        "    name = Alex Example",
+        "    email = alex@example.org",
+        "[pull]",
+        "    rebase = true",
+        "[fetch]",
+        "    prune = true",
+        "[url \"git@github.com:\"]",
+        "    insteadOf = ssh://github.com/"
+      ],
+      "bad": 8,
+      "why": "insteadOf names the literal prefix Git rewrites, matched against the remote URL exactly as written. These remotes start with https://github.com/, not ssh://github.com/, so the rewrite never matches and Git still asks for a password.",
+      "fix": "    insteadOf = https://github.com/",
+      "level": "advanced"
+    },
+    {
+      "title": "A Config That Signs With SSH Keys Through GnuPG",
+      "context": "Every commit fails with error: gpg failed to sign the data, and GnuPG reports it has no secret key named ~/.ssh/id_ed25519.pub.",
+      "lines": [
+        "[user]",
+        "    name = Alex Example",
+        "    email = alex@example.org",
+        "    signingkey = ~/.ssh/id_ed25519.pub",
+        "[gpg]",
+        "    format = openpgp",
+        "[commit]",
+        "    gpgsign = true",
+        "[tag]",
+        "    gpgsign = true",
+        "[gpg \"ssh\"]",
+        "    allowedSignersFile = ~/.ssh/allowed_signers"
+      ],
+      "bad": 5,
+      "why": "gpg.format decides which program signs. With openpgp, Git hands the SSH key path to GnuPG as if it were a GPG key ID, and GnuPG has no such key; ssh makes Git sign through the SSH agent instead.",
+      "fix": "    format = ssh",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Using git switch, create a branch named fix-login and move onto it in one step.",
+      "base": [
+        "git",
+        "switch",
+        "fix-login"
+      ],
+      "flags": [
+        "-c"
+      ],
+      "extras": [
+        "-b",
+        "--detach",
+        "-u"
+      ],
+      "why": "-c creates the branch at the commit you are on and switches to it. Without -c, git switch only moves to a branch that already exists, and --detach would leave you on no branch at all."
+    },
+    {
+      "prompt": "Throw away your unstaged edits to src/app.py and get back the version from the last commit.",
+      "base": [
+        "git",
+        "restore",
+        "src/app.py"
+      ],
+      "flags": [],
+      "extras": [
+        "revert",
+        "reset",
+        "stash"
+      ],
+      "why": "restore copies the committed version of the file back over your edit, and the edit is gone for good. revert and reset work on whole commits, and stash would set aside every changed file, not discard one."
+    },
+    {
+      "prompt": "See only the changes you have already staged, which is exactly what the next commit contains.",
+      "base": [
+        "git",
+        "diff"
+      ],
+      "flags": [
+        "--staged"
+      ],
+      "extras": [
+        "--stat",
+        "--name-only",
+        "--check"
+      ],
+      "why": "Plain git diff shows only changes you have not staged; --staged compares the staging area with the last commit instead. Reading it before you commit catches anything you staged by mistake."
+    },
+    {
+      "prompt": "Undo commit 3f9c2ab, which is already pushed to shared main, without rewriting history.",
+      "base": [
+        "git",
+        "revert",
+        "3f9c2ab"
+      ],
+      "flags": [],
+      "extras": [
+        "reset",
+        "restore",
+        "checkout"
+      ],
+      "why": "revert adds a new commit that cancels 3f9c2ab, so everyone who already pulled it pulls one more commit. reset would move main backwards and need a force push, which rewrites history others already have."
+    },
+    {
+      "prompt": "Send your new branch feature/login to origin for the first time, and make it the upstream for later pushes.",
+      "base": [
+        "git",
+        "push",
+        "origin",
+        "feature/login"
+      ],
+      "flags": [
+        "-u"
+      ],
+      "extras": [
+        "--force",
+        "--all",
+        "--tags"
+      ],
+      "why": "-u records origin/feature/login as the upstream, so a later bare git push or git pull on this branch knows where to go. Without it the remote gets the branch but your local branch does not track it."
+    },
+    {
+      "prompt": "Bring the remote's new commits into your branch, replaying your own unpushed commits on top of them.",
+      "base": [
+        "git",
+        "pull"
+      ],
+      "flags": [
+        "--rebase"
+      ],
+      "extras": [
+        "--ff-only",
+        "--no-ff",
+        "--all"
+      ],
+      "why": "git pull is a fetch followed by a merge or a rebase; --rebase picks the rebase, so your commits land on top with no merge commit. --ff-only would stop with an error once both sides have new commits."
+    },
+    {
+      "prompt": "Force-push your rewritten branch feature/upload to origin, but refuse if someone else pushed to it since your last fetch.",
+      "base": [
+        "git",
+        "push",
+        "origin",
+        "feature/upload"
+      ],
+      "flags": [
+        "--force-with-lease"
+      ],
+      "extras": [
+        "--force",
+        "--no-verify",
+        "-u"
+      ],
+      "why": "--force-with-lease compares the remote branch with your origin/feature/upload before overwriting it, so a push someone else made since your last fetch stops yours instead of being silently discarded.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Copy commit a1b2c3d from another branch onto the one you are on, recording where it came from.",
+      "base": [
+        "git",
+        "cherry-pick",
+        "a1b2c3d"
+      ],
+      "flags": [
+        "-x"
+      ],
+      "extras": [
+        "-n",
+        "--abort",
+        "--continue"
+      ],
+      "why": "-x appends a cherry picked from commit line naming a1b2c3d to the new message, because Git otherwise records no link between the copy and the original.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "For every commit on every branch, print only the names of the files it changed, with no commit header, so you can scan for names like .env.",
+      "base": [
+        "git",
+        "log"
+      ],
+      "flags": [
+        "--all",
+        "--format=",
+        "--name-only"
+      ],
+      "extras": [
+        "--oneline",
+        "--stat",
+        "--graph"
+      ],
+      "why": "--format= prints nothing for the commit itself and --name-only adds the paths each commit changed, so the output is one path per line. --all covers every branch, so files deleted long ago still show up.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Replay this branch onto origin/main and run make test after every replayed commit, stopping at the first one that fails.",
+      "base": [
+        "git",
+        "rebase",
+        "origin/main"
+      ],
+      "flags": [
+        "--exec \"make test\""
+      ],
+      "extras": [
+        "--onto",
+        "--autosquash",
+        "--skip"
+      ],
+      "why": "--exec runs the given command after each commit the rebase replays, so you catch a broken commit at the exact point it entered history, not only at the end.",
+      "level": "advanced"
+    }
+  ]
+}

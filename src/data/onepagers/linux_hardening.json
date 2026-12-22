@@ -1,0 +1,181 @@
+{
+  "title": "Linux Hardening",
+  "one_line": "Hardening changes a Linux host's default settings so fewer people can get in, an intruder can do little once inside, and a record of their actions survives.",
+  "panels": [
+    {
+      "title": "Hardening Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Remove ways in",
+          "Limit the damage",
+          "Keep evidence"
+        ]
+      },
+      "bullets": [
+        "A fresh install often allows password logins and opens many ports.",
+        "Hardening closes those doors before the host holds anything valuable.",
+        "First write down what you defend, and from whom."
+      ]
+    },
+    {
+      "title": "One Account Per Person",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "alice logs in",
+          "Rule: cluster-ops",
+          "restart containerd"
+        ]
+      },
+      "bullets": [
+        "Nobody logs in as root, the all-powerful admin account.",
+        "An on-call group's sudo rule allows only systemctl restart containerd.",
+        "Shared accounts make every action look like the same person."
+      ]
+    },
+    {
+      "title": "SSH Accepts Keys Only",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Connection",
+          "Key checked",
+          "Group checked",
+          "Shell opens"
+        ]
+      },
+      "bullets": [
+        "SSH is the remote login, so attackers try it first.",
+        "A key file replaces the password that bots try to guess.",
+        "Only members of one named group may log in at all."
+      ]
+    },
+    {
+      "title": "Firewall Drops by Default",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Packet arrives",
+          "Rule matches",
+          "Accept or drop"
+        ]
+      },
+      "bullets": [
+        "A missing cluster port turns nodes NotReady; read the drop log.",
+        "The firewall allows SSH only from the admin range, such as 192.0.2.0/24.",
+        "Ports a container publishes skip the host firewall rules."
+      ]
+    },
+    {
+      "title": "Programs Stay Confined",
+      "diagram": {
+        "kind": "stack",
+        "container": "Kernel access policy",
+        "nodes": [
+          "AppArmor (Ubuntu)",
+          "SELinux (RHEL)"
+        ],
+        "note": "Limits what a program touches, even when it runs as root."
+      },
+      "bullets": [
+        "A hijacked service stays boxed in to its own files and ports.",
+        "A blocked action looks like a file permission error.",
+        "Fix the policy instead of switching confinement off."
+      ]
+    },
+    {
+      "title": "Recording Who Did What",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "sudo command",
+          "Audit record",
+          "Names the person"
+        ]
+      },
+      "bullets": [
+        "The audit system records each program a person runs as root.",
+        "Each record keeps the original login name, even after sudo.",
+        "Bound the audit log's size, or it can fill the disk."
+      ]
+    },
+    {
+      "title": "Logs Leave the Host",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Host logs",
+          "Encrypted link",
+          "Log collector"
+        ]
+      },
+      "bullets": [
+        "An intruder with root can erase logs kept only on the host.",
+        "Logs forward to another machine, encrypted, as the host writes them.",
+        "Prove it by sending a test line and finding it there."
+      ]
+    },
+    {
+      "title": "Avoid Locking Yourself Out",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Keep session open",
+          "Change a setting",
+          "Test a new login"
+        ]
+      },
+      "bullets": [
+        "SSH and firewall changes can cut off your own access.",
+        "An open session survives an SSH restart and lets you undo.",
+        "Close it only after a fresh connection succeeds."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "sudo ss -tulpn",
+      "does": "List listening ports"
+    },
+    {
+      "code": "sudo sshd -t",
+      "does": "Check SSH config for errors"
+    },
+    {
+      "code": "sudo sshd -T | grep -i <keyword>",
+      "does": "Show effective SSH setting"
+    },
+    {
+      "code": "sudo -l -U <user>",
+      "does": "Show a user's sudo rights"
+    },
+    {
+      "code": "sudo nft -c -f /etc/nftables.conf",
+      "does": "Test firewall rules first"
+    },
+    {
+      "code": "sudo nft list ruleset",
+      "does": "Show loaded firewall rules"
+    },
+    {
+      "code": "sudo ausearch -k priv_cmd -ts today -i",
+      "does": "Root commands run today"
+    },
+    {
+      "code": "sudo lynis audit system",
+      "does": "Scan against a benchmark"
+    }
+  ],
+  "nuggets": [
+    "A sudo rule naming a command without arguments allows any arguments.",
+    "Locking a password does not stop an SSH key login.",
+    "Membership in the docker group is the same as root.",
+    "Turning confinement off unprotects every service on the host.",
+    "Install security updates automatically and plan the reboots.",
+    "CIS Level 2 items can break services; test before applying.",
+    "Read the effective SSH settings, not only the config file.",
+    "Containers share the host kernel, so one kernel escape owns it."
+  ],
+  "remember": "Keep a second session open until a fresh login proves each change."
+}

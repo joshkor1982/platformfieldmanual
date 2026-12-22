@@ -1,0 +1,236 @@
+{
+  "title": "gRPC",
+  "cards": [
+    {
+      "name": "Stub",
+      "group": "Core Concepts",
+      "answer": "Generated client object that lets your code call a remote method like a local function",
+      "note": "The stub encodes the request, sends it over the channel and decodes the reply, so your code never builds a web request. protoc generates it from the .proto file, so client and server agree on the contract."
+    },
+    {
+      "name": "Handler",
+      "group": "Core Concepts",
+      "answer": "The server function you write that does the work for one method",
+      "note": "protoc generates the server interface, and your handler fills it in, such as SayHello returning a greeting. The server decodes each request, runs your handler and sends back what it returns."
+    },
+    {
+      "name": "Channel",
+      "group": "Core Concepts",
+      "answer": "A long-lived client connection to one server address, reused for many calls",
+      "note": "Opening one costs a TCP connection, a TLS handshake when TLS is on, and an HTTP/2 setup. Create one per target when your program starts and reuse it, rather than opening one per call."
+    },
+    {
+      "name": "Deadline",
+      "group": "Core Concepts",
+      "answer": "The clock time by which a call must finish, or it fails",
+      "note": "Without one, a call can wait forever on a stuck server. When the time passes, the client stops waiting and the call fails with DEADLINE_EXCEEDED."
+    },
+    {
+      "name": ".proto File",
+      "group": "The Contract",
+      "answer": "The shared contract listing each service, its methods and the messages they take",
+      "note": "Client and server both generate code from the same file, so they agree on every method and message. Commit it to source control, since it is the source of truth for the API."
+    },
+    {
+      "name": "Protocol Buffers",
+      "group": "The Contract",
+      "answer": "The format gRPC uses to encode messages as compact binary",
+      "note": "It is both a binary encoding and the language you write the contract file in. Every field carries a number, and the number, not the name, identifies the field on the wire."
+    },
+    {
+      "name": "protoc",
+      "group": "The Contract",
+      "answer": "Compiler that turns the contract into client and server code for each language",
+      "note": "It calls one plugin per language, such as protoc-gen-go for Go. Rerun it whenever the contract changes, so a Go client and a Python server keep sharing one contract."
+    },
+    {
+      "name": "Field Number",
+      "group": "The Contract",
+      "answer": "The wire identifier in string name = 1; never reuse one once shipped",
+      "note": "In string name = 1, the 1 is the field's identifier, not a default value. If a removed field's number goes to a new field, an old client that still sends the old field fills the new one with the wrong data."
+    },
+    {
+      "name": "Generated Files",
+      "group": "The Contract",
+      "answer": "Build output that protoc rewrites from the contract; never edit them by hand",
+      "note": "Rerun protoc whenever the .proto file changes, and commit the .proto file as the source of truth. A hand edit to greeter.pb.go disappears the next time anyone regenerates."
+    },
+    {
+      "name": "Unary",
+      "group": "Call Types",
+      "answer": "One request in and one reply out, the shape most methods use",
+      "note": "Neither side of the method carries the stream keyword in the .proto file. Reach for a streaming type only when one side has more to send than a single message holds."
+    },
+    {
+      "name": "Server Streaming",
+      "group": "Call Types",
+      "answer": "One request in, then many replies sent back over the same call",
+      "note": "The server sends one message at a time and ends the stream by returning from its handler. It fits progress updates on a long task, or a result set too large for one reply."
+    },
+    {
+      "name": "Client Streaming",
+      "group": "Call Types",
+      "answer": "Many requests sent in over one call, then a single reply back",
+      "note": "The server reads messages until the caller says it has finished, then answers once. It fits a program that produces data over time, such as an upload sent in pieces."
+    },
+    {
+      "name": "Bidirectional Streaming",
+      "group": "Call Types",
+      "answer": "Both sides send many messages at the same time, each direction independent",
+      "note": "Nothing orders the two directions except the content of the messages, which makes it the hardest type to debug. It fits a chat or a long-running exchange of commands and results."
+    },
+    {
+      "name": "UNKNOWN",
+      "group": "Status Codes",
+      "answer": "What callers receive when a handler returns a plain Go error",
+      "note": "It tells the caller nothing about what went wrong, so it cannot decide whether to retry. Return status.Error with a specific code instead, and let callers read the code, not the message text."
+    },
+    {
+      "name": "NOT_FOUND",
+      "group": "Status Codes",
+      "answer": "The specific thing the request names does not exist",
+      "note": "It describes the request, not a passing condition, so the same request fails the same way again. A handler returns it so callers can handle a missing user or record on purpose."
+    },
+    {
+      "name": "UNAVAILABLE",
+      "group": "Status Codes",
+      "answer": "The service is down or unreachable, usually for a short time",
+      "note": "Retry with growing waits between attempts, but only when the call is safe to repeat. When it comes back at once, a common cause is TLS turned on at one end only."
+    },
+    {
+      "name": "DEADLINE_EXCEEDED",
+      "group": "Status Codes",
+      "answer": "The time limit passed before the caller got an answer",
+      "note": "The caller stopped waiting, but the server may still have finished the work. Retry only when repeating the call is safe, for the same reason as with a service that is down."
+    },
+    {
+      "name": "grpcurl",
+      "group": "Checking a Server",
+      "answer": "Command-line client for calling a gRPC method by hand with a JSON body",
+      "note": "It needs no generated code: it learns the method's types from the server or from a .proto file. Add -plaintext for a lab server that has no TLS."
+    },
+    {
+      "name": "Server Reflection",
+      "group": "Checking a Server",
+      "answer": "Lets a tool ask a running program which services, methods and messages it offers",
+      "note": "Tools use it to build calls with no .proto file at hand. It also hands anyone who can reach the port a full map of your API, so turn it off on servers outsiders can reach."
+    },
+    {
+      "name": "Health Checking Protocol",
+      "group": "Checking a Server",
+      "answer": "A standard service that probes and load balancers call to ask if a server is ready",
+      "note": "Its Check method answers SERVING or NOT_SERVING. Kubernetes has a native gRPC probe that calls it directly, so the container needs no extra binary."
+    },
+    {
+      "name": "grpc-health-probe",
+      "group": "Checking a Server",
+      "answer": "Small program shipped in the image so Docker Compose can run a readiness check",
+      "note": "Docker Compose has no built-in gRPC check, so its health check runs this binary inside the container. It asks the server's standard health service the same question a Kubernetes probe asks."
+    },
+    {
+      "name": "package greeter.v1",
+      "group": "The Contract",
+      "answer": "Puts a version into every full method name, so a v2 can sit beside it",
+      "note": "Full method names such as greeter.v1.Greeter/SayHello carry the package. Publishing greeter.v2 next to it lets old clients keep calling v1 while new clients move over.",
+      "level": "advanced"
+    },
+    {
+      "name": "Interceptor",
+      "group": "Core Concepts",
+      "answer": "A function that runs around every call, like HTTP middleware",
+      "note": "It handles what every method needs, such as checking the caller's identity, without repeating code in each handler. It is a common place to make the authorization decision after mTLS proves who connected.",
+      "level": "advanced"
+    },
+    {
+      "name": "INVALID_ARGUMENT",
+      "group": "Status Codes",
+      "answer": "The request itself is malformed, whatever state the server is in",
+      "note": "The fields sent could never succeed, so the caller must fix the request rather than retry it. Compare FAILED_PRECONDITION, where the same request could succeed once the system's state changes.",
+      "level": "advanced"
+    },
+    {
+      "name": "PERMISSION_DENIED",
+      "group": "Status Codes",
+      "answer": "The caller is identified but not allowed to do this",
+      "note": "It differs from UNAUTHENTICATED, where the call carries no valid credentials at all. Fixing it means changing what the caller may do, not repeating the call.",
+      "level": "advanced"
+    },
+    {
+      "name": "FAILED_PRECONDITION",
+      "group": "Status Codes",
+      "answer": "The system is in a state that does not allow this call",
+      "note": "Retrying unchanged does not help until something fixes that state. It differs from RESOURCE_EXHAUSTED, which means the call hit a quota or capacity limit.",
+      "level": "advanced"
+    },
+    {
+      "name": "TLS",
+      "group": "Security Concepts",
+      "answer": "Encrypts the connection and proves the server's identity with a certificate",
+      "note": "gRPC uses the same certificates and trust stores as any HTTPS server. Turning it on also breaks the Kubernetes grpc probe, which connects in plain text.",
+      "level": "advanced"
+    },
+    {
+      "name": "Mutual TLS",
+      "group": "Security Concepts",
+      "answer": "Adds a client certificate so each end proves its identity to the other",
+      "note": "The server loads the CA that signs client certificates and requires one on every connection. It proves which client connected, not what that client may call.",
+      "level": "advanced"
+    },
+    {
+      "name": "Subject Alternative Name",
+      "group": "Security Concepts",
+      "answer": "The host names a certificate is valid for, which the client checks",
+      "note": "The client compares it with the name it dialed, such as greeter.example.org. Dialing a bare IP address or a name the certificate does not list fails the handshake.",
+      "level": "advanced"
+    },
+    {
+      "name": "Authorization",
+      "group": "Security Concepts",
+      "answer": "Deciding what an already identified caller is allowed to do",
+      "note": "A handler or interceptor decides it from the identity in the verified certificate. Treating a successful mTLS handshake as permission to call everything skips this step.",
+      "level": "advanced"
+    },
+    {
+      "name": "Layer 4 Load Balancer",
+      "group": "Health and Load Balancing",
+      "answer": "Picks one backend per connection, then sends every call on it there",
+      "note": "A plain Kubernetes Service works this way, and a gRPC channel keeps its connection open for hours. A few clients with long-lived channels can leave most replicas idle.",
+      "level": "advanced"
+    },
+    {
+      "name": "Layer 7 Proxy",
+      "group": "Health and Load Balancing",
+      "answer": "Ends the client's HTTP/2 connection itself and picks a backend for each call",
+      "note": "Envoy, nginx with grpc_pass, a mesh sidecar or an HTTP/2 ingress all do this. Use it when you cannot change the clients, since it needs no client configuration.",
+      "level": "advanced"
+    },
+    {
+      "name": "Headless Service",
+      "group": "Health and Load Balancing",
+      "answer": "A Kubernetes Service with clusterIP: None whose DNS returns every ready pod",
+      "note": "An ordinary Service hides its pods behind one virtual address. Client-side balancing needs every pod's address, which only a headless Service gives the client through DNS.",
+      "level": "advanced"
+    },
+    {
+      "name": "round_robin Policy",
+      "group": "Health and Load Balancing",
+      "answer": "Opens a connection to every resolved address and rotates calls across them",
+      "note": "Paired with a dns:/// target on a headless Service, it spreads calls across every pod. It suits services you control, because every client must be configured.",
+      "level": "advanced"
+    },
+    {
+      "name": "Service-Specific Status",
+      "group": "Health and Load Balancing",
+      "answer": "Readiness signal for one API on the server, so traffic can follow a dependency",
+      "note": "Point only readiness at it and leave liveness on the overall status, so a database outage removes the pod from traffic without restarting it. Do not flip it on every short error, since each change moves traffic.",
+      "level": "advanced"
+    },
+    {
+      "name": "MaxConnectionAge",
+      "group": "Health and Load Balancing",
+      "answer": "Server setting that closes each connection after a set age so clients reconnect",
+      "note": "A client looks up DNS again only when a connection drops, not on a timer, so it can miss pods that start later. Closing connections every few minutes makes it look up DNS and find them.",
+      "level": "advanced"
+    }
+  ]
+}

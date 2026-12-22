@@ -1,0 +1,14 @@
+---
+// One game about one field manual.
+import GamePage from '../../../components/GamePage.astro';
+import { TOPICS } from '../../../lib/topic_games.mjs';
+
+export function getStaticPaths() {
+  return TOPICS.flatMap((topic) => topic.games.map((game) => ({
+    params: { topic: topic.key, kind: game.kind },
+    props: { game: { ...game, title: `${topic.title}: ${game.title}` }, back: { href: `/games/#${topic.key}`, label: `${topic.title} Games` }, study: [{ href: `/onepagers/${topic.key}/`, label: 'One-Pager' }, { href: `/docs/${topic.key}/`, label: 'Manual' }] },
+  })));
+}
+const { game, back, study } = Astro.props;
+---
+<GamePage game={game} back={back} study={study} />

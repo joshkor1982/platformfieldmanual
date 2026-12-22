@@ -1,0 +1,254 @@
+{
+  "title": "Terraform",
+  "cards": [
+    {
+      "name": "Provider",
+      "group": "Core vocabulary",
+      "answer": "Connects Terraform to one platform's API, downloaded at init",
+      "note": "Each provider is a separate plugin, such as the AWS or Kubernetes provider, and only the provider makes the real API calls. Terraform core never touches the platform directly, so every create, read, update or delete passes through a provider."
+    },
+    {
+      "name": "Resource",
+      "group": "Core vocabulary",
+      "answer": "Represents one real object a provider creates or manages",
+      "note": "A resource's address combines its type and name, such as aws_s3_bucket.logs, with a module prefix and an index added when either applies. State maps that address to the real object's ID so later runs can find it again."
+    },
+    {
+      "name": "State",
+      "group": "Core vocabulary",
+      "answer": "Maps each resource address to a real object's recorded ID",
+      "note": "State is a plain JSON file, terraform.tfstate, and every later plan compares it against both the configuration and the real infrastructure. Because state can hold full attribute values, including secrets, every copy needs the same care as a credential file."
+    },
+    {
+      "name": "Backend",
+      "group": "Core vocabulary",
+      "answer": "Keeps state in shared storage with a lock so two runs cannot write it",
+      "note": "The default backend is a local file on one machine, which nobody else can read or lock. A team uses shared storage such as S3 with locking, so a second run waits or fails instead of overwriting the first one's changes."
+    },
+    {
+      "name": "Module",
+      "group": "Core vocabulary",
+      "answer": "Packages a directory of configuration files that other code calls",
+      "note": "A module works much like a function, taking input variables and producing outputs for the caller to use. Pinning a module's version, through a registry version or a Git tag, keeps two runs a week apart from pulling in different code."
+    },
+    {
+      "name": "Drift",
+      "group": "Core vocabulary",
+      "answer": "A change made to a real object outside Terraform, such as by hand",
+      "note": "The next plan proposes to undo it, because the files no longer match the real object. A refresh-only plan shows it on its own, and then you decide whether the files or the real object should win."
+    },
+    {
+      "name": "terraform init",
+      "group": "Core commands",
+      "answer": "Prepares a directory by downloading providers and modules and connecting the backend",
+      "note": "Run it first in a new checkout, and again after you add a provider, a module or a backend. It also writes .terraform.lock.hcl, which records the exact provider versions it chose."
+    },
+    {
+      "name": "terraform validate",
+      "group": "Core commands",
+      "answer": "Checks the files for syntax errors and references to things that do not exist",
+      "note": "It needs an initialized directory but never contacts the platform's API, so it is fast and safe in any pipeline. A clean result means the files make sense, not that the changes will succeed."
+    },
+    {
+      "name": "terraform plan",
+      "group": "Core commands",
+      "answer": "Compares the files, the state and reality, then lists the changes",
+      "note": "Nothing changes while it runs, so it is always safe to try. Read every replace and destroy line it prints before you move on."
+    },
+    {
+      "name": "terraform apply",
+      "group": "Core commands",
+      "answer": "Makes the real changes, after showing them and asking you to type yes",
+      "note": "Given a saved plan file, it runs exactly those changes and asks no question. A second run on unchanged files finds nothing to do, which shows the result is repeatable."
+    },
+    {
+      "name": "terraform state list",
+      "group": "Core commands",
+      "answer": "Prints the address of every resource Terraform currently tracks",
+      "note": "Use it to check that the resources you expect are managed, for example after an import or a switch of environment. Each line is an address such as aws_s3_bucket.logs or module.vpc.aws_subnet.private[0]."
+    },
+    {
+      "name": "terraform force-unlock",
+      "group": "Core commands",
+      "answer": "Releases a dead lock and leaves infrastructure and state contents alone",
+      "note": "Run it only after you confirm the holder named in Who is gone and no newer run has started on the same state. Releasing a lock that a live run still holds lets two runs write the state at once."
+    },
+    {
+      "name": "+ in a plan",
+      "group": "Plan action symbols",
+      "answer": "Marks a new object that the next apply creates",
+      "note": "A + appears when you add a resource block, or when Terraform finds no record of the object in state. An unexpected + beside a - for the same object often means a rename that needs a moved block."
+    },
+    {
+      "name": "~ in a plan",
+      "group": "Plan action symbols",
+      "answer": "Marks an existing object whose attributes change without being rebuilt",
+      "note": "The real object keeps its identity and its running state through a ~ change. Update in place is the outcome a careful configuration edit should aim for, since nothing gets torn down."
+    },
+    {
+      "name": "- in a plan",
+      "group": "Plan action symbols",
+      "answer": "Marks an object the next apply removes with nothing created to follow",
+      "note": "The - symbol appears when you delete a resource block from the configuration, or tear down a whole directory on purpose. There is no undo once an apply with - runs, so the only way back is rebuilding from code and backups."
+    },
+    {
+      "name": "-/+ in a plan",
+      "group": "Plan action symbols",
+      "answer": "Marks an object that gets destroyed and then rebuilt from scratch",
+      "note": "On a database or a disk, the -/+ symbol usually means real data loss unless something was already copied elsewhere. Seeing -/+ unexpectedly is reason enough to stop and read the forces replacement comment naming which argument caused it."
+    },
+    {
+      "name": "Saving a plan with -out",
+      "group": "Safe working habits",
+      "answer": "Lets apply run exactly the changes a reviewer read, with nothing recomputed",
+      "note": "Apply with a plan file runs no new plan and asks no question, because the review already happened. If the state changes between the two steps, apply refuses the file as stale instead of acting on old facts."
+    },
+    {
+      "name": "A refresh-only plan",
+      "group": "Safe working habits",
+      "answer": "Shows drift between real objects and state without proposing any change",
+      "note": "It reads every object through the API and lists what changed outside Terraform, so drift does not surprise a reviewer in the middle of an unrelated change. With -detailed-exitcode it exits 2 on drift, which suits a nightly scheduled job."
+    },
+    {
+      "name": "A ~> 6.0 provider constraint",
+      "group": "Safe working habits",
+      "answer": "Accepts every 6.x release but refuses the breaking 7.0",
+      "note": "A bare >= 6.0 has no upper limit, so a routine init -upgrade can pull in a new major version with breaking changes. The lock file then records the exact version chosen, so every run installs the same one."
+    },
+    {
+      "name": "A sensitive value",
+      "group": "Safe working habits",
+      "answer": "Hidden in plan output on screen, but still stored in full in state",
+      "note": "Marking a variable or output this way keeps it out of terminal and CI logs. Anyone who can read the state can still read the value, so restrict access to state and rotate any secret that leaked."
+    },
+    {
+      "name": "Object already exists",
+      "group": "Failure modes",
+      "answer": "The real thing was built outside Terraform, often by hand, before this apply",
+      "note": "Terraform tried to create something the platform already holds under that name. Adopt it with an import block, then plan again and confirm the plan shows no changes."
+    },
+    {
+      "name": "Renamed resource block",
+      "group": "Failure modes",
+      "answer": "Plans a destroy at the old address and a create at the new one",
+      "note": "Terraform tracks each object by its address, so a new name looks like a new object. A moved block from the old address to the new one tells Terraform it is the same object."
+    },
+    {
+      "name": "Stuck state lock",
+      "group": "Failure modes",
+      "answer": "Means a run ended without letting go, so every later run is refused",
+      "note": "A lock still a few minutes old and tied to a job that is still running is normal contention, not a problem to fix. One confirmed dead for hours, tied to a cancelled job or a sleeping laptop, needs clearing with terraform force-unlock."
+    },
+    {
+      "name": "Stale plan",
+      "group": "Failure modes",
+      "answer": "Means the state changed after the saved file was written and reviewed",
+      "note": "Another apply might have run, or someone might have edited the state directly, in the time since the plan file was written. There is nothing to repair here; a fresh terraform plan against the current state is the only way forward."
+    },
+    {
+      "name": "Workspace",
+      "group": "Core vocabulary",
+      "answer": "Gives the same configuration a second, separate state file",
+      "note": "A workspace suits a short-lived copy, such as a staging environment, built from the same code as the main workspace. Applying a change into the wrong workspace by mistake is the most common error this feature invites.",
+      "level": "advanced"
+    },
+    {
+      "name": "+/- in a plan",
+      "group": "Plan action symbols",
+      "answer": "Builds the replacement object first and destroys the old one after",
+      "note": "This order comes from create_before_destroy in the resource's lifecycle block, set when the object must stay available through a forced replacement. Without that setting, the same change shows as -/+ and the old object goes away first.",
+      "level": "advanced"
+    },
+    {
+      "name": "Plan with -detailed-exitcode",
+      "group": "Safe working habits",
+      "answer": "Exits 2 when changes are pending, so a script can tell them from no change",
+      "note": "Without the flag, a successful plan exits 0 whether or not anything would change, so a pipeline cannot branch on the result. Exit 1 still means an error, so a script must treat 1 and 2 differently.",
+      "level": "advanced"
+    },
+    {
+      "name": "The -target flag",
+      "group": "Safe working habits",
+      "answer": "Limits a plan to one resource and its dependencies, for recovery work only",
+      "note": "The rest of the configuration stays unapplied and the state is only partly current, so run a full plan after every targeted apply. Routine use hides changes from review, because each run covers only part of the code.",
+      "level": "advanced"
+    },
+    {
+      "name": "Moved block",
+      "group": "Declarative lifecycle blocks",
+      "answer": "Records in code that a resource was renamed or relocated",
+      "note": "A moved block goes through an ordinary plan like any other change and applies across every copy of the state, not only one. A moved block is the preferred way to handle a rename, ahead of running terraform state mv by hand.",
+      "level": "advanced"
+    },
+    {
+      "name": "Import block",
+      "group": "Declarative lifecycle blocks",
+      "answer": "Records in code that Terraform should adopt an existing object",
+      "note": "An import block goes through plan and review exactly like any other change, instead of running terraform import separately outside that process. One import block can even adopt many similar objects at once with for_each over a map of names to identifiers.",
+      "level": "advanced"
+    },
+    {
+      "name": "Removed block",
+      "group": "Declarative lifecycle blocks",
+      "answer": "Records in code that a resource should leave Terraform's control",
+      "note": "A removed block paired with destroy = false lets the real object keep running once the block is applied. A removed block is the declarative counterpart to terraform state rm run from the command line.",
+      "level": "advanced"
+    },
+    {
+      "name": "prevent_destroy",
+      "group": "Declarative lifecycle blocks",
+      "answer": "Rejects any plan that would destroy the resource it guards",
+      "note": "The prevent_destroy protection lives inside the resource's own lifecycle block, so deleting that block removes the guard along with it. prevent_destroy exists to stop one wrong command or one wrong workspace from tearing down something critical by accident.",
+      "level": "advanced"
+    },
+    {
+      "name": "ignore_changes",
+      "group": "Declarative lifecycle blocks",
+      "answer": "Tells Terraform to stop reacting to changes in named attributes",
+      "note": "ignore_changes suits an attribute that a separate system, such as an autoscaler, legitimately changes on its own all the time. A list that keeps growing, or one that covers everything with ignore_changes = all, usually hides real drift instead of fixing it.",
+      "level": "advanced"
+    },
+    {
+      "name": "terraform state mv",
+      "group": "State surgery commands",
+      "answer": "Tells Terraform that a resource only moved, not that it changed",
+      "note": "Running terraform state mv after a rename or a move into a module stops a plan from destroying the old object and creating a new one in its place. A moved block that ships in code does the same job and goes through review.",
+      "level": "advanced"
+    },
+    {
+      "name": "terraform state rm",
+      "group": "State surgery commands",
+      "answer": "Makes Terraform forget a resource while it keeps running untouched",
+      "note": "The real object is never deleted, but nothing manages it anymore once terraform state rm runs, so a later apply could create a duplicate by mistake. terraform state rm is the tool for handing a resource off to another team without tearing it down.",
+      "level": "advanced"
+    },
+    {
+      "name": "terraform import",
+      "group": "State surgery commands",
+      "answer": "Brings an object built outside Terraform under its management",
+      "note": "terraform import needs both the resource's address in code and the provider's own identifier for the real object. An import block that does the same thing goes through an ordinary plan and review instead of running outside that process.",
+      "level": "advanced"
+    },
+    {
+      "name": "terraform state push",
+      "group": "State surgery commands",
+      "answer": "Uploads a local state file as the whole new remote copy",
+      "note": "terraform state push refuses a file from a different history or an older point in time unless that check is overridden with -force. terraform state push is the tool of last resort for uploading a file rescued or repaired after something went wrong.",
+      "level": "advanced"
+    },
+    {
+      "name": "Tainted resource",
+      "group": "Failure modes",
+      "answer": "Means Terraform marked an object for forced re-creation on its own",
+      "note": "A tainted mark usually follows a create that failed partway through, leaving something behind that Terraform no longer trusts. If the real object works fine, clearing the mark with terraform untaint keeps the next plan from needlessly rebuilding it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cycle error",
+      "group": "Failure modes",
+      "answer": "Means two or more resources depend on each other in a loop",
+      "note": "Rendering the dependency graph with terraform graph is the fastest way to see where that loop closes. Breaking the cycle usually means pulling the shared value out into its own variable or a third resource both sides can depend on instead.",
+      "level": "advanced"
+    }
+  ]
+}

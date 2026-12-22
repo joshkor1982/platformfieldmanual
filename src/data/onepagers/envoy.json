@@ -1,0 +1,97 @@
+{
+  "title": "Envoy",
+  "one_line": "Envoy is a proxy, a program that sits between clients and your services and forwards each request to a healthy backend.",
+  "panels": [
+    {
+      "title": "Envoy Defined",
+      "diagram": { "kind": "flow", "nodes": ["Client", "Envoy proxy", "Your service"] },
+      "bullets": [
+        "Clients connect to Envoy, and Envoy forwards each request onward.",
+        "One proxy handles routing, TLS and load balancing for every service.",
+        "Its configuration is structured data, so other tools can generate it."
+      ]
+    },
+    {
+      "title": "The Four Parts",
+      "diagram": { "kind": "flow", "nodes": ["Listener", "Filter chain", "Route", "Cluster"] },
+      "bullets": [
+        "A listener is the address and port where clients connect.",
+        "Filters process each connection; the HTTP filter reads the request.",
+        "A route matches the request and names a cluster, a backend group."
+      ]
+    },
+    {
+      "title": "Choose a Route",
+      "diagram": { "kind": "flow", "nodes": ["Read host, path", "Try routes in order", "First match wins"] },
+      "bullets": [
+        "Envoy tries routes top to bottom and stops at the first match.",
+        "Put /api/ above / or the catch-all / takes every request.",
+        "A request that matches no route gets a 404."
+      ]
+    },
+    {
+      "title": "Spread the Load",
+      "diagram": { "kind": "flow", "nodes": ["Cluster", "Load balancer", "Healthy endpoint"] },
+      "bullets": [
+        "An endpoint is one backend address inside a cluster.",
+        "The load balancer picks one healthy endpoint for each request.",
+        "Weights of 90 and 10 send a tenth to a canary."
+      ]
+    },
+    {
+      "title": "Protect the Backend",
+      "diagram": { "kind": "set", "container": "Protection", "nodes": ["Health checks", "Circuit breaker", "Outlier ejection"] },
+      "bullets": [
+        "Health checks probe endpoints and pull failing ones from rotation.",
+        "A circuit breaker caps concurrent requests so a backend is not buried.",
+        "Outlier detection ejects one endpoint that keeps returning errors."
+      ]
+    },
+    {
+      "title": "Terminate TLS",
+      "diagram": { "kind": "flow", "nodes": ["Client TLS", "Envoy decrypts", "Plain to backend"] },
+      "bullets": [
+        "Envoy holds the certificate and completes the encrypted handshake.",
+        "The backend then receives the request already decrypted.",
+        "Mutual TLS also requires a certificate from the client."
+      ]
+    },
+    {
+      "title": "Load the Config",
+      "diagram": { "kind": "set", "container": "Config Sources", "nodes": ["YAML file at start", "xDS API, live"] },
+      "bullets": [
+        "Envoy reads a static YAML file once, so changes need a restart.",
+        "xDS is an API a control plane uses to update Envoy live.",
+        "Istio and Envoy Gateway are control planes that drive Envoy this way."
+      ]
+    },
+    {
+      "title": "See What It Does",
+      "diagram": { "kind": "stack", "container": "Admin Port", "nodes": ["Running config", "Endpoint health", "Stats"], "note": "It has no password, so keep it on loopback only." },
+      "bullets": [
+        "The admin port shows what Envoy loaded, not what the file says.",
+        "Each access log line carries a short flag naming the failure.",
+        "UH means no healthy endpoint; UO means a circuit breaker tripped."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "envoy --mode validate -c envoy.yaml", "does": "Check config without starting" },
+    { "code": "envoy -c envoy.yaml", "does": "Start from a static file" },
+    { "code": "curl -s http://127.0.0.1:9901/ready", "does": "Confirm listeners are ready" },
+    { "code": "curl -s http://127.0.0.1:9901/config_dump", "does": "Show the running config" },
+    { "code": "curl -s http://127.0.0.1:9901/clusters", "does": "Show endpoint health" },
+    { "code": "curl -s http://127.0.0.1:9901/server_info", "does": "Show version and uptime" }
+  ],
+  "nuggets": [
+    "Flag UF: Envoy picked an endpoint but could not connect.",
+    "The admin port has no login; never bind it beyond loopback.",
+    "Envoy writes no access log until you configure one.",
+    "Below half healthy endpoints, panic mode routes to every endpoint.",
+    "The default route timeout is 15 seconds, then a 504.",
+    "Point Envoy at a headless Service to balance across individual pods.",
+    "A config error makes Envoy exit; validate the file first.",
+    "For one hand-edited file and reloads, nginx or HAProxy is simpler."
+  ],
+  "remember": "Ask the admin interface what Envoy is doing, not the file."
+}

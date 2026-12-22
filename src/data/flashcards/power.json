@@ -1,0 +1,263 @@
+{
+  "title": "Power",
+  "cards": [
+    {
+      "name": "Volts",
+      "group": "Power Units",
+      "answer": "Electrical pressure that pushes current, 100 to 240 at a wall socket",
+      "note": "Mains power is 100 V to 240 V depending on the country. A device built for only one voltage can die on the other, so read its label before you plug it in."
+    },
+    {
+      "name": "Amps",
+      "group": "Power Units",
+      "answer": "How much current flows; breakers, cords and sockets are rated in them",
+      "note": "Pushing more current than a cord or breaker is rated for heats the copper. That is why circuit and cord limits are given in this unit, not in watts."
+    },
+    {
+      "name": "Watts",
+      "group": "Power Units",
+      "answer": "Real power: the rate a device uses energy and turns it into work",
+      "note": "Devices draw this, and a plug-in power meter shows it. Every one a device draws also becomes heat that the room must remove."
+    },
+    {
+      "name": "Watt-hours",
+      "group": "Power Units",
+      "answer": "Stored or used energy: power multiplied by time",
+      "note": "Batteries are rated in this unit, so a 216 Wh battery could feed 216 W for one hour before losses. Multiply a battery's amp-hours by its voltage to get it."
+    },
+    {
+      "name": "VA",
+      "group": "Power Units",
+      "answer": "Apparent power, volts times amps, which on AC can exceed real power",
+      "note": "A UPS carries both a VA rating and a watt rating, and the load must fit under both. A 120 V, 15 A circuit gives 1,800 of them raw and 1,440 at the 80 percent planning limit."
+    },
+    {
+      "name": "Power is a budget",
+      "group": "Power Planning Ideas",
+      "answer": "Every circuit, UPS and generator supplies only a fixed number of watts",
+      "note": "A 15 amp circuit at 120 volts cannot run a 2,000 watt rack. Plan every device against the circuit, UPS and generator that feeds it before it ships."
+    },
+    {
+      "name": "Heat equals power",
+      "group": "Power Planning Ideas",
+      "answer": "The room's cooling must remove every watt a device draws",
+      "note": "A rack drawing 1,500 watts is a 1,500 watt heater. Cooling budgets and power budgets are the same calculation done twice."
+    },
+    {
+      "name": "Batteries buy time, not uptime",
+      "group": "Power Planning Ideas",
+      "answer": "A UPS gives minutes to ride out dips and shut down, not hours",
+      "note": "A UPS rated for 15 minutes does not survive a two hour outage. Use that runtime to shut down cleanly, not to keep working as usual."
+    },
+    {
+      "name": "Nameplate rating",
+      "group": "Power Planning Ideas",
+      "answer": "The ceiling printed on a label, not a real forecast",
+      "note": "A server with two supplies rated the same does not draw double that figure, since the two share the real load. Measuring a device directly under its heaviest realistic load is the only reliable way to know what it draws."
+    },
+    {
+      "name": "80 percent planning limit",
+      "group": "Power Planning Ideas",
+      "answer": "Load a circuit to at most four fifths of its breaker rating",
+      "note": "Servers count as continuous loads, which North American code sizes at 125 percent, so plan to 80 percent of the breaker. A 15 amp, 120 volt circuit gives about 1,440 VA, not 1,800 VA."
+    },
+    {
+      "name": "Inrush",
+      "group": "Power Planning Ideas",
+      "answer": "A brief startup surge far above the running current",
+      "note": "Each power supply charges its input capacitors for a few milliseconds when it switches on, and many supplies starting together can trip a shared breaker. Starting devices a few at a time keeps the combined surge under the breaker's limit."
+    },
+    {
+      "name": "Shutdown and recovery are designed",
+      "group": "Power Planning Ideas",
+      "answer": "Hosts stop and start in a planned order, not all at once",
+      "note": "Storage stops after the workloads that write to it and starts before them again. A planned order prevents data loss and breaker trips from a sudden stampede of restarts."
+    },
+    {
+      "name": "Sizing a UPS",
+      "group": "Power Planning Ideas",
+      "answer": "The load must fit under both its watt and VA ratings",
+      "note": "A box marked 1500 VA may deliver only 900 W, so a 1,280 W kit overloads it. Keep the steady load near 80 percent of the watt rating so startup surges and growth still fit."
+    },
+    {
+      "name": "OB flag",
+      "group": "UPS Status and Commands",
+      "answer": "Mains has failed and the UPS runs the load from its battery",
+      "note": "upsc shows it in ups.status the moment mains drops, and OL, on line, returns when mains is back. The battery buys only minutes, so it is the signal to shut down what you do not need, workloads first."
+    },
+    {
+      "name": "OVER flag",
+      "group": "UPS Status and Commands",
+      "answer": "The devices draw more than the UPS is rated to carry",
+      "note": "The UPS beeps continuously and shows it in ups.status. Move non-critical devices off or split the load onto a second UPS, because an overloaded UPS on battery shuts off far sooner than its chart says."
+    },
+    {
+      "name": "LB flag",
+      "group": "UPS Status and Commands",
+      "answer": "The battery is nearly empty, so hosts must shut down now",
+      "note": "When it appears, NUT treats the UPS as critical and shuts the hosts down in order. If it appears seconds after mains fails on a full battery, the low-battery threshold is set too high for this load."
+    },
+    {
+      "name": "upsc",
+      "group": "UPS Status and Commands",
+      "answer": "A NUT command that reads a UPS's status and readings",
+      "note": "upsc rack-ups@localhost ups.status reads one value, and upsc rack-ups@localhost alone lists them all. It is the first command to run when a UPS starts beeping."
+    },
+    {
+      "name": "UPS flips to battery on generator",
+      "group": "Read the Symptom",
+      "answer": "The generator's power is too rough: its frequency drifts outside the UPS's window",
+      "note": "The battery drains while the generator runs fine. An online double-conversion UPS ends it, because it converts power constantly and the load never sees the drift."
+    },
+    {
+      "name": "Hosts drop the instant mains fails",
+      "group": "Read the Symptom",
+      "answer": "They sit on surge-only outlets with no battery behind them",
+      "note": "Trace each cord to a battery-backed outlet first. If hosts still drop while the UPS stays up, a simulated sine wave from a cheap UPS may be tripping their power supplies."
+    },
+    {
+      "name": "Breaker trips only at power-up",
+      "group": "Read the Symptom",
+      "answer": "Many devices starting together draw one combined startup surge",
+      "note": "If the steady total fits the circuit, start devices a few at a time instead. Resetting the breaker again and again repeats the same surge."
+    },
+    {
+      "name": "Hosts stay off after power returns",
+      "group": "Read the Symptom",
+      "answer": "Their restore setting repeats the last state, which NUT left powered down",
+      "note": "Set every host NUT shuts down to always power on when AC returns. If mains came back during the shutdown, the UPS never cycled power, which POWEROFF_WAIT in nut.conf handles."
+    },
+    {
+      "name": "Hosts shut down seconds after mains fails",
+      "group": "Read the Symptom",
+      "answer": "The low-battery threshold is higher than the runtime the battery can give",
+      "note": "NUT declares low battery at once when the UPS's runtime estimate is already below the threshold. Move load off the UPS or add battery; lower the threshold only if the slowest shutdown still fits."
+    },
+    {
+      "name": "Some secondaries shut down early",
+      "group": "Read the Symptom",
+      "answer": "The switch between them and the primary is not on a battery-backed outlet",
+      "note": "A secondary that loses contact with upsd while on battery treats the UPS as critical after DEADTIME. Switches have nothing to shut down, but they must stay powered.",
+      "level": "advanced"
+    },
+    {
+      "name": "Runtime far shorter than the math",
+      "group": "Read the Symptom",
+      "answer": "Aged batteries in a warm room, or a sum built on the 20-hour Ah rating",
+      "note": "Lead-acid delivers much less than its Ah rating at a UPS's fast discharge. Measure runtime at the real load in a planned test and reset the threshold from that.",
+      "level": "advanced"
+    },
+    {
+      "name": "Standby UPS",
+      "group": "UPS Designs and Concepts",
+      "answer": "Runs the load on filtered mains until a relay switches it",
+      "note": "The inverter and battery sit idle until mains fails, at which point a relay swaps the load over to them within a few milliseconds. This design suits one small device such as a modem, rather than a whole rack of critical gear.",
+      "level": "advanced"
+    },
+    {
+      "name": "Line-interactive UPS",
+      "group": "UPS Designs and Concepts",
+      "answer": "Regulates voltage with a transformer before it ever uses the battery",
+      "note": "An added autotransformer boosts a low voltage and trims a high one without ever touching the battery, so long as the swing stays inside its window. Power outside that window still switches the load to battery, which can happen often on a rough generator.",
+      "level": "advanced"
+    },
+    {
+      "name": "Online double-conversion UPS",
+      "group": "UPS Designs and Concepts",
+      "answer": "Converts all input power continuously, so nothing switches over",
+      "note": "Every watt passes through a full conversion to DC and back to AC the whole time, so the load never sees a transfer. The cost is a higher price and more waste heat, in exchange for isolation from drift that other designs cannot match.",
+      "level": "advanced"
+    },
+    {
+      "name": "Simulated sine wave",
+      "group": "UPS Designs and Concepts",
+      "answer": "A stepped output shape that some cheap inverters produce",
+      "note": "A gap in a simulated sine wave can make an active PFC power supply shut itself down the moment a UPS switches to battery. Servers and most recent computers use active PFC supplies, so this cheaper output shape is a real risk for them.",
+      "level": "advanced"
+    },
+    {
+      "name": "NUT primary",
+      "group": "NUT Roles and Terms",
+      "answer": "The one host cabled directly to the UPS itself",
+      "note": "The NUT primary is the only host that talks to the UPS, and it is the last one to shut down during an outage. At the end of its own shutdown, the primary tells the UPS to cut power to everything.",
+      "level": "advanced"
+    },
+    {
+      "name": "NUT secondary",
+      "group": "NUT Roles and Terms",
+      "answer": "Any other host that only watches the UPS over the network",
+      "note": "A NUT secondary reads the UPS's status from the primary across the network instead of being cabled to the device itself. Losing contact with that status while on battery makes the secondary treat the UPS as critical after a short timeout.",
+      "level": "advanced"
+    },
+    {
+      "name": "upsd",
+      "group": "NUT Roles and Terms",
+      "answer": "The service that shares UPS status with authorized clients",
+      "note": "upsd runs on the host cabled to the UPS and answers clients on TCP port 3493. Its LISTEN lines name local addresses only, so name the management address rather than adding a wildcard.",
+      "level": "advanced"
+    },
+    {
+      "name": "FSD",
+      "group": "NUT Roles and Terms",
+      "answer": "The flag the primary sets to force every host down",
+      "note": "Every secondary host watches for this exact flag and responds by logging out of the status service and shutting itself down. The primary waits only a bounded number of seconds for secondaries to log out before it shuts down too.",
+      "level": "advanced"
+    },
+    {
+      "name": "Auto-ranging supply",
+      "group": "Power Distribution Concepts",
+      "answer": "A power supply that accepts either major voltage family",
+      "note": "Almost every server, switch and laptop supply on the market is built this way, needing only the right cord for the socket. A single fixed voltage on a label instead marks older gear that needs a matching local voltage to work.",
+      "level": "advanced"
+    },
+    {
+      "name": "Plug adapter",
+      "group": "Power Distribution Concepts",
+      "answer": "Changes only a plug's shape, never the actual voltage",
+      "note": "A device built for a lower voltage, plugged in through a plug adapter on a higher-voltage socket, usually dies within seconds. The real fix for a voltage mismatch is replacing the fixed-voltage device, not reaching for an adapter.",
+      "level": "advanced"
+    },
+    {
+      "name": "A and B feeds",
+      "group": "Power Distribution Concepts",
+      "answer": "Two independent power paths so losing one does not lose both",
+      "note": "Each supply in a server runs from a separate circuit and ideally a separate UPS, so one path failing leaves the other carrying everything. Running both sides too close to their limit every day means the surviving side can trip when the first one fails.",
+      "level": "advanced"
+    },
+    {
+      "name": "RCD",
+      "group": "Power Distribution Concepts",
+      "answer": "A device that trips when current leaks to ground somewhere",
+      "note": "Every supply on a circuit leaks a small current by design, and those leaks add up across a whole rack. A full rack behind a single RCD can trip at power-on with nothing faulty.",
+      "level": "advanced"
+    },
+    {
+      "name": "VRLA battery",
+      "group": "Shipping and Battery Terms",
+      "answer": "A sealed lead-acid battery tolerant of constant charging",
+      "note": "VRLA is the chemistry most UPS units use, since it is cheap and sealed. Its rated life roughly halves for every 8.3 degrees Celsius above 25, and the inside of a UPS runs warmer than the room.",
+      "level": "advanced"
+    },
+    {
+      "name": "LiFePO4 battery",
+      "group": "Shipping and Battery Terms",
+      "answer": "A lighter chemistry that tolerates more charge cycles overall",
+      "note": "LiFePO4 usually carries a longer rated life than the sealed lead-acid alternative, though it costs more to buy. LiFePO4 often refuses to charge below freezing, and it counts as dangerous goods for shipping in a way lead-acid does not.",
+      "level": "advanced"
+    },
+    {
+      "name": "UN3480",
+      "group": "Shipping and Battery Terms",
+      "answer": "The shipping code for lithium-ion batteries shipped alone",
+      "note": "A spare battery pack shipped with no device around it falls under the UN3480 identification number for air cargo. UN3480 is forbidden on a passenger aircraft and must ship at 30 percent state of charge or less on a cargo aircraft only.",
+      "level": "advanced"
+    },
+    {
+      "name": "UN3481",
+      "group": "Shipping and Battery Terms",
+      "answer": "The shipping code for batteries packed with or in equipment",
+      "note": "A laptop, or a UPS with spare packs riding in the same box, falls under the UN3481 identification number instead. Above 2.7 Wh, a UN3481 shipment packed with equipment must ship at 30 percent state of charge or less, mandatory since 1 January 2026.",
+      "level": "advanced"
+    }
+  ]
+}

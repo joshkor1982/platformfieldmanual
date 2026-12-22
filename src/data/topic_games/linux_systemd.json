@@ -1,0 +1,683 @@
+{
+  "order": [
+    {
+      "title": "Writing and Loading a New Service Unit",
+      "steps": [
+        "Write the unit file under /etc/systemd/system/",
+        "Check the file for errors with systemd-analyze verify",
+        "Load the new file with daemon-reload",
+        "Enable and start it in one command"
+      ],
+      "why": "Checking the file before systemd loads it keeps a typo out of the running configuration. systemd does not see a new or changed file until daemon-reload, and enable --now acts on the loaded copy."
+    },
+    {
+      "title": "Giving a Packaged Service a New Setting With a Drop-in",
+      "steps": [
+        "Open a drop-in for the unit with sudo systemctl edit api",
+        "Add an Environment= line under [Service] and save the file",
+        "Restart api so a new process starts with the setting",
+        "Read api's status and journal to confirm it came back cleanly"
+      ],
+      "why": "Saving the drop-in also makes systemd reread its unit files, but the running process started with the old settings. Only a restart starts a process that reads the new line, and the status check proves it came up."
+    },
+    {
+      "title": "Scheduling a Nightly Job With a Timer",
+      "steps": [
+        "Write the service unit that does the job once",
+        "Write a timer unit with the same name and an OnCalendar= schedule",
+        "Load both new files with daemon-reload",
+        "Enable and start the timer with enable --now",
+        "Confirm the next run time with systemctl list-timers"
+      ],
+      "why": "A timer starts the service that shares its name, so the service has to exist first. systemd sees new files only after daemon-reload, and list-timers shows a next run only once the timer is enabled and active."
+    },
+    {
+      "title": "Removing a Service and Everything It Left Behind",
+      "steps": [
+        "List every unit file whose name matches the product",
+        "Stop each unit and remove its boot links with disable --now",
+        "Remove the package that owns the unit file, with its configuration",
+        "Tell systemd the files are gone with daemon-reload",
+        "Clear the failure records the removed units left with reset-failed"
+      ],
+      "why": "You need the unit names before you can stop them, and stopping first means no process keeps running from deleted files. systemd keeps its loaded copy of a removed file until daemon-reload, and you clear the stale failure records last so nothing removed shows up as failed.",
+      "level": "advanced"
+    },
+    {
+      "title": "Adding and Mounting a New Disk",
+      "steps": [
+        "Identify the new disk with lsblk -f",
+        "Erase old filesystem or RAID signatures with wipefs -a",
+        "Write a new partition table and partition with parted",
+        "Format the partition with mkfs",
+        "Add the partition's UUID to /etc/fstab",
+        "Check the edited fstab with findmnt --verify",
+        "Mount it by its mountpoint alone, so mount reads the rest from fstab"
+      ],
+      "why": "A leftover signature can make tools detect a stale filesystem, and the fstab line needs the UUID the format step creates. Checking fstab before mounting means a typo shows up now, not as emergency mode at the next boot.",
+      "level": "advanced"
+    },
+    {
+      "title": "Arming a Rollback Before a Risky Change",
+      "steps": [
+        "Save copies of the files about to change",
+        "Arm a timer that runs the rollback script in five minutes",
+        "Make the change",
+        "Open a fresh session and confirm the change works",
+        "Stop the rollback timer"
+      ],
+      "why": "The timer has to exist before the risky change, so the script still rolls back a change that cuts off your session. You stop the timer only after a session opened after the change proves it works, because the old session can survive a change that blocks new ones.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Service Keeps Restarting",
+      "stages": [
+        {
+          "evidence": "$ systemctl status api\n● api.service\n   Active: activating (auto-restart) (Result: exit-code)",
+          "ask": "Choose what to do first.",
+          "options": [
+            [
+              "Read the last 50 lines of api's journal",
+              true,
+              "journalctl -u api -n 50 shows the program's own output, which usually names the exact reason it exited before systemd restarted it."
+            ],
+            [
+              "Clear the failure with systemctl reset-failed",
+              false,
+              "Clearing the failure record does not change why the program exits, so the same restart loop starts again."
+            ],
+            [
+              "Delete the unit file and write it again",
+              false,
+              "A missing unit file does not explain a running program exiting, and you would lose the configuration before reading why it fails."
+            ],
+            [
+              "Reboot the host to clear the loop",
+              false,
+              "A reboot restarts everything, including the one service being diagnosed, and tells you nothing about the cause."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ journalctl -u api -n 50 --no-pager\napi[2203]: panic: listen tcp :8080: bind: address\n  already in use",
+          "ask": "Read what this tells you.",
+          "options": [
+            [
+              "Another process already holds port 8080",
+              true,
+              "The program's own output names the exact reason: the port it wants is taken, so it cannot start and systemd keeps restarting it into the same failure."
+            ],
+            [
+              "The unit file has a syntax error somewhere",
+              false,
+              "systemd catches a syntax error before the program ever runs, and this message comes from the program itself after it started."
+            ],
+            [
+              "The user account for the service is missing",
+              false,
+              "A missing User= account fails with a permission or lookup error, not a bind failure on a port."
+            ],
+            [
+              "The service user lacks permission to bind the port",
+              false,
+              "Port 8080 is above 1024, so any user may bind it, and a permission failure says permission denied, not address already in use."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo ss -tlpn 'sport = :8080'\nLISTEN 0 4096 *:8080 *:*\n  users:((\"api-old\",pid=1877,fd=3))",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Stop api-old, then reset-failed and start api",
+              true,
+              "The old copy holding the port is the reported cause. Freeing the port, then clearing the start-limit counter with reset-failed, lets api start clean instead of restarting into the same bind error."
+            ],
+            [
+              "Raise StartLimitBurst so it keeps retrying longer",
+              false,
+              "A higher retry limit does not free the port; the service keeps failing, only for longer before systemd gives up."
+            ],
+            [
+              "Set Restart=no so systemd stops retrying it",
+              false,
+              "That stops systemd from retrying, but the port conflict and the outage are both still there."
+            ],
+            [
+              "Restart api again and watch the journal",
+              false,
+              "api-old still holds port 8080, so a fresh start hits the same bind error and the loop begins again."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Timer Did Not Run",
+      "stages": [
+        {
+          "evidence": "$ systemctl list-timers --all\n(refresh-cache.timer is not in the list)",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "See whether refresh-cache.timer is enabled",
+              true,
+              "A timer that never shows in the list, or shows inactive, has no next run time at all, which is the simplest reason nothing happened at the scheduled time."
+            ],
+            [
+              "Read the service's journal for the expected run time",
+              false,
+              "A service that was never triggered leaves no log entry for that time; the timer, not the service, is the first thing to confirm."
+            ],
+            [
+              "Check the host clock against the real time",
+              false,
+              "A wrong clock would change when the job runs, not whether it is scheduled at all, so check the simpler cause first."
+            ],
+            [
+              "Rewrite the timer's OnCalendar= schedule line",
+              false,
+              "Changing an expression nobody has confirmed is wrong risks replacing a correct schedule with a guess."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ systemctl is-enabled refresh-cache.service\nenabled\n\n$ systemctl is-enabled refresh-cache.timer\ndisabled",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The service was enabled instead of the timer",
+              true,
+              "Enabling the .service unit links the wrong unit into the boot sequence; the .timer unit is the one that has to be enabled to fire on a schedule."
+            ],
+            [
+              "The OnCalendar= schedule expression is invalid",
+              false,
+              "An invalid OnCalendar= expression would show as a timer that failed to load, not as a timer that is only disabled."
+            ],
+            [
+              "The job already ran and failed silently",
+              false,
+              "Nothing here shows a run attempt; is-enabled only reports whether each unit is linked into the boot sequence."
+            ],
+            [
+              "The timer has no [Install] section to enable",
+              false,
+              "A unit with no [Install] section reports static, not disabled. disabled means the timer can be enabled and nobody did it."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ systemctl cat refresh-cache.timer\n[Timer]\nOnCalendar=*-*-* 02:00:00\nPersistent=true\n[Install]\nWantedBy=timers.target",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Run systemctl enable --now on the .timer",
+              true,
+              "sudo systemctl enable --now refresh-cache.timer links the timer into the boot sequence and starts the schedule now, which is what makes the job fire on time."
+            ],
+            [
+              "Start refresh-cache.service by hand now",
+              false,
+              "Starting the service runs the job once, now. Nothing schedules the next run, so it misses again tomorrow."
+            ],
+            [
+              "Add the same job to a cron line as well",
+              false,
+              "Running the same job through two schedulers risks it firing twice and does not fix why the timer was never enabled."
+            ],
+            [
+              "Set Persistent=true in the timer file",
+              false,
+              "The file already sets Persistent=true, and that setting only catches a run missed while the host was off; it does not enable a timer nobody started."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Host Boots Into Emergency Mode",
+      "stages": [
+        {
+          "evidence": "console: You are in emergency mode. Press Enter for\n  maintenance, or Control-D to continue.",
+          "ask": "Choose what to run first, from the emergency shell.",
+          "options": [
+            [
+              "List boot errors with journalctl -xb -p err",
+              true,
+              "The emergency shell starts because something needed at boot failed; the boot's own error-level log entries name which unit or mount it was."
+            ],
+            [
+              "Reboot once more to see if it clears",
+              false,
+              "The cause that stopped the boot is still there, so a second boot fails the same way."
+            ],
+            [
+              "Run fsck on every disk to repair them",
+              false,
+              "Running a filesystem check on a disk that is still mounted, or that is not the actual cause, risks making things worse before the cause is known."
+            ],
+            [
+              "Boot an older kernel from the boot menu",
+              false,
+              "Nothing yet points at the kernel; emergency mode is a systemd target reached after the bootloader and kernel already worked."
+            ]
+          ]
+        },
+        {
+          "evidence": "journal: Failed to mount /var/lib/data.\njournal: Dependency failed for /var/lib/data.",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The /var/lib/data mount in fstab failed",
+              true,
+              "A mount that fails or cannot be found blocks the boot target that depends on it, which is the usual reason this shell starts."
+            ],
+            [
+              "The root filesystem on / is corrupt",
+              false,
+              "The failing mount is /var/lib/data, not the root filesystem; root mounted well enough to reach this shell."
+            ],
+            [
+              "The network did not come up in time",
+              false,
+              "A missing mount, not a missing network path, is what the journal names here."
+            ],
+            [
+              "The data disk needs fsck before it mounts",
+              false,
+              "A failed check shows as a failed fsck unit for that device. Here the mount itself failed, and the units that need it failed after it."
+            ]
+          ]
+        },
+        {
+          "evidence": "# blkid | grep 2222-BBBB\n(no output)\n\n# grep /var/lib/data /etc/fstab\nUUID=2222-BBBB /var/lib/data ext4 defaults 0 2",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Remount / writable, fix fstab, then continue",
+              true,
+              "Root may still be read-only in this shell, so remount it read-write, then correct the UUID or add nofail and check the file with findmnt --verify. Continuing the boot after that lets it finish cleanly."
+            ],
+            [
+              "Delete the fstab line for /var/lib/data",
+              false,
+              "Deleting the line before reading what it referenced can remove a mount something else still needs; fix the specific line instead."
+            ],
+            [
+              "Turn off the boot-time check on every filesystem",
+              false,
+              "Turning off the check for every filesystem trades a real integrity check for convenience and hides future problems."
+            ],
+            [
+              "Press Control-D and let the boot carry on",
+              false,
+              "The fstab line still names a device that is not there, so the same mount fails again, or the boot goes on and every service that needs /var/lib/data fails later."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A Process Disappeared Without an Error",
+      "stages": [
+        {
+          "evidence": "(The api process is gone. No panic, no error, no exit\n  message in its own log.)",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Search the kernel log for an out-of-memory kill",
+              true,
+              "A process that vanishes with no message of its own, while the kernel ran low on memory, is the signature of the OOM killer, which never asks the process first. journalctl -k searches the kernel log."
+            ],
+            [
+              "Replace the api binary with a fresh copy",
+              false,
+              "A corrupt binary fails to start with its own error; it does not run normally and then vanish without a message."
+            ],
+            [
+              "Raise the service's open file limit in a drop-in",
+              false,
+              "A program out of file descriptors logs too many open files before it fails. A process that vanishes with no message at all was killed by something outside it."
+            ],
+            [
+              "Reboot the host so api comes back cleanly",
+              false,
+              "Rebooting throws away the current boot's kernel log entry that would show whether this was an OOM kill, and the same thing can happen again after."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ journalctl -k -g 'out of memory|oom'\nkernel: Out of memory: Killed process 2203 (api)\n  total-vm:4200000kB, anon-rss:3800000kB",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The host ran out of memory and the kernel killed api",
+              true,
+              "The kernel log names the exact process and the memory it held at the moment the out-of-memory killer picked it to free space."
+            ],
+            [
+              "The api process exited cleanly on its own",
+              false,
+              "The kernel log entry is the kernel killing the process; a clean exit would leave its own message in its own log, not this one."
+            ],
+            [
+              "Someone stopped api with systemctl stop",
+              false,
+              "A requested stop shows in systemd's own log as an intended stop, not as an out-of-memory kill in the kernel log."
+            ],
+            [
+              "The api process went over its own MemoryMax cap",
+              false,
+              "The kernel logs a kill inside a cgroup cap as Memory cgroup out of memory. This line has no cgroup, so the whole host ran short and the kernel picked api."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ systemctl show api -p MemoryMax\nMemoryMax=infinity",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Cap api with MemoryMax= sized to its needs",
+              true,
+              "With a cap, the kernel kills only inside api when it goes over, instead of choosing any process on the host. Pair it with enough memory for the workload, or the cap only moves the kill."
+            ],
+            [
+              "Restart the service and take no other action",
+              false,
+              "Without a fix, the same memory pressure returns and the kernel can kill the same process, or a different one, again."
+            ],
+            [
+              "Set api's OOM score so the kernel never picks it",
+              false,
+              "The memory pressure stays, so the kernel kills some other process on the host instead, which may be one the host needs more."
+            ],
+            [
+              "Add a large swap file to the host instead",
+              false,
+              "Swap delays the problem and makes the host much slower under memory pressure, and it does not address why the service uses that much memory."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Service That Stays Down After a Crash",
+      "context": "The api program crashed at 03:00. The journal shows the crash and then nothing: the service stayed down until someone started it by hand in the morning.",
+      "lines": [
+        "[Unit]",
+        "Description=Example API",
+        "After=network-online.target",
+        "Wants=network-online.target",
+        "[Service]",
+        "User=app",
+        "ExecStart=/usr/local/bin/api",
+        "Restart=no",
+        "[Install]",
+        "WantedBy=multi-user.target"
+      ],
+      "bad": 7,
+      "why": "Restart=no, which is also the default, tells systemd never to start the program again after it exits. Restart=on-failure starts it again after a crash, an error exit or a timeout.",
+      "fix": "Restart=on-failure"
+    },
+    {
+      "title": "A Journal That Loses Its History Every Reboot",
+      "context": "After every reboot, journalctl --list-boots shows only the current boot. A week of history disappears each time.",
+      "lines": [
+        "# /etc/systemd/journald.conf.d/size.conf",
+        "[Journal]",
+        "Storage=volatile",
+        "Compress=yes",
+        "SystemMaxUse=500M",
+        "MaxRetentionSec=1month"
+      ],
+      "bad": 2,
+      "why": "Storage=volatile keeps the journal only in /run, which lives in memory and empties at every reboot. Storage=persistent writes journal files to /var/log/journal so history survives a restart.",
+      "fix": "Storage=persistent"
+    },
+    {
+      "title": "A Timer That Only Fires One Day a Week",
+      "context": "The team wants the job to run every weekday at 08:00, but systemctl list-timers shows it firing only on Monday.",
+      "lines": [
+        "[Unit]",
+        "Description=Weekday cache refresh",
+        "[Timer]",
+        "OnCalendar=Mon *-*-* 08:00:00",
+        "Persistent=true",
+        "[Install]",
+        "WantedBy=timers.target"
+      ],
+      "bad": 3,
+      "why": "Mon alone matches only Monday. The calendar syntax for every weekday is a range written with two dots, Mon..Fri, between the first and last day.",
+      "fix": "OnCalendar=Mon..Fri *-*-* 08:00:00"
+    },
+    {
+      "title": "A Service Unit That Stops Right After It Starts",
+      "context": "The program forks into the background like a traditional daemon. Seconds after every start, systemctl status shows the service inactive, and the daemon process is gone too.",
+      "lines": [
+        "[Unit]",
+        "Description=Example application",
+        "After=network-online.target",
+        "Wants=network-online.target",
+        "[Service]",
+        "Type=simple",
+        "User=app",
+        "ExecStart=/usr/local/bin/app --daemonize",
+        "Restart=on-failure",
+        "[Install]",
+        "WantedBy=multi-user.target"
+      ],
+      "bad": 5,
+      "why": "A program that daemonizes exits its first process once the daemon is in the background. Type=simple treats that exit as the service stopping and stops everything left in its control group; Type=forking expects the exit and counts the service as started.",
+      "fix": "Type=forking"
+    },
+    {
+      "title": "A Reboot That Drops Into Emergency Mode",
+      "context": "An admin detached the data disk for maintenance and rebooted the host. The console shows emergency mode instead of a normal boot.",
+      "lines": [
+        "# /etc/fstab: static file system information",
+        "#",
+        "UUID=1111-AAAA  /               ext4  defaults        0  1",
+        "UUID=4444-DDDD  /boot           ext4  defaults        0  2",
+        "UUID=2222-BBBB  /var/lib/data   ext4  defaults        0  2",
+        "UUID=3333-CCCC  swap            swap  defaults        0  0"
+      ],
+      "bad": 4,
+      "why": "Without nofail, a missing device at boot drops the host into emergency mode instead of continuing without that filesystem.",
+      "fix": "UUID=2222-BBBB  /var/lib/data   ext4  defaults,nofail 0  2",
+      "level": "advanced"
+    },
+    {
+      "title": "A Sysctl File That Leaves Pod Traffic Unrouted",
+      "context": "Pods on this node reach each other, but this node drops every packet meant for a pod on another node. The br_netfilter module is loaded and both bridge settings already show 1.",
+      "lines": [
+        "# /etc/sysctl.d/90-k8s.conf",
+        "# Settings the CNI plugin needs on every node",
+        "net.ipv4.ip_forward = 0",
+        "net.bridge.bridge-nf-call-iptables = 1",
+        "net.bridge.bridge-nf-call-ip6tables = 1",
+        "vm.swappiness = 10"
+      ],
+      "bad": 2,
+      "why": "Without IP forwarding on, the kernel never routes a packet between interfaces, so this node drops traffic meant for another node's pods even though the bridge settings are correct.",
+      "fix": "net.ipv4.ip_forward = 1",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Show every unit that is currently in the failed state.",
+      "base": [
+        "systemctl",
+        "list-units"
+      ],
+      "flags": [
+        "--failed"
+      ],
+      "extras": [
+        "--all",
+        "--state=enabled",
+        "--type=service"
+      ],
+      "why": "--failed narrows the list to units systemd gave up on, instead of printing every unit it knows about."
+    },
+    {
+      "prompt": "Enable the unit refresh-cache.timer at boot and start it now, in one command.",
+      "base": [
+        "sudo",
+        "systemctl",
+        "enable",
+        "refresh-cache.timer"
+      ],
+      "flags": [
+        "--now"
+      ],
+      "extras": [
+        "start",
+        "restart",
+        "reload"
+      ],
+      "why": "enable --now links the unit into the boot sequence and starts it in the same command, instead of two separate steps."
+    },
+    {
+      "prompt": "You edited /etc/systemd/system/api.service by hand. Make systemd reread its unit files.",
+      "base": [
+        "sudo",
+        "systemctl",
+        "daemon-reload"
+      ],
+      "flags": [],
+      "extras": [
+        "daemon-reexec",
+        "reload",
+        "restart"
+      ],
+      "why": "daemon-reload makes systemd read every unit file again. reload asks one running service to reread its own configuration, which is a different thing."
+    },
+    {
+      "prompt": "Write a drop-in that overrides settings for the api unit, leaving its packaged file untouched.",
+      "base": [
+        "sudo",
+        "systemctl",
+        "edit",
+        "api"
+      ],
+      "flags": [],
+      "extras": [
+        "cat",
+        "show",
+        "revert"
+      ],
+      "why": "edit opens an editor on /etc/systemd/system/api.service.d/override.conf and reloads systemd when you save. cat only prints the unit, and revert deletes your drop-ins."
+    },
+    {
+      "prompt": "Read the last 100 lines of the web unit's journal and keep following new lines.",
+      "base": [
+        "journalctl"
+      ],
+      "flags": [
+        "-u web",
+        "-n 100",
+        "-f"
+      ],
+      "extras": [
+        "-xe",
+        "-k",
+        "-p err"
+      ],
+      "why": "-n 100 starts with recent history and -f keeps the session open for new lines, which is how you watch a service as it fails."
+    },
+    {
+      "prompt": "Check the new unit file app.service for errors before loading it.",
+      "base": [
+        "systemd-analyze",
+        "verify",
+        "/etc/systemd/system/app.service"
+      ],
+      "flags": [],
+      "extras": [
+        "daemon-reload",
+        "enable",
+        "cat"
+      ],
+      "why": "verify parses the file and reports problems without ever starting the service or touching the running configuration."
+    },
+    {
+      "prompt": "Read only the previous boot's kernel warnings and errors.",
+      "base": [
+        "journalctl"
+      ],
+      "flags": [
+        "-b -1",
+        "-k",
+        "-p warning"
+      ],
+      "extras": [
+        "-b 0",
+        "-g",
+        "-o cat"
+      ],
+      "why": "-b -1 selects the boot before this one, -k narrows it to kernel messages, and -p warning drops anything less severe, which is where a crash usually leaves its evidence.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check that every line in /etc/fstab is valid and every filesystem in it can mount.",
+      "base": [
+        "sudo",
+        "findmnt"
+      ],
+      "flags": [
+        "--verify"
+      ],
+      "extras": [
+        "--fstab",
+        "--verbose",
+        "--poll"
+      ],
+      "why": "--verify checks the file's syntax and mountability before a reboot puts a broken line in charge of the boot.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Archive the active journal files, then shrink the journal to 500 megabytes.",
+      "base": [
+        "sudo",
+        "journalctl"
+      ],
+      "flags": [
+        "--rotate",
+        "--vacuum-size=500M"
+      ],
+      "extras": [
+        "--vacuum-time=2weeks",
+        "--disk-usage",
+        "--flush"
+      ],
+      "why": "--rotate closes the active files first, and --vacuum-size only deletes archived files, which is why rotating comes before vacuuming.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Cap the web unit's memory at 2 gigabytes so an out-of-memory kill stays inside it.",
+      "base": [
+        "sudo",
+        "systemctl",
+        "set-property",
+        "web",
+        "MemoryMax=2G"
+      ],
+      "flags": [],
+      "extras": [
+        "--runtime",
+        "MemoryHigh=2G",
+        "MemoryLimit=2G"
+      ],
+      "why": "set-property applies the cap at once and keeps it across reboots unless you add --runtime. MemoryMax is the hard limit; MemoryHigh only throttles, and MemoryLimit is the old cgroup v1 name.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,4 +1,7 @@
 ---
+import { book } from '../lib/downloads.mjs';
+import GamesLogo from '../components/GamesLogo.astro';
+import HeadStars from '../components/HeadStars.astro';
 // Download pfm, the library as a terminal program, and its manual.
 import '../styles/fonts.css';
 import '../styles/pro.css';
@@ -40,6 +43,7 @@ const { lang, core, t: tr, link } = pageLanguage(Astro.url);
     <SiteNav />
     <main id="main">
       <div class="page">
+        <GamesLogo word="CLI" />
         <section class="band" aria-labelledby="cliHeading">
           <h1 id="cliHeading" class="unseen">{tr('The Library in Your Terminal')}</h1>
           <CliVideo small />
@@ -49,6 +53,9 @@ const { lang, core, t: tr, link } = pageLanguage(Astro.url);
           <div class="band-head">
             <h2 id="downloadHeading">{tr('Download')}</h2>
             <span class="rule" aria-hidden="true"></span>
+            <HeadStars />
+          </div>
+          <div class="head-actions">
             <a class="btn btn-small" href={latest} rel="noopener">{tr('All Files and Checksums')}</a>
           </div>
           <div class="tiles downloads">
@@ -66,6 +73,7 @@ const { lang, core, t: tr, link } = pageLanguage(Astro.url);
           <div class="band-head">
             <h2 id="installHeading">{tr('Install')}</h2>
             <span class="rule" aria-hidden="true"></span>
+            <HeadStars />
           </div>
           <p>{tr('On a Mac with Apple silicon:')}</p>
           <CopyLine command={get('pfm-macos-arm64.tar.gz')} />
@@ -84,6 +92,7 @@ const { lang, core, t: tr, link } = pageLanguage(Astro.url);
           <div class="band-head">
             <h2 id="useHeading">{tr('Use It')}</h2>
             <span class="rule" aria-hidden="true"></span>
+            <HeadStars />
           </div>
           <div class="uses">
             {uses.map((u) => (
@@ -100,6 +109,7 @@ const { lang, core, t: tr, link } = pageLanguage(Astro.url);
           <div class="band-head">
             <h2 id="docsHeading">{tr('Documentation')}</h2>
             <span class="rule" aria-hidden="true"></span>
+            <HeadStars />
           </div>
           <div class="complete">
             <Cover slug="pfm_cli" />
@@ -108,8 +118,8 @@ const { lang, core, t: tr, link } = pageLanguage(Astro.url);
               <p>{tr('The pocket guide to pfm: install it, find anything, run commands safely, and use it from scripts and coding agents.')}</p>
               <div class="complete-actions">
                 <a class="btn btn-small" href={link('/docs/pfm_cli/')} aria-label={tr('Read the PFM CLI Field Manual online')}>{tr('Read Online')}</a>
-                <a class="btn btn-small" href="/field-manuals/pfm_cli.pdf" aria-label={tr('Download the PFM CLI Field Manual as a PDF')} download>{tr('Download PDF')}</a>
-                <a class="btn btn-small" href="/field-manuals/epub/pfm_cli.epub" aria-label={tr('Download the PFM CLI Field Manual as an EPUB')} download>{tr('Download EPUB')}</a>
+                <a class="btn btn-small" href={book('/field-manuals/pfm_cli.pdf')} aria-label={tr('Download the PFM CLI Field Manual as a PDF')} download>{tr('Download PDF')}</a>
+                <a class="btn btn-small" href={book('/field-manuals/epub/pfm_cli.epub')} aria-label={tr('Download the PFM CLI Field Manual as an EPUB')} download>{tr('Download EPUB')}</a>
               </div>
             </div>
           </div>

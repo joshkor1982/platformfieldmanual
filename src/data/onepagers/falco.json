@@ -1,0 +1,97 @@
+{
+  "title": "Falco",
+  "one_line": "Falco is a security tool that watches what programs on a running machine do and raises an alert when their behavior matches a rule.",
+  "panels": [
+    {
+      "title": "Falco Defined",
+      "diagram": { "kind": "flow", "nodes": ["Scan before deploy", "Admit to cluster", "Falco at runtime"] },
+      "bullets": [
+        "Falco watches running programs and alerts on suspicious behavior.",
+        "Scanners check images before deploy; Falco catches what happens after.",
+        "Example: bash started in an nginx container fires Terminal shell in container."
+      ]
+    },
+    {
+      "title": "System Call Monitoring",
+      "diagram": { "kind": "flow", "nodes": ["Program acts", "Driver copies it", "Rules check", "Alert sent"] },
+      "bullets": [
+        "A system call is a program asking the kernel to act.",
+        "A kernel driver copies each call into a shared memory buffer.",
+        "Falco only watches; it never blocks or slows the call."
+      ]
+    },
+    {
+      "title": "Visible Event Data",
+      "diagram": { "kind": "set", "container": "Visibility", "nodes": ["Programs started", "Files opened", "Network connections", "Container details"] },
+      "bullets": [
+        "Each event carries the process, its parent and its command line.",
+        "Image and pod names come from the container runtime.",
+        "Plugins add other sources, such as Kubernetes audit logs."
+      ]
+    },
+    {
+      "title": "Blind Spots",
+      "diagram": { "kind": "set", "container": "Blind Spots", "nodes": ["Network contents", "Shell built-ins", "Dropped events"] },
+      "bullets": [
+        "Falco sees a connection, never the bytes that crossed it.",
+        "Shell commands like cd start no new program, so no event.",
+        "A full buffer makes the kernel drop events Falco never sees."
+      ]
+    },
+    {
+      "title": "Rule Anatomy",
+      "diagram": { "kind": "set", "container": "Rules File", "nodes": ["List", "Macro", "Rule"] },
+      "bullets": [
+        "A rule pairs a condition with an alert message and a priority.",
+        "A list names reusable values, such as a set of compilers.",
+        "A macro names a reusable piece of a condition."
+      ]
+    },
+    {
+      "title": "Tune Out Noise",
+      "diagram": { "kind": "stack", "container": "Load Order", "nodes": ["Stable rules", "Your local file", "rules.d folder"], "note": "Later files change earlier ones; upgrades replace the stable file." },
+      "bullets": [
+        "An untuned Falco floods the team until nobody reads alerts.",
+        "Put exceptions in /etc/falco/rules.d so they load after stable rules.",
+        "Only the low-noise stable rules load by default."
+      ]
+    },
+    {
+      "title": "Send Alerts Somewhere",
+      "diagram": { "kind": "flow", "nodes": ["Falco alert", "Falcosidekick", "Slack or webhook"] },
+      "bullets": [
+        "An alert nobody reads protects nothing, so route it to people.",
+        "Falcosidekick, a companion service, forwards alerts to chat or webhooks.",
+        "A response tool such as Falco Talon can act on alerts."
+      ]
+    },
+    {
+      "title": "Prove It Fires",
+      "diagram": { "kind": "flow", "nodes": ["Generate test event", "Rule fires", "Alert arrives"] },
+      "bullets": [
+        "event-generator performs the suspicious actions the stable rules detect.",
+        "Run it in a throwaway container; it changes files on its host.",
+        "Falco raises its own alert when it drops events, so watch for it."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "falco --version", "does": "Show version and engine" },
+    { "code": "falco -L", "does": "List loaded rules" },
+    { "code": "falco --dry-run", "does": "Load rules without running" },
+    { "code": "sudo kill -HUP \"$(pidof falco)\"", "does": "Reload rules by hand" },
+    { "code": "curl http://127.0.0.1:8765/healthz", "does": "Check Falco is healthy" },
+    { "code": "curl -X POST http://localhost:2801/test", "does": "Send a test alert" }
+  ],
+  "nuggets": [
+    "Never edit falco_rules.yaml; the next upgrade replaces it.",
+    "Mixed and and or without parentheses can shrink an exclusion silently.",
+    "Rules lacking an event type filter cost CPU on every event.",
+    "Falco is pre-1.0 and renames options between minor releases.",
+    "The regex operator is slow, so use it last.",
+    "No alerts at all: check the priority threshold and enabled outputs.",
+    "Falcosidekick's web UI defaults to admin:admin; change it.",
+    "Detection is not prevention; add a separate tool to respond."
+  ],
+  "remember": "Falco only watches and alerts; prove a rule fires before you trust it."
+}

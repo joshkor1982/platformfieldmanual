@@ -1,0 +1,706 @@
+{
+  "order": [
+    {
+      "title": "Building a First Lab Cluster From a Laptop",
+      "steps": [
+        "Create a bootstrap cluster with kind create cluster",
+        "Run clusterctl init to install the Docker lab providers into it",
+        "Write the cluster file with clusterctl generate cluster",
+        "Apply the file with kubectl apply and watch clusterctl describe cluster",
+        "Get the new cluster's kubeconfig with clusterctl get kubeconfig",
+        "Install a pod network such as Calico so the NotReady nodes turn Ready"
+      ],
+      "why": "The providers need a cluster to run in, and the cluster file only means something once their controllers are there to act on it. You can reach the new cluster only after it exists, and its nodes stay NotReady until you install a pod network, because Cluster API installs none."
+    },
+    {
+      "title": "Upgrading Kubernetes Across a Fleet Cluster",
+      "steps": [
+        "Confirm Cluster API supports the target version, a machine image exists for it, and spare capacity exists for one extra machine",
+        "Change spec.topology.version on the Cluster object",
+        "The control plane creates a new machine at the new version before deleting an old one",
+        "Workers stay at the old version until the control plane finishes",
+        "The MachineDeployment rolls its workers one at a time once the control plane is done"
+      ],
+      "why": "The Kubernetes version skew policy requires the control plane to lead, so Cluster API holds every worker back until the control plane has already finished its own rollout."
+    },
+    {
+      "title": "Upgrading Cluster API's Own Providers",
+      "steps": [
+        "Back up the management cluster",
+        "Run clusterctl upgrade plan to see what each provider's next version is",
+        "Run clusterctl upgrade apply for the contract or the named providers and versions",
+        "Confirm the new versions with kubectl get providers"
+      ],
+      "why": "The backup has to exist before anything changes, and plan shows each provider's current and next version so you can check the pairing against each provider's compatibility table before apply replaces the controllers and CRDs."
+    },
+    {
+      "title": "Pivoting to a Self-Managing Management Cluster",
+      "steps": [
+        "Create the bootstrap cluster with kind and run clusterctl init in it",
+        "Apply a Cluster for the future management cluster and wait until it is available",
+        "Get its kubeconfig and run clusterctl init against it with the same or newer provider versions",
+        "Move the objects with clusterctl move",
+        "Delete the bootstrap cluster"
+      ],
+      "why": "The target has to run its own Cluster API controllers before move can hand it any objects, and the bootstrap cluster can only go once you confirm the target manages everything on its own.",
+      "level": "advanced"
+    },
+    {
+      "title": "Rolling Out a ClusterClass Change Safely",
+      "steps": [
+        "Create a new ClusterClass, such as prod-v2, instead of editing the one in use",
+        "Move one cluster to the new class by changing its classRef, a rebase",
+        "Confirm that cluster rolls cleanly on the new class",
+        "Move the remaining clusters to the new class in waves",
+        "Retire the old class once nothing references it"
+      ],
+      "why": "A change to a template field in a class reaches every cluster that uses it at once, so testing the new shape on one cluster through a rebase keeps a bad class from rolling every cluster in the fleet at once.",
+      "level": "advanced"
+    },
+    {
+      "title": "Moving the Management Cluster Safely",
+      "steps": [
+        "Run clusterctl init on the target with providers at least as new as the source's",
+        "Confirm no cluster is scaling, upgrading or remediating, then rehearse with --dry-run",
+        "Run clusterctl move, which pauses the source clusters and copies their objects and Secrets",
+        "Run clusterctl describe cluster against the target and wait for Available with the same Machine names"
+      ],
+      "why": "The target's controllers must exist before move hands them objects, move assumes stable clusters, and move does not copy status, so the clusters show NotAvailable in the target until its controllers rebuild it.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A New Cluster's Nodes Stay NotReady",
+      "stages": [
+        {
+          "evidence": "dev-1 was created ten minutes ago. Every Machine reports Running in the management cluster.\n$ kubectl get nodes --kubeconfig ./dev-1.kubeconfig\nNAME                 STATUS     ROLES\ndev-1-cp-x7k2p       NotReady   control-plane\ndev-1-md-0-9fz4q     NotReady   <none>",
+          "ask": "Choose the first thing to check.",
+          "options": [
+            [
+              "Describe one NotReady node with kubectl",
+              true,
+              "kubectl describe node shows the node's Ready condition with a message from the kubelet that says what it is still missing, which turns a vague NotReady into a named cause."
+            ],
+            [
+              "Replace both Machines with fresh ones",
+              false,
+              "Nothing failed in creating these Machines: they are Running and their nodes joined. New Machines boot the same way and come up NotReady again."
+            ],
+            [
+              "The platform credentials and quota",
+              false,
+              "Bad credentials or a full quota stop a machine from being created at all. These Machines exist and their nodes joined, so the infrastructure side worked."
+            ],
+            [
+              "Wait longer for the nodes to finish booting",
+              false,
+              "The nodes have already joined the cluster and report status. Ten minutes is well past a normal boot, so waiting only hides the cause."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl describe node dev-1-md-0-9fz4q --kubeconfig ./dev-1.kubeconfig\nReady  False  KubeletNotReady  container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "No pod network, a CNI plugin, is installed",
+              true,
+              "Cluster API installs Kubernetes but not a pod network. Until a CNI plugin runs in the cluster, every node reports NotReady with this network message."
+            ],
+            [
+              "The control plane has an even number of machines",
+              false,
+              "The webhook rejects an even control-plane count when you apply the Cluster, before any node exists. It does not show up as a network message on a worker."
+            ],
+            [
+              "The worker's bootstrap script failed to run",
+              false,
+              "A failed bootstrap leaves a machine that never becomes a node. This node joined the cluster and reports its own status, so bootstrap worked."
+            ],
+            [
+              "The kubeconfig points at the wrong cluster",
+              false,
+              "The command listed dev-1's own nodes by name, so the kubeconfig reaches the right cluster."
+            ]
+          ]
+        },
+        {
+          "evidence": "(Confirmed: no CNI plugin runs in dev-1.)",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Install a CNI plugin such as Calico into dev-1",
+              true,
+              "The pod network has to run inside the workload cluster, where the nodes are. Once Calico is running there, the nodes report Ready."
+            ],
+            [
+              "Install Calico into the management cluster",
+              false,
+              "The management cluster runs the controllers, not dev-1's pods. A pod network there does nothing for dev-1's nodes."
+            ],
+            [
+              "Rebuild dev-1 by applying the same file again",
+              false,
+              "The same file builds the same cluster with no pod network, so the nodes come up NotReady again."
+            ],
+            [
+              "Scale the workers from one machine to three",
+              false,
+              "New workers join the same cluster with no pod network, so they report NotReady too."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Upgrade Stalls Halfway",
+      "stages": [
+        {
+          "evidence": "$ kubectl patch cluster prod-1 --type merge -p ... version: v1.37.0 ...\n(20 minutes later: control plane shows v1.37.0, workers still at v1.36.4 and not rolling)",
+          "ask": "Choose the first thing to do.",
+          "options": [
+            [
+              "Describe the cluster with clusterctl",
+              true,
+              "clusterctl describe cluster prod-1 shows the control plane and the worker group with their status and the message for what each waits on. Add --show-conditions all to see every condition."
+            ],
+            [
+              "Remove one old worker Machine by hand",
+              false,
+              "Forcing a delete does not address whatever is blocking the normal rollout, and a manual delete during an upgrade risks fighting the controller's own ordering."
+            ],
+            [
+              "Patch the Cluster back to the old version",
+              false,
+              "Reverting abandons the diagnosis before you know whether the real blocker is a drain, a missing image or a capacity limit, any of which might be a small fix."
+            ],
+            [
+              "Read the MachineDeployment controller's logs",
+              false,
+              "Nothing here points at the controller itself; the rollout is waiting on a specific condition, which the conditions name more directly than controller logs."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ clusterctl describe cluster prod-1 --show-conditions all --kubeconfig ./mgmt.kubeconfig\n...KubeadmControlPlane: True Available v1.37.0...\nMachineDeployment: False WaitingForAvailableMachines \"draining old-machine-1: 1 pod blocked by PodDisruptionBudget\"...",
+          "ask": "The control plane finished, and the worker rollout waits on a drain. What is the cause?",
+          "options": [
+            [
+              "A pod that may never be evicted blocks the drain",
+              true,
+              "A PodDisruptionBudget caps how many replicas of an app may be down at once. The rollout drains each old machine first, and a budget that permits no disruption leaves the drain nothing it may evict."
+            ],
+            [
+              "The new machine image does not exist for v1.37.0",
+              false,
+              "A missing image shows as a new machine that never boots; this condition names a drain stuck on an old machine instead."
+            ],
+            [
+              "There is no spare capacity for the surge machine",
+              false,
+              "A capacity problem shows as the new machine stuck Provisioning, not as an old machine stuck draining with a named blocking pod."
+            ],
+            [
+              "The worker MachineDeployment's template is invalid",
+              false,
+              "The webhook rejects an invalid template at apply time, before any rollout or drain can begin."
+            ]
+          ]
+        },
+        {
+          "evidence": "(The blocked pod's PodDisruptionBudget: maxUnavailable: 0.)",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Change the budget to allow one disruption",
+              true,
+              "Once the budget permits an eviction, the drain can finish removing the old machine, and the rollout that was waiting on it proceeds on its own."
+            ],
+            [
+              "Force-delete the old Machine to skip the drain",
+              false,
+              "Skipping the drain can terminate the workload's last replica without warning, which is the outage the drain and the budget both exist to prevent."
+            ],
+            [
+              "Set maxSurge to 0 for this worker group",
+              false,
+              "maxSurge controls whether Cluster API adds a new machine before it removes an old one; it does not change whether the budget allows the old machine's pod to be evicted."
+            ],
+            [
+              "Roll back the Cluster to the previous version",
+              false,
+              "The control plane already upgraded successfully; rolling back abandons a near-complete upgrade over a disruption budget that is a smaller, separate fix."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Machines Stay in Provisioning",
+      "stages": [
+        {
+          "evidence": "$ kubectl get machines --kubeconfig ./mgmt.kubeconfig\nNAME             STATUS\nprod-1-md-0-abc  Provisioning (18m)",
+          "ask": "Choose the first command to run.",
+          "options": [
+            [
+              "Read the Machine's conditions with clusterctl",
+              true,
+              "clusterctl describe cluster prod-1 --show-conditions Machine shows the message the infrastructure provider attached to the Machine, which names the real cause instead of guessing among credentials, quota or a missing host."
+            ],
+            [
+              "Delete the Machine and let its owner recreate it",
+              false,
+              "A new Machine hits the exact same credential, quota or template problem and sits in Provisioning again."
+            ],
+            [
+              "Scale the MachineDeployment down to zero and back up",
+              false,
+              "Cycling the replica count recreates the same Machines against the same broken template or missing capacity."
+            ],
+            [
+              "Restart the Cluster API core controller pod",
+              false,
+              "The core controller is already creating the object correctly; the stall is in the infrastructure provider making the machine, which a core restart does not touch."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ clusterctl describe cluster prod-1 --show-conditions Machine --kubeconfig ./mgmt.kubeconfig\n...Machine prod-1-md-0-abc: False InfrastructureProvisioningFailed \"no BareMetalHost available matching selector cluster-role=worker\"...",
+          "ask": "The condition says no matching host is available. What do you check next?",
+          "options": [
+            [
+              "List the BareMetalHosts and their states",
+              true,
+              "kubectl get baremetalhosts in the cluster's namespace shows whether any host with the matching label is sitting available, or whether every host with that label is already claimed or still being cleaned."
+            ],
+            [
+              "The worker's rendered bootstrap data",
+              false,
+              "The Machine never reached bootstrap; the condition reports the infrastructure side failing to find a host before bootstrap configuration matters."
+            ],
+            [
+              "Whether the control plane finished starting",
+              false,
+              "The condition names a specific resource shortage, a missing BareMetalHost, not the normal wait for the control plane that a brand-new worker Machine can also show."
+            ],
+            [
+              "Whether the platform credentials have expired",
+              false,
+              "An expired credential shows as an error from a platform API; this condition names a host selector that no available BareMetalHost matches."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get baremetalhosts -n site-a --kubeconfig ./mgmt.kubeconfig\nNAME             STATE\nrack1-server03   available (label: cluster-role=control-plane)\nrack1-server04   provisioned",
+          "ask": "No host carries the worker label, and the only available host is labeled for the control plane. What is the fix?",
+          "options": [
+            [
+              "Enroll a host labeled cluster-role=worker, or relabel a spare one",
+              true,
+              "CAPM3 can only claim a host whose labels match the Metal3MachineTemplate's hostSelector, so the worker Machine stays unclaimed until a host carrying that exact label exists and is available."
+            ],
+            [
+              "Change the worker's hostSelector to match cluster-role=control-plane",
+              false,
+              "Repurposing the control-plane selector would let the worker claim a host meant for the control plane, which risks stranding the control plane without its own spare capacity."
+            ],
+            [
+              "Increase nodeStartupTimeoutSeconds on the MachineHealthCheck",
+              false,
+              "A longer timeout only delays marking the Machine unhealthy; it does not create the host the selector needs."
+            ],
+            [
+              "Delete the pending worker Machine and let its owner recreate it",
+              false,
+              "A replacement Machine looks for the same label with the same result, since no host carrying it exists yet."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A MachineHealthCheck Does Not Replace a Broken Machine",
+      "stages": [
+        {
+          "evidence": "A worker node has been NotReady for 20 minutes, well past the health check's 300 second timeout, and the Machine still exists.",
+          "ask": "Choose the first command to run.",
+          "options": [
+            [
+              "Describe the MachineHealthCheck for this group",
+              true,
+              "kubectl describe machinehealthcheck shows the check's own counts and conditions, which tell you whether remediation is short-circuited, blocked by control-plane rules, or not matching this Machine at all."
+            ],
+            [
+              "Delete the Kubernetes node object by hand",
+              false,
+              "Deleting the Kubernetes node object does not touch the Machine or trigger remediation. The MachineHealthCheck drives remediation by watching the Machine, not the node."
+            ],
+            [
+              "Restart the kubelet on the broken machine",
+              false,
+              "The question here is why Cluster API has not replaced the machine automatically, not how to revive the one that is already broken."
+            ],
+            [
+              "Scale the MachineDeployment up by one machine",
+              false,
+              "Adding a machine does not remove the broken one or explain why the health check never acted on it."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl describe machinehealthcheck md-0-unhealthy --kubeconfig ./mgmt.kubeconfig\n...Expected Machines: 5\nCurrent Healthy: 2\n...RemediationsAllowed: 0 (unhealthyLessThanOrEqualTo: 40% exceeded)...",
+          "ask": "RemediationsAllowed is 0 because more than 40 percent of the group is unhealthy. What does this mean?",
+          "options": [
+            [
+              "It stops on purpose: a mass failure has a shared cause",
+              true,
+              "The threshold exists to stop Cluster API from replacing many machines at once when the real problem is a network or platform outage that a fresh machine would hit again. Cluster API calls this pause a short-circuit."
+            ],
+            [
+              "The MachineHealthCheck object itself is set up wrong",
+              false,
+              "The object is working exactly as designed; a low RemediationsAllowed count with many unhealthy machines is the short-circuit behavior functioning, not a misconfiguration."
+            ],
+            [
+              "The selector does not match the worker Machines in md-0",
+              false,
+              "Expected Machines: 5 shows the selector matches the whole group; the block is the unhealthy threshold, not a selector miss."
+            ],
+            [
+              "The control plane lost etcd quorum at the same time",
+              false,
+              "This health check watches md-0, a worker group; etcd quorum rules apply to control-plane remediation, which is a separate, unrelated check."
+            ]
+          ]
+        },
+        {
+          "evidence": "(Confirmed: a shared network switch outage took down three of five nodes at once; the switch is now fixed.)",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Confirm the switch is fixed, then let remediation resume",
+              true,
+              "Once the underlying outage is fixed, the nodes that recover report Ready again, and any Machine that still fails falls back under the 40 percent threshold where remediation resumes without you forcing it."
+            ],
+            [
+              "Raise the threshold to 100% so it never pauses again",
+              false,
+              "Removing the short-circuit means the next shared outage triggers a mass replacement of machines that a fresh machine does not fix either, which is exactly the failure mode the default threshold exists to prevent."
+            ],
+            [
+              "Delete all five Machines so the group is rebuilt",
+              false,
+              "Recreating every machine while the shared cause was still active would have hit the same outage; now that it is fixed, the simpler fix is letting the existing health check and nodes recover on their own."
+            ],
+            [
+              "Manually mark the unhealthy Machines as healthy",
+              false,
+              "Forcing a health status does not confirm the nodes are working, and it only hides the signal that would tell you if the outage has not fully cleared."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Production Control Plane With One Machine",
+      "context": "prod-1 must survive the loss of any one server. Last night its only control-plane machine failed, nothing replaced it, and the cluster's API stayed down until a person rebuilt it.",
+      "lines": [
+        "apiVersion: cluster.x-k8s.io/v1beta2",
+        "kind: Cluster",
+        "metadata:",
+        "  name: prod-1",
+        "spec:",
+        "  topology:",
+        "    classRef:",
+        "      name: prod-v2",
+        "    version: v1.36.4",
+        "    controlPlane:",
+        "      replicas: 1",
+        "    workers:",
+        "      machineDeployments:",
+        "      - class: default-worker",
+        "        name: md-0",
+        "        replicas: 3"
+      ],
+      "bad": 10,
+      "why": "Cluster API never replaces the machine in a one-machine control plane, because removing its only etcd member would lose all of etcd. Three machines keep a majority when one fails, so the cluster stays up and the failed one can be replaced.",
+      "fix": "      replicas: 3"
+    },
+    {
+      "title": "An Even Control-Plane Count the Webhook Rejects",
+      "context": "Etcd runs on the control-plane machines, the default. The KubeadmControlPlane webhook rejects this change to the Cluster.",
+      "lines": [
+        "apiVersion: cluster.x-k8s.io/v1beta2",
+        "kind: Cluster",
+        "metadata:",
+        "  name: prod-1",
+        "spec:",
+        "  topology:",
+        "    classRef:",
+        "      name: prod-v2",
+        "    version: v1.36.4",
+        "    controlPlane:",
+        "      replicas: 2"
+      ],
+      "bad": 10,
+      "why": "Etcd needs a majority of members to agree. Two members lose that majority when one fails, the same as one member, so KubeadmControlPlane accepts only odd counts such as 1, 3 or 5.",
+      "fix": "      replicas: 3"
+    },
+    {
+      "title": "A Health Check Copied From Another Cluster",
+      "context": "This health check was copied from the staging cluster's file to cover prod-1's md-0 workers. A prod-1 worker has been NotReady for 20 minutes and nothing replaces it. kubectl describe on the health check shows Expected Machines: 0.",
+      "lines": [
+        "apiVersion: cluster.x-k8s.io/v1beta2",
+        "kind: MachineHealthCheck",
+        "metadata:",
+        "  name: prod-1-md-0-unhealthy",
+        "  namespace: default",
+        "spec:",
+        "  clusterName: staging-1",
+        "  selector:",
+        "    matchLabels:",
+        "      cluster.x-k8s.io/deployment-name: prod-1-md-0",
+        "  checks:",
+        "    nodeStartupTimeoutSeconds: 600"
+      ],
+      "bad": 6,
+      "why": "A health check watches only Machines that belong to the cluster it names and match its selector. No staging-1 Machine carries the prod-1-md-0 label, so it matches nothing and never remediates.",
+      "fix": "  clusterName: prod-1"
+    },
+    {
+      "title": "An RKE2 Install That Times Out at a Disconnected Site",
+      "context": "The site has no internet link, and the machine image carries /opt/install.sh and /opt/rke2-artifacts. New control-plane machines boot, but cloud-init-output.log shows the RKE2 install timing out on a download.",
+      "lines": [
+        "apiVersion: controlplane.cluster.x-k8s.io/v1beta2",
+        "kind: RKE2ControlPlane",
+        "metadata:",
+        "  name: prod-1-control-plane",
+        "  namespace: site-a",
+        "spec:",
+        "  replicas: 3",
+        "  version: v1.37.3+rke2r1",
+        "  registrationMethod: control-plane-endpoint",
+        "  serverConfig:",
+        "    cni: calico",
+        "  agentConfig:",
+        "    cisProfile: cis",
+        "    airGapped: false"
+      ],
+      "bad": 13,
+      "why": "Only with airGapped: true does the provider use the install script and artifacts baked into the image; otherwise bootstrap tries to fetch RKE2 from the internet, which the site cannot reach.",
+      "fix": "    airGapped: true",
+      "level": "advanced"
+    },
+    {
+      "title": "A BareMetalHost Using the Wrong BMC Scheme for Dell",
+      "context": "This server is a Dell with iDRAC 9. Ironic fails to boot it from virtual media during enrollment.",
+      "lines": [
+        "apiVersion: metal3.io/v1alpha1",
+        "kind: BareMetalHost",
+        "metadata:",
+        "  name: rack1-server04",
+        "  labels:",
+        "    cluster-role: control-plane",
+        "spec:",
+        "  online: true",
+        "  bootMode: UEFI",
+        "  bmc:",
+        "    address: redfish-virtualmedia://192.0.2.14/redfish/v1/Systems/1",
+        "    credentialsName: rack1-server04-bmc"
+      ],
+      "bad": 10,
+      "why": "Dell iDRAC needs its own driver: the Metal3 hardware table gives Dell iDRAC 8 and later the idrac-virtualmedia:// scheme and says plain redfish-virtualmedia:// must not be used on Dell servers.",
+      "fix": "    address: idrac-virtualmedia://192.0.2.14/redfish/v1/Systems/1",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "On your laptop, make a short-lived kind cluster named capi-lab to act as the bootstrap cluster.",
+      "base": [
+        "kind",
+        "create",
+        "cluster"
+      ],
+      "flags": [
+        "--name capi-lab"
+      ],
+      "extras": [
+        "delete",
+        "get",
+        "--name dev-1"
+      ],
+      "why": "kind runs a whole Kubernetes cluster in Docker containers, which is all a bootstrap cluster needs to host the Cluster API controllers for a while."
+    },
+    {
+      "prompt": "Turn the new kind cluster into a management cluster with the Docker lab providers.",
+      "base": [
+        "clusterctl",
+        "init"
+      ],
+      "flags": [
+        "--infrastructure docker"
+      ],
+      "extras": [
+        "--infrastructure aws",
+        "generate",
+        "move"
+      ],
+      "why": "init installs cert-manager, the core controllers and the providers you name, here the Docker infrastructure provider, which makes each machine a container."
+    },
+    {
+      "prompt": "Write the manifest for a new Docker lab cluster named dev-1, from the development flavor, at Kubernetes v1.36.4.",
+      "base": [
+        "clusterctl",
+        "generate cluster",
+        "dev-1"
+      ],
+      "flags": [
+        "--flavor development",
+        "--kubernetes-version v1.36.4"
+      ],
+      "extras": [
+        "describe cluster",
+        "--infrastructure aws",
+        "dev-2"
+      ],
+      "why": "generate cluster fills the flavor's template with the version you give and prints the result, which you save to a file and apply. Nothing changes in any cluster until you apply it."
+    },
+    {
+      "prompt": "Use clusterctl to print the access file kubectl needs to reach the workload cluster dev-1.",
+      "base": [
+        "clusterctl",
+        "get",
+        "kubeconfig",
+        "dev-1"
+      ],
+      "flags": [],
+      "extras": [
+        "describe",
+        "config",
+        "dev-2"
+      ],
+      "why": "Cluster API keeps each workload cluster's admin kubeconfig in a Secret in the management cluster, and get kubeconfig prints it so you can save it to a file."
+    },
+    {
+      "prompt": "Something in dev-1 stays False. Show the cluster's tree of objects with every condition on every object.",
+      "base": [
+        "clusterctl",
+        "describe",
+        "cluster",
+        "dev-1"
+      ],
+      "flags": [
+        "--show-conditions all"
+      ],
+      "extras": [
+        "--show-conditions Machine",
+        "get",
+        "dev-2"
+      ],
+      "why": "--show-conditions all surfaces the message on every object in the tree, not only the ones already failing, which is what names a cause buried a level down."
+    },
+    {
+      "prompt": "Before you upgrade anything, list which installed providers have a newer release, without changing anything.",
+      "base": [
+        "clusterctl",
+        "upgrade",
+        "plan"
+      ],
+      "flags": [],
+      "extras": [
+        "apply",
+        "init",
+        "move"
+      ],
+      "why": "plan lists each provider's current and next version, so you can check the pairings against each provider's compatibility table before anything changes."
+    },
+    {
+      "prompt": "Upgrade the lab cluster dev-1 to Kubernetes v1.37.0 by changing its Cluster object, not the generated control plane or worker objects.",
+      "base": [
+        "kubectl",
+        "patch",
+        "cluster",
+        "dev-1"
+      ],
+      "flags": [
+        "--type merge",
+        "-p '{\"spec\":{\"topology\":{\"version\":\"v1.37.0\"}}}'",
+        "--kubeconfig ./mgmt.kubeconfig"
+      ],
+      "extras": [
+        "kubeadmcontrolplane",
+        "machinedeployment",
+        "--type json"
+      ],
+      "why": "With a ClusterClass, Cluster API overwrites direct edits to the generated KubeadmControlPlane or MachineDeployment from the Cluster, and one version field lets Cluster API upgrade the control plane first, then the workers.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "An upgrade stalls on a drain. Show the old Machine's conditions, where the Deleting condition names the pods that block eviction.",
+      "base": [
+        "kubectl",
+        "describe",
+        "machine",
+        "<old-machine-name>"
+      ],
+      "flags": [
+        "--kubeconfig ./mgmt.kubeconfig"
+      ],
+      "extras": [
+        "--kubeconfig ./dev-1.kubeconfig",
+        "node",
+        "delete"
+      ],
+      "why": "Machines live in the management cluster, not the workload cluster, and the Deleting condition names the blocking pods so you fix the budget instead of deleting Machines by hand.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Install pinned core, kubeadm and Docker providers into the lab management cluster, and wait for them to start.",
+      "base": [
+        "clusterctl",
+        "init"
+      ],
+      "flags": [
+        "--core cluster-api:v1.15.0",
+        "--bootstrap kubeadm:v1.15.0",
+        "--control-plane kubeadm:v1.15.0",
+        "--infrastructure docker:v1.15.0",
+        "--wait-providers",
+        "--kubeconfig ./mgmt.kubeconfig"
+      ],
+      "extras": [
+        "--addon helm:v0.6.6",
+        "upgrade apply",
+        "list-images"
+      ],
+      "why": "Pinning every provider version means a rebuild installs the same thing every time, instead of whatever happens to be newest on a later run.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Rehearse a move of every cluster in the default namespace to a target management cluster, without changing anything.",
+      "base": [
+        "clusterctl",
+        "move"
+      ],
+      "flags": [
+        "--to-kubeconfig ./target.kubeconfig",
+        "--namespace default",
+        "--dry-run",
+        "--kubeconfig ./mgmt.kubeconfig"
+      ],
+      "extras": [
+        "--to-directory ./backup",
+        "upgrade plan",
+        "describe cluster"
+      ],
+      "why": "--dry-run lists exactly what move copies and pauses, which is how you find a missing provider or an unstable cluster before the real move touches anything.",
+      "level": "advanced"
+    }
+  ]
+}

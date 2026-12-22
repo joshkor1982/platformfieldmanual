@@ -1,0 +1,99 @@
+{
+  "title": "jq and yq",
+  "one_line": "jq and yq are command line programs that read JSON and YAML and pull out or change exactly the part you ask for.",
+  "panels": [
+    {
+      "title": "The Problem jq Solves",
+      "diagram": { "kind": "flow", "nodes": ["API returns JSON", "jq filter", "Only what you need"] },
+      "bullets": [
+        "APIs, kubectl and cloud tools all answer in JSON, a structured text format.",
+        "Slicing JSON with grep or cut breaks when the layout shifts.",
+        "Given {\"name\":\"web\",\"replicas\":3}, the filter .replicas prints 3."
+      ]
+    },
+    {
+      "title": "Filters Chain Like Pipes",
+      "diagram": { "kind": "flow", "nodes": ["One JSON value", "Filter", "Next filter", "Results"] },
+      "bullets": [
+        "A jq program is a filter: one value in, any number out.",
+        "The pipe sends each result into the next filter, like shell pipes.",
+        "A lone dot passes the input through, so jq '.' pretty-prints it."
+      ]
+    },
+    {
+      "title": "Reach Into the Data",
+      "diagram": { "kind": "set", "nodes": [".name a field", ".items[0] one item", ".items[] every item", "[ ] collects"] },
+      "bullets": [
+        ".items[] sends each element on, so the next filter runs per item.",
+        "Square brackets gather those separate results back into one array.",
+        "A key holding dots or slashes needs the quoted form .[\"key\"]."
+      ]
+    },
+    {
+      "title": "Keep and Reshape",
+      "diagram": { "kind": "flow", "nodes": ["Every item", "select keeps some", "map changes each", "New shape"] },
+      "bullets": [
+        "select passes a value on only when its condition is true.",
+        "map runs a filter on every element and returns an array.",
+        "{name: .metadata.name} builds a new object holding only that field."
+      ]
+    },
+    {
+      "title": "Output for Scripts",
+      "diagram": { "kind": "set", "nodes": ["-r plain strings", "-c one line each", "-e exit code"] },
+      "bullets": [
+        "By default jq prints indented JSON, and strings keep their quotes.",
+        "-r drops the quotes, so a shell variable gets the bare value.",
+        "-e exits non-zero on null or false, so a script can branch."
+      ]
+    },
+    {
+      "title": "Pass Shell Values Safely",
+      "diagram": { "kind": "flow", "nodes": ["Shell variable", "--arg name", "$name in filter"] },
+      "bullets": [
+        "Pasting a shell variable into a filter breaks on the first quote.",
+        "--arg hands the value to jq as a variable, so quotes stay harmless.",
+        "--argjson passes a number or object instead of a string."
+      ]
+    },
+    {
+      "title": "Edit YAML With yq",
+      "diagram": { "kind": "flow", "nodes": ["Change a field", "-i saves file", "Check git diff"] },
+      "bullets": [
+        "yq runs jq-style filters on YAML, the format of most manifests.",
+        "Without -i, yq only prints the result and leaves the file alone.",
+        "yq keeps most comments, but review the diff before committing."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Missing key: null", "File emptied", "Wrong yq installed", "1.10 becomes 1.1"] },
+      "bullets": [
+        "A misspelled field returns null with no error, so list keys first.",
+        "Redirecting jq output onto its own input file empties that file.",
+        "An unquoted 1.10 in a yq edit becomes the number 1.1."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "jq '.' file.json", "does": "Pretty-print JSON" },
+    { "code": "jq -r '.items[].metadata.name' pods.json", "does": "List every item's name" },
+    { "code": "jq '.items[] | select(<condition>)'", "does": "Keep matching values" },
+    { "code": "jq --arg name \"$VALUE\" '... $name ...'", "does": "Pass a shell value" },
+    { "code": "jq empty file.json", "does": "Validate JSON syntax" },
+    { "code": "yq '.a.b' file.yaml", "does": "Read a YAML field" },
+    { "code": "yq -i '.spec.replicas = 3' deployment.yaml", "does": "Edit YAML in place" },
+    { "code": "yq '[document_index, .kind] | @tsv' f.yaml", "does": "List document kinds" },
+    { "code": "yq -p=yaml -o=json '.' file.yaml", "does": "Convert YAML to JSON" },
+    { "code": "yq --version", "does": "Check which yq you have" }
+  ],
+  "nuggets": [
+    "Two programs share the name yq, and their flags differ.",
+    "jq has no in-place flag; write to a temporary file.",
+    "yq edits every document; guard multi-object files with a kind select.",
+    "A file too large for memory needs jq --stream.",
+    "Replacing a whole YAML block in yq drops its comments.",
+    "curl -f stops an HTML error page from reaching jq."
+  ],
+  "remember": "jq and yq read structure, not text, so ask by field name and review every edit."
+}

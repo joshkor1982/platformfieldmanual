@@ -1,0 +1,99 @@
+{
+  "title": "Git",
+  "one_line": "Git is a version control system that records snapshots of your files over time, so you can see what changed and return to any earlier state.",
+  "panels": [
+    {
+      "title": "Role of Git",
+      "diagram": { "kind": "flow", "nodes": ["Edit files", "Save snapshot", "Share copies"] },
+      "bullets": [
+        "Git records snapshots of your files so you can return to any.",
+        "Each snapshot, a commit, records who changed what, when and why.",
+        "Every clone holds the full history, so most work needs no network."
+      ]
+    },
+    {
+      "title": "Three Places for Changes",
+      "diagram": { "kind": "flow", "nodes": ["Working files", "Staging area", "Commit history"] },
+      "bullets": [
+        "You edit ordinary files on disk, called the working tree.",
+        "git add copies a change into the staging area, also called the index.",
+        "git commit saves staged changes as one snapshot, named like 3f9c2ab."
+      ]
+    },
+    {
+      "title": "Branches and HEAD",
+      "diagram": { "kind": "flow", "nodes": ["Branch name", "Points at commit", "Moves on commit"] },
+      "bullets": [
+        "A branch is a movable name that points at one commit.",
+        "Committing on a branch moves its name to the new commit.",
+        "HEAD marks the commit you have checked out right now."
+      ]
+    },
+    {
+      "title": "Share With a Remote",
+      "diagram": { "kind": "flow", "nodes": ["Commit locally", "git push", "Remote copy", "Others fetch"] },
+      "bullets": [
+        "A remote is another copy of the repository, usually named origin.",
+        "Push sends your commits; fetch brings in others' without touching yours.",
+        "A rejected push means someone pushed first; fetch and combine."
+      ]
+    },
+    {
+      "title": "Merge or Rebase",
+      "diagram": { "kind": "set", "container": "Combine Work", "nodes": ["Merge", "Rebase"] },
+      "bullets": [
+        "A merge joins two lines of history with one new commit.",
+        "A rebase replays your commits on top, giving them new hashes.",
+        "Never rebase commits that other people already pulled."
+      ]
+    },
+    {
+      "title": "Undo a Change",
+      "diagram": { "kind": "set", "container": "Pick by Where It Is", "nodes": ["Unsaved: restore", "Local commit: reset", "Pushed: revert"] },
+      "bullets": [
+        "restore throws away edits to a file you have not committed.",
+        "reset moves a branch back; --hard also discards your edits.",
+        "revert adds a new commit that cancels a pushed one safely."
+      ]
+    },
+    {
+      "title": "Recover Lost Work",
+      "diagram": { "kind": "flow", "nodes": ["Bad reset", "Read the reflog", "Restore commit"] },
+      "bullets": [
+        "The reflog records every commit HEAD and each branch pointed at.",
+        "A commit lost to a bad reset stays findable for 30 days.",
+        "Edits never committed have no reflog, so commit often."
+      ]
+    },
+    {
+      "title": "Find the Bad Commit",
+      "diagram": { "kind": "flow", "nodes": ["Mark good and bad", "Test the midpoint", "Culprit found"] },
+      "bullets": [
+        "git bisect checks out the midpoint between a good and bad commit.",
+        "You test it and answer good or bad; each answer halves the range.",
+        "About 1,000 commits take about 10 tests."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "git status -sb", "does": "Check what changed" },
+    { "code": "git add -p", "does": "Stage changes piece by piece" },
+    { "code": "git commit -m \"<message>\"", "does": "Record a snapshot" },
+    { "code": "git switch -c <branch>", "does": "Create and switch branches" },
+    { "code": "git push -u origin <branch>", "does": "Push a new branch" },
+    { "code": "git pull --rebase", "does": "Pull, keep commits on top" },
+    { "code": "git log --oneline --graph --all", "does": "See every branch's history" },
+    { "code": "git revert <sha>", "does": "Undo a pushed commit" },
+    { "code": "git reflog", "does": "Find lost commits" },
+    { "code": "git bisect start", "does": "Hunt for the bad commit" }
+  ],
+  "nuggets": [
+    "Plain --force can overwrite others' work; use --force-with-lease.",
+    "Keep big binaries out: deleting them later leaves them in history.",
+    "Rotate a pushed secret first; rewriting history is not enough.",
+    "git pull is a fetch followed by a merge or rebase.",
+    "A conflict leaves <<<<<<< markers; fix the file, git add, continue.",
+    "A shallow clone can be missing the commit you need."
+  ],
+  "remember": "Committed work survives almost any mistake; check the reflog first."
+}

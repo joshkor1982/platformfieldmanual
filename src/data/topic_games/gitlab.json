@@ -1,0 +1,668 @@
+{
+  "order": [
+    {
+      "title": "Getting a Change Into main",
+      "steps": [
+        "Create a branch and commit your change on it",
+        "Push the branch to GitLab",
+        "Open a merge request from the branch into main",
+        "Wait for the pipeline to pass and reviewers to read the change",
+        "Merge the request into main"
+      ],
+      "why": "A merge request needs a pushed branch to point at, and the pipeline tests what you pushed. Merging only after a green pipeline and a review keeps broken code out of main."
+    },
+    {
+      "title": "From a Push to a Running Job",
+      "steps": [
+        "You push a commit to GitLab",
+        "The server reads .gitlab-ci.yml and creates a pipeline of jobs",
+        "A runner with matching tags asks the server for work and gets a job",
+        "The runner runs the job in a fresh container",
+        "The runner sends the job log back to the server"
+      ],
+      "why": "The server cannot plan any jobs until a push gives it a pipeline file to read. The runner always opens the connection and asks for work; the server never reaches into a runner, so a job waits until a matching runner asks for it."
+    },
+    {
+      "title": "Bringing an Installed Runner Online",
+      "steps": [
+        "Create the runner in the GitLab UI with its tags, and copy its token",
+        "Register the runner on its host with that token and the docker executor",
+        "Run gitlab-runner verify to confirm it can log in",
+        "Push a job whose tags match the runner's tags",
+        "Read the header of the job log to confirm the new runner ran it"
+      ],
+      "why": "Registration needs the token that the UI creates, and verify checks only a registered runner. A job reaches the runner only after it registers, logs in and carries every tag the job lists. The log header names the runner that took the job."
+    },
+    {
+      "title": "Variable Precedence, Strongest Source First",
+      "steps": [
+        "A pipeline execution policy or scan execution policy variable",
+        "A variable entered when running a manual job",
+        "A pipeline variable from the Run pipeline form, a schedule or the trigger API",
+        "A project variable set in Settings, CI/CD",
+        "A group variable",
+        "A variable written in .gitlab-ci.yml"
+      ],
+      "why": "Security policy sits on top so no one can override it. Below that, a value someone types for this one run beats a stored setting, the narrower project setting beats the wider group setting, and settings pages beat the defaults committed in the pipeline file.",
+      "level": "advanced"
+    },
+    {
+      "title": "Upgrading Through One Required Stop",
+      "steps": [
+        "Plan the route of required stops with the Upgrade Path tool",
+        "Take a backup and save /etc/gitlab to a separate location",
+        "Install the next version on the route",
+        "Confirm background migrations finished with gitlab:background_migrations:list",
+        "Move on to the next stop on the route"
+      ],
+      "why": "You need the route before you can pick the next version, and the backup has to exist before the package changes the database. Each stop starts background migrations that the next version depends on, so the next step waits until they finish. Skipping that wait leaves pages returning 500.",
+      "level": "advanced"
+    },
+    {
+      "title": "Restoring a Self-Managed Backup",
+      "steps": [
+        "Install exactly the GitLab version and edition the backup came from",
+        "Copy the archive into the backups directory and give it to the git user",
+        "Stop Puma and Sidekiq, the two services that write to the database",
+        "Restore by backup ID",
+        "Put the original gitlab-secrets.json back in /etc/gitlab and reconfigure",
+        "Start every service and run gitlab:doctor:secrets"
+      ],
+      "why": "A restore works only onto the same version and edition, and the git user runs it. Puma and Sidekiq must stop so nothing writes while the restore overwrites the database. The archive leaves out the secrets file, so you put it back before the services start, and the doctor task proves GitLab can decrypt the database.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "No Pipeline Appears After a Push",
+      "stages": [
+        {
+          "evidence": "A push to the feature branch login-form shows no pipeline\nin the UI. No error is shown anywhere.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Run glab ci lint in the repository",
+              true,
+              "Lint rules out a file that does not parse, at almost no cost. It checks syntax only, so a clean result moves you on to the rules that decide whether a pipeline exists."
+            ],
+            [
+              "Push an empty commit to try again",
+              false,
+              "The new push meets the same rules and produces the same result, so you learn nothing about the cause."
+            ],
+            [
+              "Restart the runner service on its host",
+              false,
+              "No pipeline exists, so no job has reached any runner yet. The runner is not involved."
+            ],
+            [
+              "Delete the branch and push it again",
+              false,
+              "This drastic step tests no specific cause. The recreated branch meets the same rules and gets no pipeline either."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ glab ci lint\nValid!",
+          "ask": "The file parses. What do you look at next?",
+          "options": [
+            [
+              "workflow:rules and the last commit message",
+              true,
+              "workflow:rules decide whether GitLab creates a pipeline at all, and a push that matches none of them creates nothing and shows no message. A [skip ci] keyword in the commit message, which git log -1 shows, has the same silent effect."
+            ],
+            [
+              "The tags listed on each job in the file",
+              false,
+              "Tags pick which runner takes a job. A tag mismatch leaves a job pending inside a pipeline; it does not stop the pipeline from existing."
+            ],
+            [
+              "The project's maximum artifact size setting",
+              false,
+              "That limit fails an upload at the end of a job. It cannot stop GitLab from creating a pipeline."
+            ],
+            [
+              "The runner's log in the system journal",
+              false,
+              "No pipeline exists, so GitLab has handed no job to a runner, and the runner's log has nothing to say about this push."
+            ]
+          ]
+        },
+        {
+          "evidence": "workflow:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\nThe commit message has no skip keyword.",
+          "ask": "What explains it, and what do you do?",
+          "options": [
+            [
+              "By design: open a merge request, or add a branch rule",
+              true,
+              "The rules allow merge request events and the default branch only. A plain push to login-form matches neither, so GitLab creates no pipeline and says nothing. Opening a merge request matches the first rule."
+            ],
+            [
+              "The block is broken; delete it from the file",
+              false,
+              "This is the standard block. It deliberately skips plain branch pushes so a branch with an open merge request does not get two pipelines."
+            ],
+            [
+              "The project's runner is offline; start it on its host",
+              false,
+              "A runner problem leaves jobs pending in a pipeline that exists. Here the rules prevent the pipeline itself."
+            ],
+            [
+              "Protect login-form so pipelines can run on it",
+              false,
+              "Protection controls who may push and which variables a pipeline sees. It does not decide whether GitLab creates a pipeline."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Job Stuck Pending",
+      "stages": [
+        {
+          "evidence": "A job with tags: [arm64, gpu] sits in pending with a message\nthat it is stuck because no online runner can run it.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Compare the runners' tags with the job's tags",
+              true,
+              "A job runs only on a runner that carries every tag it lists, so a missing tag is the most likely cause and the cheapest to confirm. sudo gitlab-runner list shows the runners on a host."
+            ],
+            [
+              "Cancel the job and start it again with retry",
+              false,
+              "The retried job has the same tags and meets the same runners, so it gets stuck the same way."
+            ],
+            [
+              "Restart the GitLab server to clear the queue",
+              false,
+              "The message names runner availability. Restarting the server changes nothing about which runners carry which tags."
+            ],
+            [
+              "Check the project's minimum role for variables",
+              false,
+              "That setting decides who may pass variables when starting a pipeline. It has no bearing on which runner picks up a job."
+            ]
+          ]
+        },
+        {
+          "evidence": "One runner carries both arm64 and gpu and shows online.\nIts log in journalctl shows it busy with another job, and\nconfig.toml has concurrent = 1.",
+          "ask": "What is the cause, and the fix?",
+          "options": [
+            [
+              "The runner is full; raise concurrent or add a second one",
+              true,
+              "concurrent = 1 lets the runner hold one job at a time, so every other matching job waits in pending until that one finishes. After raising concurrent or the runner's limit in config.toml, restart the runner; a second matching runner works too."
+            ],
+            [
+              "The job is untagged and no runner takes untagged jobs",
+              false,
+              "The job lists two tags, and a runner with both exists. Untagged routing does not apply."
+            ],
+            [
+              "The runner's token is invalid; register it again",
+              false,
+              "A runner with an invalid token could not be online and running another job. gitlab-runner verify would show the failure."
+            ],
+            [
+              "Remove the gpu tag from the job so more runners can take it",
+              false,
+              "The tags match a runner that has the hardware. Removing a tag could send the job to a machine with no GPU."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Deploy Job Fails Only on Feature Branches",
+      "stages": [
+        {
+          "evidence": "deploy works on main. On feature/login the same job fails\nwith a login error that says the password is empty.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Add a line that prints set or empty for $DEPLOY_TOKEN",
+              true,
+              "test -n \"$DEPLOY_TOKEN\" && echo set || echo empty shows whether the variable reaches the job on each branch without printing its value. That tells you whether the problem is the token itself or its absence."
+            ],
+            [
+              "Add a line that prints $DEPLOY_TOKEN to the log",
+              false,
+              "That writes the secret into the job log, where anyone who can read logs sees it. You only need to know whether it is set."
+            ],
+            [
+              "Rotate the deploy token in settings and run the job again",
+              false,
+              "The token works on main, so it is valid. Rotating it changes nothing on the feature branch."
+            ],
+            [
+              "Give the runner more memory and run it again",
+              false,
+              "Memory has no connection to an empty password on one branch."
+            ]
+          ]
+        },
+        {
+          "evidence": "On main the check prints set.\nOn feature/login it prints empty.",
+          "ask": "Which variable setting explains a value present on one branch and empty on another?",
+          "options": [
+            [
+              "Protected, and feature/login is an unprotected branch",
+              true,
+              "Protected variables reach only pipelines on protected branches and tags, and GitLab gives no warning when it leaves them out."
+            ],
+            [
+              "Masked, so the value is hidden from this branch's jobs",
+              false,
+              "Masking only replaces the value with [MASKED] in the log. The job still receives the value on every branch."
+            ],
+            [
+              "A file variable, so the job gets a path, not a value",
+              false,
+              "A file variable holds a path on every branch. It does not appear on one branch and vanish on another."
+            ],
+            [
+              "A group variable overrides it on feature branches",
+              false,
+              "A project variable beats a group variable, and precedence does not change between branches."
+            ]
+          ]
+        },
+        {
+          "evidence": "The variable is Protected. feature/login is an ordinary\nbranch where people push work in progress.",
+          "ask": "What is the right fix?",
+          "options": [
+            [
+              "Limit the deploy job to protected branches with rules",
+              true,
+              "The protection is doing its job: keeping the deploy secret away from unreviewed branches. Scoping the job to where the secret exists fixes the failure and keeps that guard."
+            ],
+            [
+              "Untick Protected on the variable so every branch gets it",
+              false,
+              "That fixes the failure but hands a deploy secret to every branch anyone can push. Only do it when the value is safe everywhere."
+            ],
+            [
+              "Protect feature/login so it gets the variable too",
+              false,
+              "Protecting a work branch blocks ordinary pushes to it and still gives its unreviewed code the deploy secret."
+            ],
+            [
+              "Store the token directly in .gitlab-ci.yml instead",
+              false,
+              "That commits the secret into the repository, where everyone who can read the code can see it."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Migrations Job Crash Loops After a Helm Install",
+      "stages": [
+        {
+          "evidence": "$ kubectl get pods -n gitlab\ngitlab-migrations-1-x7k2p   0/1   CrashLoopBackOff",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "kubectl logs -n gitlab job/gitlab-migrations",
+              true,
+              "The Job's own log names the connection it tried and how it failed, which splits the likely causes before you change anything."
+            ],
+            [
+              "Delete the crashing pod so the Job starts a new one",
+              false,
+              "The Job starts a new pod that makes the same failing attempt, so you learn nothing."
+            ],
+            [
+              "Run helm uninstall, then helm install the release",
+              false,
+              "A fresh install repeats the same values against the same database, so it fails the same way and costs you time."
+            ],
+            [
+              "Scale the Toolbox deployment to zero replicas",
+              false,
+              "Toolbox holds admin tools. The migrations run in their own Job, so this hides nothing and fixes nothing."
+            ]
+          ]
+        },
+        {
+          "evidence": "The log shows a connection to\npostgres.gitlab.svc.cluster.local:5432 that times out.",
+          "ask": "Which cause does a timeout point to?",
+          "options": [
+            [
+              "global.psql.host is wrong or unreachable from the cluster",
+              true,
+              "A timeout means nothing answered at that address, so the host or the network path is the problem, before the database checks any password."
+            ],
+            [
+              "The Secret's key does not match global.psql.password.key",
+              false,
+              "A wrong password key fails after the database answers, as an authentication error, not a timeout."
+            ],
+            [
+              "The database named in values does not exist yet",
+              false,
+              "PostgreSQL answers and reports a missing database by name. A timeout happens before that."
+            ],
+            [
+              "The chart version does not match the GitLab version",
+              false,
+              "Every chart version maps to a GitLab version; that does not make a network connection time out."
+            ]
+          ]
+        },
+        {
+          "evidence": "The Service was named postgres in the db namespace.\nYou correct global.psql.host in values.yaml.",
+          "ask": "How do you apply the fix?",
+          "options": [
+            [
+              "Run helm upgrade with the corrected values",
+              true,
+              "The chart owns the Job. An upgrade renders it again with the new host, so the next attempt connects to the right place."
+            ],
+            [
+              "Delete the crash looping pods by hand",
+              false,
+              "New pods come from the same Job with the old host, so they fail the same way."
+            ],
+            [
+              "kubectl edit the Job and change the host by hand",
+              false,
+              "The next helm upgrade overwrites a hand edit, so the release and the cluster disagree."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "Stages Listed in the Wrong Order",
+      "context": "Every pipeline fails in deploy with dist/: no such file or directory. The deploy job's log is the first to appear, before build has run at all.",
+      "lines": [
+        "stages: [deploy, build, test]",
+        "build:",
+        "  stage: build",
+        "  script:",
+        "    - make build",
+        "  artifacts:",
+        "    paths: [dist/]",
+        "test:",
+        "  stage: test",
+        "  script:",
+        "    - make test",
+        "deploy:",
+        "  stage: deploy",
+        "  script:",
+        "    - make deploy"
+      ],
+      "bad": 0,
+      "why": "Stages run in the order the stages list gives them, so this file runs deploy first, before build has produced dist/. Listing build, then test, then deploy makes each stage wait for the one before it.",
+      "fix": "stages: [build, test, deploy]"
+    },
+    {
+      "title": "Build Output Passed Through Cache",
+      "context": "deploy fails on some runs with dist/: no such file or directory and works on others. The project has two runners.",
+      "lines": [
+        "build:",
+        "  stage: build",
+        "  script:",
+        "    - make build",
+        "  cache:",
+        "    paths: [dist/]",
+        "deploy:",
+        "  stage: deploy",
+        "  script:",
+        "    - make deploy"
+      ],
+      "bad": 4,
+      "why": "Cache is a per-runner speedup stored on the runner's host, so when deploy lands on the other runner it finds nothing. Artifacts upload to GitLab and every later stage downloads them, whichever runner it lands on.",
+      "fix": "  artifacts:"
+    },
+    {
+      "title": "A Job Tag That No Runner Carries",
+      "context": "The project's only runner carries the tags docker and gpu. The train job stays pending with a message that no online runner can run it.",
+      "lines": [
+        "train:",
+        "  stage: build",
+        "  tags: [docker, gpu, arm64]",
+        "  script:",
+        "    - make train",
+        "  artifacts:",
+        "    paths: [model/]"
+      ],
+      "bad": 2,
+      "why": "A job runs only on a runner that carries every tag the job lists. The runner has docker and gpu but not arm64, so the job waits forever. List only the tags the job needs, or add the tag to a runner that has that hardware.",
+      "fix": "  tags: [docker, gpu]"
+    },
+    {
+      "title": "A workflow Rule That Hardcodes the Branch Name",
+      "context": "The default branch is main. Merge request and tag pipelines appear, but a push to main creates no pipeline and GitLab shows no message.",
+      "lines": [
+        "# Decide whether a pipeline is created at all",
+        "workflow:",
+        "  rules:",
+        "    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"",
+        "    - if: $CI_COMMIT_BRANCH == \"master\"",
+        "    - if: $CI_COMMIT_TAG"
+      ],
+      "bad": 4,
+      "why": "workflow:rules decide whether a pipeline exists, and a push that matches no rule creates nothing, silently. The rule names master, but the default branch is main. Comparing with CI_DEFAULT_BRANCH follows the project's setting instead of a guess.",
+      "fix": "    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
+    },
+    {
+      "title": "A Needed Job Missing From Merge Request Pipelines",
+      "context": "Intent: build and test both run in merge request pipelines and on the default branch. Default branch pipelines work. Merge request pipelines fail to start with an error that test needs build, which is not in the pipeline.",
+      "lines": [
+        "build:",
+        "  stage: build",
+        "  script:",
+        "    - make build",
+        "  rules:",
+        "    - if: $CI_PIPELINE_SOURCE == \"push\"",
+        "    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH",
+        "test:",
+        "  stage: test",
+        "  needs: [build]",
+        "  script:",
+        "    - make test",
+        "  rules:",
+        "    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"",
+        "    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
+      ],
+      "bad": 5,
+      "why": "A merge request pipeline has the source merge_request_event, so neither of build's rules matches and GitLab leaves build out. test still joins and needs build, so GitLab cannot create the pipeline. Jobs that depend on each other need matching rules.",
+      "fix": "    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"",
+      "level": "advanced"
+    },
+    {
+      "title": "A Helm Values Secret Key That Does Not Exist",
+      "context": "You created the Secret with kubectl create secret generic gitlab-postgres --from-literal=password=<password>. The migrations Job crash loops, and its log shows PostgreSQL rejecting the login.",
+      "lines": [
+        "global:",
+        "  psql:",
+        "    host: postgres.gitlab.svc.cluster.local",
+        "    password:",
+        "      secret: gitlab-postgres",
+        "      key: db-password"
+      ],
+      "bad": 5,
+      "why": "--from-literal=password=... stores the value under the key password. The chart reads the key named in values, finds no db-password in the Secret, and has no correct password to send, so the login fails after the host answers.",
+      "fix": "      key: password",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check that the pipeline file in the current repository parses before you push it.",
+      "base": [
+        "glab",
+        "ci",
+        "lint"
+      ],
+      "flags": [],
+      "extras": [
+        "status",
+        "trace",
+        "view"
+      ],
+      "why": "Lint catches a broken .gitlab-ci.yml before you push. It checks syntax only, so it cannot tell you whether your rules create the jobs you expect."
+    },
+    {
+      "prompt": "Print the status of the current branch's latest pipeline in the terminal, without opening the interactive view.",
+      "base": [
+        "glab",
+        "ci",
+        "status"
+      ],
+      "flags": [],
+      "extras": [
+        "view",
+        "lint",
+        "retry"
+      ],
+      "why": "status prints whether the pipeline is running, passed or failed and returns you to the prompt. glab ci view opens the interactive view instead, for moving between jobs."
+    },
+    {
+      "prompt": "Stream the live log of the job named unit-test into your terminal while it runs.",
+      "base": [
+        "glab",
+        "ci",
+        "trace",
+        "unit-test"
+      ],
+      "flags": [],
+      "extras": [
+        "retry",
+        "view",
+        "status"
+      ],
+      "why": "trace follows the job's log as the job writes it, so you see where a failing job stops instead of waiting for the final status."
+    },
+    {
+      "prompt": "Open a merge request for the current branch, with its title and description written from the commits.",
+      "base": [
+        "glab",
+        "mr",
+        "create"
+      ],
+      "flags": [
+        "--fill"
+      ],
+      "extras": [
+        "--squash",
+        "merge",
+        "list"
+      ],
+      "why": "--fill reads the branch's commit history to write the title and description, instead of prompting you for them."
+    },
+    {
+      "prompt": "Jobs fail in the clone step with an authentication error. Check whether this host's runners can still log in to GitLab.",
+      "base": [
+        "sudo",
+        "gitlab-runner",
+        "verify"
+      ],
+      "flags": [],
+      "extras": [
+        "register",
+        "list",
+        "restart"
+      ],
+      "why": "verify checks each registered runner's token against the server. A runner deleted in the UI fails here, and you must create it and register it again with a fresh token."
+    },
+    {
+      "prompt": "Merge merge request 123, folding its commits into one and deleting the source branch.",
+      "base": [
+        "glab",
+        "mr",
+        "merge",
+        "123"
+      ],
+      "flags": [
+        "--squash",
+        "--remove-source-branch"
+      ],
+      "extras": [
+        "--fill",
+        "create",
+        "retry"
+      ],
+      "why": "Squashing leaves one commit per merge request on the target branch. If the pipeline is still running, glab sets the request to merge automatically when it succeeds.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Register a Docker executor runner against gitlab.example.org from a script, using the glrt- token the UI gave you.",
+      "base": [
+        "sudo",
+        "gitlab-runner",
+        "register"
+      ],
+      "flags": [
+        "--non-interactive",
+        "--url https://gitlab.example.org/",
+        "--token glrt-<token>",
+        "--executor docker",
+        "--docker-image alpine:3.25"
+      ],
+      "extras": [
+        "--registration-token",
+        "verify",
+        "list"
+      ],
+      "why": "--non-interactive takes every answer from flags instead of prompting. --token takes the glrt- runner authentication token; --registration-token is the deprecated older form.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Back up a busy host that keeps taking writes, without file changed as we read it failures.",
+      "base": [
+        "sudo",
+        "gitlab-backup",
+        "create",
+        "STRATEGY=copy"
+      ],
+      "flags": [],
+      "extras": [
+        "restore",
+        "BACKUP=<backup-id>",
+        "gitlab-ctl"
+      ],
+      "why": "The copy strategy copies the data to a temporary location before archiving it, so it needs free disk space up to the size of the data again.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "You have installed a required upgrade stop. Check that batched background migrations finished before you install the next version.",
+      "base": [
+        "sudo",
+        "gitlab-rake",
+        "gitlab:background_migrations:list"
+      ],
+      "flags": [],
+      "extras": [
+        "gitlab:check",
+        "gitlab:doctor:secrets",
+        "db:migrate:status"
+      ],
+      "why": "Each stop starts background migrations that the next version expects to find finished. Moving on early leaves pages returning 500 over missing columns.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Restore the archive 1765000000_2026_12_06_19.6.3-ce_gitlab_backup.tar, with Puma and Sidekiq already stopped.",
+      "base": [
+        "sudo",
+        "gitlab-backup",
+        "restore",
+        "BACKUP=1765000000_2026_12_06_19.6.3-ce"
+      ],
+      "flags": [],
+      "extras": [
+        "create",
+        "STRATEGY=copy",
+        "BACKUP=1765000000_2026_12_06_19.6.3-ce_gitlab_backup.tar"
+      ],
+      "why": "The backup ID is the archive name without _gitlab_backup.tar. The restore overwrites the live database and repositories, so anything created since that backup is gone.",
+      "level": "advanced"
+    }
+  ]
+}

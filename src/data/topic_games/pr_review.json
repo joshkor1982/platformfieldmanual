@@ -1,0 +1,573 @@
+{
+  "order": [
+    {
+      "title": "Confirming a Pull Request Is Already Done",
+      "steps": [
+        "Notice an open pull request whose title matches a merged fix",
+        "Test-merge it into today's main with git merge-tree --write-tree",
+        "Compare the printed tree ID with main's own tree ID",
+        "Close it with a comment naming the commit that landed the work"
+      ],
+      "why": "A matching title is only a lead. If the test merge prints the same tree ID as main, merging changes nothing, which proves the work is already there; only then do you close it, citing the commit so the author can check."
+    },
+    {
+      "title": "The Review Loop, Step by Step",
+      "steps": [
+        "Read the claims and who reviewed which commit",
+        "Confirm the work is still needed: not already on main, and the problem still exists",
+        "Read the diff against the code",
+        "Test main plus the change together",
+        "Size the blast radius, including security and dependency changes",
+        "Write the verdict"
+      ],
+      "why": "Each step can end the review, and the cheap ones come first: confirming the work is still needed before you read the diff saves reviewing code that main already replaced, and running the code comes after reading it because running is slower and riskier."
+    },
+    {
+      "title": "Building and Testing the Merged Tree",
+      "steps": [
+        "Fetch main and every pull request head",
+        "Add a detached worktree at origin/main",
+        "Merge the pull request into it with --no-commit --no-ff",
+        "Run the repository's own checks in that worktree, in a disposable environment if you do not trust the author",
+        "For each failure, run the same check on main alone and compare the two logs",
+        "Remove the worktree"
+      ],
+      "why": "What ships is today's main plus the change, which no CI run may have seen, so you build exactly that. A failure only becomes the pull request's fault after the same check passes on main."
+    },
+    {
+      "title": "Proving the New Test Catches the Bug",
+      "steps": [
+        "Add a worktree at origin/main",
+        "Copy in only the pull request's test file with git checkout refs/pr/42 -- <test>",
+        "Run that one test; it should fail and name the bug",
+        "If it passes, run the same test on the merge base, where the bug existed",
+        "Passes on both: ask the author for a test that fails without the fix"
+      ],
+      "why": "A test that passes without the fix proves nothing about the fix. Running it on the merge base tells apart a bug main already fixed from a test that never reproduced the bug.",
+      "level": "advanced"
+    },
+    {
+      "title": "Merging Only the Commit You Reviewed",
+      "steps": [
+        "Confirm the merge is your call and the head is still the commit you reviewed",
+        "Merge with the allowed method and --match-head-commit naming that commit",
+        "Fetch main and confirm the merge commit is on it",
+        "Confirm the issues or alerts the pull request should close did close"
+      ],
+      "why": "--match-head-commit refuses the merge if anyone pushed after your review, so an unreviewed last-minute push cannot slip in. You can only check what landed, and what it closed, after it lands.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Six-Week-Old Pull Request With Green Checks",
+      "stages": [
+        {
+          "evidence": "#42 \"fix: reject an empty config file\" has green checks\nand one approval. It was opened six weeks ago, and main\nhas gained 40 commits since.",
+          "ask": "Choose what you do first.",
+          "options": [
+            [
+              "Read the diff line by line",
+              false,
+              "Reading is the costly step. If main already carries the fix, you spend the time reviewing code that will never merge."
+            ],
+            [
+              "Rerun the tests on the branch",
+              false,
+              "That tests the branch as it was, not main plus the change, and it runs the author's code before you know the work is still needed."
+            ],
+            [
+              "Test-merge it into main",
+              true,
+              "Over six weeks the fix may have landed another way. git merge-tree --write-tree is one command and can end the review: a tree ID equal to main's means the work is already on main."
+            ],
+            [
+              "Merge it, since it is green",
+              false,
+              "The checks and the approval describe older states. Neither saw today's main, and the author may have pushed after the approval."
+            ]
+          ]
+        },
+        {
+          "evidence": "The merged tree differs from main's tree. Merged #43,\n\"fix(config): reject empty file\", is on main, and 2 of 3\ndistinctive added lines from #42 already exist there.",
+          "ask": "Choose what this tells you.",
+          "options": [
+            [
+              "#42 is a duplicate; close it now",
+              false,
+              "Only a NOOP test merge proves that. The tree still changes, so part of #42 has not landed."
+            ],
+            [
+              "Part landed; read #43 to see which",
+              true,
+              "Matching lines are a lead, not proof. Comparing deletions, call sites and configuration tells you whether what remains in #42 still matters."
+            ],
+            [
+              "Nothing landed; carry on as before",
+              false,
+              "Two of three distinctive lines on main is a strong lead. Ignoring it means reviewing work that is mostly done."
+            ],
+            [
+              "Ask the author to rebase first",
+              false,
+              "A rebase answers whether the branch merges, not whether its work is still needed. Read #43 first."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Check Fails on the Merged Tree",
+      "stages": [
+        {
+          "evidence": "In the merged worktree, go test ./config/... fails.\nThe pull request's own CI run was green.",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "Request changes for the failure",
+              false,
+              "A failure on the merged tree is a candidate, not a cause. The same test may already fail on main."
+            ],
+            [
+              "Run the same check on main alone",
+              true,
+              "PASS on main and FAIL merged is a candidate regression; FAIL on both is unresolved. You need both results before you assign a cause."
+            ],
+            [
+              "Rerun the check until it passes",
+              false,
+              "A pass on the third try hides a flaky or real failure. It does not tell you whether the change caused it."
+            ],
+            [
+              "Trust the green CI run instead",
+              false,
+              "That run tested the branch or an older main. The merged tree is what ships, and it fails."
+            ]
+          ]
+        },
+        {
+          "evidence": "On main alone, go test ./config/... also fails with the\nsame exit status.",
+          "ask": "Choose what this tells you.",
+          "options": [
+            [
+              "The failure is old, so ignore it",
+              false,
+              "Equal exit statuses do not mean the same failure. The merged tree can fail an old test and a new one."
+            ],
+            [
+              "Compare the failures in both logs",
+              true,
+              "Assign a cause only when both logs show the same identified failure over the same scope. Until you compare them, the result is unresolved."
+            ],
+            [
+              "The change makes main's failure worse",
+              false,
+              "Nothing so far shows that. Only the logs can say which tests fail in each tree."
+            ],
+            [
+              "A tool is missing; skip the check",
+              false,
+              "A missing tool can look like a failing test, but both runs used the same environment. Read the logs before you decide."
+            ]
+          ]
+        },
+        {
+          "evidence": "main fails TestLoadTimeout. The merged tree fails\nTestLoadTimeout and TestReloadEmpty.",
+          "ask": "Choose the verdict line.",
+          "options": [
+            [
+              "Blocker: TestReloadEmpty fails only here",
+              true,
+              "TestLoadTimeout fails on both trees, so it is an old failure to report separately. TestReloadEmpty fails only on the merged tree, which makes it this pull request's regression."
+            ],
+            [
+              "Merge: both trees fail, nothing changed",
+              false,
+              "The merged tree fails one more test than main. That extra failure is exactly what the comparison exists to find."
+            ],
+            [
+              "Blocker: fix TestLoadTimeout first",
+              false,
+              "TestLoadTimeout fails on main too, so this pull request did not cause it. Holding the merge for it blames the author for an old problem."
+            ],
+            [
+              "Close: the config package is broken",
+              false,
+              "An old failure does not make a new regression acceptable or the pull request worthless. Report both separately."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The New Test Passes Without the Fix",
+      "stages": [
+        {
+          "evidence": "You copied #42's new test into a worktree at origin/main,\nwithout the rest of the pull request. The test passes.",
+          "ask": "Choose what you conclude.",
+          "options": [
+            [
+              "Main fixed the bug; close #42",
+              false,
+              "That is one explanation. The other is that the test never reproduced the bug. One run on main cannot tell them apart."
+            ],
+            [
+              "Nothing yet; try the merge base",
+              true,
+              "The bug existed at the merge base. If the test fails there, main fixed it another way; if it passes there too, the test does not reproduce the bug."
+            ],
+            [
+              "The test is fine, since it passes",
+              false,
+              "A test for a fix must fail without the fix. Passing on code without it proves nothing about the fix."
+            ],
+            [
+              "Request changes: the test is useless",
+              false,
+              "That is premature. If main fixed the bug, the test may be fine and the pull request superseded instead."
+            ]
+          ]
+        },
+        {
+          "evidence": "On the merge base, the test also passes.",
+          "ask": "Choose your next move.",
+          "options": [
+            [
+              "Ask the author for a failing test",
+              true,
+              "Passing on both trees means the test never exercised the bug. Ask for a test that fails without the fix; until then nothing shows the fix works or guards against a regression."
+            ],
+            [
+              "Close #42 as superseded by main",
+              false,
+              "Superseded would show as fail on the merge base and pass on main. Here the test passes on both, so it says nothing about main."
+            ],
+            [
+              "Approve, since the code looks right",
+              false,
+              "Looks right is a claim. The one piece of evidence the author offered does not test the claim."
+            ],
+            [
+              "Delete the test and merge the code",
+              false,
+              "That removes even the attempt at coverage and merges a fix nobody has shown to work."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A Green Check on a Workflow Change",
+      "stages": [
+        {
+          "evidence": "#57 edits .github/workflows/policy-check.yml, which\ntriggers on pull_request_target. The policy-check job is\ngreen on #57.",
+          "ask": "Choose what the green check proves about the new workflow.",
+          "options": [
+            [
+              "The new workflow works; it passed",
+              false,
+              "pull_request_target runs the default branch's copy of the workflow. The green check ran main's version, not the one in #57."
+            ],
+            [
+              "Nothing: it ran main's copy of it",
+              true,
+              "pull_request_target and workflow_run run the workflow file from the default branch. A green result on a pull request that edits one never ran the edit."
+            ],
+            [
+              "Only that the edited YAML parses",
+              false,
+              "It does not even prove that much. This run never loaded the edited file."
+            ],
+            [
+              "That it is safe to merge if approved",
+              false,
+              "An approval and a check on code that never ran are both claims. The change still needs a reader."
+            ]
+          ]
+        },
+        {
+          "evidence": "The diff adds a checkout of the pull request head with\nallow-unsafe-pr-checkout: true under that same trigger.",
+          "ask": "Choose your verdict.",
+          "options": [
+            [
+              "Approve; the check is green",
+              false,
+              "The check never ran this version, and the change hands outside code the repository's secrets."
+            ],
+            [
+              "Leave it as a nit for later",
+              false,
+              "A nit is optional. Running a fork's code with secrets and a write token is not optional to fix."
+            ],
+            [
+              "Merge, then watch the next run",
+              false,
+              "The next run is the attack. Once the change merges, any fork's pull request runs its code with the repository's credentials."
+            ],
+            [
+              "Blocker until someone justifies it",
+              true,
+              "pull_request_target with a checkout of the head runs outside code with the repository's secrets and a write token. allow-unsafe-pr-checkout in a diff stays a blocker until justified."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Review Comment That Misstates the Blast Radius",
+      "context": "The pull request bumps the api image pin in compose.yaml, and the new version reads a setting the deployment does not set yet.",
+      "lines": [
+        "Merge after one fix.",
+        "",
+        "**Verified**",
+        "- go test ./... passes on main plus this change (212 tests)",
+        "- The new image digest matches the tag the description names",
+        "",
+        "**Blast radius**: no runtime effect",
+        "",
+        "**Blockers**",
+        "- Set API_TIMEOUT in compose.yaml; the new version refuses to start",
+        "",
+        "**Not run**: the ARM build"
+      ],
+      "bad": 6,
+      "why": "An image pin in compose.yaml restarts the container on the next deploy, and the comment's own blocker says the new version needs a setting. The blast radius line claims nothing restarts, the claim most likely to hurt whoever trusts it.",
+      "fix": "**Blast radius**: the api container restarts on the new image at the next deploy"
+    },
+    {
+      "title": "A Merged Tree Built From the Wrong Main",
+      "context": "A reviewer builds the merged tree to test it, following the steps in order, but the test later turns out to have run against an outdated main.",
+      "lines": [
+        "$ git fetch origin main '+refs/pull/*/head:refs/pr/*'",
+        "$ git worktree add --detach ../pr-42-merged main",
+        "$ cd ../pr-42-merged",
+        "$ git merge --no-commit --no-ff refs/pr/42",
+        "$ go test ./...",
+        "$ cd -",
+        "$ git worktree remove --force ../pr-42-merged"
+      ],
+      "bad": 1,
+      "why": "The fetch updates the remote-tracking ref origin/main, not the local main branch. A worktree built from local main can still sit on an old commit right after a fresh fetch. Building it from origin/main guarantees the merged tree is today's main plus the change.",
+      "fix": "$ git worktree add --detach ../pr-42-merged origin/main"
+    },
+    {
+      "title": "A Review Diff That Drowns in Main's Own History",
+      "context": "The diff below is supposed to show only this pull request's own changes, but it also lists dozens of unrelated lines that main gained after the branch was created.",
+      "lines": [
+        "$ gh repo clone example-org/example-repo",
+        "$ cd example-repo",
+        "$ git fetch origin main '+refs/pull/*/head:refs/pr/*'",
+        "$ git rev-parse refs/pr/42",
+        "$ git diff origin/main..refs/pr/42",
+        "$ git log --oneline origin/main...refs/pr/42"
+      ],
+      "bad": 4,
+      "why": "Three dots diff from the merge base, the newest commit main and the branch share, so they show only the pull request's own changes. Two dots diff from main's current tip instead, which also includes everything main gained since the branch was created, reversed into the output.",
+      "fix": "$ git diff origin/main...refs/pr/42"
+    },
+    {
+      "title": "An Action Pin That Is Not a Full Commit SHA",
+      "context": "A dependency bot's pull request updates an action pin. The comment names v6.0.0, but the pin itself does not look like a full commit ID.",
+      "lines": [
+        "name: build",
+        "on:",
+        "  pull_request:",
+        "jobs:",
+        "  build:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - uses: actions/checkout@a92c467c # v6.0.0",
+        "      - run: make build",
+        "      - run: make test"
+      ],
+      "bad": 7,
+      "why": "Pinning by SHA only helps if the pin is the full 40-character commit ID, the one identifier nobody can move. A short prefix is not that, so resolve the v6.0.0 tag through the API and pin the full SHA it returns.",
+      "fix": "      - uses: actions/checkout@a92c467c1f3e8d9b0c2a4f6e8d1b3c5a7f9e0d2c # v6.0.0",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Start a review of pull request 42: print its description, state, checks summary and review decision on one screen.",
+      "base": [
+        "gh",
+        "pr",
+        "view",
+        "42"
+      ],
+      "flags": [],
+      "extras": [
+        "diff",
+        "checks",
+        "merge"
+      ],
+      "why": "gh pr view shows what the pull request claims. Every line is a claim to check, because the checks and the approvals may describe older commits than today's main plus the change."
+    },
+    {
+      "prompt": "Before reviewing, fetch main and every pull request head from origin into refs/pr/, replacing any head the author force-pushed.",
+      "base": [
+        "git",
+        "fetch",
+        "origin",
+        "main",
+        "'+refs/pull/*/head:refs/pr/*'"
+      ],
+      "flags": [],
+      "extras": [
+        "'refs/pull/*/head:refs/pr/*'",
+        "upstream",
+        "--dry-run"
+      ],
+      "why": "The refspec stores every pull request head locally as refs/pr/<n>. The leading plus lets the fetch replace a head after the author force-pushed; without it Git refuses to update that ref."
+    },
+    {
+      "prompt": "Pull request 42 is six weeks old. Before reading it, test-merge it into main in memory to see whether it still changes anything.",
+      "tiles": [
+        "git",
+        "merge-tree",
+        "--write-tree",
+        "origin/main",
+        "refs/pr/42"
+      ],
+      "extras": [
+        "merge-base",
+        "--no-ff",
+        "main"
+      ],
+      "why": "merge-tree builds the merged tree in memory and prints its tree ID, writing nothing to your checkout. Use origin/main, which the last fetch updated; a local main branch may be days old."
+    },
+    {
+      "prompt": "Read pull request 42's test changes first, from where it branched, before any of its code.",
+      "tiles": [
+        "git",
+        "diff",
+        "origin/main...refs/pr/42",
+        "--",
+        "'*test*'"
+      ],
+      "extras": [
+        "origin/main..refs/pr/42",
+        "--name-only",
+        "'*.md'"
+      ],
+      "why": "Tests say what the author believes the change does, and a missing test shows where to look. Three dots diff from the merge base; two dots would mix in everything main gained since, reversed."
+    },
+    {
+      "prompt": "Pull request 42 renames loadConfig. Find every place that still uses the old name on main, matching whole words only.",
+      "base": [
+        "git",
+        "grep",
+        "loadConfig",
+        "origin/main"
+      ],
+      "flags": [
+        "-nw"
+      ],
+      "extras": [
+        "refs/pr/42",
+        "-E",
+        "-c"
+      ],
+      "why": "A renamed symbol with callers left on main is a break. Search main, not the pull request head, because main is what the change merges into."
+    },
+    {
+      "prompt": "#42 shows one approval. List every review with the reviewer, the state and the commit it was made on, to see whether it covers the current head.",
+      "base": [
+        "gh",
+        "api",
+        "repos/example-org/example-repo/pulls/42/reviews"
+      ],
+      "flags": [
+        "--paginate",
+        "--jq '.[] | [.user.login, .state, .commit_id]'"
+      ],
+      "extras": [
+        "--jq .[].user.login",
+        "--slurp",
+        "--include"
+      ],
+      "why": "Pairing each review with the commit_id it was submitted on tells you whether an approval covers the code as it stands now, or only an earlier version of it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "You reviewed #42 at head 3a1c9e0, and the author force-pushed. Compare the old and new series so you read only what changed.",
+      "base": [
+        "git",
+        "range-diff",
+        "origin/main",
+        "3a1c9e0",
+        "refs/pr/42"
+      ],
+      "flags": [],
+      "extras": [
+        "diff",
+        "--stat",
+        "3a1c9e0..refs/pr/42"
+      ],
+      "why": "range-diff pairs old and new commits and shows how each changed. Git keeps no history for refs/pr/ refs, so the old head only exists because you wrote it down.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "You wrote your review in review.md. Confirm which account gh will post it as.",
+      "base": [
+        "gh",
+        "api",
+        "user"
+      ],
+      "flags": [
+        "--jq .login"
+      ],
+      "extras": [
+        "--jq .name",
+        "--jq .email",
+        "users"
+      ],
+      "why": "gh posts as whichever account is currently active, so checking the login before posting catches a second signed-in account or a stray GH_TOKEN before the review goes out under the wrong name.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Scan only pull request 42's own commits for committed secrets, not the whole repository's history.",
+      "base": [
+        "gitleaks",
+        "git",
+        "."
+      ],
+      "flags": [
+        "--no-banner",
+        "--log-opts=origin/main..refs/pr/42"
+      ],
+      "extras": [
+        "--redact",
+        "--verbose",
+        "--log-opts=refs/pr/42"
+      ],
+      "why": "Limiting log-opts to the range between main and the pull request's head scans exactly the commits this pull request introduces, instead of rescanning the entire repository's history every time.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "The merge is your call. Squash-merge #42 and delete its branch, but only if the head is still 5fff52ec81, the commit you reviewed.",
+      "base": [
+        "gh",
+        "pr",
+        "merge",
+        "42"
+      ],
+      "flags": [
+        "--squash",
+        "--delete-branch",
+        "--match-head-commit 5fff52ec81"
+      ],
+      "extras": [
+        "--admin",
+        "--auto",
+        "--rebase"
+      ],
+      "why": "match-head-commit refuses the merge outright if anyone pushed since you reviewed, which is the one flag that turns reviewing a specific commit into a guarantee instead of a hope.",
+      "level": "advanced"
+    }
+  ]
+}

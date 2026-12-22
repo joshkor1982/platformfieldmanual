@@ -1,0 +1,445 @@
+{
+  "order": [
+    {
+      "title": "One Turn of a Plain Agent Loop",
+      "steps": [
+        "Your code sends the task and the full history to the model",
+        "The model replies with a request to run a tool",
+        "Your code runs the tool",
+        "Your code adds the tool's result to the history",
+        "The next reply asks for no tools, so the task is done"
+      ],
+      "why": "The model only reads and writes text, so your code has to run the tool and hand back the result. Because the model remembers nothing, the result goes into the history before the next call, and a reply with no tool request ends the run."
+    },
+    {
+      "title": "Set the Loop's Caps From Evidence",
+      "steps": [
+        "Build an evaluation set of tasks with known good results",
+        "Run each case several times and record its status, steps and tokens",
+        "Find the most expensive run that still succeeded",
+        "Set each cap a margin above that run",
+        "Rerun the evaluation set and confirm no good run hits a cap"
+      ],
+      "why": "A cap only means something next to the cost of a good run: one that fires on good runs is a bug, and one ten times higher than every good run protects nothing. The rerun proves the new caps stop runaways without stopping real work."
+    },
+    {
+      "title": "Find Why an Agent Keeps Calling One Tool",
+      "steps": [
+        "Read the run's log line to see which stop condition ended it",
+        "Open the run's trace to find the tool it kept calling",
+        "Read what that tool returned to the model each time",
+        "Rewrite the tool's error text to say what went wrong and what is allowed",
+        "Rerun the task and confirm it now finishes"
+      ],
+      "why": "The log line is the cheapest look and names the cap that fired, and the trace then points to one tool. A bare error gives the model nothing new to try, so clearer error text is the fix, and only the rerun proves it worked."
+    },
+    {
+      "title": "One Pass Through the Agent Loop",
+      "steps": [
+        "The harness sends the whole transcript to the model",
+        "The model returns a reply and the number of tokens it used",
+        "The harness adds those tokens to the run total and checks the token and time budgets",
+        "If the reply requests no tool, the harness returns it as the final answer",
+        "Otherwise the harness checks each requested call against the repeat detector and runs the tool",
+        "The harness appends each tool result to the transcript and starts the next pass"
+      ],
+      "why": "The model keeps nothing between calls, so each pass starts by resending the transcript. The harness checks budgets before the final-answer check and before any tool runs, so an overspent run reports the overrun instead of slipping out as a normal answer or acting again.",
+      "level": "advanced"
+    },
+    {
+      "title": "A LangGraph Interrupt Waiting for a Human",
+      "steps": [
+        "The model node proposes a tool call",
+        "The routing function sends the state to the approve node",
+        "The approve node calls interrupt, and the graph saves a checkpoint and returns",
+        "A later call resumes the same thread with Command(resume=...)",
+        "The approve node runs again from its first line, and interrupt returns the resume value",
+        "If the human approved, the graph runs the tools node and appends the result"
+      ],
+      "why": "The checkpoint is what lets the pause survive a process exit, and a resume always replays the node from its first line, which is why any side effect written before interrupt must be safe to run twice.",
+      "level": "advanced"
+    },
+    {
+      "title": "A Durable Agent Run Across a Worker Crash",
+      "steps": [
+        "A worker polls the task queue and starts the workflow",
+        "The first model call and tool call run as activities and are recorded in the event history",
+        "The worker running the second model call is killed",
+        "A new worker polls the same task queue",
+        "The new worker replays the workflow code from the start, reading the completed activities from history instead of rerunning them",
+        "The lost model call is retried on the new worker as a new attempt",
+        "The workflow finishes and records the result"
+      ],
+      "why": "Replay only reaches the same point because the workflow code is deterministic. The engine retries only an activity it never recorded as complete, which is why it does not repeat the first model call.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The Agent Loops Forever",
+      "stages": [
+        {
+          "evidence": "A run never returns, or returns only when a cap fires. The trace shows the same tool called again and again.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Read each run's log line to see which cap ended it",
+              true,
+              "The log line carries status, steps and tokens for every run, which tells you which cap is firing, or not firing, before you guess at a fix."
+            ],
+            [
+              "Raise AGENT_MAX_STEPS so the run has room to finish",
+              false,
+              "This guesses at a fix before you know the cause, and may only let a broken loop spend more before it fails the same way."
+            ],
+            [
+              "Restart the service to clear any stuck run state",
+              false,
+              "A restart clears the per-process counters but does not change why the loop keeps repeating a call."
+            ],
+            [
+              "Rewrite the prompt to ask the model to stop sooner",
+              false,
+              "An instruction to the model is not a control. The harness has to enforce a cap in code."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl -n agents logs -l app=agent-loop --since=1h --tail=-1 --prefix\n...status: repeating, tool: utc_time, steps: 3",
+          "ask": "The status is repeating. What does that tell you?",
+          "options": [
+            [
+              "One tool called again with identical arguments",
+              true,
+              "repeating fires on identical calls with identical arguments, so the next place to look is whatever that tool told the model, which is often a bare result that gives it nothing new to try."
+            ],
+            [
+              "The token budget fired before the run could finish",
+              false,
+              "token_budget would appear in the status field instead. This run's status is repeating, a different stop condition."
+            ],
+            [
+              "The wall-clock budget fired on a slow tool",
+              false,
+              "That would show as time_budget. The evidence names a different cause."
+            ],
+            [
+              "The step cap fired after too many model calls",
+              false,
+              "That would show as max_steps, with the steps count equal to the cap."
+            ]
+          ]
+        },
+        {
+          "evidence": "The utc_time tool returns the same bare result every call, with no error text to explain anything.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Make the error text say what is allowed; keep the detector",
+              true,
+              "A bare result gives the model nothing to change next time. Clear error text narrows its next attempt, and the detector is the backstop for when that still does not help."
+            ],
+            [
+              "Delete the tool from the registry so the model cannot call it",
+              false,
+              "That removes a capability the agent may legitimately need. The fix is better error text and a cap, not removing the tool."
+            ],
+            [
+              "Tell the model in the prompt to vary its tool calls",
+              false,
+              "A prompt is not a control, and the model has no way to know a call is a repeat unless the harness tells it."
+            ],
+            [
+              "Lower the token budget so the loop ends much sooner",
+              false,
+              "Lowering the budget cuts the run short but does not stop the model from wanting to repeat the call; it would trip a different cap sooner."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Costs Spike Overnight",
+      "stages": [
+        {
+          "evidence": "The model provider's usage page shows a jump in spend overnight, with no rise in the number of requests.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Sort the per-run log lines by tokens to find the top runs",
+              true,
+              "This narrows the search to a few expensive runs instead of guessing at a cause across the whole fleet."
+            ],
+            [
+              "Lower the provider spending limit and watch tomorrow's bill",
+              false,
+              "This stops the bleeding but tells you nothing about the cause, and a limit set too low also blocks legitimate runs."
+            ],
+            [
+              "Ask the provider whether the price per token changed",
+              false,
+              "Nothing in the evidence points at pricing. Requests did not rise, which argues for the cost per run changing, not the price per token."
+            ],
+            [
+              "Redeploy the service so its token counters reset",
+              false,
+              "A redeploy resets the per-process counters without explaining why spend jumped overnight."
+            ]
+          ]
+        },
+        {
+          "evidence": "The top runs by tokens each show the same model-call step retried three or four times in their workflow history.",
+          "ask": "What does that point to?",
+          "options": [
+            [
+              "Retries stacked inside retries on that one step",
+              true,
+              "The SDK retries the call, and the workflow engine retries the whole step with no limit, so the provider bills one failure many times. Keep retries in one capped layer."
+            ],
+            [
+              "Context trimming dropped a detail, so runs redo work",
+              false,
+              "Lost detail would show up as worse answers over a long run, not repeated attempts of one step."
+            ],
+            [
+              "A job started more helper agents than intended",
+              false,
+              "That would show as more runs at once, not retries of a single step inside one run."
+            ],
+            [
+              "The repeat detector failed to stop identical calls",
+              false,
+              "The repeat detector catches the model asking for the same tool call. These are retries of one step by your code, a different layer."
+            ]
+          ]
+        },
+        {
+          "evidence": "The model-call step has no attempt cap, so the workflow engine's default of unlimited attempts applies.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Cap the step's attempts and set a provider spending limit",
+              true,
+              "A capped layer stops one failure from multiplying, and the provider limit protects the bill no matter what bug reaches it."
+            ],
+            [
+              "Switch the workflow to a cheaper model so retries cost less",
+              false,
+              "This treats the symptom, not the unlimited retries that multiply the cost of any model."
+            ],
+            [
+              "Remove the retry policy so the step never retries",
+              false,
+              "A model call can still fail transiently. Removing retries trades one failure mode for another instead of capping it."
+            ],
+            [
+              "Leave it alone and fix it only if spend jumps again",
+              false,
+              "The spending limit at the provider is the backstop regardless of the harness. Waiting leaves that backstop unset."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Resumed Run Repeats a Side Effect",
+      "stages": [
+        {
+          "evidence": "After a retry, a ticket tool opens two tickets for what should have been one run.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Count the ticket tool's spans in that run's trace",
+              true,
+              "Two spans inside one run point to a retry or a resume of that run. Two separate runs would point at the client instead."
+            ],
+            [
+              "Blame the model for calling the tool twice on purpose",
+              false,
+              "Nothing shown says the model asked twice. Check the spans before assuming intent."
+            ],
+            [
+              "Disable the ticket tool until someone finds the cause",
+              false,
+              "That removes a needed capability instead of finding why one call ran twice."
+            ],
+            [
+              "Add a human approval step in front of every tool",
+              false,
+              "This treats every tool as risky instead of finding which run duplicated work and why."
+            ]
+          ]
+        },
+        {
+          "evidence": "Both execute_tool spans belong to the same run, and the workflow history shows the activity reported complete only once, after the second attempt.",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "The worker died after the ticket call, before reporting",
+              true,
+              "An activity can do the work and still be retried if the workflow engine never records its completion. That is exactly what an idempotency key protects against."
+            ],
+            [
+              "The client sent two separate requests that each started a run",
+              false,
+              "The evidence is one run with two tool spans inside it, not two separate runs started by a client."
+            ],
+            [
+              "The LangGraph approve node ran twice on the resume",
+              false,
+              "This run uses Temporal activities, not a LangGraph interrupt. A resumed node re-running is a different cause with a similar symptom."
+            ],
+            [
+              "The ticket system is down and accepting calls twice",
+              false,
+              "The ticket system accepted both calls and opened two tickets. It did its job twice, which is the actual problem."
+            ]
+          ]
+        },
+        {
+          "evidence": "The ticket tool has no idempotency key.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Key the ticket call on the run ID and activity ID",
+              true,
+              "Both IDs stay the same across a retry, so the receiving system can reject the second call as a duplicate."
+            ],
+            [
+              "Lower the activity's retry limit to one retry only",
+              false,
+              "A single retry can still duplicate the ticket. The fix is making the repeat safe, not forbidding it."
+            ],
+            [
+              "Move the ticket call out of the workflow entirely",
+              false,
+              "The call still needs to run reliably. Moving it out does not remove the need for an idempotency key."
+            ],
+            [
+              "Have on-call close the duplicate tickets by hand",
+              false,
+              "A manual cleanup step treats one incident. It does not fix the cause for the next run."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Behavior Change With No Code Diff",
+      "context": "Two builds of the same commit, made a week apart, behave differently: the newer image fails at start with an import error the older one never showed.",
+      "lines": [
+        "FROM python:latest",
+        "RUN useradd --uid 10001 --no-create-home agent",
+        "WORKDIR /app",
+        "COPY agent_loop.py serve.py ./",
+        "USER 10001",
+        "EXPOSE 8080",
+        "CMD [\"python3\", \"serve.py\"]"
+      ],
+      "bad": 0,
+      "why": "A floating tag such as latest points at a new Python release whenever one ships, so a rebuild changes the runtime with no code change. Pinning the exact base image makes two builds of one commit the same and keeps a regression bisectable.",
+      "fix": "FROM python:3.14.11-slim"
+    },
+    {
+      "title": "A Token Budget That Never Fires",
+      "context": "AGENT_MAX_TOKENS is 20000. Long runs bill well over 60000 tokens at the provider, yet no run ever ends with status token_budget.",
+      "lines": [
+        "    tokens, started, seen = 0, time.monotonic(), {}",
+        "    for step in range(1, MAX_STEPS + 1):",
+        "        if should_stop():",
+        "            return {\"status\": \"stopped\", \"steps\": step - 1}",
+        "        message, used = call_model(messages)",
+        "        tokens = used",
+        "        messages.append(message)",
+        "        if tokens > MAX_TOKENS:",
+        "            return {\"status\": \"token_budget\", \"steps\": step}",
+        "        if time.monotonic() - started > MAX_SECONDS:",
+        "            return {\"status\": \"time_budget\", \"steps\": step}"
+      ],
+      "bad": 5,
+      "why": "The budget must sum every call in the run. Assigning instead of adding keeps only the latest call's count, and since each call resends the transcript, the run can spend many times the cap while no single call crosses it.",
+      "fix": "        tokens += used"
+    },
+    {
+      "title": "A Repeat Detector That Stops Healthy Runs",
+      "context": "MAX_REPEATS is 3. A run that looks up three different pods with get_pod_logs stops with status repeating, though no call was ever repeated.",
+      "lines": [
+        "        for call in calls:",
+        "            if should_stop():",
+        "                return {\"status\": \"stopped\", \"steps\": step}",
+        "            name = call[\"function\"][\"name\"]",
+        "            args = call[\"function\"][\"arguments\"]",
+        "            key = name",
+        "            seen[key] = seen.get(key, 0) + 1",
+        "            if seen[key] >= MAX_REPEATS:",
+        "                return {\"status\": \"repeating\", \"tool\": name}",
+        "            messages.append({\"role\": \"tool\", \"tool_call_id\": call[\"id\"],",
+        "                             \"content\": run_tool(name, args)})"
+      ],
+      "bad": 5,
+      "why": "A repeat is the same tool with the same arguments, which means the model learned nothing from the last result. Counting by tool name alone treats three different lookups as one call repeated, so the detector ends runs that are making progress.",
+      "fix": "            key = (name, args)"
+    },
+    {
+      "title": "A Lost Worker That Takes Hours to Notice",
+      "context": "A worker is killed mid model call. The run does not notice for over two hours before Temporal retries the activity on a new worker.",
+      "lines": [
+        "        for step in range(1, agent_loop.MAX_STEPS + 1):",
+        "            reply = await workflow.execute_activity(",
+        "                call_model, messages,",
+        "                start_to_close_timeout=timedelta(seconds=9000),",
+        "                retry_policy=retry)",
+        "            tokens += reply[\"tokens\"]",
+        "            message = reply[\"message\"]",
+        "            messages.append(message)"
+      ],
+      "bad": 3,
+      "why": "The server only learns an activity is lost when its start_to_close_timeout expires, so a timeout far longer than the real model call delays the retry by as much. Set it close to the longest real call.",
+      "fix": "                start_to_close_timeout=timedelta(seconds=90),",
+      "level": "advanced"
+    },
+    {
+      "title": "An Approval Request Posted Twice",
+      "context": "Every tool call a human approves leaves two identical approval requests in the team channel: one when the run pauses and one when it resumes.",
+      "lines": [
+        "def approve(state: State):",
+        "    calls = state[\"messages\"][-1][\"tool_calls\"]",
+        "    names = [c[\"function\"][\"name\"] for c in calls]",
+        "    notify_channel(f\"approval needed: {names}\")",
+        "    answer = interrupt({\"approve\": names})",
+        "    if answer != \"yes\":",
+        "        return Command(goto=END)",
+        "    return Command(goto=\"tools\")"
+      ],
+      "bad": 3,
+      "why": "A resumed node runs again from its first line, not from the interrupt call, so every side effect above interrupt happens twice. Put it in its own node that runs before approve, after the interrupt, or make it safe to repeat.",
+      "fix": "    (move notify_channel into its own node that runs before approve)",
+      "level": "advanced"
+    },
+    {
+      "title": "A Kill Switch That Never Turns Off",
+      "context": "An operator patches the agent-switch ConfigMap to enabled: false. Ten minutes later every pod still reports ready and new runs keep starting.",
+      "lines": [
+        "          env:",
+        "            - name: AGENT_SWITCH_FILE",
+        "              value: /etc/agent/enabled",
+        "          volumeMounts:",
+        "            - name: switch",
+        "              mountPath: /etc/agent/enabled",
+        "              subPath: enabled",
+        "              readOnly: true",
+        "      volumes:",
+        "        - name: switch",
+        "          configMap:",
+        "            name: agent-switch"
+      ],
+      "bad": 6,
+      "why": "The kubelet refreshes a mounted ConfigMap on its periodic sync, but it copies a subPath mount once and never updates it again. Mount the whole directory so the new value reaches the pod, and scale to zero when you cannot wait for the sync.",
+      "fix": "              (delete subPath and mount the directory: mountPath: /etc/agent)",
+      "level": "advanced"
+    }
+  ]
+}

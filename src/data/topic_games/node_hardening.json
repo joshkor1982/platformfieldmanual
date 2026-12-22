@@ -1,0 +1,715 @@
+{
+  "order": [
+    {
+      "title": "Roll Out a Changed Baseline",
+      "steps": [
+        "Build a new image version with the changed baseline",
+        "Add a replacement node from the new image",
+        "Drain the old node",
+        "Delete the old node"
+      ],
+      "why": "The replacement must be running before the old node drains, or its evicted pods have nowhere to land. Delete the old node only after the drain, so nothing is killed without first being moved."
+    },
+    {
+      "title": "Reboot One Node Safely",
+      "steps": [
+        "Take the lock that lets only one node reboot at a time",
+        "Drain the node so its pods restart on other nodes",
+        "Reboot the node to load the patched kernel",
+        "Return the node to service once it is back up",
+        "Release the lock so the next node can take its turn"
+      ],
+      "why": "The lock keeps a second node from going down at the same time. The drain moves pods off before the reboot takes the node away, and the lock is released only after the node is back in service, so the next node waits until capacity has returned."
+    },
+    {
+      "title": "The Fleet Hardening Loop",
+      "steps": [
+        "The baseline, with its written exceptions, lives in Git",
+        "Packer builds a node image with the baseline baked in",
+        "The pipeline signs the image, and nodes boot from that signed version",
+        "A nightly scan flags a node that drifted from the baseline",
+        "You drain and delete the drifted node",
+        "A fresh node from the current image takes its place"
+      ],
+      "why": "Each step depends on the one before it. There is nothing to sign until the image is built, and nothing to flag until nodes run a known baseline they can drift away from. Replacing the node, not repairing it, is what keeps the next scan clean."
+    },
+    {
+      "title": "Build and Trust a Golden Image",
+      "steps": [
+        "Download the plugins the Packer template needs with packer init",
+        "Validate the template without building anything",
+        "Build the image, which takes tens of minutes",
+        "Sign the image file with the pipeline's key",
+        "Verify the signature before any node imports the image"
+      ],
+      "why": "validate cannot check a template whose plugins are not installed, and a quick validate should fail before a build that takes tens of minutes. There is nothing to sign until the build writes the disk, and nothing to verify until a signature exists."
+    },
+    {
+      "title": "Give a Cloned Node Its Own Host Keys",
+      "steps": [
+        "Find the host key two nodes share by scanning the batch with ssh-keyscan",
+        "Open the node's console, or keep an SSH session to it open",
+        "Delete the copied host keys under /etc/ssh",
+        "Generate new host keys with ssh-keygen -A",
+        "Restart the SSH server so it loads the new keys",
+        "Check the new fingerprint, then remove the old entry with ssh-keygen -R"
+      ],
+      "why": "Between deleting the keys and the restart the SSH server cannot accept new connections, so the session must already be open. The restart can only load keys that exist, and a client only sees a changed key once the server presents the new one.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Drain Never Finishes",
+      "stages": [
+        {
+          "evidence": "$ kubectl drain worker-12 --ignore-daemonsets\nerror when evicting pods/\"web-7d9f\" -n shop (will retry after 5s):\nCannot evict pod as it would violate the pod's disruption budget.",
+          "ask": "What do you look at first?",
+          "options": [
+            [
+              "kubectl get pdb -A, for allowed disruptions",
+              true,
+              "The error says a disruption budget refused the eviction. kubectl get pdb -A lists every budget with its ALLOWED DISRUPTIONS column, so the one at 0 stands out."
+            ],
+            [
+              "The kubelet log on worker-12 for eviction errors",
+              false,
+              "The refusal comes from the cluster's eviction check, not from the kubelet on the node. The error already names a disruption budget, so start there."
+            ],
+            [
+              "Free disk space on worker-12 with df -h",
+              false,
+              "Nothing in the error mentions disk. The message names a disruption budget as the reason the eviction was refused."
+            ],
+            [
+              "A reboot of worker-12 so its pods move by themselves",
+              false,
+              "Rebooting without a finished drain takes the web pod down abruptly, which is the outage the budget exists to prevent."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get pdb -n shop\nNAME      MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS\nweb-pdb   1               N/A               0\n$ kubectl get deployment web -n shop\nNAME   READY   UP-TO-DATE   AVAILABLE\nweb    1/1     1            1",
+          "ask": "What explains the stuck drain?",
+          "options": [
+            [
+              "web runs one replica and its budget wants one up",
+              true,
+              "With one replica and a minimum of one available, evicting that pod would break the budget, so ALLOWED DISRUPTIONS stays at 0 and the drain retries forever."
+            ],
+            [
+              "The drain timeout is too short for web to shut down",
+              false,
+              "The pod never starts shutting down, because the budget refuses its eviction. A longer timeout only waits longer for the same refusal."
+            ],
+            [
+              "worker-12 lost contact with the control plane",
+              false,
+              "The drain is getting answers back: the cluster keeps refusing the eviction. A node that lost contact would show NotReady, not a budget error."
+            ],
+            [
+              "The web pod is stuck terminating on worker-12",
+              false,
+              "The pod was never evicted, so it is still running normally. The budget blocked the eviction before any shutdown began."
+            ]
+          ]
+        },
+        {
+          "evidence": "web is a stateless web front end, and its team says two\nreplicas are fine.",
+          "ask": "What is the safest way to let the drain finish?",
+          "options": [
+            [
+              "Scale web to two replicas, then let the drain retry",
+              true,
+              "With two replicas the budget allows one disruption, so one pod can move while the other keeps serving. The drain then finishes on its next retry."
+            ],
+            [
+              "Delete web-pdb so nothing blocks the eviction",
+              false,
+              "That removes the protection for every future drain too. The budget is reasonable; the single replica is what leaves it no room."
+            ],
+            [
+              "Rerun the drain with a much longer timeout",
+              false,
+              "A budget that allows zero disruptions refuses the eviction for as long as you wait. No timeout makes room for the pod to move."
+            ],
+            [
+              "Power off worker-12 and let web restart elsewhere",
+              false,
+              "web is down from the moment the node stops until a new pod starts elsewhere, the outage the budget was set up to prevent."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Drift Scan Fails on Every Node",
+      "stages": [
+        {
+          "evidence": "oscap-drift.service shows failed on every node in the fleet\nafter last night's scan, not just one.",
+          "ask": "What does failing everywhere, rather than one node, tell you?",
+          "options": [
+            [
+              "Something all the nodes share has changed",
+              true,
+              "Drift on a single node usually means that node changed. Every node failing at once points at something common to all of them: new rule content, an image change, or the scan itself breaking."
+            ],
+            [
+              "One node drifted and the rest are fine",
+              false,
+              "The evidence says every node failed, not one. A single-node explanation does not fit what was observed."
+            ],
+            [
+              "Engineers edited every node by hand last night",
+              false,
+              "Forty separate hand edits in one night is far less likely than one shared change. Look for what all the nodes have in common first."
+            ],
+            [
+              "The nightly scan timer stopped running on them",
+              false,
+              "A stopped timer would mean no scan ran at all, not that the scans that did run reported failed."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ systemctl status oscap-drift.service\n...\nMain PID: 4821 (code=exited, status=2)\n\noscap exits 2 when the scan ran and rules failed, and 1 when\nit could not run at all.",
+          "ask": "What do you do next?",
+          "options": [
+            [
+              "Read which rules failed in the scan's log",
+              true,
+              "Status 2 means the scan finished and judged rules as failing, so the useful next fact is which rules. Status 1 would have sent you to the unit file instead."
+            ],
+            [
+              "Check the paths and profile ID in the unit file",
+              false,
+              "That is the check for status 1, when oscap could not run. Status 2 means it ran fine and found failing rules."
+            ],
+            [
+              "Check free disk space on every node in the fleet",
+              false,
+              "Nothing in the evidence points at disk space. The scan ran to the end and reported failed rules."
+            ],
+            [
+              "Turn off the timer until the alerts stop",
+              false,
+              "That silences the alert without learning which rules failed, and hides every other kind of drift it would also catch."
+            ]
+          ]
+        },
+        {
+          "evidence": "Every failing rule is new: last week's update to the scan's\nrule content added them.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Fix each new rule in the image, or record it as an exception",
+              true,
+              "New rules your exceptions file does not yet cover are the shared cause across the fleet. Each one needs a deliberate, recorded decision: fix it in the image, or write the exception down with its reason."
+            ],
+            [
+              "Roll back the rule content update on every node",
+              false,
+              "Rolling back loses whatever the update also fixed, and the same rules come back the next time you update."
+            ],
+            [
+              "Turn off the drift scan until the baseline catches up",
+              false,
+              "Turning the scan off removes the alert that caught this, and every other kind of drift it would also catch."
+            ],
+            [
+              "Mark every node as an accepted exception to the baseline",
+              false,
+              "Marking nodes, rather than rules, as exceptions does not scale and does not record which control was accepted and why."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Nodes Built From the New Image Go NotReady",
+      "stages": [
+        {
+          "evidence": "Nodes from image version 2026.12.2 join the cluster but stay\nNotReady. Their pods cannot reach other nodes.",
+          "ask": "Where do you look first?",
+          "options": [
+            [
+              "net.ipv4.ip_forward on one of the new nodes",
+              true,
+              "A CIS rule turns IP forwarding off. A node with forwarding off joins the cluster fine but cannot route pod traffic, which matches both symptoms."
+            ],
+            [
+              "The kube-bench report from the old image build",
+              false,
+              "A report from the previous image version tells you nothing about what changed in this one."
+            ],
+            [
+              "The kubelet log on one of the new nodes",
+              false,
+              "The kubelet started and the node joined. Pods that cannot reach other nodes point at kernel routing, which the kubelet log does not name."
+            ],
+            [
+              "A rollback to the previous image version",
+              false,
+              "Rolling back may restore service but does not tell you which setting in the new baseline is the cause, so the next image breaks the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sysctl net.ipv4.ip_forward\nnet.ipv4.ip_forward = 0",
+          "ask": "What does this confirm?",
+          "options": [
+            [
+              "The baseline's forwarding rule ran with no router exception",
+              true,
+              "A general-purpose CIS baseline turns off forwarding by default. A node that routes pod traffic needs the router exception, or tailoring that rule out."
+            ],
+            [
+              "The network card on the node failed during boot",
+              false,
+              "This is a kernel setting, not a hardware fault. The interface itself is not in question here."
+            ],
+            [
+              "The CNI plugin, which wires pods to the network, crashed",
+              false,
+              "Forwarding being off at the kernel level stops routing before the CNI plugin's own behavior is even relevant."
+            ],
+            [
+              "protectKernelDefaults reset the value at kubelet start",
+              false,
+              "protectKernelDefaults never changes a kernel value: it refuses to start the kubelet on a mismatch, and IP forwarding is not one of the six values it checks."
+            ]
+          ]
+        },
+        {
+          "evidence": "The Ansible playbook that builds the image is open for\nediting.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Set ubtu24cis_is_router: true and build a new image version",
+              true,
+              "The router exception skips the forwarding rule in the image itself, so every future node is right from boot and the commented variable records the exception for an assessor."
+            ],
+            [
+              "Set net.ipv4.ip_forward=1 by hand on each new node",
+              false,
+              "A hand edit on a node the fleet treats as disposable gets overwritten the next time that node is replaced from the unchanged image."
+            ],
+            [
+              "Delete the new image version and keep the old one",
+              false,
+              "Deleting the image throws away everything else it fixed, when only one setting needs an exception added."
+            ],
+            [
+              "Turn off the CIS baseline for this node role in the image build",
+              false,
+              "Turning off the whole baseline removes every other control it enforces, to fix one rule that needs a single documented exception."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Node Hangs at Boot Waiting for a Passphrase",
+      "stages": [
+        {
+          "evidence": "A node never rejoins after a scheduled reboot. Its console\nshows a LUKS passphrase prompt.",
+          "ask": "What do you check first, once you have typed the recovery passphrase to get it up?",
+          "options": [
+            [
+              "List the disk's unlock bindings with clevis luks list",
+              true,
+              "sudo clevis luks list -d /dev/<device> shows which pins are configured, tang, tpm2 or both, which is what you need before testing any one of them."
+            ],
+            [
+              "Reformat the disk and restore the node from backup",
+              false,
+              "That discards a working disk and its data over a pin that failed to unlock it, before you have even checked which pin failed."
+            ],
+            [
+              "Turn off disk encryption on this node for good",
+              false,
+              "That removes the protection the encryption exists for, instead of finding out why one boot failed to unlock it."
+            ],
+            [
+              "Order a replacement TPM chip, since it refused the key",
+              false,
+              "Several different causes produce this same prompt, and nothing yet shows the TPM is at fault. Check the bindings before deciding which one applies here."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl -sf http://tang1.example.test/adv\n(JSON advertisement returned)",
+          "ask": "Tang answers from the now-running node. What does this point to?",
+          "options": [
+            [
+              "The network came up too late during early boot",
+              true,
+              "If Tang is reachable once the node is fully up, but the initramfs could not reach it during boot, the network was not available early enough, which is what rd.neednet=1 exists to fix."
+            ],
+            [
+              "The Tang server is down and needs a restart",
+              false,
+              "A JSON advertisement is what a working Tang server returns. It is answering."
+            ],
+            [
+              "A firmware update changed the TPM's PCR 7 value",
+              false,
+              "A changed PCR 7 would block the tpm2 pin. The question here is the tang pin, which depends on reaching the network, not on PCR values."
+            ],
+            [
+              "A firewall rule blocks the node from reaching Tang",
+              false,
+              "The same node reaches Tang now, so no firewall stands between them. The path only failed while the initramfs was running."
+            ]
+          ]
+        },
+        {
+          "evidence": "/proc/cmdline on the node does not contain rd.neednet=1.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Set hostonly_cmdline=yes, then rebuild every initramfs",
+              true,
+              "That setting, in a file under /etc/dracut.conf.d/, makes dracut add rd.neednet=1 for Tang bindings. Rebuilding every initramfs brings the network up early enough for the exchange to succeed on the next boot."
+            ],
+            [
+              "Rebind the TPM pin of the volume to a different PCR set",
+              false,
+              "The tang pin is the one that failed here. Changing the tpm2 pin's PCR does not address an early-boot networking gap."
+            ],
+            [
+              "Add another Tang server to the node's unlock policy",
+              false,
+              "More servers do not help if the initramfs cannot bring up networking early enough to reach any of them."
+            ],
+            [
+              "Raise the LUKS passphrase prompt timeout at boot",
+              false,
+              "A longer prompt timeout only waits longer for a person to type a passphrase. It does not fix the network timing in the initramfs."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Reboot Window With No Workload Safeguard",
+      "context": "Three nodes rebooted at the same time last night, and a service whose replicas all sat on those three nodes went down.",
+      "lines": [
+        "configuration:",
+        "  period: \"1h\"",
+        "  startTime: \"02:00\"",
+        "  endTime: \"05:00\"",
+        "  timeZone: \"UTC\"",
+        "  rebootDays: [mo, tu, we, th]",
+        "  concurrency: 3",
+        "  drainTimeout: \"30m\"",
+        "  forceReboot: false",
+        "  blockingPodSelector:",
+        "    - \"reboot-blocker=true\"",
+        "  annotateNodes: true"
+      ],
+      "bad": 6,
+      "why": "concurrency sets how many nodes may hold the reboot lock at once. At 1, kured reboots one node at a time, and the kured documentation warns that higher values are not safe for production.",
+      "fix": "  concurrency: 1"
+    },
+    {
+      "title": "A Kubelet That Lets Strangers In",
+      "context": "A request that carries no credentials at all lists the pods on a node through the kubelet API on port 10250.",
+      "lines": [
+        "apiVersion: kubelet.config.k8s.io/v1beta1",
+        "kind: KubeletConfiguration",
+        "authentication:",
+        "  anonymous:",
+        "    enabled: true",
+        "  webhook:",
+        "    enabled: true",
+        "  x509:",
+        "    clientCAFile: /etc/kubernetes/pki/ca.crt",
+        "authorization:",
+        "  mode: Webhook",
+        "readOnlyPort: 0",
+        "rotateCertificates: true"
+      ],
+      "bad": 4,
+      "why": "With anonymous access on, a caller with no credentials gets in as system:anonymous. Setting it to false makes every request to the kubelet prove who it is first.",
+      "fix": "    enabled: false"
+    },
+    {
+      "title": "A Launch Template That Still Answers Tokenless Requests",
+      "context": "A pod with a request-forgery bug fetched the node's cloud credentials from 169.254.169.254 with a plain GET request and no session token.",
+      "lines": [
+        "Resources:",
+        "  WorkerLaunchTemplate:",
+        "    Type: AWS::EC2::LaunchTemplate",
+        "    Properties:",
+        "      LaunchTemplateName: worker-nodes",
+        "      LaunchTemplateData:",
+        "        ImageId: ami-0abcdef1234567890",
+        "        InstanceType: m6i.large",
+        "        MetadataOptions:",
+        "          HttpEndpoint: enabled",
+        "          HttpTokens: optional",
+        "          HttpPutResponseHopLimit: 1"
+      ],
+      "bad": 10,
+      "why": "With tokens optional, the metadata service still answers old tokenless requests, which a forged GET can make. Required demands a session token from a PUT request, which most request-forgery bugs cannot send.",
+      "fix": "          HttpTokens: required"
+    },
+    {
+      "title": "A Kubelet That Lets Any Authenticated Caller Do Anything",
+      "context": "A monitoring agent whose client certificate should only read metrics can run commands in any pod through the kubelet API on port 10250.",
+      "lines": [
+        "apiVersion: kubelet.config.k8s.io/v1beta1",
+        "kind: KubeletConfiguration",
+        "authentication:",
+        "  anonymous:",
+        "    enabled: false",
+        "  webhook:",
+        "    enabled: true",
+        "  x509:",
+        "    clientCAFile: /etc/kubernetes/pki/ca.crt",
+        "authorization:",
+        "  mode: AlwaysAllow",
+        "readOnlyPort: 0",
+        "rotateCertificates: true",
+        "serverTLSBootstrap: true",
+        "protectKernelDefaults: true",
+        "seccompDefault: true",
+        "tlsMinVersion: VersionTLS12"
+      ],
+      "bad": 10,
+      "why": "Authentication only decides who the caller is. AlwaysAllow then permits every action for anyone who authenticated, so the agent's certificate works for exec as well as metrics. Webhook asks the API server whether this caller may do this action.",
+      "fix": "  mode: Webhook",
+      "level": "advanced"
+    },
+    {
+      "title": "A Metadata Block That Never Applies to Outbound Traffic",
+      "context": "After applying this policy, a pod in payments still reaches 169.254.169.254 and reads the node's cloud credentials.",
+      "lines": [
+        "apiVersion: networking.k8s.io/v1",
+        "kind: NetworkPolicy",
+        "metadata:",
+        "  name: deny-cloud-metadata",
+        "  namespace: payments",
+        "spec:",
+        "  podSelector: {}",
+        "  policyTypes: [Ingress]",
+        "  egress:",
+        "    - to:",
+        "        - ipBlock:",
+        "            cidr: 0.0.0.0/0",
+        "            except:",
+        "              - 169.254.169.254/32"
+      ],
+      "bad": 7,
+      "why": "policyTypes names the directions the policy restricts. With only Ingress listed, the egress rules are ignored and pods keep unrestricted outbound access, metadata address included.",
+      "fix": "  policyTypes: [Egress]",
+      "level": "advanced"
+    },
+    {
+      "title": "A Disk That Does Not Boot When One Tang Server Is Down",
+      "context": "Every node bound with this policy drops to the passphrase prompt at boot whenever either of the site's two Tang servers is down for maintenance, even though the TPM is healthy.",
+      "lines": [
+        "{",
+        "  \"t\": 2,",
+        "  \"pins\": {",
+        "    \"sss\": {",
+        "      \"t\": 2,",
+        "      \"pins\": {",
+        "        \"tang\": [",
+        "          {\"url\": \"http://tang1.example.test\"},",
+        "          {\"url\": \"http://tang2.example.test\"}",
+        "        ]",
+        "      }",
+        "    },",
+        "    \"tpm2\": {",
+        "      \"pcr_bank\": \"sha256\",",
+        "      \"pcr_ids\": \"7\"",
+        "    }",
+        "  }",
+        "}"
+      ],
+      "bad": 4,
+      "why": "The inner threshold is how many Tang servers must answer. At 2, both must be reachable, so losing either one locks every node. At 1, either server is enough, which is why a site runs two.",
+      "fix": "      \"t\": 1,",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "worker-12 rebooted after patching and is healthy again. Let the scheduler place pods on it again.",
+      "base": [
+        "kubectl",
+        "uncordon",
+        "worker-12"
+      ],
+      "flags": [],
+      "extras": [
+        "cordon",
+        "drain",
+        "delete"
+      ],
+      "why": "Draining left the node marked unschedulable. uncordon clears that mark, so the node takes new pods again."
+    },
+    {
+      "prompt": "A drain on worker-12 keeps retrying one eviction. List the disruption budgets in every namespace to find the one allowing zero.",
+      "base": [
+        "kubectl",
+        "get",
+        "pdb"
+      ],
+      "flags": [
+        "-A"
+      ],
+      "extras": [
+        "describe",
+        "pods",
+        "-n default"
+      ],
+      "why": "A budget showing 0 under ALLOWED DISRUPTIONS refuses the last eviction, usually a single-replica workload. -A covers every namespace, so the blocker shows up wherever it lives."
+    },
+    {
+      "prompt": "Check that the Packer template in the current directory is valid with the image version 2026.12.1, without building an image.",
+      "tiles": ["packer", "validate", "-var image_version=2026.12.1", "."],
+      "extras": ["build", "init", "fmt"],
+      "why": "validate checks the template and variables without starting a build, which costs nothing and catches syntax errors early."
+    },
+    {
+      "prompt": "Move the pods off worker-12 before its reboot, skipping DaemonSet pods and allowing emptyDir scratch data to be deleted.",
+      "base": [
+        "kubectl",
+        "drain",
+        "worker-12"
+      ],
+      "flags": [
+        "--ignore-daemonsets",
+        "--delete-emptydir-data"
+      ],
+      "extras": [
+        "cordon",
+        "uncordon",
+        "--force"
+      ],
+      "why": "drain marks the node unschedulable and evicts its pods so they restart elsewhere before the reboot. The two flags let it skip DaemonSet pods and empty scratch volumes that would otherwise block it."
+    },
+    {
+      "prompt": "Before importing node.qcow2, check it against its signature bundle node.qcow2.sigstore.json and the pipeline's public key cosign.pub.",
+      "base": [
+        "cosign",
+        "verify-blob",
+        "node.qcow2"
+      ],
+      "flags": [
+        "--key cosign.pub",
+        "--bundle node.qcow2.sigstore.json"
+      ],
+      "extras": [
+        "sign-blob",
+        "attest-blob",
+        "--key cosign.key"
+      ],
+      "why": "verify-blob checks the bundle's signature against the public key, so provisioning can refuse any image the pipeline did not produce. The private key cosign.key signs; it never verifies."
+    },
+    {
+      "prompt": "On a node cloned with the image's SSH host keys, you deleted the copied keys from a session you kept open. Generate a new host key of every default type that is missing.",
+      "base": [
+        "sudo",
+        "ssh-keygen"
+      ],
+      "flags": [
+        "-A"
+      ],
+      "extras": [
+        "-R",
+        "-t ed25519",
+        "-f"
+      ],
+      "why": "-A creates each missing default host key, so this node stops presenting the same identity as its clones. Restart the SSH server next so it loads them, then fix the image so the next clone does not need this.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A new node's kubelet asked for a serving certificate in request csr-7f3a2. You checked the requestor and names. Approve it.",
+      "base": [
+        "kubectl",
+        "certificate",
+        "approve",
+        "csr-7f3a2"
+      ],
+      "flags": [],
+      "extras": [
+        "get",
+        "deny",
+        "describe"
+      ],
+      "why": "Core Kubernetes never approves kubelet serving certificates on its own, so until someone approves, kubectl logs and kubectl exec fail on that node.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Sign the image file node.qcow2 with the pipeline's private key, writing the bundle to node.qcow2.sigstore.json.",
+      "base": [
+        "cosign",
+        "sign-blob",
+        "node.qcow2"
+      ],
+      "flags": [
+        "--yes",
+        "--key cosign.key",
+        "--bundle node.qcow2.sigstore.json"
+      ],
+      "extras": [
+        "verify-blob",
+        "attest-blob",
+        "--output-signature"
+      ],
+      "why": "sign-blob signs the exact bytes of the image file, and the bundle holds the signature so verification does not need separate files.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Write a tailoring file for Kubernetes nodes: copy the cis profile from the RHEL 10 data stream, drop the IP forwarding rule, name the new profile cis_k8s_node, and save it as k8s-node-tailoring.xml.",
+      "base": [
+        "autotailor",
+        "/usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml",
+        "cis"
+      ],
+      "flags": [
+        "--unselect sysctl_net_ipv4_ip_forward",
+        "--tailored-profile-id cis_k8s_node",
+        "--output k8s-node-tailoring.xml"
+      ],
+      "extras": [
+        "--select",
+        "xccdf",
+        "oscap"
+      ],
+      "why": "A tailoring file records the exception outside the vendor content, so the next content release cannot erase it and every nightly scan skips the rule instead of failing it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Install or upgrade the kured chart as the release kured, pinned to version 6.1.0, into its own namespace, using kured-values.yaml.",
+      "base": [
+        "helm",
+        "upgrade",
+        "kured",
+        "kubereboot/kured"
+      ],
+      "flags": [
+        "--install",
+        "--version 6.1.0",
+        "-n kured",
+        "--create-namespace",
+        "-f kured-values.yaml"
+      ],
+      "extras": [
+        "install",
+        "template",
+        "rollback"
+      ],
+      "why": "upgrade --install is one command for the first install and every later change, which matters for a tool that must keep running the same way across the whole fleet.",
+      "level": "advanced"
+    }
+  ]
+}

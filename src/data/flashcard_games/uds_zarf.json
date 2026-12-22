@@ -1,0 +1,338 @@
+{
+  "title": "Zarf",
+  "section": "UDS Stack Games",
+  "blurb": "Package anatomy, the init package, actions, commands, flags and signing.",
+  "prompt": "What does this do?",
+  "order": 120,
+  "cards": [
+    {
+      "name": "zarf.yaml",
+      "group": "package",
+      "answer": "Declares a package: its kind, metadata and the components it delivers",
+      "note": "Zarf reads this file at create time, pulls everything it names while connected, and seals the result into one archive. The definition travels inside the package, so the disconnected side deploys exactly what the creator declared."
+    },
+    {
+      "name": "zarf package create",
+      "group": "cli",
+      "answer": "Builds one archive from the definition in a folder, pulling every image and chart",
+      "note": "It must run while connected, because it pulls images, charts and repositories into the tarball. Add -o with an oci:// URL to publish straight to a registry instead of writing a file."
+    },
+    {
+      "name": "zarf package deploy",
+      "group": "cli",
+      "answer": "Installs an archive, URL or OCI reference onto an initialized cluster",
+      "note": "Without --confirm it shows the SBOM and prompts for optional blocks. A remote https package requires --shasum so you install exactly the file you expect."
+    },
+    {
+      "name": "zarf init",
+      "group": "cli",
+      "answer": "Prepares a cluster once by installing its own image store and the agent",
+      "note": "It looks for a zarf-init archive matching the cluster architecture and offers to download one if missing. Add --components git-server or k3s to include the optional services."
+    },
+    {
+      "name": "Component",
+      "group": "package",
+      "answer": "A named block of charts, images, files and actions deployed in declared order",
+      "note": "A package needs at least one, and Zarf deploys them from top to bottom. Put prerequisites such as CRDs in an earlier block, because the order you write them is the order they install."
+    },
+    {
+      "name": "images",
+      "group": "package",
+      "answer": "Lists container references to pull at create time and push to the cluster registry",
+      "note": "zarf dev find-images scans charts and manifests to suggest this list for you. Operators sometimes hide image references inside their own config, so check for missing entries and add them by hand."
+    },
+    {
+      "name": "charts",
+      "group": "package",
+      "answer": "Declares Helm releases sourced from a local path, Git, OCI or a Helm repository",
+      "note": "Zarf pulls each chart at create time and installs it with its own Helm engine at deploy time. Add a private chart repository to Helm first, for example with zarf tools helm repo add."
+    },
+    {
+      "name": "--confirm",
+      "group": "flags",
+      "answer": "Skips every interactive prompt; use it only with archives you trust",
+      "note": "Automation always needs it, because Zarf otherwise waits for an answer. Skipping the prompts also skips your chance to review the SBOM and the optional blocks."
+    },
+    {
+      "name": "zarf-registry",
+      "group": "init",
+      "answer": "The image store inside the cluster that receives every package's images",
+      "note": "It uses one ReadWriteOnce volume on one node by default. For high availability, give it ReadWriteMany or S3 storage and enable registry.autoscaling.mapReplicasToNodes through init values."
+    },
+    {
+      "name": "zarf-agent",
+      "group": "init",
+      "answer": "Rewrites each new pod's image address to point at the store inside the cluster",
+      "note": "It reads the zarf-state secret and also rewrites Flux and Argo CD source objects. The original image stays visible in a zarf.dev/original-image annotation on each mutated pod."
+    },
+    {
+      "name": "SBOM",
+      "group": "trust",
+      "answer": "Inventory of every component's contents, generated at create time",
+      "note": "Zarf generates it by default and stores it inside the package, so the bill of materials crosses the air gap with the software. Extract it with zarf package inspect sbom."
+    },
+    {
+      "name": "zarf package remove",
+      "group": "cli",
+      "answer": "Uninstalls something deployed earlier, by name, and runs its teardown commands",
+      "note": "It reads the deployed package secret, so you can name the package instead of supplying the archive. Pass --components to remove only some blocks."
+    },
+    {
+      "name": "zarf package publish",
+      "group": "cli",
+      "answer": "Pushes a local archive to an OCI registry",
+      "note": "Published packages deploy straight from an oci:// reference, and you can pull them again later. The UDS CLI also pulls packages from registries when it builds a bundle."
+    },
+    {
+      "name": "zarf dev find-images",
+      "group": "cli",
+      "answer": "Scans charts and manifests and prints the container references they use",
+      "note": "It renders charts and reads manifests and Kustomizations for image fields. It also understands the draft Helm image annotation for images hidden behind values conditions."
+    },
+    {
+      "name": "optional: true",
+      "group": "package",
+      "answer": "Skips a block unless the deployer selects it at deploy time",
+      "note": "In the v1beta1 schema every component is required unless you set this field; v1alpha1 expressed the same idea with a required field. Deployers pick these blocks at the prompt or name them with --components."
+    },
+    {
+      "name": "--components",
+      "group": "flags",
+      "answer": "Names which optional blocks to deploy, instead of answering a prompt",
+      "note": "For example, a single star selects everything and a leading dash excludes one block. Required blocks always deploy, and when selectors overlap the last matching one wins."
+    },
+    {
+      "name": "manifests",
+      "group": "package",
+      "answer": "Bundles raw YAML or Kustomizations that Zarf wraps into a generated chart",
+      "note": "Because Zarf turns these files into a chart, they apply in Helm install order rather than listed order. Zarf builds Kustomizations at create time, so it fetches nothing remote inside the air gap."
+    },
+    {
+      "name": "onCreate",
+      "group": "actions",
+      "answer": "Runs commands while Zarf builds the archive on the connected side",
+      "note": "Use it to download data or build an image before Zarf collects files into the package. These commands never run on the target system, so they can rely on internet access."
+    },
+    {
+      "name": "onDeploy",
+      "group": "actions",
+      "answer": "Runs commands while the package installs on the target system",
+      "note": "This is where you wait for workloads, run migrations or capture values for later blocks. Any binary these commands call must exist on the deploy machine or ship inside the package."
+    },
+    {
+      "name": "onRemove",
+      "group": "actions",
+      "answer": "Runs commands while Zarf tears the package down",
+      "note": "Use it to clean up anything Helm does not own, such as objects a script created. Calling ./zarf tools kubectl here works even on hosts with no kubectl installed."
+    },
+    {
+      "name": "wait",
+      "group": "actions",
+      "answer": "Pauses until a cluster object or network endpoint reaches a condition",
+      "note": "It is shorthand for ./zarf tools wait-for and defaults to a five minute limit. Waiting on a Flux object is the usual way to block until a GitOps deployment finishes."
+    },
+    {
+      "name": "zarf package sign",
+      "group": "trust",
+      "answer": "Adds or replaces a signature on an archive that already exists",
+      "note": "Zarf signs the definition file, which carries a checksum for every other file. You can sign with a key file, a cloud KMS key or a keyless OIDC identity."
+    },
+    {
+      "name": "zarf package verify",
+      "group": "trust",
+      "answer": "Checks the signature, then every file against the signed checksums",
+      "note": "Use --key for key-based signatures or the certificate identity flags for keyless ones. Deploy runs the same check, and a failure aborts when verification is required."
+    },
+    {
+      "name": "zarf tools gen-key",
+      "group": "trust",
+      "answer": "Creates a password-protected private key and its matching public key",
+      "note": "It writes cosign.key and cosign.pub. Keep the private key out of version control, because anyone holding it can sign packages as you."
+    },
+    {
+      "name": "--verify=always",
+      "group": "flags",
+      "answer": "Refuses to deploy any archive whose signature check fails",
+      "note": "By default deploy still accepts an unsigned package, so this flag is how you make signatures mandatory. Pair it with the public key from zarf tools gen-key, or with the identity of a keyless signer."
+    },
+    {
+      "name": "zarf.dev/agent: ignore",
+      "group": "init",
+      "answer": "Label that keeps the webhook from rewriting a resource or its namespace",
+      "note": "zarf init adds it to namespaces that already exist, because their images may not be in the registry. A label on the resource beats a label on its namespace, so single objects can opt back in."
+    },
+    {
+      "name": "git-server",
+      "group": "init",
+      "answer": "Optional Gitea service that hosts mirrored repositories for GitOps controllers",
+      "note": "Enable it with zarf init --components git-server when Flux or Argo CD must pull from Git inside the air gap. Without it, you can point Zarf at an existing server with --git-url."
+    },
+    {
+      "name": "--max-package-size",
+      "group": "flags",
+      "answer": "Splits a large archive into parts sized for smaller media",
+      "note": "Give the size in megabytes, and Zarf writes part files when the archive exceeds it. This helps when the only transfer media is a disc or a small drive."
+    },
+    {
+      "name": "ZarfPackageConfig",
+      "group": "package",
+      "answer": "The package kind for an application or capability deployed onto a ready cluster",
+      "note": "Any package that is not an init package uses this kind. At deploy time Zarf pushes its images and repositories into the services the init package created, then installs its charts and manifests.",
+      "level": "advanced"
+    },
+    {
+      "name": "ZarfInitConfig",
+      "group": "package",
+      "answer": "The package kind that prepares a cluster to receive every other package",
+      "note": "You deploy it once per cluster with zarf init, and it seeds the image registry, the mutating agent and optional extras such as a Git server. Packages deployed later rely on the services it installs.",
+      "level": "advanced"
+    },
+    {
+      "name": "repositories",
+      "group": "package",
+      "answer": "Lists Git sources to mirror into the disconnected Git server",
+      "note": "A tag reference is the recommended form because it traces back to a known point upstream. Zarf pushes tags and commits to zarf-ref-* branches and does not support shallow clones.",
+      "level": "advanced"
+    },
+    {
+      "name": "selector",
+      "group": "package",
+      "answer": "Includes a block at create time only for a matching architecture or flavor",
+      "note": "The v1beta1 schema renamed the v1alpha1 only key to selector. Pair it with zarf package create --flavor to build several variants, such as different image sources, from one definition.",
+      "level": "advanced"
+    },
+    {
+      "name": "zarf package mirror-resources",
+      "group": "cli",
+      "answer": "Copies an archive's images and repos to external registries and Git servers without installing",
+      "note": "Use it when no initialized cluster exists but an enterprise registry still needs the contents. It is the way to feed an existing registry from a package.",
+      "level": "advanced"
+    },
+    {
+      "name": "zarf dev deploy",
+      "group": "cli",
+      "answer": "Builds and installs a package in one step, connected by default",
+      "note": "It shortens the inner loop while you write a package. Pass --connected=false to exercise the full disconnected path, image push and mutation included.",
+      "level": "advanced"
+    },
+    {
+      "name": "--connected",
+      "group": "flags",
+      "answer": "Deploys without pushing images or repos and labels workloads to bypass mutation",
+      "note": "It does not need zarf init, and the labels keep the agent away if the cluster is initialized later. Use it on clusters that can pull straight from upstream registries.",
+      "level": "advanced"
+    },
+    {
+      "name": "--differential",
+      "group": "flags",
+      "answer": "Leaves out images and repos already shipped in a reference archive",
+      "note": "Point it at the previous package, local or OCI, to shrink an update. It pays off where large transfers across the gap are slow or costly.",
+      "level": "advanced"
+    },
+    {
+      "name": "--registry-url",
+      "group": "flags",
+      "answer": "Uses an existing external image store instead of seeding one in the cluster",
+      "note": "Set it on zarf init together with the push and pull credential flags. Zarf then skips the injector and seed steps and pushes package images to that registry.",
+      "level": "advanced"
+    },
+    {
+      "name": "before",
+      "group": "actions",
+      "answer": "Ordered list that runs ahead of the block's own work",
+      "note": "Each set for create, deploy or remove can hold this list plus success and failure lists. Commands run in sequence, and a multi-line command stops at the first failing line, like set -e.",
+      "level": "advanced"
+    },
+    {
+      "name": "onSuccess",
+      "group": "actions",
+      "answer": "Ordered list that runs after the block finishes without error",
+      "note": "The v1beta1 schema uses this list for follow-up work where v1alpha1 had a separate after list. The k3s component uses it to reload systemd and start the service once its files are in place.",
+      "level": "advanced"
+    },
+    {
+      "name": "onFailure",
+      "group": "actions",
+      "answer": "Ordered list that runs after any error in the block or its commands",
+      "note": "Use it for cleanup or for a clear message to the operator. It fires on an error from any earlier list or from the block's own deployment step.",
+      "level": "advanced"
+    },
+    {
+      "name": "setValues",
+      "group": "actions",
+      "answer": "Saves a command's standard output under a key for later commands and blocks",
+      "note": "It works in deploy and remove sets and can parse the output as a string, JSON or YAML. Commands that read the key need enableTemplating so Zarf renders the Go template.",
+      "level": "advanced"
+    },
+    {
+      "name": "./zarf",
+      "group": "actions",
+      "answer": "Placeholder that Zarf swaps for the path of the running binary inside commands",
+      "note": "It lets actions use the bundled kubectl, helm or yq on machines that have none of them. This is how a package stays self-sufficient in the air gap.",
+      "level": "advanced"
+    },
+    {
+      "name": "k3s component",
+      "group": "init",
+      "answer": "Installs a lightweight cluster on the host and needs true root, not sudo",
+      "note": "It runs on Linux only and starts the cluster at boot. Zarf disables Traefik in this install so you choose your own ingress; set k3s.args to an empty string to restore the defaults.",
+      "level": "advanced"
+    },
+    {
+      "name": "zarf-injector",
+      "group": "init",
+      "answer": "Rebuilds the registry image from ConfigMap chunks and serves it briefly",
+      "note": "Every cluster supports ConfigMaps, but each holds about 1 MB, so Zarf splits the registry image into chunks. This small Rust binary breaks the circular need for a registry before a registry exists.",
+      "level": "advanced"
+    },
+    {
+      "name": "zarf-seed-registry",
+      "group": "init",
+      "answer": "Starts a first image store whose own image comes from the temporary host",
+      "note": "In the default NodePort mode the kubelet pulls from the injector through a NodePort service. Once this registry runs, Zarf removes the injector pod and the long-lived registry takes over.",
+      "level": "advanced"
+    },
+    {
+      "name": "CRC32 tag suffix",
+      "group": "init",
+      "answer": "Keeps same-named images from different registries from overwriting each other",
+      "note": "An image such as podinfo:6.4.0 becomes 6.4.0-zarf-298505108, with the hash computed from the original name. Git repositories pushed to the in-cluster server get the same kind of hash.",
+      "level": "advanced"
+    },
+    {
+      "name": "zarf-package-* secret",
+      "group": "init",
+      "answer": "Stores each deployed definition and status as gzip JSON in the tool's own namespace",
+      "note": "Commands such as zarf package list and remove read this state. Since v1.0 Zarf compresses the data and older CLIs cannot read it, so teams sharing a cluster need to upgrade together.",
+      "level": "advanced"
+    },
+    {
+      "name": "--take-ownership",
+      "group": "flags",
+      "answer": "Adopts existing cluster objects into the Helm releases Zarf manages",
+      "note": "It adds Helm ownership labels and marks the namespaces for mutation. Zarf still refuses to adopt initial namespaces such as default or kube-system.",
+      "level": "advanced"
+    },
+    {
+      "name": "--keyless",
+      "group": "flags",
+      "answer": "Signs with a short-lived certificate tied to an OIDC identity",
+      "note": "Sigstore Fulcio issues the certificate and Rekor logs the signature by default. Verifiers then pin the expected signer with --certificate-identity or its regexp form.",
+      "level": "advanced"
+    },
+    {
+      "name": "zarf.bundle.sig",
+      "group": "trust",
+      "answer": "File inside the archive holding the signature in Sigstore's combined format",
+      "note": "Keeping the signature and its verification material together lets Zarf verify offline. Keyless bundles also carry a transparency log proof checked against the TrustedRoot built into the binary.",
+      "level": "advanced"
+    },
+    {
+      "name": "Package Values",
+      "group": "package",
+      "answer": "Supplies structured YAML settings rendered through Go templates at deploy time",
+      "note": "They replace the v1alpha1 ###ZARF_VAR_### variables and are a beta feature of the v1beta1 schema. Templating is opt in, so set enableTemplating on each manifest or action that reads .Values.",
+      "level": "advanced"
+    }
+  ]
+}

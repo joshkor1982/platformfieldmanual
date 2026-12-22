@@ -1,0 +1,226 @@
+{
+  "title": "Harnesses, Graphs, and Loops",
+  "cards": [
+    {
+      "name": "Agent Loop",
+      "group": "Core Terms",
+      "answer": "code that calls the model, runs requested tools, and repeats until a stop condition fires",
+      "note": "The ReAct paper named this pattern of alternating reasoning with actions back in 2022, and every agent product runs some version of it today. Each pass resends the whole transcript, because the model itself keeps nothing between calls."
+    },
+    {
+      "name": "Agent Harness",
+      "group": "Core Terms",
+      "answer": "everything around the loop that makes it usable, from tool registry to logging",
+      "note": "A terminal coding assistant counts as one, and so does a library that gives you pieces to build your own version on top of. Permissions matter most here, and they only hold when code enforces them instead of a written instruction."
+    },
+    {
+      "name": "Context Window",
+      "group": "Core Terms",
+      "answer": "everything the model reads on one call, capped at a fixed token size",
+      "note": "A context window holds the system prompt, every declared tool, the transcript, tool results and any retrieved documents, and all of it competes for attention. A harness that resends everything without trimming gets worse as a run grows longer."
+    },
+    {
+      "name": "Runaway Loop",
+      "group": "Core Terms",
+      "answer": "a run that keeps calling the model and tools long past when it should stop",
+      "note": "A runaway loop happens for mechanical reasons, such as a model that never says it is finished or a failing call it keeps retrying. Each cause has a matching control, from a step cap to a detector for identical repeated calls."
+    },
+    {
+      "name": "Graph Orchestration",
+      "group": "Core Terms",
+      "answer": "control flow drawn as nodes and edges with a shared state object passed along",
+      "note": "Nodes are steps such as a model call, a tool call or a human approval, and edges say what runs next. Use it when you know the steps in advance and want the model to fill in only some of them."
+    },
+    {
+      "name": "Durable Execution",
+      "group": "Core Terms",
+      "answer": "a workflow engine that records every step so a crashed run resumes elsewhere",
+      "note": "The workflow engine's persisted history lets a run that takes forty minutes or waits a day for approval survive a process dying partway through. Side effects inside the workflow still need their own safeguard, because a step recorded late can run twice."
+    },
+    {
+      "name": "Step Cap",
+      "group": "Stop Conditions and Budgets",
+      "answer": "limit on model calls per run that stops endless searching for one more step",
+      "note": "A step cap catches a model that keeps finding something else worth trying instead of ever declaring itself finished. Set the cap from evaluation data, a margin above the costliest successful run, rather than guessing at a round number."
+    },
+    {
+      "name": "Token Budget",
+      "group": "Stop Conditions and Budgets",
+      "answer": "limit on what a whole run may spend, summed over every model call",
+      "note": "Costs grow faster than steps because every call resends the whole transcript, so a late step can cost far more than an early one. This cap must sum every call in the run, not only the latest one."
+    },
+    {
+      "name": "Time Budget",
+      "group": "Stop Conditions and Budgets",
+      "answer": "limit on how long a run may take by the clock, catching slow tools and hung connections",
+      "note": "The harness checks a time budget before it accepts a final reply and again before each tool call, so it reports an overrun rather than hiding it inside a normal result. A tool that hangs or a slow model both trip this limit."
+    },
+    {
+      "name": "Kill Switch",
+      "group": "Stop Conditions and Budgets",
+      "answer": "a setting an operator changes to stop every run at once immediately",
+      "note": "It refuses new runs and stops runs in progress before their next step, without waiting for any cap to fire. It fails closed, so a missing or unreadable switch also refuses runs."
+    },
+    {
+      "name": "Repeat Detector",
+      "group": "Stop Conditions and Budgets",
+      "answer": "control that halts a run when the same call with the same arguments comes back",
+      "note": "A bare tool failure gives the model no new information, so its next attempt tends to look like the last one. A clearer error message explaining what is allowed is the better fix, with this detector as the backstop."
+    },
+    {
+      "name": "Provider Spending Limit",
+      "group": "Stop Conditions and Budgets",
+      "answer": "a hard cap on the API key that no bug in the service can exceed",
+      "note": "The in-service token budget counts per process and resets on restart, so it cannot protect the total bill. Lower this cap first in an emergency, and raise it again only after you find the cause."
+    },
+    {
+      "name": "Tool",
+      "group": "Harness Building Blocks",
+      "answer": "a function your code offers the model, such as get_pod_logs",
+      "note": "The model cannot act on its own, so it writes a structured request naming a tool and its arguments. Your code then decides whether to run it and sends the result back."
+    },
+    {
+      "name": "Transcript",
+      "group": "Harness Building Blocks",
+      "answer": "list of every message so far in a run, resent on each call",
+      "note": "It holds the instructions, the task, the model's replies and every tool result. Because the model keeps nothing between calls, it grows with each step, and so does the cost of each call."
+    },
+    {
+      "name": "Permissions",
+      "group": "Harness Building Blocks",
+      "answer": "rules for which tools run alone, which need a human and which are denied",
+      "note": "They only hold when the harness enforces them in code. A rule written in the prompt only asks the model, while a check in code refuses the call."
+    },
+    {
+      "name": "Tracing",
+      "group": "Harness Building Blocks",
+      "answer": "a record of every model call, tool call and token count in a run",
+      "note": "When a run misbehaves, the trace shows which tool was called, with what arguments, and what each step cost. Sorting traces by tokens is the quickest way to find the runs behind a spend spike."
+    },
+    {
+      "name": "Tool result clearing",
+      "group": "Harness Building Blocks",
+      "answer": "replacing old, large output in the transcript with a short stub once it is used",
+      "note": "Once the model has acted on a large result, the full text only crowds the context window. It is the cheapest way to keep answers good as runs grow long, and it loses little."
+    },
+    {
+      "name": "One Retry Layer",
+      "group": "Stop Conditions and Budgets",
+      "answer": "keeps one failure from multiplying into stacked SDK and workflow retries",
+      "note": "An SDK retrying inside an activity that Temporal also retries without limit turns one timeout into a dozen billed calls. Cap attempts in one place, because Temporal's default policy retries forever.",
+      "level": "advanced"
+    },
+    {
+      "name": "ReAct Tool Loop",
+      "group": "Agent Patterns",
+      "answer": "one model alternates between reasoning and tool calls until it is finished",
+      "note": "A ReAct tool loop's path depends on what each tool call returns, so nobody chose the order of steps in advance. Nothing bounds the loop on its own, and its transcript grows with every step it takes.",
+      "level": "advanced"
+    },
+    {
+      "name": "Router Pattern",
+      "group": "Agent Patterns",
+      "answer": "a cheap call classifies input and sends it down one specialized path",
+      "note": "A router pattern fits requests that fall into distinct categories, each handled differently once sorted by that first cheap call. A wrong classification sends a request down the wrong path with nothing flagging the mistake afterward.",
+      "level": "advanced"
+    },
+    {
+      "name": "Plan and Execute",
+      "group": "Agent Patterns",
+      "answer": "one call writes a plan that later steps carry out, replanned on failure",
+      "note": "Plan and execute suits a long task whose plan has to survive across many separate steps without being rebuilt each time. Later steps carry out a wrong plan with full confidence, and every replan after a failure adds yet another call.",
+      "level": "advanced"
+    },
+    {
+      "name": "Evaluator and Optimizer",
+      "group": "Agent Patterns",
+      "answer": "one call produces an attempt, another critiques it against criteria, then repeats",
+      "note": "Evaluator and optimizer works best where the criteria for success are clear enough that another round measurably improves on the last one. Every round spends two calls instead of one, so the pattern needs its own cap on how many rounds run.",
+      "level": "advanced"
+    },
+    {
+      "name": "Orchestrator and Workers",
+      "group": "Agent Patterns",
+      "answer": "a lead model splits work at run time and merges each worker's report",
+      "note": "The orchestrator and workers pattern suits subtasks that cannot be predicted ahead of time but can still run independently of each other. Tokens multiply with every worker added, and detail is easily lost in each handoff back to the lead.",
+      "level": "advanced"
+    },
+    {
+      "name": "Multi-Agent Pattern",
+      "group": "Agent Patterns",
+      "answer": "several agents with separate contexts and roles that exchange messages to cooperate",
+      "note": "A multi-agent pattern suits heavy parallel research too large for one context window to hold at once. It also carries the highest token cost of any pattern and produces the hardest failures to trace back to a cause.",
+      "level": "advanced"
+    },
+    {
+      "name": "Graph Checkpoint",
+      "group": "Graph Concepts",
+      "answer": "a saved snapshot of the state taken at each tick of the graph",
+      "note": "These snapshots are grouped into threads named by a thread_id, so one running graph can serve many separate conversations at once. Losing them on restart is fine for a quick test, but a production graph needs one backed by a real database.",
+      "level": "advanced"
+    },
+    {
+      "name": "Graph Interrupt",
+      "group": "Graph Concepts",
+      "answer": "pauses a run inside one node and waits for a later resumed call",
+      "note": "A later call carrying a resume value continues the same paused run from where it stopped, rather than starting over. Any side effect placed before this pause point runs again when the node restarts, so it needs its own safeguard.",
+      "level": "advanced"
+    },
+    {
+      "name": "Graph State",
+      "group": "Graph Concepts",
+      "answer": "a typed structure every node reads and returns a partial update to",
+      "note": "By default a returned update overwrites its key, unless you attach a merging function to combine it with what came before. Keeping a running token count in this structure lets a routing function end an expensive run early.",
+      "level": "advanced"
+    },
+    {
+      "name": "State Reducer",
+      "group": "Graph Concepts",
+      "answer": "a function on a state key that merges an update instead of replacing it",
+      "note": "Without a reducer attached, a node's returned value overwrites whatever that key already held, which loses earlier entries. Attaching one lets values such as a running list or a running total accumulate across every node that touches it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Idempotency Key",
+      "group": "Durable Execution Concepts",
+      "answer": "an identifier from a run and step that lets a retried effect apply once",
+      "note": "A run's own identifier combined with a step's own identifier stays the same across every retry of that same step. The system being changed must still check this identifier itself, or a ticket tool eventually opens the same ticket twice.",
+      "level": "advanced"
+    },
+    {
+      "name": "Temporal Activity",
+      "group": "Durable Execution Concepts",
+      "answer": "a unit of work touching the world, recorded once it finishes running",
+      "note": "A model call or a tool call both count as one, and each result is saved so a later replay does not repeat the call. One that finishes but crashes before reporting may still run again, so it needs its own safeguard.",
+      "level": "advanced"
+    },
+    {
+      "name": "Temporal Worker",
+      "group": "Durable Execution Concepts",
+      "answer": "a process that polls a named queue and runs workflow and activity code",
+      "note": "A temporal worker holds no state that matters, because the server itself keeps the real record of every run's progress. A new worker can pick up a run that an old, crashed worker left behind without losing any completed step.",
+      "level": "advanced"
+    },
+    {
+      "name": "Workflow Code",
+      "group": "Durable Execution Concepts",
+      "answer": "deterministic code deciding what happens next, replayed from history after a crash",
+      "note": "Workflow code cannot read a clock, generate a random number or call a network directly, because the same history must always produce the same decisions. A model call looks nondeterministic, but the workflow engine handles it as a separate recorded step instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "Workflow Replay",
+      "group": "Durable Execution Concepts",
+      "answer": "how a new worker resumes a run by rerunning its code from the start",
+      "note": "Each already finished step returns its saved result instead of running again, so only the code decides differently from that point on. Workflow replay only reaches the same point as before because the code itself never varies given the same inputs.",
+      "level": "advanced"
+    },
+    {
+      "name": "start_to_close_timeout",
+      "group": "Durable Execution Concepts",
+      "answer": "how long the server waits for one activity before treating it as lost",
+      "note": "The server only notices a killed worker when this expires, so a value far above the longest real model call delays every retry by as much. Set it close to that longest call.",
+      "level": "advanced"
+    }
+  ]
+}

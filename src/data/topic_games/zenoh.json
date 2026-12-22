@@ -1,0 +1,719 @@
+{
+  "order": [
+    {
+      "title": "Changing One Router Setting",
+      "steps": [
+        "Edit the setting in /etc/zenohd/zenohd.json5",
+        "Restart the router with sudo systemctl restart zenohd",
+        "Confirm the listener with sudo ss -tlnp 'sport = :7447'",
+        "Send a test value and check that a subscriber receives it"
+      ],
+      "why": "The router reads its settings only at startup, so an edit does nothing until the restart. An open port proves only that the process is up, so the last step proves delivery with a real value."
+    },
+    {
+      "title": "A Late Dashboard Getting the Current Reading",
+      "steps": [
+        "The router's storage subscribes to site-a/*/readings",
+        "sensor-1 publishes a reading on site-a/sensor-1/readings",
+        "The storage keeps that reading as the newest value for its key",
+        "A dashboard that was not connected during the publish starts up",
+        "The dashboard sends a query on site-a/*/readings",
+        "The storage answers with the newest value for each matching key"
+      ],
+      "why": "Zenoh stores nothing by default, so a publish reaches only the subscribers connected at that moment. The storage must subscribe before the publish to keep it, and only then can it answer the late dashboard's query."
+    },
+    {
+      "title": "Installing a Router and Proving It Works",
+      "steps": [
+        "Install a pinned release with sudo apt install zenoh=1.10.2",
+        "Edit /etc/zenohd/zenohd.json5 with this router's settings",
+        "Start the router with sudo systemctl enable --now zenohd",
+        "Confirm the listener with sudo ss -tlnp 'sport = :7447'",
+        "Send a test value on the real path and confirm it arrives"
+      ],
+      "why": "The package installs the router stopped, and it reads its settings only at startup, so you configure before you start it. A listening port proves only that the process is up; a test value on the real path proves delivery."
+    },
+    {
+      "title": "A Reading's Route From Sensor to Dashboard",
+      "steps": [
+        "sensor-1, a client, sends a reading on site-a/sensor-1/readings to router-01",
+        "router-01 checks which of its connections want that key",
+        "router-01 forwards the reading to router-02 over their encrypted link",
+        "router-02 matches the key against the dashboard's subscription",
+        "router-02 delivers the reading to the dashboard"
+      ],
+      "why": "Each site runs one router, and devices connect to it as clients. A reading crosses the wide network only because the two routers hold a link with each other, so a broken router-to-router link stops the path even though both sites look healthy on their own."
+    },
+    {
+      "title": "The Path of One Put From Publisher to Subscriber",
+      "steps": [
+        "The publisher's put arrives at the router as ingress traffic from that session",
+        "The router checks the publisher's access control rules for put on ingress",
+        "The router matches the key against every subscriber's key expression",
+        "The router checks each matching subscriber's access control rules for put on egress",
+        "The router delivers the sample to every subscriber that passes both checks"
+      ],
+      "why": "The router checks a rule once for the side that sends and once for the side that receives, so a subscriber needs an allowed declare_subscriber on ingress and an allowed put on egress, or it subscribes successfully and then receives nothing.",
+      "level": "advanced"
+    },
+    {
+      "title": "Finding Why a Put Never Arrived",
+      "steps": [
+        "Confirm the published key matches the subscription and both nodes hold sessions",
+        "In a maintenance window, stop the zenohd service so a foreground copy can bind the port",
+        "Run zenohd in the foreground as its service user with access control tracing on",
+        "Reproduce the publish and look for unauthorized lines naming the key",
+        "Stop the foreground copy, fix the rule or the key, and start the service again"
+      ],
+      "why": "Work from the free checks to the disruptive one: reading keys and sessions costs nothing, while tracing takes the router out of service, and the foreground copy cannot bind the port until the service stops. A trace with no unauthorized line sends you back to the key or the route.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Dashboard That Starts With No Values",
+      "stages": [
+        {
+          "evidence": "The dashboard subscribes to site-a/*/readings.\nEach sensor sends a reading once a minute.\nFor up to a minute after the dashboard starts, it shows no values at all.",
+          "ask": "What explains the empty first minute?",
+          "options": [
+            [
+              "Nothing keeps a value for a new subscriber",
+              true,
+              "Zenoh keeps nothing by default. A subscriber gets only values sent while it is connected, so a new dashboard waits for each sensor's next reading."
+            ],
+            [
+              "Its pattern matches none of the sensors' keys",
+              false,
+              "Values do appear after the first minute, so the pattern matches. A pattern that matched nothing would stay empty for good."
+            ],
+            [
+              "The router drops readings whenever it gets busy",
+              false,
+              "Every reading after the first minute arrives. Nothing points at load, and the gap matches the sensors' send interval exactly."
+            ],
+            [
+              "The sensors stop sending while a dashboard connects",
+              false,
+              "A sensor keeps sending on its own schedule whether or not a dashboard is connected. The gap matches the send interval, not the moment a dashboard joins."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl -s 'http://127.0.0.1:8000/site-a/*/readings'\n[]\nThe router's zenohd.json5 has no storage_manager block.",
+          "ask": "The query comes back empty. What do you change?",
+          "options": [
+            [
+              "Add a storage for site-a/*/readings and restart",
+              true,
+              "A storage in the router keeps the newest value for each matching key and answers queries for them. The router reads its settings only at startup, so the restart is part of the fix."
+            ],
+            [
+              "Make each sensor send a reading every second",
+              false,
+              "That shortens the gap but never removes it, and it multiplies the traffic. Nothing would still answer a query at startup."
+            ],
+            [
+              "Put a timestamp in each key to keep the values apart",
+              false,
+              "A storage would then keep one entry per event and grow forever. Time belongs in the value, never in the key."
+            ],
+            [
+              "Widen the query to site-a/** and run it again",
+              false,
+              "The pattern is not the problem. With no storage in the router, nothing holds any value to answer with, however wide the query."
+            ]
+          ]
+        },
+        {
+          "evidence": "The storage is in place and the router has restarted.\n$ curl -s 'http://127.0.0.1:8000/site-a/*/readings'\n[{\"key\":\"site-a/sensor-1/readings\", ...}]",
+          "ask": "The storage now holds readings. How should the dashboard start up?",
+          "options": [
+            [
+              "Query current values, and subscribe for new ones",
+              true,
+              "The query fills the screen at once from the storage, and the subscription keeps it live after that. A program that starts late asks instead of waiting."
+            ],
+            [
+              "Subscribe only, and wait for the next reading",
+              false,
+              "That is the behaviour you started with. The storage helps only a program that asks it with a query."
+            ],
+            [
+              "Read the last values from the router's log file",
+              false,
+              "The router log records events and errors, not the readings it carries. The storage answers this through a query."
+            ],
+            [
+              "Ask every sensor to resend when a dashboard joins",
+              false,
+              "That needs extra code in every sensor and still leaves a gap until each one answers. The storage already holds the newest value per key."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Publish That Reports Success but Never Arrives",
+      "stages": [
+        {
+          "evidence": "A sensor's put on site-a/sensor-1/readings returns success.\nThe dashboard subscribes to site-a/*/readings and sees nothing.\nBoth programs appear in the router's session list, and neither logs an error.",
+          "ask": "The key matches and both programs are connected. Choose the next move.",
+          "options": [
+            [
+              "Check the router's access rules for this key",
+              true,
+              "With the key and the connections ruled out, the router is the likely place the value stops. A put blocked by access rules still reports success to the sender, so only the router side shows the denial."
+            ],
+            [
+              "Restart the dashboard program and subscribe again",
+              false,
+              "Nothing points at the dashboard's own connection. A restart does not change what the router decides to forward."
+            ],
+            [
+              "Widen the dashboard pattern to site-a/**",
+              false,
+              "The pattern already matches this key. Widening it only brings in more keys, and the blocked reading still never arrives."
+            ],
+            [
+              "Add a storage so the router keeps the reading",
+              false,
+              "A storage keeps values for later queries. A live subscriber that never gets the put has nothing to do with whether a storage keeps the value."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo -u zenohd env RUST_LOG=...access_control=trace zenohd -c zenohd.json5\n...\nunauthorized put site-a/sensor-1/readings subject=sensors",
+          "ask": "The router's trace shows an unauthorized line naming the sensor's own key. What does that tell you?",
+          "options": [
+            [
+              "The router refused the sensor's put on this key",
+              true,
+              "unauthorized here means the router itself turned the message away as it arrived, before it ever looked for a subscriber to send it to."
+            ],
+            [
+              "The dashboard's pattern never matched the key",
+              false,
+              "The trace line shows the router refusing the sensor's put. It says nothing about the dashboard's subscription."
+            ],
+            [
+              "The link to the other site's router is down",
+              false,
+              "Nothing in this trace mentions a second router. The denial happens on this router, for this sensor's own put."
+            ],
+            [
+              "The sensor's certificate expired during the put",
+              false,
+              "An expired certificate stops the connection from opening at all, before any access decision. This sensor is connected and sending."
+            ]
+          ]
+        },
+        {
+          "evidence": "access_control rules:\n  sensor-publish: messages [put, delete], flows [ingress],\n    key_exprs [site-a/*/status]\nsubjects: sensors = [sensor-01.example.com]\npolicies: [sensor-publish] -> [sensors]",
+          "ask": "The rule covers site-a/*/status, and the sensor sends on site-a/sensor-1/readings. What is the cause, and what do you do?",
+          "options": [
+            [
+              "Add readings to the rule, then restart the router",
+              true,
+              "default_permission is deny, so the router refuses any key no rule allows. This rule names only site-a/*/status, and the router reads its settings only at startup, so the fix needs a restart."
+            ],
+            [
+              "Add consumer-01 to the sensors subject list",
+              false,
+              "The denial is about the sensor's own put, not about any consumer. Adding another name to the subject changes nothing for this key."
+            ],
+            [
+              "Turn on enable_mtls so the subject can match",
+              false,
+              "The trace already matched the sensors subject by its certificate name, so certificates are working. The rule's key is what refuses the put."
+            ],
+            [
+              "Open a second listener on another router port",
+              false,
+              "The connection is open and the put arrived. An access rule refused it, which no extra listener changes."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Old Sessions Work, New Clients Cannot Connect",
+      "stages": [
+        {
+          "evidence": "Existing clients keep publishing and subscribing normally.\nEvery new client that tries to connect fails. The router\nprocess is still running.",
+          "ask": "Choose the first step.",
+          "options": [
+            [
+              "Count the sessions the router holds now",
+              true,
+              "Counting the sessions the router holds right now tells you whether you are near the session limit, before you guess at certificates or networking."
+            ],
+            [
+              "Reissue the router's TLS certificate and key",
+              false,
+              "Existing sessions work over the current certificate. A certificate problem would also break the sessions that are already open."
+            ],
+            [
+              "Restart the router to clear its session state",
+              false,
+              "A restart drops every working session to try to fix the new ones, and does not address whatever is blocking new connections."
+            ],
+            [
+              "Turn access control off and test a new client",
+              false,
+              "Access control decides what a connected session may do, not whether a new session can open in the first place."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl -s http://127.0.0.1:8000/@/local/router | jq '.[0].value.sessions | length'\n1000",
+          "ask": "The count is exactly 1000, the default transport.unicast.max_sessions. What does that tell you?",
+          "options": [
+            [
+              "The router has hit its session limit",
+              true,
+              "max_sessions is a hard cap on simultaneous sessions. Once the fabric reaches it, every additional connection attempt fails at that point, before access control or anything else runs."
+            ],
+            [
+              "The count is a coincidence and unrelated",
+              false,
+              "Landing exactly on the configured default while new connections fail and old ones work is the expected signature of hitting that limit, not a coincidence."
+            ],
+            [
+              "The router's certificate has expired",
+              false,
+              "An expired certificate would also break the sessions that are already open, which these are not."
+            ],
+            [
+              "Scouting found too many peers nearby",
+              false,
+              "Scouting only helps nodes discover addresses. It does not create or count against the session limit by itself."
+            ]
+          ]
+        },
+        {
+          "evidence": "Session count stays pinned near 1000 even after confirming\nno new legitimate clients were added recently.",
+          "ask": "What is the cause, and what do you do?",
+          "options": [
+            [
+              "A crash-looping client leaves stale sessions open",
+              true,
+              "A session that ends without a clean close stays counted until its lease expires, 10 seconds by default, so a client in a crash loop holds sessions the fleet never uses. Raise max_sessions only if the real population is that large."
+            ],
+            [
+              "default_permission should be allow, not deny",
+              false,
+              "Access control permission has nothing to do with how many sessions the router is willing to hold open."
+            ],
+            [
+              "The RocksDB storage is out of disk space",
+              false,
+              "A storage backend running low on space affects what a storage can keep, not the transport layer's session count."
+            ],
+            [
+              "Set the lease to 0 so silent sessions close",
+              false,
+              "A zero lease would make the router treat every silent session as dead almost at once, closing sessions that are only briefly quiet, the opposite of the fix a crash-looping client needs."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Clients That Fail the TLS Handshake",
+      "stages": [
+        {
+          "evidence": "sensor logs:\nhandshake error: certificate verify failed\nThe router process is running and the port is open.",
+          "ask": "Choose the first step.",
+          "options": [
+            [
+              "Read the router's certificate with openssl s_client",
+              true,
+              "Reading what the router presents, with hostname verification on, shows whether the SAN itself is the problem before you touch any client file."
+            ],
+            [
+              "Reissue every client certificate from the CA",
+              false,
+              "The handshake failure could come from the router's own certificate, not the clients'. Reissuing everything first wastes certificates that may already be fine."
+            ],
+            [
+              "Turn off verify_name_on_connect in every client",
+              false,
+              "That removes the one check that caught a real mismatch. It hides the symptom instead of fixing the certificate."
+            ],
+            [
+              "Restart the router and let the clients retry",
+              false,
+              "A restart does not change what is written into a certificate file on disk."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ openssl x509 -in router.pem -noout -ext subjectAltName -enddate\nX509v3 Subject Alternative Name:\n    DNS:router-01\nnotAfter=Dec 10 00:00:00 2027 GMT",
+          "ask": "The SAN says router-01, but clients dial router-01.example.com. What does that tell you?",
+          "options": [
+            [
+              "The SAN lacks the name the clients dial",
+              true,
+              "rustls checks the server name against the SAN, not the common name, so a SAN that reads router-01 fails verification against router-01.example.com even on a certificate that has not expired."
+            ],
+            [
+              "The certificate is past its expiry date",
+              false,
+              "The date shown is still ahead of this check, and even a valid, unexpired certificate with this SAN would still fail the same hostname check."
+            ],
+            [
+              "The wrong CA signed the router's certificate",
+              false,
+              "This command only reads the router's own certificate. Nothing here says the CA that signed it is the problem."
+            ],
+            [
+              "The client's own certificate lacks a SAN",
+              false,
+              "This command reads the router's certificate, which the router presents before anyone checks the client's certificate. The client's certificate is not part of this question."
+            ]
+          ]
+        },
+        {
+          "evidence": "Clients dial router-01.example.com:7447 in their connect.endpoints.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Reissue it with DNS:router-01.example.com",
+              true,
+              "The SAN has to name the address clients use to connect, which here is the fully qualified name in their configuration, not the short host name."
+            ],
+            [
+              "Point every client at the router's IP address",
+              false,
+              "Clients check the router's name against the SAN, and an IP address is not in it either, so the handshake still fails. The endpoint must use a name the certificate lists."
+            ],
+            [
+              "Set enable_mtls to false on the router",
+              false,
+              "That turns off client certificate checking altogether. The problem here is the router's own certificate name, not whether clients present certificates."
+            ],
+            [
+              "Add a second listener that skips TLS",
+              false,
+              "That opens an unencrypted path into the fabric to work around a certificate naming mistake, instead of fixing the certificate."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Router That Finds Peers Nobody Configured",
+      "context": "A node nobody configured appears in the router's session list, reachable from the same office network as the routers.",
+      "lines": [
+        "mode: \"router\",",
+        "listen: { endpoints: [\"tls/0.0.0.0:7447\"] },",
+        "scouting: {",
+        "  multicast: { enabled: true },",
+        "},",
+        "transport: {",
+        "  link: {",
+        "    protocols: [\"tls\"],",
+        "  },",
+        "},"
+      ],
+      "bad": 3,
+      "why": "Multicast scouting is Zenoh's automatic discovery: it lets any node on the same local network find the router on its own, without anyone listing it in the configuration. Left on in a shared office network, it is how an unconfigured peer finds the router and connects.",
+      "fix": "  multicast: { enabled: false },"
+    },
+    {
+      "title": "A Storage That Never Holds a Reading",
+      "context": "Sensors put readings on keys such as site-a/sensor-1/readings every second, but curl -s 'http://127.0.0.1:8000/site-a/*/readings' returns an empty array.",
+      "lines": [
+        "plugins: {",
+        "  rest: { http_port: \"127.0.0.1:8000\" },",
+        "  storage_manager: {",
+        "    storages: {",
+        "      readings: {",
+        "        key_expr: \"site-a/*\",",
+        "        volume: \"memory\",",
+        "      },",
+        "    },",
+        "  },",
+        "},"
+      ],
+      "bad": 5,
+      "why": "* matches exactly one part between slashes, so site-a/* covers two-part keys such as site-a/gateway, never the three-part readings keys. The storage keeps nothing the sensors send, so it has nothing to answer the query with.",
+      "fix": "        key_expr: \"site-a/*/readings\","
+    },
+    {
+      "title": "A Listener That Serves TLS but Never Asks for a Client Certificate",
+      "context": "Every readiness probe passes, a client with a certificate connects fine, but a client with no certificate also connects.",
+      "lines": [
+        "transport: {",
+        "  link: {",
+        "    protocols: [\"tls\"],",
+        "    tls: {",
+        "      root_ca_certificate: \"/etc/zenohd/tls/ca.pem\",",
+        "      listen_private_key: \"/etc/zenohd/tls/router.key\",",
+        "      listen_certificate: \"/etc/zenohd/tls/router.pem\",",
+        "      enable_mtls: false,",
+        "      close_link_on_expiration: true,",
+        "    },",
+        "  },",
+        "},"
+      ],
+      "bad": 7,
+      "why": "enable_mtls turns on mutual TLS, where the router also demands a certificate from each client. With it off, the router serves TLS but never asks, so every client gets in, with or without a certificate, and the health probe cannot tell.",
+      "fix": "      enable_mtls: true,"
+    },
+    {
+      "title": "A Client That Dials the Router by Address",
+      "context": "The sensor logs a certificate verification error at connect. The router certificate's SAN is DNS:router-01.example.com and has not expired.",
+      "lines": [
+        "{",
+        "  mode: \"client\",",
+        "  connect: { endpoints: [\"tls/192.0.2.10:7447\"] },",
+        "  scouting: {",
+        "    multicast: { enabled: false },",
+        "  },",
+        "  transport: {",
+        "    link: {",
+        "      tls: {",
+        "        root_ca_certificate: \"/etc/zenoh/tls/ca.pem\",",
+        "        enable_mtls: true,",
+        "        connect_certificate: \"/etc/zenoh/tls/sensor-01.pem\",",
+        "        connect_private_key: \"/etc/zenoh/tls/sensor-01.key\",",
+        "      },",
+        "    },",
+        "  },",
+        "}"
+      ],
+      "bad": 2,
+      "why": "A client checks the router's certificate against the name in its endpoint, since verify_name_on_connect is on by default. The SAN lists router-01.example.com, not the IP address, so the check fails before a session opens.",
+      "fix": "  connect: { endpoints: [\"tls/router-01.example.com:7447\"] },",
+      "level": "advanced"
+    },
+    {
+      "title": "A Storage That Refuses to Start on a Fresh Install",
+      "context": "After adding this storage block and restarting, the router log shows the readings storage failed to start because its database does not exist yet.",
+      "lines": [
+        "plugins: {",
+        "  storage_manager: {",
+        "    volumes: {",
+        "      rocksdb: {},",
+        "    },",
+        "    storages: {",
+        "      readings: {",
+        "        key_expr: \"site-a/*/readings\",",
+        "        volume: {",
+        "          id: \"rocksdb\",",
+        "          dir: \"readings\",",
+        "          create_db: false,",
+        "        },",
+        "      },",
+        "    },",
+        "  },",
+        "},"
+      ],
+      "bad": 11,
+      "why": "create_db creates the database file the first time a storage starts. Set to false on a fresh install, with no existing database under the RocksDB root, the storage has nothing to open and fails to start.",
+      "fix": "          create_db: true,",
+      "level": "advanced"
+    },
+    {
+      "title": "A Policy That Grants Only Half a Subscription",
+      "context": "consumer-01 subscribes without any error, but no readings ever arrive at its session.",
+      "lines": [
+        "rules: [",
+        "  {",
+        "    id: \"consumer-subscribe\",",
+        "    messages: [\"declare_subscriber\"],",
+        "    flows: [\"ingress\"],",
+        "    permission: \"allow\",",
+        "    key_exprs: [\"site-a/*/readings\"],",
+        "  },",
+        "  {",
+        "    id: \"consumer-deliver\",",
+        "    messages: [\"put\", \"delete\"],",
+        "    flows: [\"egress\"],",
+        "    permission: \"allow\",",
+        "    key_exprs: [\"site-a/*/readings\"],",
+        "  },",
+        "],",
+        "subjects: [{ id: \"consumers\", cert_common_names: [\"consumer-01\"] }],",
+        "policies: [{ rules: [\"consumer-subscribe\"], subjects: [\"consumers\"] }],"
+      ],
+      "bad": 17,
+      "why": "A router checks access control per message type and direction. The policy here only grants consumer-subscribe, so the router allows declare_subscriber on ingress but never grants put on egress to this subject, and drops every reading before it reaches the client.",
+      "fix": "policies: [{ rules: [\"consumer-subscribe\", \"consumer-deliver\"], subjects: [\"consumers\"] }],",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Print which release of the router program is installed on this host.",
+      "base": [
+        "zenohd"
+      ],
+      "flags": [
+        "--version"
+      ],
+      "extras": [
+        "--help",
+        "status"
+      ],
+      "why": "Every node must run the same release, since 0.x and 1.x nodes cannot talk at all. Checking the version on each router is the first step when nodes see nothing."
+    },
+    {
+      "prompt": "Start the router now, and have it start again at every boot.",
+      "base": [
+        "sudo",
+        "systemctl",
+        "enable",
+        "zenohd"
+      ],
+      "flags": [
+        "--now"
+      ],
+      "extras": [
+        "start",
+        "restart",
+        "disable"
+      ],
+      "why": "enable makes systemd start the router at boot, and --now starts it straight away as well. The package leaves the router stopped until you do this."
+    },
+    {
+      "prompt": "You edited /etc/zenohd/zenohd.json5 on a running router. Make the router read the new settings.",
+      "base": [
+        "sudo",
+        "systemctl",
+        "restart",
+        "zenohd"
+      ],
+      "flags": [],
+      "extras": [
+        "reload",
+        "status",
+        "enable"
+      ],
+      "why": "The router reads its settings only at startup and does not reload them, so an edit takes effect only after a restart."
+    },
+    {
+      "prompt": "Install the router and its plugins, pinned to release 1.10.2, from the Zenoh apt repository.",
+      "base": [
+        "sudo",
+        "apt",
+        "install",
+        "zenoh=1.10.2"
+      ],
+      "flags": [],
+      "extras": [
+        "upgrade",
+        "zenoh",
+        "zenohd=1.10.2"
+      ],
+      "why": "The zenoh package pulls in the router, the REST plugin and the storage plugin at one version. Pinning it keeps this node on the same release as the rest."
+    },
+    {
+      "prompt": "Confirm that something is listening on the router's default TCP port on this host.",
+      "base": [
+        "sudo",
+        "ss",
+        "'sport = :7447'"
+      ],
+      "flags": [
+        "-tlnp"
+      ],
+      "extras": [
+        "-ulnp",
+        "'sport = :8000'"
+      ],
+      "why": "-tlnp lists listening TCP sockets with their process, and the filter keeps only port 7447. It proves the router is up, not that data moves."
+    },
+    {
+      "prompt": "Read the local router's own status over HTTP on this host.",
+      "base": [
+        "curl",
+        "http://127.0.0.1:8000/@/local/router"
+      ],
+      "flags": [
+        "-s"
+      ],
+      "extras": [
+        "http://127.0.0.1:7447/@/local/router",
+        "'http://127.0.0.1:8000/site-a/**'"
+      ],
+      "why": "The router answers HTTP on 127.0.0.1:8000, and keys that start with @/ describe the router itself, including the sessions it holds. Port 7447 speaks Zenoh, not HTTP."
+    },
+    {
+      "prompt": "Read every stored value under site A, at any depth, from the router on this host.",
+      "base": [
+        "curl",
+        "'http://127.0.0.1:8000/site-a/**'"
+      ],
+      "flags": [
+        "-s"
+      ],
+      "extras": [
+        "'http://127.0.0.1:8000/site-a/*'",
+        "http://127.0.0.1:8000/@/local/router"
+      ],
+      "why": "An HTTP GET becomes a query, and the router's storage answers with the newest value for each key. ** matches any depth, while * would match only one part after site-a."
+    },
+    {
+      "prompt": "Find when the zenohd service last started, to compare with the config file's change time.",
+      "base": [
+        "systemctl",
+        "show",
+        "zenohd"
+      ],
+      "flags": [
+        "-p ActiveEnterTimestamp"
+      ],
+      "extras": [
+        "status",
+        "-p ExecMainPID",
+        "stat"
+      ],
+      "why": "The router reads its file only at startup. If the file changed after this time, the running router has not seen the edit.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Count how many sessions the local router holds right now.",
+      "base": [
+        "curl",
+        "http://127.0.0.1:8000/@/local/router",
+        "|",
+        "jq",
+        "'.[0].value.sessions | length'"
+      ],
+      "flags": [
+        "-s"
+      ],
+      "extras": [
+        "'.[0].value.sessions[] | {peer, whatami}'",
+        "wc"
+      ],
+      "why": "The status reply is a JSON array, and the first reply lists the router's sessions. A count stuck at max_sessions, 1000 by default, explains new clients failing while old ones work.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "With the service stopped, run the router in the foreground as its own user, tracing access control decisions.",
+      "tiles": [
+        "sudo",
+        "-u zenohd",
+        "env",
+        "RUST_LOG=zenoh::net::routing::interceptor::access_control=trace",
+        "zenohd",
+        "-c /etc/zenohd/zenohd.json5"
+      ],
+      "extras": [
+        "RUST_LOG=zenoh=info",
+        "systemctl",
+        "-u root"
+      ],
+      "why": "A put the router denies still reports success to the sender, so only the router's trace shows it. Each unauthorized line names the node, the message type and the key.",
+      "level": "advanced"
+    }
+  ]
+}

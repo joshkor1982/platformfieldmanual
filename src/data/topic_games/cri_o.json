@@ -1,0 +1,544 @@
+{
+  "order": [
+    {
+      "title": "Upgrade CRI-O With the Cluster",
+      "steps": [
+        "Drain the node so its pods move to other nodes",
+        "Point the package manager at the repository for the new minor version",
+        "Upgrade the CRI-O package and restart the service",
+        "Confirm the new version and that the service is active",
+        "Uncordon the node and confirm its pods reach Running"
+      ],
+      "why": "CRI-O's minor version follows the Kubernetes minor version, so each cluster upgrade repeats this on every node, one at a time. Draining first moves the pods off, and the node takes pods again only after you confirm the new runtime is running."
+    },
+    {
+      "title": "Set Up a New Node With CRI-O",
+      "steps": [
+        "Install the CRI-O package that matches the Kubernetes minor version",
+        "Enable and start the crio service",
+        "Run kubeadm init, naming CRI-O's socket",
+        "Install a network plugin so ordinary pods can get a network",
+        "Check that the node reports cri-o as its container runtime"
+      ],
+      "why": "kubeadm needs a running runtime to talk to, and refuses to guess when it finds more than one, so CRI-O must be up and named first. Ordinary pods then wait in ContainerCreating until a network plugin exists, so that comes before the final check."
+    },
+    {
+      "title": "Starting a Pod Under CRI-O",
+      "steps": [
+        "The kubelet asks crio to create the pod's sandbox",
+        "crio starts the pause container that holds the pod's network",
+        "The network plugin gives the sandbox its network",
+        "crio pulls the app image",
+        "conmon starts and calls crun to create the app container",
+        "The app container runs inside the sandbox while conmon holds it"
+      ],
+      "why": "The sandbox owns the pod's network, so it must exist with a network before an app container can join it. conmon, not crio, holds the container, so restarting crio later does not stop it."
+    },
+    {
+      "title": "Change the Cgroup Manager Safely",
+      "steps": [
+        "Decide the cgroup manager before the node joins the cluster",
+        "Set cgroup_manager in a crio.conf.d drop-in file",
+        "Restart crio to apply the change",
+        "Confirm the kubelet reads the same driver through the RuntimeConfig CRI call"
+      ],
+      "why": "Changing the driver on a node that already runs pods can break re-creating those pods' sandboxes, so get the setting right before the node joins instead of fixing it afterward.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Node Shows NotReady",
+      "stages": [
+        {
+          "evidence": "$ kubectl get nodes\nworker-1   NotReady   ...\ncontainer runtime network not ready",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Run sudo crictl info and read NetworkReady",
+              true,
+              "The message names the network as not ready, and crictl info reports that condition straight from CRI-O, before you change anything."
+            ],
+            [
+              "Restart the kubelet so it re-registers the node",
+              false,
+              "A restart does not create the missing network plugin configuration."
+            ],
+            [
+              "Prune unused images to free disk space",
+              false,
+              "Nothing in the symptom points at disk; the message names the network."
+            ],
+            [
+              "Reboot the node to reset its interfaces",
+              false,
+              "A reboot does not install or fix a missing network plugin configuration."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo crictl info\n...\n\"networkReady\": false",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Install or fix the network plugin's config",
+              true,
+              "networkReady false means CRI-O has no working network plugin configuration to give a sandbox a network. CRI-O reads it from /etc/cni/net.d/."
+            ],
+            [
+              "Restart crio, since conmon keeps the containers",
+              false,
+              "Restarting the daemon does not create a network plugin configuration that nobody installed."
+            ],
+            [
+              "Switch the default runtime from crun to runc",
+              false,
+              "The program that creates containers has nothing to do with whether the sandbox can get a network."
+            ],
+            [
+              "Raise the node's image cleanup threshold",
+              false,
+              "Image cleanup thresholds control disk space for images, not network readiness."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Pods Stay in ContainerCreating",
+      "stages": [
+        {
+          "evidence": "$ kubectl get pod worker-0\nworker-0   0/1   ContainerCreating   0",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Run sudo crictl pods to see if a sandbox exists",
+              true,
+              "A pod stuck before its sandbox exists looks different from one whose sandbox exists but whose app container will not start, and this command tells them apart."
+            ],
+            [
+              "Run sudo crictl logs on the app container",
+              false,
+              "A pod with no sandbox yet has no app container, so there is nothing for logs to show."
+            ],
+            [
+              "Delete the pod so its controller retries it",
+              false,
+              "A new pod from the same controller needs the same sandbox step to succeed, and nobody knows yet why it failed."
+            ],
+            [
+              "Pull the app image again on the node by hand",
+              false,
+              "Nothing yet shows the start even reached the app image; the sandbox comes first."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo crictl pods\n(worker-0 missing from the list)",
+          "ask": "Decide what you check next.",
+          "options": [
+            [
+              "The kubelet log for the failing sandbox step",
+              true,
+              "A missing sandbox points at the pause image pull or the network plugin, and the kubelet log names which one failed this time."
+            ],
+            [
+              "The app container's CPU and memory limits",
+              false,
+              "The sandbox step failed before CRI-O created any app container, so its limits do not matter yet."
+            ],
+            [
+              "The Service and endpoints in front of the pod",
+              false,
+              "A Service routes traffic to pods that already run; it has no bearing on why a sandbox failed to start."
+            ],
+            [
+              "The cgroup_manager setting in crio.conf.d",
+              false,
+              "A changed cgroup manager can cause this, but only on a node that changed it. The kubelet log names the failing step first."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "An Image Pull Fails With an Ambiguous Short Name",
+      "stages": [
+        {
+          "evidence": "$ sudo crictl pull myapp:1.0\nError: short-name ... resolved to multiple\ncandidates",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Whether myapp:1.0 names a registry host",
+              true,
+              "The error names the cause: a reference with no registry host, which CRI-O's enforcing short-name mode refuses to guess between."
+            ],
+            [
+              "Whether the registry is down for maintenance",
+              false,
+              "The error is about choosing a registry for the name, not about reaching one."
+            ],
+            [
+              "Set short_name_mode to disabled and pull again",
+              false,
+              "Changing the setting before you confirm the cause brings back the exact ambiguity the default mode exists to prevent."
+            ],
+            [
+              "Whether container-selinux is installed",
+              false,
+              "SELinux denials produce storage access errors, not a short-name error."
+            ]
+          ]
+        },
+        {
+          "evidence": "The manifest uses myapp:1.0\nwith no registry host.",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Use registry.example.test/myapp:1.0 in the manifest",
+              true,
+              "A fully qualified reference removes the ambiguity at its source, instead of asking CRI-O to guess."
+            ],
+            [
+              "Set short_name_mode so CRI-O takes the first match",
+              false,
+              "That brings back the exact ambiguity the enforcing default exists to prevent, and results can differ between nodes."
+            ],
+            [
+              "Pull the image onto every node by hand first",
+              false,
+              "A hand-pulled image does not survive a rebuild or a new node, and the short reference in the manifest stays wrong."
+            ],
+            [
+              "Switch the node's runtime from crun to runc",
+              false,
+              "The program that creates the container has no bearing on how CRI-O resolves an image reference."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "kubeadm init Cannot Find a Container Runtime",
+      "stages": [
+        {
+          "evidence": "$ sudo kubeadm init --pod-network-cidr=10.244.0.0/16\n...\nFound multiple CRI endpoints",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Run sudo systemctl status crio on the host",
+              true,
+              "kubeadm found more than one CRI socket on the host, so the next fact you need is whether CRI-O, the one you want, is one of them and is up."
+            ],
+            [
+              "Check the kubeadm version against the cluster",
+              false,
+              "The error is about which CRI socket to use, not about the kubeadm binary."
+            ],
+            [
+              "Remove the --pod-network-cidr flag and retry",
+              false,
+              "The CIDR flag is unrelated to kubeadm finding two CRI endpoints."
+            ],
+            [
+              "Remove CRI-O and install it from scratch",
+              false,
+              "Nothing yet says CRI-O itself failed; the error is that kubeadm sees more than one socket."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo systemctl status crio\nactive (running)",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Rerun kubeadm init with --cri-socket for CRI-O",
+              true,
+              "With CRI-O confirmed running, naming its socket tells kubeadm which of the two endpoints to use."
+            ],
+            [
+              "Restart the other container runtime's service",
+              false,
+              "Restarting the other runtime still leaves two CRI sockets on the host, which is the problem."
+            ],
+            [
+              "Set the socket in the kubelet config after init",
+              false,
+              "kubeadm init fails before it writes any kubelet configuration, so you have to give the socket at init time."
+            ],
+            [
+              "Add --ignore-preflight-errors=all to kubeadm init",
+              false,
+              "That flag skips preflight checks. It does not tell kubeadm which CRI socket to use, and it can hide a real problem."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Pod That Names Its Image Without a Registry",
+      "context": "The pod never starts. Its events show a short-name error: the image reference resolved to multiple candidates. The image lives in registry.example.test.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Pod",
+        "metadata:",
+        "  name: myapp",
+        "spec:",
+        "  containers:",
+        "    - name: myapp",
+        "      image: myapp:1.0",
+        "      ports:",
+        "        - containerPort: 8080"
+      ],
+      "bad": 7,
+      "why": "myapp:1.0 names no registry host, and CRI-O refuses to guess between the registries that could hold it. The fully qualified reference says where the image lives.",
+      "fix": "      image: registry.example.test/myapp:1.0"
+    },
+    {
+      "title": "A crictl Config That Talks to Another Runtime",
+      "context": "On this CRI-O node, sudo crictl pods lists nothing, though kubectl shows three pods running here. sudo crictl images lists the node's images fine.",
+      "lines": [
+        "# /etc/crictl.yaml",
+        "# Talk to CRI-O on this node",
+        "runtime-endpoint: unix:///run/containerd/containerd.sock",
+        "image-endpoint: unix:///var/run/crio/crio.sock",
+        "timeout: 10",
+        "debug: false"
+      ],
+      "bad": 2,
+      "why": "runtime-endpoint points crictl at containerd's socket, so pod and container commands ask a runtime that is not running these pods. Image commands work because image-endpoint already names CRI-O.",
+      "fix": "runtime-endpoint: unix:///var/run/crio/crio.sock"
+    },
+    {
+      "title": "A Metrics Endpoint Nothing Off the Node Can Reach",
+      "context": "Prometheus on a separate monitoring host gets connection refused when it scrapes this node's CRI-O metrics endpoint. A curl on the node itself works. The node's internal address is 192.0.2.10.",
+      "lines": [
+        "# /etc/crio/crio.conf.d/20-metrics.conf",
+        "[crio.metrics]",
+        "enable_metrics = true",
+        "metrics_port = 9090",
+        "metrics_host = \"127.0.0.1\"",
+        "# restart crio to apply"
+      ],
+      "bad": 4,
+      "why": "metrics_host defaults to the loopback address, so only processes on the node itself can reach the endpoint. A scraper on another host needs an address on the cluster's internal network instead.",
+      "fix": "metrics_host = \"192.0.2.10\""
+    },
+    {
+      "title": "A RuntimeClass That Names the Wrong Handler",
+      "context": "Pods that set runtimeClassName: kata are rejected, even though crio.conf.d configures the Kata runtime handler.",
+      "lines": [
+        "# /etc/crio/crio.conf.d/10-kata.conf",
+        "[crio.runtime.runtimes.kata]",
+        "runtime_path = \"/usr/bin/containerd-shim-kata-v2\"",
+        "runtime_type = \"vm\"",
+        "",
+        "---",
+        "apiVersion: node.k8s.io/v1",
+        "kind: RuntimeClass",
+        "metadata:",
+        "  name: kata",
+        "handler: kata-containers"
+      ],
+      "bad": 10,
+      "why": "The RuntimeClass handler field must match the table header CRI-O declared, kata. A different name, kata-containers, does not point at any runtime CRI-O knows about.",
+      "fix": "handler: kata",
+      "level": "advanced"
+    },
+    {
+      "title": "A Registry Remap That Doubles Its Own Prefix",
+      "context": "Pulls of docker.io/library/nginx fail outright, with the error naming a path, registry.example.test/docker.io/docker.io/library/nginx, that does not exist in the local registry.",
+      "lines": [
+        "# /etc/containers/registries.conf",
+        "[[registry]]",
+        "prefix = \"docker.io\"",
+        "location = \"registry.example.test/docker.io/docker.io\"",
+        "",
+        "[[registry]]",
+        "prefix = \"registry.k8s.io\"",
+        "location = \"registry.example.test/registry.k8s.io\""
+      ],
+      "bad": 3,
+      "why": "With prefix and location, CRI-O rewrites a matching reference by replacing the prefix with the location. A doubled docker.io in location produces a path that matches nothing stored in the mirror.",
+      "fix": "location = \"registry.example.test/docker.io\"",
+      "level": "advanced"
+    },
+    {
+      "title": "A Cgroup Manager That Disagrees With the Kubelet",
+      "context": "This host boots with systemd. Its pods turn unstable and restart whenever the node comes under memory pressure.",
+      "lines": [
+        "# /etc/crio/crio.conf.d/01-custom.conf",
+        "[crio.runtime]",
+        "cgroup_manager = \"cgroupfs\"",
+        "default_runtime = \"crun\"",
+        "",
+        "[crio.image]",
+        "pause_image = \"registry.k8s.io/pause:3.10.2\""
+      ],
+      "bad": 2,
+      "why": "The kubelet asks CRI-O which cgroup driver it uses and follows that answer. On a host that boots with systemd, cgroupfs leaves two different managers tracking the same cgroups, which Kubernetes documents as unstable under resource pressure.",
+      "fix": "cgroup_manager = \"systemd\"",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check whether the CRI-O service is running on this node, without changing anything.",
+      "base": [
+        "sudo",
+        "systemctl",
+        "status",
+        "crio"
+      ],
+      "flags": [],
+      "extras": [
+        "restart",
+        "reload",
+        "kubelet"
+      ],
+      "why": "systemctl status only reports, and active (running) means the crio daemon is up. restart and reload act on the service, and kubelet is a different service."
+    },
+    {
+      "prompt": "Read CRI-O's own runtime and network readiness on this node.",
+      "base": [
+        "sudo",
+        "crictl",
+        "info"
+      ],
+      "flags": [],
+      "extras": [
+        "pods",
+        "images",
+        "version"
+      ],
+      "why": "crictl info's RuntimeReady and NetworkReady fields say whether CRI-O can run containers and whether its network plugin is configured, straight from the daemon."
+    },
+    {
+      "prompt": "List every container on this node, including the ones that already exited.",
+      "base": [
+        "sudo",
+        "crictl",
+        "ps"
+      ],
+      "flags": [
+        "-a"
+      ],
+      "extras": [
+        "pods",
+        "images",
+        "info"
+      ],
+      "why": "crictl ps shows running containers, and -a adds the exited ones. crictl pods lists sandboxes, not containers."
+    },
+    {
+      "prompt": "Test that this node can download myapp:1.0 from registry.example.test, without a short-name error.",
+      "base": [
+        "sudo",
+        "crictl",
+        "pull",
+        "registry.example.test/myapp:1.0"
+      ],
+      "flags": [],
+      "extras": [
+        "myapp:1.0",
+        "images",
+        "rmi"
+      ],
+      "why": "A fully qualified reference names the registry up front, so CRI-O's enforcing short-name mode never has to guess between candidates."
+    },
+    {
+      "prompt": "Remove every image on the node that no container currently uses.",
+      "base": [
+        "sudo",
+        "crictl",
+        "rmi"
+      ],
+      "flags": [
+        "--prune"
+      ],
+      "extras": [
+        "rm",
+        "images",
+        "--all"
+      ],
+      "why": "--prune frees disk space by deleting only images nothing references, without touching running containers."
+    },
+    {
+      "prompt": "List pod sandboxes on the node, pointed at the CRI-O socket for this one command.",
+      "tiles": ["sudo", "crictl", "--runtime-endpoint unix:///var/run/crio/crio.sock", "pods"],
+      "extras": ["ps", "info", "--image-endpoint unix:///var/run/crio/crio.sock"],
+      "why": "Without an endpoint, crictl tries containerd's socket first, so naming CRI-O's runtime socket avoids talking to the wrong runtime. --image-endpoint covers image commands only."
+    },
+    {
+      "prompt": "Check crio.conf and its drop-in files for errors before you restart the service.",
+      "base": [
+        "sudo",
+        "crio",
+        "config"
+      ],
+      "flags": [],
+      "extras": [
+        "status",
+        "--version",
+        "restart"
+      ],
+      "why": "crio config parses the files on disk, prints any error and exits, which catches a bad value before you restart. crio status config asks the running daemon instead."
+    },
+    {
+      "prompt": "Point kubeadm init at CRI-O's socket, with a pod network CIDR of 10.244.0.0/16.",
+      "base": [
+        "sudo",
+        "kubeadm",
+        "init"
+      ],
+      "flags": [
+        "--pod-network-cidr=10.244.0.0/16",
+        "--cri-socket=unix:///var/run/crio/crio.sock"
+      ],
+      "extras": [
+        "join",
+        "--ignore-preflight-errors=all",
+        "--cri-socket=unix:///run/containerd/containerd.sock"
+      ],
+      "why": "kubeadm stops when it finds more than one CRI socket on the host, so naming CRI-O's socket by itself tells it which runtime to use.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Apply a registries.conf change to the running CRI-O daemon without restarting it.",
+      "base": [
+        "sudo",
+        "systemctl",
+        "reload",
+        "crio"
+      ],
+      "flags": [],
+      "extras": [
+        "restart",
+        "daemon-reload",
+        "stop"
+      ],
+      "why": "A reload sends CRI-O a SIGHUP, and CRI-O rereads registries.conf and settings such as log_level and pause_image while every running container stays untouched.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Show the configuration the running CRI-O daemon uses, to check its metrics settings after a reload.",
+      "base": [
+        "sudo",
+        "crio",
+        "status",
+        "config"
+      ],
+      "flags": [],
+      "extras": [
+        "info",
+        "--version",
+        "restart"
+      ],
+      "why": "crio status config asks the running daemon, so it shows what a reload or restart applied. crio config only parses the files on disk, which may hold an edit the daemon has not loaded yet.",
+      "level": "advanced"
+    }
+  ]
+}

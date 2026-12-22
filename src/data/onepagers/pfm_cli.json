@@ -1,0 +1,97 @@
+{
+  "title": "PFM CLI",
+  "one_line": "pfm is a single offline program holding a whole field manual library, so you search, read and run checked commands from a terminal.",
+  "panels": [
+    {
+      "title": "pfm Defined",
+      "diagram": { "kind": "flow", "nodes": ["Copy one file", "Run pfm", "Search, read, run"] },
+      "bullets": [
+        "pfm is one program that holds a whole library of technical manuals.",
+        "It puts checked commands and fixes in your terminal, no browser needed.",
+        "It never uses the network, so it works offline and over SSH."
+      ]
+    },
+    {
+      "title": "Nothing to Install",
+      "diagram": { "kind": "set", "nodes": ["No installer", "No database", "No network use"] },
+      "bullets": [
+        "You copy the file to a machine and run it.",
+        "It never checks for updates; download a newer file to update.",
+        "To remove it, delete the file and its one settings file."
+      ]
+    },
+    {
+      "title": "Search in Plain Words",
+      "diagram": { "kind": "set", "nodes": ["Search everything", "Commands only", "Problems only"] },
+      "bullets": [
+        "Type what you need, such as disk full; results appear instantly.",
+        "Search forgives typing slips and knows common synonyms.",
+        "Describing a failure puts its fix above everyday commands."
+      ]
+    },
+    {
+      "title": "Read a Manual",
+      "diagram": { "kind": "flow", "nodes": ["Pick a manual", "Jump a section", "Read it"] },
+      "bullets": [
+        "Each manual covers one tool or topic, such as Git.",
+        "Keys jump between sections, open contents and find words.",
+        "Shelves group manuals by subject, such as Networking."
+      ]
+    },
+    {
+      "title": "Copy or Run",
+      "diagram": { "kind": "flow", "nodes": ["Select a command", "Fill in blanks", "Confirm, then run"] },
+      "bullets": [
+        "A blank is a name in angle brackets that you replace.",
+        "pfm asks for each blank, then shows the finished line.",
+        "The command runs in your shell, with your tools and sign-ins."
+      ]
+    },
+    {
+      "title": "Scripts and Agents",
+      "diagram": { "kind": "set", "nodes": ["search", "commands", "show", "--json"] },
+      "bullets": [
+        "pfm search, commands and show print results, then exit.",
+        "Add --json for structured output a script can parse.",
+        "Coding agents look up checked commands offline instead of guessing."
+      ]
+    },
+    {
+      "title": "Before You Run",
+      "diagram": { "kind": "set", "nodes": ["Right sign-in", "Tool installed", "Blanks filled"] },
+      "bullets": [
+        "A command acts on whatever your machine is signed in to.",
+        "pfm holds the manuals, not tools like helm or terraform.",
+        "A caution says what a command can break, and asks for yes."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Not found", "Wrong processor", "Needs a terminal"] },
+      "bullets": [
+        "Command not found means the file sits outside your shell's search path.",
+        "Bad CPU type: wrong processor; uname -m says arm64 or x86_64.",
+        "The full-screen view fails in a script; use search or show."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "pfm --version", "does": "Check your version" },
+    { "code": "pfm search disk full", "does": "Search everything" },
+    { "code": "pfm commands rollout restart", "does": "Find matching commands" },
+    { "code": "pfm problems x509", "does": "Find a fix" },
+    { "code": "pfm show <manual> --section \"<name>\"", "does": "Print one section" },
+    { "code": "pfm list", "does": "List every manual" },
+    { "code": "pfm tools yaml", "does": "Find tools to install" },
+    { "code": "pfm contents <manual>", "does": "List its sections" }
+  ],
+  "nuggets": [
+    "macOS blocks a browser download; fetch the file with curl.",
+    "Nothing runs until you press enter on the finished line.",
+    "Run kubectl config current-context to see which cluster you hit.",
+    "Changes from cd or export end when that command ends.",
+    "In a script or pipe, use search, commands or show.",
+    "Screens need a window of at least 40 columns, 11 rows."
+  ],
+  "remember": "Every command runs in your own shell, with your own permissions."
+}

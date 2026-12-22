@@ -1,0 +1,602 @@
+{
+  "order": [
+    {
+      "title": "Get Back One Deleted File From restic",
+      "steps": [
+        "Notice the file is missing and when it was last seen",
+        "List the snapshots in the repository",
+        "Pick the newest snapshot taken before the deletion",
+        "Restore only that file into a temporary directory",
+        "Check the restored file's contents",
+        "Copy the file back into place"
+      ],
+      "why": "You need the list before you can choose a snapshot, and restoring into a temporary directory first means a wrong pick overwrites nothing. Checking the file before copying it back keeps a bad restore from replacing anything live."
+    },
+    {
+      "title": "Set Up a New restic Repository Before the First Backup",
+      "steps": [
+        "Generate a long random repository password into its own file",
+        "Write the repository location and that file's path to an environment file",
+        "Make both files readable only by you",
+        "Load the environment file into your shell",
+        "Run restic init to create the repository",
+        "Escrow the password together with the location restic init created",
+        "Run the first backup"
+      ],
+      "why": "restic stores no copy of the repository password, so escrowing it with the location before the first backup keeps a lost laptop from also losing every backup in this repository."
+    },
+    {
+      "title": "Prove a Backup With a Restore Drill",
+      "steps": [
+        "Declare a scenario and pick the dataset",
+        "Recover the repository location, a read credential and the password from escrow",
+        "Restore onto a clean host that never held the live credentials",
+        "Verify the data, not only that the job completed",
+        "Stop the clock and compare the total time against the written RTO",
+        "Record the drill's results in the same shape every time"
+      ],
+      "why": "A restore onto the surviving primary, using credentials already on that machine, proves only half the path. Using only what sits in escrow, on a host that never held them, tests whether the backup would survive losing that machine too."
+    },
+    {
+      "title": "Run and Protect a Scheduled restic Backup",
+      "steps": [
+        "Write /etc/restic/env with plain NAME=value lines and absolute paths",
+        "Copy the repository password to /etc/restic/password and make both files readable only by root",
+        "Write the service unit, with backup in ExecStart and forget --prune and check in ExecStartPost, and the timer unit",
+        "Run systemctl daemon-reload so systemd reads the new units",
+        "Enable and start the timer",
+        "Start the service once by hand and confirm the backup, retention and check all finish"
+      ],
+      "why": "The service reads the environment and password files, so they exist first; systemd sees new unit files only after a reload, and a timer can only be enabled once it is loaded. Running the service once by hand proves the whole chain works before the first night depends on it.",
+      "level": "advanced"
+    },
+    {
+      "title": "Take an Application-Consistent Snapshot of a Database Volume",
+      "steps": [
+        "Call PostgreSQL's documented backup-start function, keeping the backup label it returns",
+        "Take the volume snapshot while that backup mode coordinates writes",
+        "Call the backup-stop function",
+        "Archive the WAL generated between start and stop",
+        "A restore replays that WAL to reach a consistent state"
+      ],
+      "why": "A snapshot taken outside this start-to-stop window is crash-consistent, not application-consistent, which is why calling pg_backup_start() on its own is not the complete documented procedure.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Restore Is Much Slower Than the Backup Was",
+      "stages": [
+        {
+          "evidence": "Backups finish quickly every night, but a full restore takes far longer than the written RTO.",
+          "ask": "What is the likely cause?",
+          "options": [
+            [
+              "A full restore pulls all data, not only changes",
+              true,
+              "A nightly backup after the first one only moves what changed, but a restore has to pull every block the snapshot needs, often from a slower storage tier."
+            ],
+            [
+              "The repository password in escrow is out of date",
+              false,
+              "A wrong password fails the restore at once with an error, not a slow but successful one."
+            ],
+            [
+              "The restore host has too little memory to run it",
+              false,
+              "Nothing in the symptom points at memory. The gap is between a fast backup and a slow restore, which points at how much data each one moves."
+            ],
+            [
+              "The backup job runs too often during the day",
+              false,
+              "A more frequent schedule does not explain why restoring everything is slow. If anything it makes each backup smaller."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team needs the written RTO to mean something.",
+          "ask": "What do you do?",
+          "options": [
+            [
+              "Time a full restore and compare it to the RTO",
+              true,
+              "Measuring the real restore time tells you whether the written RTO is honest, and what to change if it is not."
+            ],
+            [
+              "Buy faster disks for the backup server today",
+              false,
+              "You do not know yet where the restore spends its time. Measure a full restore first, then spend money on the slow part."
+            ],
+            [
+              "Run the backup more often to shrink each run",
+              false,
+              "Backups are already fast. The problem is restore time, which a busier backup schedule does not change."
+            ],
+            [
+              "Rely on the green backup dashboard instead",
+              false,
+              "A green dashboard proves the backup job ran, not that a restore works or how long it takes."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Wrong Password or Repository Not Found",
+      "stages": [
+        {
+          "evidence": "restic stops with a fatal error. It works from your shell but fails from a scheduled job.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Which RESTIC_ variables the job's environment has",
+              true,
+              "Checking which settings the failing job's own environment holds, names only and never the values, is the fastest way to tell a missing setting from a wrong one."
+            ],
+            [
+              "Generate a new repository password for the job",
+              false,
+              "A new password opens none of the existing backups if the current one was correct. Nothing yet points at the password being wrong."
+            ],
+            [
+              "Upgrade restic to the newest release on the host",
+              false,
+              "The same restic binary works from your own shell. Nothing points at the version."
+            ],
+            [
+              "Delete the repository and run a fresh init tonight",
+              false,
+              "This discards every existing backup before even confirming what is missing in the failing job's environment."
+            ]
+          ]
+        },
+        {
+          "evidence": "The RESTIC_ variables are all unset in the scheduled job's environment.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Give the job its own file of NAME=value lines",
+              true,
+              "A system service cannot read your shell's settings. An environment file of plain NAME=value lines, named in the unit's EnvironmentFile=, loads the variables for it."
+            ],
+            [
+              "Add the variables to your personal shell profile",
+              false,
+              "A system service does not read your shell's profile, so the job still starts with nothing set."
+            ],
+            [
+              "Switch RESTIC_REPOSITORY to a relative path",
+              false,
+              "The variable is not set at all, so its form does not matter yet, and a service's working directory is not something to guess at with a relative path."
+            ],
+            [
+              "Write the password into the job's command itself",
+              false,
+              "Keeping the password in a file, out of the command line and shell history, is the documented setup. This reverses that and still leaves the other settings missing."
+            ]
+          ]
+        },
+        {
+          "evidence": "The environment file now loads. restic cat config fails with wrong password or no key found, exit code 12.",
+          "ask": "What does this tell you?",
+          "options": [
+            [
+              "The password is wrong; get it from escrow",
+              true,
+              "Exit code 12 means the location was reachable and the password did not decrypt it. restic cannot recover a lost password, so the escrowed copy is the way back."
+            ],
+            [
+              "The repository location in the file is wrong",
+              false,
+              "Exit code 10, with Is there a repository at the following location, is the message for a wrong location. This is a different code and message."
+            ],
+            [
+              "The repository is damaged and needs repair",
+              false,
+              "Running restic check finds a damaged repository. A wrong-password error on a simple read does not."
+            ],
+            [
+              "The S3 bucket named in the file does not exist",
+              false,
+              "A missing bucket fails earlier, before restic gets far enough to check the password against repository contents."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "restic check Reports Errors",
+      "stages": [
+        {
+          "evidence": "restic check ends with Fatal: repository contains errors.",
+          "ask": "What do you do before anything else?",
+          "options": [
+            [
+              "Stop scheduled forget and prune runs",
+              true,
+              "Those jobs can remove data a repair still needs, so stopping them first protects whatever is left to recover."
+            ],
+            [
+              "Run restic prune to clear out the damage",
+              false,
+              "prune can remove data a repair still needs, which is exactly what stopping scheduled prune runs is meant to prevent."
+            ],
+            [
+              "Delete the repository and reinitialize it",
+              false,
+              "This throws away every backup before reading what check found wrong in the first place."
+            ],
+            [
+              "Ignore it until the next scheduled check",
+              false,
+              "The same forget and prune jobs keep running in the meantime and can remove data a repair needs."
+            ]
+          ]
+        },
+        {
+          "evidence": "restic check --read-data names damaged pack files.",
+          "ask": "What do you run?",
+          "options": [
+            [
+              "restic repair packs",
+              true,
+              "This is the specific repair check named for damaged pack files."
+            ],
+            [
+              "restic repair index",
+              false,
+              "Rebuild the index only when check names neither packs nor snapshots. It named packs specifically here."
+            ],
+            [
+              "restic forget --prune",
+              false,
+              "This is a retention operation, not a repair, and risks removing data the repair still needs."
+            ],
+            [
+              "restic init",
+              false,
+              "This creates a brand-new, separate repository. It does not repair the damaged one."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "One Bad DELETE Reached Every Copy",
+      "stages": [
+        {
+          "evidence": "At 14:05 a DELETE with a wrong WHERE clause removed most rows from the orders table. The database has two streaming replicas, a 01:00 snapshot of its volume on the same array, a 02:00 pg_dump, and continuous WAL archiving from Sunday's base backup.",
+          "ask": "Which copy gets the orders back with the least loss?",
+          "options": [
+            [
+              "Point-in-time recovery to 14:04 from archived WAL",
+              true,
+              "Archived WAL replays changes up to any moment in the archived window, so you stop one minute before the delete and lose minutes, not hours."
+            ],
+            [
+              "Promote one replica and point the app at it",
+              false,
+              "Every replica applied the same DELETE within milliseconds. Replication protects against losing hardware, not against your own mistakes."
+            ],
+            [
+              "Roll the volume back to the 01:00 snapshot",
+              false,
+              "That loses every order since 01:00 and rolls back the whole volume, not one table."
+            ],
+            [
+              "Restore the 02:00 pg_dump over the database",
+              false,
+              "That loses twelve hours of orders, far outside an RPO measured in minutes."
+            ]
+          ]
+        },
+        {
+          "evidence": "The replay stops at 11:30 with a message about a missing WAL segment. Sunday's base backup restored without error.",
+          "ask": "What can leave a hole in the WAL archive?",
+          "options": [
+            [
+              "A false archive success, or a later deletion",
+              true,
+              "PostgreSQL keeps a segment and retries until the archive command succeeds, so a gap means a false success or a deletion after the fact."
+            ],
+            [
+              "PostgreSQL skipped a segment the command failed",
+              false,
+              "A failed command makes PostgreSQL keep the segment and retry. Failure alone piles WAL up in pg_wal; it never leaves a gap."
+            ],
+            [
+              "archive_timeout is set too high for this load",
+              false,
+              "A long timeout delays when a quiet server archives a segment, which widens the RPO, but it never removes one."
+            ],
+            [
+              "The base backup from Sunday is damaged",
+              false,
+              "The replay ran from Sunday up to 11:30, so the base backup restored and worked."
+            ]
+          ]
+        },
+        {
+          "evidence": "The archive script ends with || true, so it exits 0 even when the copy fails.",
+          "ask": "What do you change?",
+          "options": [
+            [
+              "Exit non-zero on failure, then take a new base backup",
+              true,
+              "An honest exit code makes PostgreSQL retry instead of discarding the segment, and a new base backup means future restores never need the missing range."
+            ],
+            [
+              "Lower archive_timeout to 60 seconds on the server",
+              false,
+              "Segments switch more often, and the script still throws away any copy that fails."
+            ],
+            [
+              "Copy the missing segment from pg_wal into the archive",
+              false,
+              "PostgreSQL removes or recycles a segment once it is reported archived, so pg_wal no longer holds it."
+            ],
+            [
+              "Add a third streaming replica for extra safety",
+              false,
+              "A replica copies mistakes as fast as it copies data. It does nothing for the archive the restore depends on."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "An lvremove That Names the Live Volume",
+      "context": "After the backup finishes, the live application volume is gone and the service is down, not only the snapshot.",
+      "lines": [
+        "sudo lvcreate --size 10G --snapshot --name app-snap /dev/vg0/app-data",
+        "sudo mkdir -p /mnt/snap",
+        "sudo mount -o ro /dev/vg0/app-snap /mnt/snap",
+        "restic backup /mnt/snap --tag app-data",
+        "sudo umount /mnt/snap",
+        "sudo lvremove /dev/vg0/app-data"
+      ],
+      "bad": 5,
+      "why": "lvremove deletes whichever logical volume you name. app-data is the live volume the application is still using. The snapshot that should be removed is app-snap.",
+      "fix": "sudo lvremove /dev/vg0/app-snap"
+    },
+    {
+      "title": "A Backup Repository on the Disk It Protects",
+      "context": "The disk that holds /var/lib/app failed last night. Every nightly job had reported success, but no backup survived the failure.",
+      "lines": [
+        "#!/bin/sh",
+        "# nightly backup of the app data, run by cron as root",
+        "set -eu",
+        "export RESTIC_REPOSITORY=/var/lib/app/restic-repo",
+        "export RESTIC_PASSWORD_FILE=/etc/restic/password",
+        "restic backup /var/lib/app --tag nightly",
+        "restic forget --keep-daily 14 --keep-weekly 8 --prune",
+        "restic check"
+      ],
+      "bad": 3,
+      "why": "The repository sits on the same disk as the data it protects, so one disk failure takes both. A backup has to live on separate storage, such as a bucket in another region, to survive the loss of the system it copies.",
+      "fix": "export RESTIC_REPOSITORY=s3:https://s3.example.org/example-bucket/restic-repo"
+    },
+    {
+      "title": "A systemd Environment File With a Shell Export Line",
+      "context": "The nightly restic timer fails every run, and the journal shows restic asking for a repository location. Sourcing the same file in your own shell works.",
+      "lines": [
+        "# /etc/restic/env, read by systemd's EnvironmentFile=",
+        "export RESTIC_REPOSITORY=s3:https://s3.example.org/example-bucket/restic-repo",
+        "AWS_ACCESS_KEY_ID=<access-key>",
+        "AWS_SECRET_ACCESS_KEY=<secret-key>",
+        "RESTIC_PASSWORD_FILE=/etc/restic/password",
+        "RESTIC_CACHE_DIR=/var/cache/restic"
+      ],
+      "bad": 1,
+      "why": "systemd's EnvironmentFile reads plain NAME=value lines, not shell syntax. It treats export RESTIC_REPOSITORY as an invalid name and skips the line, so the service starts with no repository location.",
+      "fix": "RESTIC_REPOSITORY=s3:https://s3.example.org/example-bucket/restic-repo"
+    },
+    {
+      "title": "A WAL Level That Cannot Support Archiving",
+      "context": "After the restart that turns on archiving, PostgreSQL refuses to start, and the log says WAL archival cannot be enabled at the configured WAL level.",
+      "lines": [
+        "# enable continuous WAL archiving",
+        "wal_level = minimal",
+        "archive_mode = on",
+        "archive_command = 'cp %p /mnt/wal-archive/%f'",
+        "archive_timeout = 300",
+        "max_wal_senders = 3"
+      ],
+      "bad": 1,
+      "why": "Archiving needs wal_level set to replica or higher, because minimal leaves out the information a restore needs to replay WAL. PostgreSQL refuses the combination at startup rather than archive WAL that cannot rebuild the database.",
+      "fix": "wal_level = replica",
+      "level": "advanced"
+    },
+    {
+      "title": "An XFS Snapshot Mounted Without nouuid",
+      "context": "/var/lib/app is XFS. Mounting its LVM snapshot fails, and the kernel log reports a duplicate file system UUID.",
+      "lines": [
+        "# /var/lib/app is an XFS file system",
+        "sudo lvcreate --size 10G --snapshot --name app-snap /dev/vg0/app-data",
+        "sudo mkdir -p /mnt/snap",
+        "sudo mount -o ro /dev/vg0/app-snap /mnt/snap",
+        "restic backup /mnt/snap --tag app-data",
+        "sudo umount /mnt/snap"
+      ],
+      "bad": 3,
+      "why": "An XFS snapshot shares its file system UUID with the live volume it was taken from. nouuid tells the kernel to mount it anyway as a second, independent file system instead of refusing or colliding with the original.",
+      "fix": "sudo mount -o ro,nouuid /dev/vg0/app-snap /mnt/snap",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Your environment file names a new, empty bucket. Create the restic repository there before the first backup.",
+      "base": [
+        "restic",
+        "init"
+      ],
+      "flags": [],
+      "extras": [
+        "backup",
+        "check",
+        "unlock"
+      ],
+      "why": "restic init writes the repository's structure and encrypts it with the password you loaded. Put that password in escrow before you trust a single backup to it."
+    },
+    {
+      "prompt": "A file was deleted yesterday. List every backup the repository holds so you can pick one from before the deletion.",
+      "base": [
+        "restic",
+        "snapshots"
+      ],
+      "flags": [],
+      "extras": [
+        "restore",
+        "forget",
+        "check"
+      ],
+      "why": "Each restic backup run creates a snapshot with an ID and a time. Listing them is how you choose which one to restore from."
+    },
+    {
+      "prompt": "Back up /var/lib/app with the tag pre-upgrade, so the snapshot taken before an upgrade can be found by purpose, not only by date.",
+      "base": [
+        "restic",
+        "backup",
+        "/var/lib/app"
+      ],
+      "flags": [
+        "--tag pre-upgrade"
+      ],
+      "extras": [
+        "--dry-run",
+        "snapshots",
+        "forget"
+      ],
+      "why": "A tag survives as a label on the snapshot, which is how you find the one backup taken right before a specific change."
+    },
+    {
+      "prompt": "Read back and verify every data block in the repository, not only its structure.",
+      "base": [
+        "restic",
+        "check"
+      ],
+      "flags": [
+        "--read-data"
+      ],
+      "extras": [
+        "--read-data-subset",
+        "backup",
+        "snapshots"
+      ],
+      "why": "The plain structure check does not read the backed-up data itself. --read-data downloads and verifies every block, finding damage before a restore needs it."
+    },
+    {
+      "prompt": "Restore a single file from an older snapshot without touching anything else.",
+      "base": [
+        "restic",
+        "restore",
+        "<snapshot-id>"
+      ],
+      "flags": [
+        "--target /tmp/restore-test",
+        "--include /etc/app.conf"
+      ],
+      "extras": [
+        "latest",
+        "--exclude",
+        "diff"
+      ],
+      "why": "--include limits the restore to one path, so restic leaves the rest of the snapshot alone."
+    },
+    {
+      "prompt": "Confirm that the loaded location and password open the repository by printing its small config file, without reading any backup data.",
+      "base": [
+        "restic",
+        "cat",
+        "config"
+      ],
+      "flags": [],
+      "extras": [
+        "check",
+        "snapshots",
+        "init"
+      ],
+      "why": "cat config succeeds only when both the location and the password are right. Exit code 10 means the location is wrong, and exit code 12 means the location is right but the password is not.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Apply retention and reclaim the space of blocks nothing references anymore, in one run.",
+      "base": [
+        "restic",
+        "forget"
+      ],
+      "flags": [
+        "--keep-daily 14",
+        "--keep-weekly 8",
+        "--keep-monthly 6",
+        "--prune"
+      ],
+      "extras": [
+        "check",
+        "backup",
+        "unlock"
+      ],
+      "why": "forget alone only removes snapshot records. The data blocks they referenced stay until prune removes the ones nothing points to anymore.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Take a logical dump of one database in the compressed custom format.",
+      "base": [
+        "pg_dump"
+      ],
+      "flags": [
+        "-Fc",
+        "-d <db>",
+        "-f backup.dump"
+      ],
+      "extras": [
+        "--clean",
+        "pg_restore",
+        "pg_basebackup"
+      ],
+      "why": "The custom format is what pg_restore can selectively restore from, and -f writes it to a file instead of standard output.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Take a PostgreSQL base backup as compressed tar files, with progress shown.",
+      "base": [
+        "pg_basebackup"
+      ],
+      "flags": [
+        "-D /backup/base-2026-12-09",
+        "-Ft",
+        "-z",
+        "-P"
+      ],
+      "extras": [
+        "-Fp",
+        "pg_dump",
+        "pg_restore"
+      ],
+      "why": "-Ft writes tar files, -z compresses them and -P shows progress. The base backup is the starting point that archived WAL replays forward from, which is what makes point-in-time recovery possible.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Take a ZFS snapshot named for the date, before sending it anywhere.",
+      "base": [
+        "sudo",
+        "zfs",
+        "snapshot",
+        "tank/app@2026-12-09"
+      ],
+      "flags": [],
+      "extras": [
+        "send",
+        "list",
+        "destroy"
+      ],
+      "why": "The snapshot itself is still local. Naming it for the date is what lets a later incremental send name the previous one correctly.",
+      "level": "advanced"
+    }
+  ]
+}

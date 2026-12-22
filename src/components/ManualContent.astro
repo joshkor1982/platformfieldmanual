@@ -1,11 +1,14 @@
 ---
+import { bookLinks } from '../lib/downloads.mjs';
 import MarkdownContent from '@astrojs/starlight/components/MarkdownContent.astro';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { pageLanguage } from '../lib/i18n.mjs';
 
 // A fallback uses the same rendered Markdown as English. Prefix only links
 // to site pages, leaving anchor targets, downloads and code examples intact.
 const { link } = pageLanguage(Astro.url);
-const body = await Astro.slots.render('default');
+const body = bookLinks(await Astro.slots.render('default'));
 const localized = body.replace(/<a href="(\/(?:docs|cli|resources|category|manuals|library|about|changelog)\/)/g,
   (_, path) => '<a href="' + link(path))
   // A browser's page translation must not rewrite commands, paths or output.
@@ -14,6 +17,11 @@ const localized = body.replace(/<a href="(\/(?:docs|cli|resources|category|manua
   .replace(/="[^"]*"|<(pre|code)(?=[\s>])/g, (m, tag) => tag ? `<${tag} translate="no"` : m);
 // An untranslated manual under another language: Starlight marks <main> as
 // English, so the notice it puts under the title needs the reader's language.
+// The same subject in its two shorter forms: the one-page brief and the games.
+const slug = (Astro.url.pathname.match(/\/docs\/([^/]+)\/?$/) || [])[1];
+const has = (dir) => !!slug && existsSync(join(process.cwd(), 'src', 'data', dir, `${slug}.json`));
+const sheet = has('onepagers');
+const deck = has('flashcards');
 const fallback = Astro.locals.starlightRoute?.isFallback;
 const readerLang = Astro.locals.starlightRoute?.lang;
 ---
@@ -23,4 +31,24 @@ const readerLang = Astro.locals.starlightRoute?.lang;
     if (notice) notice.lang = readerLang;
   </script>
 )}
+{(sheet || deck) && (
+  <nav class="doc-formats" aria-label="Other ways to learn this subject">
+    {sheet && <a href={link(`/onepagers/${slug}/`)}><strong>One-Pager</strong><span>The whole subject on one page</span></a>}
+    {deck && <a href={link(`/games/#${slug}`)}><strong>Games</strong><span>Flash cards and practice</span></a>}
+  </nav>
+)}
 <MarkdownContent><Fragment set:html={localized} /></MarkdownContent>
+
+<style is:global>
+  .doc-formats { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 1.6rem; }
+  .doc-formats a {
+    display: flex; flex-direction: column; gap: 2px; min-width: 13rem; padding: .6rem .9rem;
+    text-decoration: none; color: var(--sl-color-white);
+    border: 2px solid var(--sl-color-white); border-radius: 12px 12px 12px 3px;
+    box-shadow: 3px 3px 0 var(--accent, #b8453f); transition: translate 150ms;
+  }
+  .doc-formats a:hover { translate: -1px -1px; box-shadow: 5px 5px 0 var(--accent, #b8453f); }
+  .doc-formats strong { font-size: 1rem; }
+  .doc-formats span { font-size: .85rem; color: var(--sl-color-gray-2); }
+  @media print { .doc-formats { display: none; } }
+</style>

@@ -1,0 +1,221 @@
+{
+  "title": "Zenoh",
+  "cards": [
+    {
+      "name": "Zenoh",
+      "group": "Core vocabulary",
+      "answer": "A protocol and libraries that move live data between programs, with no central server",
+      "note": "Programs on one local network talk to each other directly, while routers link sites and enforce access rules. It runs on anything from tiny microcontrollers to data center servers."
+    },
+    {
+      "name": "Key",
+      "group": "Core vocabulary",
+      "answer": "Is the folder-like path, such as site-a/sensor-1/readings, every value travels on",
+      "note": "A reading sent on one key reaches every subscriber whose pattern matches that key. Ordering the parts from general to specific, site then sensor then data type, lets one access rule cover a whole site."
+    },
+    {
+      "name": "Key expression",
+      "group": "Core vocabulary",
+      "answer": "Is a pattern, such as site-a/*/readings, that picks out many paths at once",
+      "note": "Subscribers, queries, storages and access rules all pick their keys with these patterns. A pattern that misses one level of the key matches nothing, and no error appears anywhere."
+    },
+    {
+      "name": "Publish and subscribe",
+      "group": "Core vocabulary",
+      "answer": "A sender puts a value, and every matching listener gets it live",
+      "note": "Zenoh keeps nothing by default, so a subscriber that is offline when the value goes out misses it. Add a storage when a reader that starts late needs the current value."
+    },
+    {
+      "name": "Query",
+      "group": "Core vocabulary",
+      "answer": "Asks for the current values on a set of keys and collects the replies",
+      "note": "A storage in the router can answer it, so a program that starts late gets the latest reading instead of waiting. If nothing on the network holds those keys, the query comes back empty."
+    },
+    {
+      "name": "Storage",
+      "group": "Core vocabulary",
+      "answer": "Is a router plugin that keeps the newest value for each key",
+      "note": "It listens on a pattern and answers queries for those keys, so a program that starts late can ask for the current value. The memory kind loses its values on restart, while a backend such as RocksDB keeps values on disk."
+    },
+    {
+      "name": "Client mode",
+      "group": "Modes and topology",
+      "answer": "Holds one connection to one router and passes no traffic for others",
+      "note": "It is the simplest role to run, since each device shows up once at the router and falls under its access rules. Use it for small devices and anything behind address translation."
+    },
+    {
+      "name": "Peer mode",
+      "group": "Modes and topology",
+      "answer": "Talks directly to other programs on the same local network",
+      "note": "Peers find each other through automatic discovery or a listed address, with no router in between. It suits programs on one local network that need the lowest delay."
+    },
+    {
+      "name": "Router mode",
+      "group": "Modes and topology",
+      "answer": "Links sites, keeps stored values and enforces access rules",
+      "note": "The router program is zenohd, and every client and peer at a site depends on it to reach the rest. The usual layout runs one per site, linked to the other sites across the wide network."
+    },
+    {
+      "name": "Scouting",
+      "group": "Modes and topology",
+      "answer": "Is automatic discovery of nearby nodes with no addresses set in advance",
+      "note": "Multicast scouting stays on the local network segment, so it never crosses a router or a VPN. On a shared network it also lets strangers find the router, so turn it off there and list the addresses to dial instead."
+    },
+    {
+      "name": "* wildcard",
+      "group": "Key space design",
+      "answer": "Matches exactly one part of a key between two slashes",
+      "note": "site-a/*/readings reaches every sensor's readings at site A, but not site-a/readings, which has one part fewer. A subscriber that misses data one level deeper than expected needed ** instead."
+    },
+    {
+      "name": "** wildcard",
+      "group": "Key space design",
+      "answer": "Matches any number of key parts, including none",
+      "note": "site-a/** reaches everything under site A at any depth. It suits an access rule for a whole site, and is too broad for a dashboard that needs only readings."
+    },
+    {
+      "name": "Order of the parts in a key",
+      "group": "Key space design",
+      "answer": "Runs from general to specific, like a folder path",
+      "note": "site-a/sensor-1/readings names the site first, then the sensor, then the kind of data. That order lets one pattern or one access rule cover a whole site."
+    },
+    {
+      "name": "Timestamp in a key",
+      "group": "Key space design",
+      "answer": "Makes a storage grow without limit, one new entry per event",
+      "note": "A storage keeps the newest value per key, so no later value ever overwrites a key made for one event, and a wildcard query returns every event it ever kept. Put the time in the value instead."
+    },
+    {
+      "name": "Client certificate",
+      "group": "Security and sessions",
+      "answer": "Is a signed ID a program must show before the router lets it connect",
+      "note": "With mutual TLS, mTLS, the router checks it and refuses a program that has none. The name inside it is also the identity that access rules match against."
+    },
+    {
+      "name": "Access rules",
+      "group": "Security and sessions",
+      "answer": "Allow each action on each key for each program, and deny the rest",
+      "note": "With a default of deny, the router refuses anything no rule allows. A publish blocked this way still reports success to the sender, so prove delivery with a test value."
+    },
+    {
+      "name": "Session",
+      "group": "Security and sessions",
+      "answer": "Is one program's single connection, as the router counts it",
+      "note": "The router sees each connected program as one session and applies its access rules to it. Its session list, read over the router's status page, shows who is connected right now."
+    },
+    {
+      "name": "TCP port 7447",
+      "group": "Security and sessions",
+      "answer": "Is where a router listens for connections by default",
+      "note": "sudo ss -tlnp 'sport = :7447' shows whether the router is listening. An open port proves the process is up, not that data moves, so test with a real value."
+    },
+    {
+      "name": "A Late Reader Finds No Value",
+      "group": "Failure modes",
+      "answer": "Means nothing kept the last reading, since Zenoh stores nothing by default",
+      "note": "A value sent while the reader was offline is gone unless a storage keeps that key. Add a storage in the router, and have the reader query current values when it starts."
+    },
+    {
+      "name": "A Configuration Change Has No Effect",
+      "group": "Failure modes",
+      "answer": "Means the router started before the edit and never reread the file",
+      "note": "zenohd, the router program, reads zenohd.json5 only once at startup. Run sudo systemctl restart zenohd after every edit, then send a test value to prove the change."
+    },
+    {
+      "name": "A Publish Succeeds but Nothing Arrives",
+      "group": "Failure modes",
+      "answer": "Means the router denied it silently or the pattern does not match",
+      "note": "The router drops a put that access rules block after the sender's call has returned, so nobody hears about it. Check that the key matches the subscriber's pattern, then trace access control while you send again."
+    },
+    {
+      "name": "Nodes See Nothing, With No Error",
+      "group": "Failure modes",
+      "answer": "Means the nodes run Zenoh releases that do not work together",
+      "note": "0.x and 1.x nodes never work together, and nothing guarantees that mixed 1.x releases do either. Check zenohd --version on every router, then pin one release everywhere."
+    },
+    {
+      "name": "Fabric",
+      "group": "Core vocabulary",
+      "answer": "Is the whole set of connected routers, peers and clients",
+      "note": "Unlike an MQTT broker, it needs no central server: peers on one LAN talk directly and routers carry traffic between sites. Each router in it is a service you operate, with its own failure modes.",
+      "level": "advanced"
+    },
+    {
+      "name": "Queryable",
+      "group": "Core vocabulary",
+      "answer": "Is a handler that can answer a query on a key",
+      "note": "A query's target policy decides which queryable answers it, from the fastest single reply to every matching queryable. Declaring a queryable does not guarantee a reply, since the handler still has to run and respond.",
+      "level": "advanced"
+    },
+    {
+      "name": "Liveliness token",
+      "group": "Core vocabulary",
+      "answer": "Appears and disappears with one node's own session on the fabric",
+      "note": "Other nodes see the token appear when that node's session opens and vanish when it closes. Use it to answer whether a node is alive instead of building a heartbeat topic.",
+      "level": "advanced"
+    },
+    {
+      "name": "$* wildcard",
+      "group": "Key space design",
+      "answer": "Matches only part of a single chunk's text",
+      "note": "It is slower than the whole-chunk wildcards, and needing it usually means someone joined a name and a number in one chunk. Keys such as sensor/1 instead of sensor1 let a plain * do the same job.",
+      "level": "advanced"
+    },
+    {
+      "name": "Lease",
+      "group": "Security and sessions",
+      "answer": "Is how long a silent session stays open before expiring",
+      "note": "A client that crashes without closing its session stays counted for the lease, 10 seconds by default. A crash loop can fill the session limit with sessions nobody uses.",
+      "level": "advanced"
+    },
+    {
+      "name": "max_sessions",
+      "group": "Security and sessions",
+      "answer": "Caps how many sessions a single router accepts at once",
+      "note": "At the limit, existing sessions keep working while every new connection fails. Raise it from the default of 1000 only once the real client population needs more.",
+      "level": "advanced"
+    },
+    {
+      "name": "SAN mismatch",
+      "group": "Security and sessions",
+      "answer": "Means a certificate's listed names do not match the address dialed",
+      "note": "The TLS handshake fails before any session opens, even on an unexpired certificate. Reissue the certificate with the dialed name instead of turning off the hostname check.",
+      "level": "advanced"
+    },
+    {
+      "name": "The Router Will Not Start",
+      "group": "Failure modes",
+      "answer": "Means a syntax error, a file permission, or a taken port blocks it",
+      "note": "The last lines zenohd writes to journalctl -u zenohd usually name the exact file or setting that failed. Testing whether the zenohd user can read the certificate files under /etc/zenohd/tls directly rules out a permissions cause.",
+      "level": "advanced"
+    },
+    {
+      "name": "Clients Fail the TLS Handshake",
+      "group": "Failure modes",
+      "answer": "Means the certificate's name or validity does not match the name the client dials",
+      "note": "Clients verify the router's name against its SAN, so dialing a short name or a bare IP fails even with an unexpired certificate. Reissue the certificate with the dialed name rather than turning off verify_name_on_connect.",
+      "level": "advanced"
+    },
+    {
+      "name": "Router Refuses New Clients While Old Sessions Work",
+      "group": "Failure modes",
+      "answer": "Means the session limit is full or dead ones have not expired",
+      "note": "A client that keeps crashing and reconnecting can leave a trail of old sessions open until each one's lease runs out. Counting live sessions through an adminspace query, rather than only checking that zenohd is running, catches this before new clients start failing.",
+      "level": "advanced"
+    },
+    {
+      "name": "Subscriber access rules",
+      "group": "Security and sessions",
+      "answer": "Need declare_subscriber on ingress and put on egress at the router",
+      "note": "The router checks each message once as it arrives from the sender and once as it leaves for the receiver. Grant only the subscribe rule and the subscription succeeds, then the router never delivers anything.",
+      "level": "advanced"
+    },
+    {
+      "name": "Admin query on @/**",
+      "group": "Security and sessions",
+      "answer": "Asks every reachable node to describe everything it currently knows",
+      "note": "On a large fabric the replies are large and the work competes with routing, so latency climbs while a dashboard polls. Query one key such as @/local/router instead, and poll it sparingly.",
+      "level": "advanced"
+    }
+  ]
+}

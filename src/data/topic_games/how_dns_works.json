@@ -1,0 +1,388 @@
+{
+  "order": [
+    {
+      "title": "A Name Lookup From Your Computer to the Domain's Server",
+      "steps": [
+        "The application asks the computer for the address of www.example.org",
+        "The computer checks its hosts file and its local cache",
+        "The computer sends the question to its resolver",
+        "The resolver asks a root server, which points it to the .org servers",
+        "A .org server points it to the example.org servers",
+        "An example.org server answers with the address and a TTL",
+        "The resolver and the computer cache the answer until its TTL runs out"
+      ],
+      "why": "Each step hands the question to a server one level closer to the one that holds the real data, reading the name from right to left. Caching on the way back means the next lookup for the same name stops at the resolver."
+    },
+    {
+      "title": "Moving a Service to a New Address With TTLs",
+      "steps": [
+        "At least one old TTL before the move, lower the record's TTL to 300 or 60 seconds",
+        "Change the record and confirm every authoritative server serves it",
+        "Keep the old address serving, since some caches and open connections ignore the TTL",
+        "Once the new address is stable, raise the TTL again"
+      ],
+      "why": "A cache only learns the short TTL the next time it fetches the record, so it has to come down a full old TTL before the change. The TTL goes back up last, because short TTLs mean more queries and more waiting on lookups."
+    },
+    {
+      "title": "Checking Whether a Changed Record Is Live",
+      "steps": [
+        "Run dig +short NS example.org to list the zone's own servers",
+        "Ask one of those servers directly for the changed record",
+        "Ask the resolver your clients use for the same record",
+        "Read the TTL on the resolver's answer to see how long its old copy lasts",
+        "Wait out that TTL, or flush that resolver's cache"
+      ],
+      "why": "The zone's own servers show what the zone says now, with no cache in between, so you settle that before you look at any cache. Only then does the resolver's TTL tell you how long clients keep the old answer."
+    },
+    {
+      "title": "Someone Asks for a Name Before You Create It",
+      "steps": [
+        "A script asks the resolver for new.example.org before the record exists",
+        "The domain's server answers NXDOMAIN, no such name",
+        "The resolver caches that NXDOMAIN answer",
+        "You add new.example.org at the DNS provider",
+        "The resolver keeps answering NXDOMAIN from its cache",
+        "The cached answer expires and the next lookup returns the new address"
+      ],
+      "why": "Resolvers cache a no just as they cache a yes. Adding the record changes the zone, not the copy the resolver already holds, so clients see the new name only once that cached answer runs out."
+    },
+    {
+      "title": "A Pod in Namespace prod Looks Up www.example.org",
+      "steps": [
+        "It tries www.example.org.prod.svc.cluster.local and gets NXDOMAIN",
+        "It tries www.example.org.svc.cluster.local and gets NXDOMAIN",
+        "It tries www.example.org.cluster.local and gets NXDOMAIN",
+        "It tries www.example.org as written and gets the address"
+      ],
+      "why": "The pod's resolv.conf sets ndots:5, so a name with fewer than five dots is first tried with each search domain, a suffix added in the listed order. www.example.org has two dots, so one lookup becomes four queries, eight with AAAA.",
+      "level": "advanced"
+    },
+    {
+      "title": "Handing lab.example.org to Its Own Server",
+      "steps": [
+        "Start the child server at 10.53.0.11 with the lab.example.org zone loaded",
+        "Confirm dig @10.53.0.11 app.lab.example.org answers with the aa flag",
+        "Add the NS record for lab and the glue record, ns1.lab's address, to the parent zone",
+        "Raise the parent zone's SOA serial, its version number",
+        "Ask the parent with +norec, no recursion, and confirm the referral carries the glue",
+        "Run dig +trace app.lab.example.org and confirm the answer comes from the child"
+      ],
+      "why": "The child must answer before the parent points anyone at it, or resolvers that follow the new delegation get SERVFAIL. The parent's edit stays invisible until its serial rises. The referral check proves the parent's half before the trace tests the whole path.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "curl Fails by Name While dig Gives the Right Address",
+      "stages": [
+        {
+          "evidence": "$ curl http://www.example.org/\ncurl: (7) Failed to connect to www.example.org port 80\nafter 0 ms: Couldn't connect to server\n$ dig +short www.example.org\n192.0.2.10\n$ curl http://192.0.2.10/\n<html> ... the expected page",
+          "ask": "dig returns an address that works. What do you run next?",
+          "options": [
+            ["getent hosts www.example.org", true, "curl resolves through the system library, which also reads the hosts file. dig skips that file, so getent shows the address curl gets."],
+            ["dig +trace www.example.org", false, "dig already returns the right address, so the path from the root down is fine. The fault is in what curl does differently."],
+            ["Flush the resolver's cache", false, "dig asked that same resolver and got the right, current answer. Its cache is not stale."],
+            ["Check the firewall for port 80", false, "curl to 192.0.2.10 on port 80 worked, so the port is open on the right server."]
+          ]
+        },
+        {
+          "evidence": "$ getent hosts www.example.org\n192.0.2.99      www.example.org",
+          "ask": "The system library returns a different address from dig. Where do you look?",
+          "options": [
+            ["grep www.example.org /etc/hosts", true, "Your computer reads the hosts file before it asks DNS, and dig never reads it. A leftover entry there explains an address DNS does not have."],
+            ["dig +short AAAA www.example.org", false, "getent returned an IPv4 address that DNS does not serve. The question is where that address came from, not what IPv6 says."],
+            ["Lower the record's TTL to 60", false, "DNS already serves the right address. No TTL change touches a source that is not DNS."],
+            ["Restart the DNS resolver service", false, "The resolver gives the right answer to dig. Restarting it cannot change what the host reads from a local file."]
+          ]
+        },
+        {
+          "evidence": "$ grep www.example.org /etc/hosts\n192.0.2.99      www.example.org",
+          "ask": "What is the fix?",
+          "options": [
+            ["Remove the stale /etc/hosts line", true, "A hosts entry wins over DNS and never expires, so it keeps overriding the correct answer until someone deletes it."],
+            ["Wait for the TTL to run out", false, "Hosts file entries have no TTL. This one stays until someone edits the file."],
+            ["Flush the resolver's cache", false, "The resolver already has the right answer. The wrong one comes from a file on this host."],
+            ["Add the new address to resolv.conf", false, "resolv.conf lists which DNS servers to ask and holds no name-to-address entries. The hosts file is still read first."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Changed Record Still Serves the Old Address",
+      "stages": [
+        {
+          "evidence": "www.example.org moved from 192.0.2.99 to\n192.0.2.10 an hour ago. Some clients still\nreach the old server.",
+          "ask": "What do you check first?",
+          "options": [
+            ["Ask the authoritative servers", true, "If the zone's own servers still serve the old address, no cache ever picks up the new one. dig +short NS example.org lists them, and dig @ each one shows what the zone says now."],
+            ["Lower the record's TTL to 60", false, "A cache that already holds the old record keeps it for the TTL it received. Lowering it now does not reach that copy."],
+            ["Flush every laptop's DNS cache", false, "That is a large, disruptive step, and if the zone still holds the old address, every laptop fetches it again."],
+            ["Delete and re-add the record", false, "Nothing suggests the record is broken, only that some clients have not picked up a change. Deleting it adds an outage."]
+          ]
+        },
+        {
+          "evidence": "Every authoritative server answers 192.0.2.10.\nThe affected clients use the resolver at\n10.0.0.53.",
+          "ask": "The zone is right everywhere. What next?",
+          "options": [
+            ["dig @10.0.0.53 www.example.org", true, "With the source confirmed, the next link is the clients' resolver. Its answer, and the TTL beside it, show whether it still holds the old copy and for how long."],
+            ["Raise the record's TTL to 3600", false, "A longer TTL only makes the next cached copy last longer. It does nothing to the copy a resolver already holds."],
+            ["Add a second A record for www", false, "The record is already right at the source. A second address would send some clients to whichever one is listed, not fix a cache."],
+            ["Restart the new web server", false, "The clients never reach the new server, so its state cannot explain this. The old address comes from somewhere on the DNS path."]
+          ]
+        },
+        {
+          "evidence": "$ dig +noall +answer @10.0.0.53 www.example.org\nwww.example.org. 2400 IN A 192.0.2.99",
+          "ask": "What explains the old address?",
+          "options": [
+            ["Its cached copy still has 40 minutes", true, "The second column is how many seconds the resolver may still keep a copy it fetched before the change, 2400 here. Wait it out or flush that resolver, and next time lower the TTL a full old TTL before the move."],
+            ["The zone still serves the old address", false, "Every authoritative server already answers 192.0.2.10. The old address lives only in this resolver's cache."],
+            ["The new server refuses connections", false, "The resolver hands out the old address, so clients never try the new server. Its state is not the cause."],
+            ["The record needs a CNAME as well", false, "A CNAME cannot sit beside an A record at the same name, and the A record is already right at the source."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Every New Name Takes Five Seconds to Look Up",
+      "stages": [
+        {
+          "evidence": "$ time getent hosts www.example.org\n192.0.2.10      www.example.org\nreal 0m5.04s\n$ cat /etc/resolv.conf\nnameserver 10.0.0.53\nnameserver 10.0.0.54",
+          "ask": "Each new name waits five seconds, then works. What do you check first?",
+          "options": [
+            ["dig @10.0.0.53 www.example.org", true, "The host asks the listed nameservers in order and waits about five seconds on one that stays silent. Asking the first one on its own shows whether it answers at all."],
+            ["dig +trace www.example.org", false, "A trace tests the path from the root down, and the lookup does finish. The delay sits between this host and the servers it asks first."],
+            ["Raise the TTL so answers cache", false, "The TTL decides how long a cache keeps an answer. It cannot add a fixed five seconds to the first lookup of every name."],
+            ["Flush the local DNS cache", false, "An empty cache makes the next lookup slower, not faster. The delay is on the first lookup, before anything is cached."]
+          ]
+        },
+        {
+          "evidence": "$ dig @10.0.0.53 www.example.org\n;; communications error to 10.0.0.53#53: timed out\n;; no servers could be reached\n$ dig @10.0.0.54 www.example.org\nwww.example.org. 300 IN A 192.0.2.10",
+          "ask": "What is the fix?",
+          "options": [
+            ["Remove or repair 10.0.0.53", true, "The host asks the first nameserver, times out, then asks the second. With a working server first, lookups answer at once."],
+            ["Add a third nameserver line", false, "The host tries a third server last. It still waits on the dead first server every time."],
+            ["Lower the record's TTL to 60", false, "Shorter caching means more lookups, and each one still waits on the dead first server."],
+            ["Flush the local DNS cache", false, "The cache is not the problem. Every fresh lookup still asks 10.0.0.53 first and waits for it."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "SERVFAIL for a Name That Should Work",
+      "stages": [
+        {
+          "evidence": "$ dig @10.0.0.53 www.example.org\n;; ->>HEADER<<- status: SERVFAIL\n$ dig @198.51.100.53 www.example.org\nwww.example.org. 300 IN A 192.0.2.10",
+          "ask": "One resolver fails and another answers. What do you run next?",
+          "options": [
+            ["dig +cd @10.0.0.53 www.example.org", true, "+cd (checking disabled) turns off DNSSEC signature checks for one query. If the answer comes back with it and fails without it, validation is why this resolver returns SERVFAIL."],
+            ["Delete and recreate the zone", false, "Another resolver already gets a good answer from the zone. Nothing points at its data yet, and this step is drastic."],
+            ["Restart the application that asked", false, "SERVFAIL comes from the resolver. The application only reported it."],
+            ["Raise the record's TTL to 3600", false, "A TTL changes caching. It has nothing to do with whether a resolver can validate or reach an answer."]
+          ]
+        },
+        {
+          "evidence": "$ dig +cd @10.0.0.53 www.example.org\nwww.example.org. 300 IN A 192.0.2.10\n;; EDE: 9 (DNSKEY Missing)",
+          "ask": "What does the result show, and where do you look next?",
+          "options": [
+            ["Signatures fail; verify its clock", true, "With checking off, the answer arrives, so only the signature check fails. EDE is the extended error code newer dig prints, here saying a key is missing. A wrong clock or trust anchor, the root key a resolver starts from, fails validation on one resolver, so rule that out and compare a second validating resolver before blaming the zone."],
+            ["The authoritative servers are down", false, "With checking disabled, the resolver got a real answer, so the authoritative servers are answering."],
+            ["The parent's NS records are broken", false, "A broken delegation stops the answer from arriving at all, with or without +cd. Here the answer arrives."],
+            ["The zone no longer holds the record", false, "+cd printed the record, so it still exists."]
+          ]
+        },
+        {
+          "evidence": "A second trusted validating resolver also\nreturns SERVFAIL. The zone's key was changed\nlast week; the DS record at the parent, its\nfingerprint of that key, was not updated.",
+          "ask": "What is the cause, and the fix?",
+          "options": [
+            ["The parent's DS record is out of date", true, "The parent vouches for the child by publishing a fingerprint of its key, the DS (delegation signer) record. After the key change it points at a key the zone no longer uses, so every validating resolver rejects the chain until the zone operator updates it at the parent."],
+            ["This resolver holds a bad trust anchor", false, "A second, independent resolver fails the same way, so the fault travels with the zone, not with one resolver."],
+            ["This resolver's clock is wrong", false, "One resolver's clock cannot make a different resolver fail the same name."],
+            ["Both resolvers need a fresh cache", false, "Both are doing their job: rejecting a chain that does not check out. An empty cache fetches the same broken chain again."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Laptop That Still Reaches the Old Web Server",
+      "context": "www.example.org moved to 192.0.2.10 last week, and dig +short www.example.org returns 192.0.2.10. curl on this one laptop still reaches the old server at 192.0.2.99. This is the laptop's /etc/hosts.",
+      "lines": [
+        "127.0.0.1       localhost",
+        "::1             localhost",
+        "127.0.1.1       dev-laptop",
+        "10.0.0.21       printer.office.example.org",
+        "192.0.2.99      www.example.org",
+        "10.0.0.22       files.office.example.org"
+      ],
+      "bad": 4,
+      "why": "The laptop reads the hosts file before DNS, and its entries never expire, so this leftover line overrides the correct DNS answer. dig never reads the file, which is why it shows the new address. Deleting the line is the cleanest fix.",
+      "fix": "192.0.2.10      www.example.org"
+    },
+    {
+      "title": "An IPv6 Address in the Wrong Record Type",
+      "context": "The team added IPv6 for www.example.org at 2001:db8::10. The DNS provider rejects this zone, saying one line holds an invalid IPv4 address, and dig AAAA www.example.org returns no answer.",
+      "lines": [
+        "example.org.       3600 IN NS   ns1.example.org.",
+        "example.org.       3600 IN MX   10 mail.example.org.",
+        "ns1.example.org.   3600 IN A    192.0.2.53",
+        "mail.example.org.  3600 IN A    192.0.2.25",
+        "www.example.org.    300 IN A    192.0.2.10",
+        "www.example.org.    300 IN A    2001:db8::10"
+      ],
+      "bad": 5,
+      "why": "An A record holds only an IPv4 address; an IPv6 address goes in an AAAA record. A name can carry both, so clients that use IPv6 get the AAAA record and the rest get the A record.",
+      "fix": "www.example.org.    300 IN AAAA 2001:db8::10"
+    },
+    {
+      "title": "A Move Planned for Tomorrow Morning",
+      "context": "Tomorrow at 09:00 only www.example.org moves to a new server, and its clients must follow within five minutes. A teammate says they lowered the TTL for the move yesterday. These are the zone's records today.",
+      "lines": [
+        "example.org.        3600 IN NS  ns1.example.org.",
+        "example.org.        3600 IN MX  10 mail.example.org.",
+        "ns1.example.org.    3600 IN A   192.0.2.53",
+        "mail.example.org.   3600 IN A   192.0.2.25",
+        "api.example.org.     300 IN A   192.0.2.11",
+        "www.example.org.   86400 IN A   192.0.2.10"
+      ],
+      "bad": 5,
+      "why": "86400 seconds is a full day, so a resolver that fetched www today may keep the old address well into tomorrow. The TTL must drop to 300 or 60 at least one old TTL before the move, here a whole day, so the move must wait a day after this fix.",
+      "fix": "www.example.org.     300 IN A   192.0.2.10"
+    },
+    {
+      "title": "A Zone Edit the Server Never Loads",
+      "context": "An admin moved www to 192.0.2.30 in this zone file an hour ago. The SOA serial, the zone's version number, was 2026121301 before the edit. The authoritative CoreDNS server checks the file for a new serial once a minute and still answers 192.0.2.10.",
+      "lines": [
+        "$ORIGIN example.org.",
+        "$TTL 60",
+        "@ 30 IN SOA ns1.example.org. hostmaster.example.org. (",
+        "      2026121301 3600 600 86400 30 )",
+        "@        IN NS  ns1.example.org.",
+        "ns1      IN A   10.53.0.10",
+        "www      IN A   192.0.2.30"
+      ],
+      "bad": 3,
+      "why": "Servers reload and secondary servers copy a zone only when the serial goes up, so an edit with the same serial looks like no change at all. Every zone edit raises it, often as the date plus a two-digit counter.",
+      "fix": "      2026121302 3600 600 86400 30 )",
+      "level": "advanced"
+    },
+    {
+      "title": "Glue That Points at the Wrong Address",
+      "context": "The parent zone hands lab.example.org to ns1.lab.example.org, and keeps a glue record, a copy of that server's address. The child server runs at 10.53.0.11 and answers dig @10.53.0.11 app.lab.example.org directly. Resolvers that follow the delegation from the parent time out and return SERVFAIL.",
+      "lines": [
+        "$ORIGIN example.org.",
+        "$TTL 60",
+        "@ 30 IN SOA ns1.example.org. hostmaster.example.org. (",
+        "      2026121302 3600 600 86400 30 )",
+        "@           IN NS  ns1.example.org.",
+        "ns1         IN A   10.53.0.10",
+        "www         IN A   192.0.2.10",
+        "lab         IN NS  ns1.lab.example.org.",
+        "ns1.lab     IN A   10.53.0.99"
+      ],
+      "bad": 8,
+      "why": "ns1.lab.example.org lives inside the zone it serves, so resolvers can only find it through the glue address the parent hands out with the referral. Glue that points at 10.53.0.99 sends every resolver to a server that never answers.",
+      "fix": "ns1.lab     IN A   10.53.0.11",
+      "level": "advanced"
+    },
+    {
+      "title": "A dnsConfig That Leaves ndots Where It Was",
+      "context": "In Kubernetes, ndots sets how many dots a name needs before the pod tries it as written instead of adding search suffixes first. The team added dnsConfig so this pod tries www.example.org as written first. CoreDNS logs still show www.example.org.prod.svc.cluster.local and two more search names before every real lookup.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Pod",
+        "metadata:",
+        "  name: web",
+        "  namespace: prod",
+        "spec:",
+        "  dnsPolicy: ClusterFirst",
+        "  dnsConfig:",
+        "    options:",
+        "      - name: ndots",
+        "        value: \"5\"",
+        "  containers:",
+        "  - name: web",
+        "    image: registry.example.org/web:1.4.2"
+      ],
+      "bad": 10,
+      "why": "ClusterFirst already gives every pod ndots:5, so this sets the default again. A name with fewer dots than ndots goes through the search list first. With ndots:2, the pod tries www.example.org as written, and short names like web still work.",
+      "fix": "        value: \"2\"",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Print only the address of www.example.org, with nothing else around it.",
+      "base": ["dig", "+short", "www.example.org"],
+      "flags": [],
+      "extras": ["+trace", "+noall", "getent"],
+      "why": "+short prints only the record data. Without it dig also prints the status, the question and the TTL, which you want when something fails."
+    },
+    {
+      "prompt": "Ask only the DNS server at 198.51.100.53 about www.example.org, and show its full reply with the status.",
+      "base": ["dig", "@198.51.100.53", "www.example.org"],
+      "flags": [],
+      "extras": ["+short", "+trace", "+noall"],
+      "why": "@ picks the server, so you skip your usual resolver and its cache. Asking two servers this way and comparing them shows which one is wrong."
+    },
+    {
+      "prompt": "On a Linux host, see the address applications get for www.example.org, with the hosts file included.",
+      "base": ["getent", "hosts", "www.example.org"],
+      "flags": [],
+      "extras": ["dig", "+short", "nslookup"],
+      "why": "dig talks straight to a DNS server and skips the hosts file. getent goes through the same library applications use, so it shows the address they get."
+    },
+    {
+      "prompt": "Find which servers receive mail for example.org, printing only the record data.",
+      "base": ["dig", "+short", "MX", "example.org"],
+      "flags": [],
+      "extras": ["NS", "TXT", "+trace"],
+      "why": "MX records name the mail servers for a domain, each with a priority. Other mail servers read them to learn where to deliver."
+    },
+    {
+      "prompt": "List the authoritative name servers for example.org, names only, so you can ask each one directly.",
+      "base": ["dig", "+short", "NS", "example.org"],
+      "flags": [],
+      "extras": ["MX", "CNAME", "+trace"],
+      "why": "The NS records name the servers that hold the zone. Asking each of them directly shows the zone's current data with no cache in between."
+    },
+    {
+      "prompt": "Find the name behind the address 192.0.2.10, printing only the name.",
+      "base": ["dig", "+short"],
+      "flags": ["-x 192.0.2.10"],
+      "extras": ["A", "NS", "+trace"],
+      "why": "-x turns the address into a reverse lookup and asks for the name recorded for it. That reverse record belongs to whoever owns the address block, not the domain owner."
+    },
+    {
+      "prompt": "Show only the answer lines for www.example.org, with how many seconds a cache may still keep each.",
+      "base": ["dig", "+noall", "+answer", "www.example.org"],
+      "flags": [],
+      "extras": ["+short", "+trace", "+tcp"],
+      "why": "+short would hide the TTL. +noall turns every section off and +answer turns the answer back on, so the second column shows how many seconds the cached copy has left."
+    },
+    {
+      "prompt": "Walk from the root servers down to see which server in the chain fails to answer for www.example.org.",
+      "base": ["dig", "+trace", "www.example.org"],
+      "flags": [],
+      "extras": ["+short", "+noall", "NS"],
+      "why": "+trace makes dig follow every referral itself, root to .org to the domain's servers, without your resolver's cache. The output stops at the step that breaks."
+    },
+    {
+      "prompt": "Ask the parent server at 10.53.0.10 about app.lab.example.org without asking it to recurse, to see the referral it hands out.",
+      "base": ["dig", "@10.53.0.10", "+norec", "app.lab.example.org"],
+      "flags": [],
+      "extras": ["+trace", "+short", "+cd"],
+      "why": "+norec asks the server to answer only from its own data. The parent then returns a referral: the child's NS record in the authority section and its glue address, the copy of the child server's address, in the additional section.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A resolver at 10.0.0.53 returns SERVFAIL. Ask it again with DNSSEC signature checking disabled.",
+      "base": ["dig", "@10.0.0.53", "+cd", "www.example.org"],
+      "flags": [],
+      "extras": ["+trace", "+short", "+norec"],
+      "why": "+cd (checking disabled) tells a validating resolver to return the answer even if the signatures fail. An answer with +cd and SERVFAIL without it means validation is the cause.",
+      "level": "advanced"
+    }
+  ]
+}

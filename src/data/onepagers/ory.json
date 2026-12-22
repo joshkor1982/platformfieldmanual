@@ -1,0 +1,89 @@
+{
+  "title": "Ory",
+  "one_line": "Ory is a set of open source services that log users in, issue tokens to other apps, and check what each user may do.",
+  "panels": [
+    {
+      "title": "Identity, Split Up",
+      "diagram": { "kind": "set", "container": "Every app needs to", "nodes": ["Log users in", "Issue app tokens", "Check permissions", "Guard the backend"] },
+      "bullets": [
+        "Ory splits those jobs into separate services you run yourself.",
+        "You deploy only the services your product needs.",
+        "Keycloak does login, tokens and permissions in one server, with fewer parts."
+      ]
+    },
+    {
+      "title": "The Four Services",
+      "diagram": { "kind": "stack", "nodes": ["Kratos: login", "Hydra: tokens", "Keto: permissions", "Oathkeeper: gate"] },
+      "bullets": [
+        "Kratos handles sign-up, login, password recovery and sessions.",
+        "Hydra issues OAuth tokens, signed passes that let other apps call yours.",
+        "Keto answers permission questions; Oathkeeper enforces answers before your backend."
+      ]
+    },
+    {
+      "title": "Two Ports Each",
+      "diagram": { "kind": "stack", "nodes": ["Public: Kratos 4433", "Admin: Kratos 4434"], "note": "The admin API must never face the internet." },
+      "bullets": [
+        "Each service has a public port for browsers and apps.",
+        "The admin port creates users, issues tokens and grants access.",
+        "Admin ports have no password, so anyone reaching one controls users."
+      ]
+    },
+    {
+      "title": "Logging In",
+      "diagram": { "kind": "flow", "nodes": ["Sign up", "Log in", "Session cookie"] },
+      "bullets": [
+        "Kratos stores each user as an identity with fields you define.",
+        "After login, a session cookie proves the user signed in.",
+        "Users can edit their own fields, so never grant roles from them."
+      ]
+    },
+    {
+      "title": "Tokens for Other Apps",
+      "diagram": { "kind": "flow", "nodes": ["App asks Hydra", "Your login page", "Hydra issues token"] },
+      "bullets": [
+        "Hydra has no user list and no login screen of its own.",
+        "It sends the browser to your login app, which checks the user.",
+        "Your app then tells Hydra whom to issue tokens for."
+      ]
+    },
+    {
+      "title": "Permission Checks",
+      "diagram": { "kind": "flow", "nodes": ["User alice", "can view", "Document readme"] },
+      "bullets": [
+        "Keto stores who relates to what, such as alice can view readme.",
+        "Asked whether a user may act, Keto answers allowed or denied.",
+        "A successful login says who someone is, never what they may do."
+      ]
+    },
+    {
+      "title": "Guarding a Backend",
+      "diagram": { "kind": "flow", "nodes": ["Request", "Check session", "Check permission", "Backend"] },
+      "bullets": [
+        "Oathkeeper is a proxy that sits in front of your backend.",
+        "Each rule matches a URL, then checks session and permission.",
+        "Block direct access to the backend, or clients can forge identity headers."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Open admin port", "Login loop", "Partial backup"] },
+      "bullets": [
+        "An exposed admin port hands strangers your users, tokens and permissions.",
+        "A login loop means the cookie and the public URL disagree.",
+        "Restore the database with schemas, secrets and config, or nothing works."
+      ]
+    }
+  ],
+  "nuggets": [
+    "Keep every admin port on loopback or a private network.",
+    "Tested from outside, port 4434 must refuse or time out.",
+    "When Keto is down, refuse requests rather than allow them.",
+    "Changing a user's id makes every app see a new account.",
+    "Removing a permission works only if no cache still allows it.",
+    "Session cookies need HTTPS on every host except localhost.",
+    "Read the migration container's log when a service never starts.",
+    "New cookie secrets sign every user out; keep the old ones."
+  ],
+  "remember": "A login proves who someone is, never what they may do."
+}

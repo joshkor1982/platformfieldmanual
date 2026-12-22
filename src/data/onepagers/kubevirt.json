@@ -1,0 +1,180 @@
+{
+  "title": "KubeVirt",
+  "one_line": "KubeVirt runs full virtual machines on a Kubernetes cluster, so VMs and containers share one set of nodes, tools and permissions.",
+  "panels": [
+    {
+      "title": "The Problem KubeVirt Solves",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Own kernel needed",
+          "VM-only software",
+          "Else: a container"
+        ]
+      },
+      "bullets": [
+        "Some software ships only as a VM or needs its own kernel.",
+        "KubeVirt runs such VMs beside containers, under one set of tools.",
+        "For stronger isolation alone, a sandboxed container is simpler than a VM."
+      ]
+    },
+    {
+      "title": "VM and Running Copy",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "VirtualMachine",
+          "VM instance (VMI)"
+        ]
+      },
+      "bullets": [
+        "A VirtualMachine records the VM you want, as a Deployment does for pods.",
+        "A VM instance, or VMI, is one running copy, like a Pod.",
+        "Stopping a VM deletes its VMI but keeps the record and disk."
+      ]
+    },
+    {
+      "title": "VMs Run in Pods",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "You start the VM",
+          "Launcher pod made",
+          "QEMU boots VM"
+        ]
+      },
+      "bullets": [
+        "Each running VM sits inside an ordinary pod called virt-launcher.",
+        "QEMU, the program that emulates VM hardware, runs inside that pod.",
+        "The normal scheduler places that pod, so VMs share nodes with containers."
+      ]
+    },
+    {
+      "title": "Nodes Need Virtualization",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "CPU feature on",
+          "/dev/kvm present",
+          "VMs run fast"
+        ]
+      },
+      "bullets": [
+        "KVM is the Linux kernel's hardware virtualization feature, which QEMU uses.",
+        "virt-host-validate checks a node before you install, not after VMs fail.",
+        "Without KVM, software emulation works but every VM runs slower."
+      ]
+    },
+    {
+      "title": "Disks Are Volumes",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Disk image",
+          "CDI imports it",
+          "Volume claim",
+          "VM boots"
+        ]
+      },
+      "bullets": [
+        "A VM's disk is a normal Kubernetes volume claim, which starts empty.",
+        "CDI, the Containerized Data Importer, copies a disk image into it.",
+        "A DataVolume inside the VM spec creates and fills the disk for you."
+      ]
+    },
+    {
+      "title": "Reach the VM",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Serial console",
+          "VNC screen",
+          "SSH",
+          "Service"
+        ]
+      },
+      "bullets": [
+        "virtctl, KubeVirt's command line tool, opens consoles and SSH sessions.",
+        "The serial console works like a terminal plugged into the VM.",
+        "Other workloads reach a VM through an ordinary Service, selected by label."
+      ]
+    },
+    {
+      "title": "Live Migration",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Running on node A",
+          "Memory copied",
+          "Running on node B"
+        ]
+      },
+      "bullets": [
+        "Live migration moves a running VM to another node without stopping it.",
+        "Disks must be shared storage that both nodes can reach at once.",
+        "A guest writing memory faster than the copy never finishes moving."
+      ]
+    },
+    {
+      "title": "VM Will Not Start",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "kubectl get vm",
+          "describe vmi",
+          "Check DataVolume"
+        ]
+      },
+      "bullets": [
+        "Pending or ErrorUnschedulable: no node has the CPU or memory requested.",
+        "WaitForFirstConsumer is normal; a Failed DataVolume needs its events read.",
+        "SSH Permission denied: pass your key with -i and the image's user."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "virt-host-validate qemu",
+      "does": "Check node support"
+    },
+    {
+      "code": "kubectl get vm",
+      "does": "List VMs and status"
+    },
+    {
+      "code": "kubectl get datavolume example-dv",
+      "does": "Check a disk import"
+    },
+    {
+      "code": "virtctl start vm-example",
+      "does": "Start a VM"
+    },
+    {
+      "code": "virtctl stop vm-example",
+      "does": "Stop a VM"
+    },
+    {
+      "code": "virtctl console vm-example",
+      "does": "Open the serial console"
+    },
+    {
+      "code": "virtctl ssh -i <key> <user>@vm/vm-example",
+      "does": "SSH into a VM"
+    },
+    {
+      "code": "virtctl migrate vm-example",
+      "does": "Live migrate a VM"
+    }
+  ],
+  "nuggets": [
+    "The masquerade network binding supports migration; bridge does not.",
+    "Each launcher pod needs more memory than its guest gets.",
+    "Plan node capacity by measurement, not by summed guest memory.",
+    "KubeVirt cancels a migration that copies nothing for 150 seconds.",
+    "Put Service labels in the VM template, not its own metadata.",
+    "Deleting a VirtualMachine also deletes its template disks and data.",
+    "KubeVirt has no official Helm chart; install from its manifests.",
+    "Upgrades leave running VMs on the old version unless configured."
+  ],
+  "remember": "A VM in KubeVirt is a pod underneath, so the scheduler places it like one."
+}

@@ -1,0 +1,115 @@
+{
+  "title": "LLMs and Agents",
+  "one_line": "A large language model writes text by predicting the next word fragment again and again, and an agent is a program that lets it use tools to finish tasks.",
+  "panels": [
+    {
+      "title": "Role of a Model",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Text so far", "Model", "Likely next piece", "Append, repeat"]
+      },
+      "bullets": [
+        "A large language model, an LLM, predicts the next text fragment.",
+        "Given 'The capital of France is', it picks 'Paris', then repeats.",
+        "Each pick is partly random, so answers can differ."
+      ]
+    },
+    {
+      "title": "No Memory Between Calls",
+      "diagram": {
+        "kind": "stack",
+        "container": "One call's context",
+        "nodes": ["Instructions", "Earlier messages", "Tool results", "Your question"],
+        "note": "The application sends all of this again on every call."
+      },
+      "bullets": [
+        "The model learns nothing from your chats; each call starts fresh.",
+        "Continuity comes only from the context the application re-sends.",
+        "The context window caps how much text one call can hold."
+      ]
+    },
+    {
+      "title": "Keep Context Relevant",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Instructions first", "Chosen material", "Question last"]
+      },
+      "bullets": [
+        "Models miss facts buried in the middle of long input more often.",
+        "Old or irrelevant text pulls answers toward itself.",
+        "Twenty relevant log lines beat pasting the whole log."
+      ]
+    },
+    {
+      "title": "Choose by Testing",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Real examples", "Cheapest tier first", "Pin exact ID"]
+      },
+      "bullets": [
+        "Public benchmark scores do not predict results on your task.",
+        "Test your own examples and keep the cheapest model that passes.",
+        "Pin an exact model ID so it cannot change underneath you."
+      ]
+    },
+    {
+      "title": "Tools Let It Act",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Model asks", "Your code checks", "Tool runs", "Result returns"]
+      },
+      "bullets": [
+        "The model only writes text naming a tool and its arguments.",
+        "Your code decides whether to run it, so control lives there.",
+        "The result goes back to the model as new context."
+      ]
+    },
+    {
+      "title": "Agents Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Task", "Model picks a tool", "Code runs it", "Check, repeat"]
+      },
+      "bullets": [
+        "An agent runs the tool loop repeatedly until the task is done.",
+        "Its harness, the program running the loop, chooses each context.",
+        "One agent with good tools beats most multi-agent designs."
+      ]
+    },
+    {
+      "title": "Planted Instructions",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Public issue", "Says: post prod.env", "Secret in comment"]
+      },
+      "bullets": [
+        "The model cannot tell planted text from your real instructions.",
+        "This attack, prompt injection, has no reliable fix today.",
+        "Private data, untrusted input and outside reach together are dangerous."
+      ]
+    },
+    {
+      "title": "Controls That Hold",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Scoped token", "Code-enforced rule", "Human approval"]
+      },
+      "bullets": [
+        "Give the agent a short-lived token for one task only.",
+        "Rules enforced in code hold; written requests to the model do not.",
+        "A person approves anything that leaves the machine."
+      ]
+    }
+  ],
+  "nuggets": [
+    "The model never executes anything; your code decides.",
+    "Every declared tool costs tokens on every call.",
+    "Send exact counting and arithmetic to a tool that computes.",
+    "Invented flags and citations look confident; verify with a test.",
+    "A forgotten instruction usually fell out of the context.",
+    "Never let an agent print a secret into its context.",
+    "Never let an agent approve or merge its own work.",
+    "Show a reviewer the exact action, not a summary."
+  ],
+  "remember": "The model only writes text, so every control that matters runs in your code."
+}
