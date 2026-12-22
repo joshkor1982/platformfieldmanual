@@ -17,6 +17,10 @@
   <a href="https://platformfieldmanual.com/changelog/">Changelog</a>
 </p>
 
+<p>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/joshkor1982/platformfieldmanual"><img src="https://api.scorecard.dev/projects/github.com/joshkor1982/platformfieldmanual/badge" alt="OpenSSF Scorecard"/></a>
+</p>
+
 </div>
 
 [Platform Field Manual](https://platformfieldmanual.com/) is a free library for platform

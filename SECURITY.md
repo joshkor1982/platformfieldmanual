@@ -34,6 +34,12 @@ Every PDF and EPUB is attached to a release and carries the same proof. Check an
 $ gh attestation verify platform-field-manual-complete-2.0.0.pdf --repo joshkor1982/platformfieldmanual
 ```
 
+From the edition after 2.0.0, each release also carries that proof as one file, `platform-field-manual-<edition>.intoto.jsonl`. Download it beside the book to run the same check without asking GitHub for the proof:
+
+```console
+$ gh attestation verify helm.pdf --repo joshkor1982/platformfieldmanual --bundle platform-field-manual-<edition>.intoto.jsonl
+```
+
 A file that fails this check did not come from this repository. Do not open it.
 
 ## Official Addresses
