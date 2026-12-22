@@ -1,0 +1,376 @@
+{
+  "title": "CNCF Projects",
+  "blurb": "See a project and its logo, then pick what it does.",
+  "prompt": "What does this project do?",
+  "order": 10,
+  "cards": [
+    {
+      "name": "Kubernetes",
+      "group": "platform",
+      "answer": "Schedules and runs containers across a cluster of machines",
+      "note": "Kubernetes watches cluster state and continually reconciles it toward what you declare in YAML, using a REST API as the only way in. Nearly every other project in this deck plugs into it as a controller, sidecar or CRD.",
+      "logo": "kubernetes"
+    },
+    {
+      "name": "Helm",
+      "group": "delivery",
+      "answer": "Packages cluster manifests as versioned, configurable charts",
+      "note": "Helm renders Go templates with your values into plain Kubernetes YAML, then applies that YAML as one named release. Reach for it over raw kubectl apply whenever an app needs repeatable installs across environments with different settings.",
+      "logo": "helm"
+    },
+    {
+      "name": "Prometheus",
+      "group": "observability",
+      "answer": "Scrapes metrics from targets and stores them as time series",
+      "note": "Prometheus pulls metrics over HTTP on a schedule rather than waiting for applications to push them, and it queries that data with its own PromQL language. Its local storage holds limited history, which is the exact gap Thanos and Cortex exist to fill.",
+      "logo": "prometheus"
+    },
+    {
+      "name": "etcd",
+      "group": "platform",
+      "answer": "Stores cluster state as a consistent, distributed key-value store",
+      "note": "etcd uses the Raft consensus algorithm and commits a write only after a majority of its members store it. Only the kube-apiserver talks to etcd directly, so its backups and quorum health matter more than any other single component in a cluster.",
+      "logo": "etcd"
+    },
+    {
+      "name": "containerd",
+      "group": "platform",
+      "answer": "Runs containers on a node: pulls images and manages their lifecycle",
+      "note": "containerd implements the Container Runtime Interface that the kubelet calls to create and stop containers, and most managed Kubernetes distributions ship it as the default runtime. It hands process isolation to a lower level runtime such as runc.",
+      "logo": "containerd"
+    },
+    {
+      "name": "Istio",
+      "group": "network",
+      "answer": "Service mesh that adds mutual TLS, traffic routing and policy between services",
+      "note": "Istio injects an Envoy sidecar into each Pod so traffic between services flows through a proxy it controls, rather than changing application code. Its control plane, Istiod, pushes routing rules, policy and workload certificates to every proxy.",
+      "logo": "istio"
+    },
+    {
+      "name": "Keycloak",
+      "group": "security",
+      "answer": "Identity provider for single sign-on with OpenID Connect and SAML",
+      "note": "Keycloak centralizes user accounts, login screens and multi-factor rules so applications hand off authentication instead of each building its own. Red Hat started it, and teams commonly pair it with service meshes that only handle service-to-service identity.",
+      "logo": "keycloak"
+    },
+    {
+      "name": "Argo",
+      "group": "delivery",
+      "answer": "GitOps continuous delivery and workflows that run as cluster resources",
+      "note": "Argo is a family: Argo CD reconciles a cluster to match a Git repository, Argo Workflows runs multi-step jobs as Kubernetes pods, and Argo Rollouts manages canary and blue-green releases. Pick the right sub-project, because the name covers several separate tools.",
+      "logo": "argo"
+    },
+    {
+      "name": "Flux",
+      "group": "delivery",
+      "answer": "Controllers that reconcile a cluster to match Git repositories",
+      "note": "Flux watches a Git repository or OCI artifact and applies drift back to the cluster on a loop, without anyone running kubectl apply by hand. It is the CNCF GitOps toolkit most often compared to Argo CD, and it can also drive Helm releases directly.",
+      "logo": "flux"
+    },
+    {
+      "name": "CoreDNS",
+      "group": "platform",
+      "answer": "Answers DNS queries for Services and Pods inside the cluster",
+      "note": "CoreDNS runs as a chain of small Go plugins, so a cluster operator enables only the lookup, caching and logging behavior it needs. It replaced kube-dns as the default cluster DNS add-on and itself runs as an ordinary Deployment.",
+      "logo": "coredns"
+    },
+    {
+      "name": "Envoy",
+      "group": "network",
+      "answer": "Proxies traffic between services as a programmable data plane",
+      "note": "Envoy takes its configuration dynamically through an API rather than from static files, which makes it the common data plane underneath Istio, Contour and many service meshes. It handles load balancing, retries, circuit breaking and observability at Layer 7 for every request it proxies.",
+      "logo": "envoy"
+    },
+    {
+      "name": "OpenTelemetry",
+      "group": "observability",
+      "answer": "A vendor-neutral standard and SDKs for emitting traces, metrics and logs",
+      "note": "OpenTelemetry gives applications one instrumentation API and a Collector that can receive, process and export signals to any backend, so teams stop writing to one vendor's SDK. Many tools in this deck, including Jaeger and Prometheus, now accept data in its format directly.",
+      "logo": "opentelemetry"
+    },
+    {
+      "name": "Jaeger",
+      "group": "observability",
+      "answer": "Collects and displays distributed traces of requests across services",
+      "note": "Jaeger follows a single request as it hops across services by correlating spans that share one trace ID, usually sent through OpenTelemetry instrumentation. It pinpoints which hop in a call chain caused the latency, which plain logs rarely reveal.",
+      "logo": "jaeger"
+    },
+    {
+      "name": "Falco",
+      "group": "security",
+      "answer": "Detects suspicious behavior at runtime by watching system calls",
+      "note": "Falco taps kernel system calls through eBPF probes and matches them against rules such as a shell spawning inside a container. It catches the runtime attacks that image scanning and admission control miss because they only look before the Pod starts.",
+      "logo": "falco"
+    },
+    {
+      "name": "cert-manager",
+      "group": "security",
+      "answer": "Issues and renews TLS certificates as cluster resources",
+      "note": "cert-manager watches Certificate custom resources and talks to an issuer, such as Let's Encrypt through ACME or an internal CA, to request and renew keys automatically. It replaces the manual process of tracking certificate expiry dates and rotating Secrets by hand.",
+      "logo": "cert-manager"
+    },
+    {
+      "name": "Open Policy Agent",
+      "group": "security",
+      "answer": "A general rules engine whose rules you write in the Rego language",
+      "note": "OPA is not Kubernetes specific; the same engine can enforce policy in microservices, CI pipelines and API gateways, not only admission control. Inside Kubernetes it usually runs as Gatekeeper, a validating webhook that turns Rego rules into CustomResourceDefinitions.",
+      "logo": "opa"
+    },
+    {
+      "name": "Kyverno",
+      "group": "security",
+      "answer": "A cluster policy engine whose policies you write as YAML resources",
+      "note": "Kyverno needs no separate language to learn, since every policy is itself a Kubernetes resource that the cluster validates, mutates or generates other resources from. It competes directly with OPA Gatekeeper and is usually the easier starting point for a team that only knows YAML.",
+      "logo": "kyverno"
+    },
+    {
+      "name": "Harbor",
+      "group": "delivery",
+      "answer": "A container registry with image scanning, signing and replication",
+      "note": "Harbor stores OCI images and Helm charts behind role-based access control and runs Trivy scans automatically on push, unlike a bare registry that only stores bytes. It also replicates images between registries, which matters for air-gapped or multi-region deployments.",
+      "logo": "harbor"
+    },
+    {
+      "name": "Cilium",
+      "group": "network",
+      "answer": "Pod networking and network policy built on eBPF in the kernel",
+      "note": "Cilium programs eBPF code straight into the Linux kernel instead of relying on iptables rules, which gives it faster packet processing and deeper visibility at the kernel level. It can also replace kube-proxy entirely and add a service mesh data plane without sidecars.",
+      "logo": "cilium"
+    },
+    {
+      "name": "Linkerd",
+      "group": "network",
+      "answer": "A lightweight service mesh with its own small Rust proxy",
+      "note": "Linkerd uses its own linkerd2-proxy written in Rust instead of Envoy, which keeps its resource footprint and configuration surface much smaller than Istio. Teams pick it when they want mutual TLS and retries without a large mesh to operate.",
+      "logo": "linkerd"
+    },
+    {
+      "name": "gRPC",
+      "group": "network",
+      "answer": "A remote procedure call framework that runs over HTTP/2",
+      "note": "gRPC defines service contracts in Protocol Buffers and generates client and server code in many languages from that single schema. It supports streaming in both directions over one connection, which is why so many service meshes and sidecars build around it.",
+      "logo": "grpc"
+    },
+    {
+      "name": "Fluentd",
+      "group": "observability",
+      "answer": "Collects logs from many sources and routes them to storage backends",
+      "note": "Fluentd unifies logs through hundreds of input, filter and output plugins written in Ruby, letting one pipeline fan log lines out to several destinations. It predates Fluent Bit and runs heavier, so it tends to sit as an aggregator behind the lighter forwarder."
+    },
+    {
+      "name": "Fluent Bit",
+      "group": "observability",
+      "answer": "A small, fast log and metrics forwarder for nodes and edge devices",
+      "note": "Fluent Bit is written in C with a tiny footprint, which is why it runs as the per-node DaemonSet that tails container logs before forwarding them on. Many clusters run it on every node and send its output into a central Fluentd or OpenTelemetry Collector."
+    },
+    {
+      "name": "CRI-O",
+      "group": "platform",
+      "answer": "A minimal container runtime built only to serve the kubelet",
+      "note": "CRI-O implements only the Container Runtime Interface and OCI image and runtime specs, with no extra CLI or daemon features beyond what Kubernetes needs. Red Hat uses it as the default runtime in OpenShift instead of containerd.",
+      "logo": "crio",
+      "level": "advanced"
+    },
+    {
+      "name": "Thanos",
+      "group": "observability",
+      "answer": "Adds long-term storage and a global query view to Prometheus",
+      "note": "Thanos ships Prometheus blocks off to cheap object storage such as S3 and then lets one query hit many Prometheus instances at once. It fills the retention and multi-cluster gap that a single Prometheus server cannot cover on its own.",
+      "level": "advanced"
+    },
+    {
+      "name": "Backstage",
+      "group": "platform",
+      "answer": "A developer portal with a software catalog and templates",
+      "note": "Backstage gives every team a single catalog page for each service, with ownership, docs and CI links pulled from a central YAML registry instead of scattered wikis. Spotify built and open sourced it, and most companies heavily customize its plugin system before rolling it out.",
+      "logo": "backstage",
+      "level": "advanced"
+    },
+    {
+      "name": "Crossplane",
+      "group": "platform",
+      "answer": "Provisions cloud infrastructure through custom resources",
+      "note": "Crossplane turns a cloud provider's API into a Kubernetes custom resource that you create with kubectl apply, such as a database or a storage bucket. It lets a platform team offer infrastructure as a self-service catalog instead of routing requests through Terraform by hand.",
+      "logo": "crossplane",
+      "level": "advanced"
+    },
+    {
+      "name": "KEDA",
+      "group": "platform",
+      "answer": "Scales workloads on event sources such as queue length, down to zero",
+      "note": "KEDA adds external metrics, like a message queue depth or a cron schedule, that the standard HorizontalPodAutoscaler can then scale on, including scaling a Deployment to zero replicas when idle. Microsoft and Red Hat created it to extend the built-in HPA rather than replace it.",
+      "logo": "keda",
+      "level": "advanced"
+    },
+    {
+      "name": "Knative",
+      "group": "platform",
+      "answer": "Runs serverless workloads with scale to zero and eventing",
+      "note": "Knative Serving scales a Deployment down to zero Pods between requests and back up on demand, while Knative Eventing routes events between sources and consumers through a common broker. It gives a cluster serverless behavior without leaving Kubernetes for a hosted functions platform.",
+      "level": "advanced"
+    },
+    {
+      "name": "NATS",
+      "group": "data",
+      "answer": "A lightweight messaging system for pub/sub, request-reply and streaming",
+      "note": "NATS ships as a single small binary and adds JetStream on top for persistence and replay, so the same system covers plain fire-and-forget messaging and durable streaming. It is often picked over Kafka when the priority is operational simplicity rather than maximum throughput.",
+      "logo": "nats",
+      "level": "advanced"
+    },
+    {
+      "name": "Longhorn",
+      "group": "data",
+      "answer": "Distributed block storage replicated across cluster nodes",
+      "note": "Longhorn turns local disks on worker nodes into replicated block volumes, and it can snapshot or back them up to S3-compatible storage on a schedule. Rancher built it for clusters that have no external SAN or cloud disk provider to rely on.",
+      "logo": "longhorn",
+      "level": "advanced"
+    },
+    {
+      "name": "Rook",
+      "group": "data",
+      "answer": "An operator that runs Ceph storage inside a cluster",
+      "note": "Rook automates deploying, scaling and healing a Ceph cluster entirely through Kubernetes custom resources, instead of an admin running Ceph's own tooling by hand. Ceph itself is the real storage system underneath, and Rook can provide block, file and object storage from one deployment.",
+      "logo": "rook",
+      "level": "advanced"
+    },
+    {
+      "name": "Dapr",
+      "group": "platform",
+      "answer": "A sidecar runtime that gives apps state, pub/sub and service invocation",
+      "note": "Dapr runs as a sidecar beside each service and exposes state storage, pub/sub and secrets through one HTTP or gRPC API, so application code stays free of any backend SDK. Microsoft created it, and swapping the backing Redis or Kafka component needs no code change.",
+      "logo": "dapr",
+      "level": "advanced"
+    },
+    {
+      "name": "Contour",
+      "group": "network",
+      "answer": "An ingress controller that configures Envoy from cluster resources",
+      "note": "Contour reads Ingress and its own HTTPProxy custom resources, then translates them into Envoy configuration through Envoy's dynamic API. Heptio built it before VMware acquired Heptio, and the project later moved under CNCF governance.",
+      "level": "advanced"
+    },
+    {
+      "name": "SPIRE",
+      "group": "security",
+      "answer": "Issues short-lived cryptographic identities to workloads",
+      "note": "SPIRE implements the SPIFFE standard by attesting a workload's identity from node and process evidence rather than a shared secret, then issuing it a short-lived X.509 or JWT credential. It lets services authenticate each other across clusters and clouds without static API keys.",
+      "logo": "spire",
+      "level": "advanced"
+    },
+    {
+      "name": "Kubescape",
+      "group": "security",
+      "answer": "Scans clusters and manifests against security frameworks",
+      "note": "Kubescape checks live clusters and chart manifests against frameworks such as the NSA/CISA hardening guide and MITRE ATT&CK, then scores the risk it finds. ARMO created it and it now also uses eBPF for runtime checks, beyond its original static scanning role.",
+      "logo": "kubescape",
+      "level": "advanced"
+    },
+    {
+      "name": "Vitess",
+      "group": "data",
+      "answer": "Scales MySQL horizontally through sharding and connection pooling",
+      "note": "Vitess splits a MySQL database into many shards behind a proxy that applications query as if it were one database, hiding the sharding logic from app code. YouTube built it to scale MySQL without a rewrite, and Slack and GitHub are other well-known users.",
+      "logo": "vitess",
+      "level": "advanced"
+    },
+    {
+      "name": "Strimzi",
+      "group": "data",
+      "answer": "An operator that runs Apache Kafka on a cluster",
+      "note": "Strimzi manages Kafka brokers, topics and users entirely through Kubernetes custom resources, so provisioning a topic is a kubectl apply instead of a manual Kafka admin command. It also handles rolling upgrades and configuration changes that would otherwise risk downtime on a stateful Kafka cluster.",
+      "level": "advanced"
+    },
+    {
+      "name": "KubeVirt",
+      "group": "platform",
+      "answer": "Runs virtual machines as cluster workloads beside containers",
+      "note": "KubeVirt wraps a QEMU/KVM virtual machine inside a Pod, so the scheduler, networking and storage you already use for containers apply to VMs too. Red Hat built it for the case of a legacy VM workload that a team is not ready to containerize yet.",
+      "logo": "kubevirt",
+      "level": "advanced"
+    },
+    {
+      "name": "Buildpacks",
+      "group": "delivery",
+      "answer": "Turns source code into container images without a Dockerfile",
+      "note": "Cloud Native Buildpacks detect the language and dependencies in a source tree and assemble a runnable OCI image in defined, reusable layers, so teams stop maintaining Dockerfiles by hand. The spec grew out of Heroku's original buildpack concept, and Google and Pivotal back it.",
+      "level": "advanced"
+    },
+    {
+      "name": "OpenCost",
+      "group": "observability",
+      "answer": "Measures and allocates the cost of cluster workloads",
+      "note": "OpenCost combines live cluster metrics with cloud billing data to split spend across namespaces, deployments and teams instead of leaving it as one undivided cloud bill. Kubecost built and open sourced the project, and it now acts as the shared specification other cost tools implement.",
+      "level": "advanced"
+    },
+    {
+      "name": "CloudEvents",
+      "group": "data",
+      "answer": "A specification for describing event data in a common format",
+      "note": "CloudEvents defines a common envelope of metadata, like source, type and time, around an event's payload so different systems can exchange events without custom translation code. It is a specification, not running software, and tools like Knative Eventing and NATS emit events in its format.",
+      "logo": "cloudevents",
+      "level": "advanced"
+    },
+    {
+      "name": "Notary Project",
+      "group": "security",
+      "answer": "Signs and verifies OCI artifacts such as container images",
+      "note": "Notary Project, often used through its notation CLI, attaches a cryptographic signature to an image so a cluster can refuse to run anything unsigned or altered. It is the newer, CNCF-governed successor to the original Notary v1 from Docker.",
+      "level": "advanced"
+    },
+    {
+      "name": "The Update Framework",
+      "group": "security",
+      "answer": "Protects how software patches are delivered, even if a signing key is stolen",
+      "note": "TUF splits signing authority across several key roles with different expiry rules, so a single stolen key cannot push a malicious update to every user. It came out of research at NYU and is the specification that Notary and many package managers implement.",
+      "level": "advanced"
+    },
+    {
+      "name": "in-toto",
+      "group": "security",
+      "answer": "Verifies each step of a software supply chain with signed attestations",
+      "note": "in-toto has each stage of a build pipeline, such as compiling or testing, sign a record of what it did and on what input. A verifier at the end checks that every step ran in the intended order and that no one skipped or altered a step.",
+      "level": "advanced"
+    },
+    {
+      "name": "Dragonfly",
+      "group": "delivery",
+      "answer": "Distributes images and files peer to peer to speed up pulls",
+      "note": "Dragonfly turns nodes that already pulled an image into seeds for their peers, so a large rollout does not saturate the registry's bandwidth. Alibaba built it to solve that problem at its scale, and it can also preheat images into Harbor ahead of a rollout.",
+      "level": "advanced"
+    },
+    {
+      "name": "Chaos Mesh",
+      "group": "platform",
+      "answer": "Injects faults into a cluster to test its resilience",
+      "note": "Chaos Mesh can kill Pods, delay network traffic or fill a disk on demand, all defined as Kubernetes custom resources rather than ad hoc scripts. It grew out of chaos testing for the TiDB database and now runs chaos experiments against any workload.",
+      "level": "advanced"
+    },
+    {
+      "name": "OpenFeature",
+      "group": "platform",
+      "answer": "A standard API for evaluating feature flags",
+      "note": "OpenFeature gives applications one vendor-neutral API to check a feature flag, so the code stays the same no matter which flag management backend is plugged in behind it. Swapping providers, or even running two at once during a migration, needs no change to application code.",
+      "level": "advanced"
+    },
+    {
+      "name": "Karmada",
+      "group": "platform",
+      "answer": "Schedules workloads across several clusters from one control plane",
+      "note": "Karmada presents one Kubernetes-compatible API that spreads a Deployment across member clusters by region or capacity, instead of applying it to each cluster by hand. It serves platforms that need failover or capacity bursting across clusters without scripting kubectl against each one separately.",
+      "level": "advanced"
+    },
+    {
+      "name": "KubeEdge",
+      "group": "platform",
+      "answer": "Extends a cluster to manage workloads on edge devices",
+      "note": "KubeEdge splits the control plane from lightweight edge nodes that keep running their last known workload even when the connection back to the cloud drops. It targets IoT and edge hardware that a standard kubelet is too heavy to run on directly.",
+      "level": "advanced"
+    },
+    {
+      "name": "TiKV",
+      "group": "data",
+      "answer": "A distributed, transactional key-value database",
+      "note": "TiKV replicates data in Raft groups across nodes and supports distributed ACID transactions, beyond simple key lookups. PingCAP built it as the storage layer under the TiDB database, and it also runs standalone as a general key-value store.",
+      "level": "advanced"
+    }
+  ]
+}

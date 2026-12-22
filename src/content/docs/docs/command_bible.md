@@ -12,7 +12,7 @@ Download the [Command Bible PDF](/field-manuals/command_bible.pdf) for offline u
 
 This manual is the library with the prose taken out: 4,719 everyday commands from 133 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest. On the site the book is split into 5 volumes, so that each page stays small enough for a phone. The PDF and the EPUB above hold all of them.
 
-Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.15.0, verified against those manuals on 2026-12-20. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
+Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 2.0.0, verified against those manuals on 2026-12-20. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
 
 ## Entry Contents
 

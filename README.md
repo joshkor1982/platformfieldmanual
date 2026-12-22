@@ -33,12 +33,11 @@ it breaks. The opening section names the version and the date it was checked.
   Each manual is available online, as a PDF and as an EPUB.
 - **Need the exact command?** [The Command Bible](https://platformfieldmanual.com/docs/command_bible/)
   groups everyday commands by tool and topic. The five online volumes fit in one
-  [PDF](https://platformfieldmanual.com/field-manuals/command_bible.pdf) or
-  [EPUB](https://platformfieldmanual.com/field-manuals/epub/command_bible.epub).
+  [PDF](https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/command_bible.pdf) or
+  [EPUB](https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/command_bible.epub).
 - **Taking the library offline?** [The Complete Field Manual](https://platformfieldmanual.com/docs/complete/)
-  puts every manual in reading order with a single index. Download the
-  [PDF](https://platformfieldmanual.com/field-manuals/complete-field-manual.pdf) or
-  [EPUB](https://platformfieldmanual.com/field-manuals/epub/complete.epub).
+  puts every manual in reading order with a single index. Download the PDF or
+  the EPUB from [the latest release](https://github.com/joshkor1982/platformfieldmanual/releases/latest).
 - **Looking for tools or training?** [Cool Resources](https://platformfieldmanual.com/resources/)
   lists terminal tools, dashboards, hands-on labs and communities.
 
@@ -132,8 +131,9 @@ The Astro site, books and offline CLI share the Markdown in
 sets the shelf order and manual addresses. The CLI shows the Command Bible in its
 Commands view. The Tools list comes from [Cool Resources](src/data/resources.json).
 
-On pushes to `main`, CI builds the PDFs and EPUBs with Pandoc, checks the site
-and publishes it to GitHub Pages. The covers come from
+On pushes to `main`, CI checks the site and publishes it to GitHub Pages. On a
+release tag, CI builds the PDFs and EPUBs with Pandoc, signs each one and attaches
+it to the release; the site links to the books there. The covers come from
 [`scripts/dark_cover.py`](scripts/dark_cover.py). To build one PDF locally,
 install Pandoc, Chrome and pypdf, then run `python3 scripts/build_pdfs.py kubernetes`.
 

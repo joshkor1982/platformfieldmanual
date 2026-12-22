@@ -1,0 +1,104 @@
+{
+  "title": "ADRs and Design Docs",
+  "one_line": "An ADR (architecture decision record) is a short file recording one technical decision and its reasons; a design doc proposes bigger work before anyone builds it.",
+  "panels": [
+    {
+      "title": "Recording Decisions",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Team decides", "ADR written", "Kept in repo", "Read later"]
+      },
+      "bullets": [
+        "An ADR is a short text file recording one technical decision.",
+        "Without one, the reason leaves when the person who knew it leaves.",
+        "Written down, a settled debate does not repeat with each new hire."
+      ]
+    },
+    {
+      "title": "Decisions Worth Recording",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Shapes the system", "Hard to undo", "Other teams rely", "Likely questioned"]
+      },
+      "bullets": [
+        "Write one when undoing the choice means a migration or rewrite.",
+        "A database or message format counts; a variable name does not.",
+        "Skip it when an existing standard or ADR already decides."
+      ]
+    },
+    {
+      "title": "The Five Parts",
+      "diagram": {
+        "kind": "stack",
+        "container": "One ADR file",
+        "nodes": ["Title", "Status", "Context", "Decision", "Consequences"],
+        "note": "Context says why, Decision says what, Consequences name the cost."
+      },
+      "bullets": [
+        "Title: 0004. Store every timestamp in UTC.",
+        "Context: services in three time zones write local times; reports disagree.",
+        "Decision: store UTC. Consequence: screens convert to local time."
+      ]
+    },
+    {
+      "title": "Change Status, Not Text",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Proposed", "Accepted", "Superseded"]
+      },
+      "bullets": [
+        "Review moves a proposed record to accepted or rejected.",
+        "Once accepted, the decision text never changes again.",
+        "A new ADR replaces it, and the old status line names it."
+      ]
+    },
+    {
+      "title": "Design Docs Explore",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Big work", "Design doc", "Questions settled", "ADRs recorded"]
+      },
+      "bullets": [
+        "A design doc proposes large work, such as a new service.",
+        "Reviewers find problems in it while changes are still cheap.",
+        "Each settled question becomes its own ADR; the doc then ages."
+      ]
+    },
+    {
+      "title": "Keep Decisions Alive",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Trigger event", "Owner rereads", "Keep or replace"]
+      },
+      "bullets": [
+        "Each ADR names the events that should reopen it.",
+        "Good triggers are noticeable, like a second site or end of life.",
+        "An ADR nobody revisits ends up describing a system that is gone."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Working With ADRs",
+    "items": [
+      "Keep one decision per file, in one folder in the repository.",
+      "Name each file with a four-digit number and a short title.",
+      "Never reuse a number, even for a rejected record.",
+      "Record a decision not to adopt something, with what would reopen it.",
+      "Merge each new ADR through a pull request, like code.",
+      "Cite it in code with one fixed form, such as ADR-0003.",
+      "Keep an index of every ADR and its status, generated from the files."
+    ],
+    "note": "A decision is not made until its ADR is merged."
+  },
+  "nuggets": [
+    "Recurring debate: the ADR is missing or lists no rejected options.",
+    "An ADR is one or two pages; longer ones go unread.",
+    "Rejected ADRs stay in the log with their reason.",
+    "Write it before deciding, not afterward as justification.",
+    "A design doc explores; an ADR decides.",
+    "A one-line authentication policy change can still need an ADR.",
+    "Supersede an old ADR in the code change's pull request.",
+    "Two open pull requests can claim the same ADR number."
+  ],
+  "remember": "Write the reason down before the person who knows it leaves."
+}

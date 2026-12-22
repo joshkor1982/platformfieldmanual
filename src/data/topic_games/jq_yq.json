@@ -1,0 +1,566 @@
+{
+  "order": [
+    {
+      "title": "Changing One Value in a YAML File With yq",
+      "steps": [
+        "Read the current value with yq '.spec.replicas' deployment.yaml",
+        "Set the new value with yq -i '.spec.replicas = 3' deployment.yaml",
+        "Review git diff to see that only the replicas line changed",
+        "Commit the edited file"
+      ],
+      "why": "Reading first tells you what you are about to change, and -i is the step that writes it. The diff proves the edit touched one line before anyone else sees it."
+    },
+    {
+      "title": "Changing One Value in a JSON File With jq",
+      "steps": [
+        "jq writes the edited JSON from settings.json into settings.json.tmp",
+        "jq empty settings.json.tmp checks that the new file parses",
+        "mv replaces settings.json with the checked temporary file",
+        "jq '.log_level' settings.json prints the new value to confirm it"
+      ],
+      "why": "jq has no in-place flag, and redirecting onto the input empties it, so the edit goes to a second file. Checking that file before the move means a bad edit never replaces the good one."
+    },
+    {
+      "title": "Iterating and Collecting in One jq Pipeline",
+      "steps": [
+        "One JSON value enters the filter, an object whose items field holds an array",
+        ".items[] iterates, turning that one array into a separate value for each element",
+        "The filter after the pipe runs once for each of those separate values",
+        "The square brackets around the whole pipeline collect every output back into one array"
+      ],
+      "why": "Iterate and collect are different steps. Everything written between them runs once per element, not once for the whole input."
+    },
+    {
+      "title": "Turning Pod Data Into a Tab-Separated Report",
+      "steps": [
+        "kubectl hands jq one JSON object whose items array holds every pod",
+        ".items[] sends each pod on as a separate value",
+        "select drops every pod whose phase is Running",
+        "[.metadata.name, .status.phase] builds a two-element array for each pod left",
+        "@tsv joins each of those arrays into one tab-separated string",
+        "-r prints each string bare, so the tab shows as a real tab"
+      ],
+      "why": "Each stage reads what the stage before it produced: select needs one pod at a time, and @tsv needs an array. Without -r the string prints as JSON, with quotes and an escaped tab.",
+      "level": "advanced"
+    },
+    {
+      "title": "Deep-Merging a Base File and an Overlay With yq",
+      "steps": [
+        "eval-all loads every document of both files before the filter runs",
+        "ireduce starts the result from an empty map",
+        "The base document merges into that empty map first",
+        "The overlay document merges in next, and its values replace the base's where both set the same key",
+        "The merged document prints as the result"
+      ],
+      "why": "A deep merge resolves a shared key in the order its documents arrive, so whichever one merges in last wins.",
+      "level": "advanced"
+    },
+    {
+      "title": "Checking a Paginated API Response Before Reading It",
+      "steps": [
+        "curl fetches the page for the current token, and an HTTP error stops the script",
+        "jq checks that the response holds an items array before anything reads it",
+        "jq prints the items and reads nextPageToken, or an empty value when there is none",
+        "An empty token ends the loop, and any other token starts the next fetch"
+      ],
+      "why": "Checking the request and the response shape before extracting data stops the script on an error page that still parses as JSON. Otherwise the loop reads that page as an empty last page.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Filter That Always Returns null",
+      "stages": [
+        {
+          "evidence": "$ kubectl get pods -A -o json | jq -r '.items[].spec.node'\nnull\nnull\nnull",
+          "ask": "Every result is null. What do you check first?",
+          "options": [
+            [
+              "Print the keys that exist under .spec on one pod",
+              true,
+              "jq returns null for a missing key instead of failing, so listing the keys with jq '.spec | keys' shows whether the field is named something else."
+            ],
+            [
+              "Treat the nulls as pods that are not yet scheduled",
+              false,
+              "null from a missing key looks the same as null from a real empty value. Check the keys before you trust that reading."
+            ],
+            [
+              "Re-run the same filter with -c instead of -r",
+              false,
+              "Changing the output mode only changes how a value prints. A missing field still prints as null either way."
+            ],
+            [
+              "Add select(.spec.node != null) to drop the null results",
+              false,
+              "Every result is null, so the select drops them all and the output goes empty. The wrong field name is still there, now hidden."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get pod web-0 -o json | jq '.spec | keys'\n[\"containers\",\"nodeName\",\"restartPolicy\"]",
+          "ask": "The keys list shows the real field name. What do you change?",
+          "options": [
+            [
+              "Change the filter to .spec.nodeName",
+              true,
+              "The path only failed because the field name was wrong. Correcting it reaches the real value."
+            ],
+            [
+              "Add // \"UNSCHEDULED\" to the existing filter",
+              false,
+              "A default hides a missing value, but the filter still reads the wrong field name, so every pod still shows the default."
+            ],
+            [
+              "Pass the field name in with --argjson",
+              false,
+              "--argjson passes a value from the shell into the filter. It does not change which field the filter reads."
+            ],
+            [
+              "Add -e so the script fails on a null",
+              false,
+              "-e changes the exit status taken from the result. It does not fix which path the filter reads."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A jq Filter That Fails With a Type Error",
+      "stages": [
+        {
+          "evidence": "$ kubectl get pod web-0 -n web -o json | jq '.spec.containers.image'\njq: error (at <stdin>:0): Cannot index array with string \"image\"",
+          "ask": "What do you run first?",
+          "options": [
+            [
+              "Print the type of .spec.containers with the type filter",
+              true,
+              "Printing the type at the point that fails, with jq '.spec.containers | type', shows whether containers is an array or an object. That tells you how to fix the path before you guess further."
+            ],
+            [
+              "Add a ? after containers to suppress the error",
+              false,
+              "The ? hides the error instead of explaining it. The filter still does not reach the image field."
+            ],
+            [
+              "Check the Deployment for a missing containers list",
+              false,
+              "Nothing yet says the data is missing. The error is about the shape of a value that is there."
+            ],
+            [
+              "Print the whole pod as YAML and read it by eye",
+              false,
+              "That works on one small pod, but it is slow and easy to misread. Asking jq for the type at the failing step answers the question in one line."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get pod web-0 -n web -o json | jq '.spec.containers | type'\n\"array\"",
+          "ask": "containers is an array, but the filter read it as an object. What is the fix?",
+          "options": [
+            [
+              "Write the path as .spec.containers[].image",
+              true,
+              "containers holds a list of container objects. Iterating with [] runs .image once per container; an index such as [0] would read only the first one."
+            ],
+            [
+              "Write the key in bracket form, .spec.containers[\"image\"]",
+              false,
+              "That changes how jq reads a key, not how it steps through an array. The array still needs [] or an index first."
+            ],
+            [
+              "Switch the output to raw strings with -r",
+              false,
+              "-r only changes how a result prints. It does not change which path the filter reads."
+            ],
+            [
+              "Slurp the input first with jq -s",
+              false,
+              "Slurping combines several top-level inputs into one array. This input is already one pod object, so slurping does not change its containers field."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Count of Pods Without Limits That Is Too High",
+      "stages": [
+        {
+          "evidence": "$ jq '[.items[] | select(.spec.containers[].resources.limits == null)] | length' pods.json\n7\n$ jq '.items | length' pods.json\n4",
+          "ask": "The file holds 4 pods, but the count of pods without limits says 7. What do you run first?",
+          "options": [
+            [
+              "Print the matched pod names instead of the count",
+              true,
+              "Seeing the matched names shows whether the same pod comes out more than once, which points at the filter rather than the data."
+            ],
+            [
+              "Run the same count with -s so jq reads every pod together",
+              false,
+              "The input is already one object. -s wraps it in an outer array, so .items no longer exists at the top and the filter fails."
+            ],
+            [
+              "Check the cluster for pods that were created twice",
+              false,
+              "The file itself holds 4 pods, so the extra matches come from the filter, not from duplicate objects."
+            ],
+            [
+              "Rewrite the brackets as .items | map(select(...)) | length",
+              false,
+              "map(select(...)) is the same as the bracket form, so it returns the same 7."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ jq -r '.items[] | select(.spec.containers[].resources.limits == null) | .metadata.name' pods.json\napi-0\napi-0\napi-0\nweb-0\nweb-0\nweb-1\nworker-0",
+          "ask": "A pod appears once for each of its containers that has no limits. What is the fix?",
+          "options": [
+            [
+              "Read only the first container with .spec.containers[0]",
+              false,
+              "Each pod then counts once, but the count misses a pod whose second or third container lacks limits."
+            ],
+            [
+              "Add -c so each matching pod prints on one line",
+              false,
+              "-c changes only how results print. The pod still comes out once per matching container."
+            ],
+            [
+              "Use any(.spec.containers[]; .resources.limits == null)",
+              true,
+              "select emits the pod once for every container that makes its condition true. any folds all the containers into one true or false, so each pod counts once."
+            ],
+            [
+              "Change == null to != null and subtract that from the total",
+              false,
+              "That count repeats a pod once per container that has limits, so the subtraction is wrong for the same reason."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A Multi-Document Manifest Edit That Leaks Into Other Objects",
+      "stages": [
+        {
+          "evidence": "$ git diff manifests.yaml\n+  template:\n+    spec:\n+      containers:\n+        - image: x\n(added under the Service object's spec)",
+          "ask": "A yq edit meant for the Deployment changed the Service too. What do you check first?",
+          "options": [
+            [
+              "List each document's index and kind in the file",
+              true,
+              "yq '[document_index, .kind] | @tsv' manifests.yaml shows how many objects are in the file and which one the edit reached."
+            ],
+            [
+              "Delete the Service and recreate it by hand",
+              false,
+              "That throws away a working object to fix a scripting mistake, and the next edit would corrupt it again."
+            ],
+            [
+              "Pin an older yq release and run the edit again",
+              false,
+              "yq ran the filter on every document, exactly as its documentation says. The filter, not the tool, is at fault."
+            ],
+            [
+              "Re-run the edit to see if the block goes away",
+              false,
+              "The edit is a plain path assignment with no guard. Running it again changes nothing about that."
+            ]
+          ]
+        },
+        {
+          "evidence": "manifests.yaml holds a Deployment named web and a Service named web, separated by ---. The edit run was: yq -i '.spec.template.spec.containers[0].image = \"app:2.4.1\"' manifests.yaml",
+          "ask": "What do you change in the edit?",
+          "options": [
+            [
+              "Add select(.kind == \"Deployment\") before the assignment",
+              true,
+              "yq's default command runs the filter on each document. A path assignment creates every missing key on the way, so an edit with no guard on kind reaches documents it was never meant to touch."
+            ],
+            [
+              "Validate the file for a YAML syntax error first",
+              false,
+              "yq parsed and edited every document without error. The file is valid YAML; the edit reached the wrong one."
+            ],
+            [
+              "Switch the plain = to |= so that only existing paths change",
+              false,
+              "|= sets a value from the current one, and it still runs on every document. Neither form checks which kind of object it is editing."
+            ],
+            [
+              "Run it with eval-all instead of the default command",
+              false,
+              "eval-all loads every document together for edits that merge documents. It adds no guard on kind, so the same unguarded assignment would still touch the Service."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Name Check That Never Matches",
+      "context": "deployment.json holds metadata.name web, yet the script prints not found: \"web\" with the quote characters still on the name.",
+      "lines": [
+        "#!/bin/sh",
+        "set -e",
+        "name=$(jq '.metadata.name' deployment.json)",
+        "if [ \"$name\" = \"web\" ]; then",
+        "  echo \"found web\"",
+        "else",
+        "  echo \"not found: $name\"",
+        "fi"
+      ],
+      "bad": 2,
+      "why": "By default jq prints a string as JSON, quotes included, so the variable holds \"web\" and the comparison with web fails. -r prints the bare string.",
+      "fix": "name=$(jq -r '.metadata.name' deployment.json)"
+    },
+    {
+      "title": "A yq Edit That Never Reaches the File",
+      "context": "The script prints the YAML with replicas: 3 on the screen, but git diff shows no change and the cluster still runs one replica.",
+      "lines": [
+        "#!/bin/sh",
+        "set -e",
+        "yq '.spec.replicas = 3' deployment.yaml",
+        "git diff --stat deployment.yaml",
+        "kubectl apply -f deployment.yaml",
+        "kubectl rollout status deployment/web"
+      ],
+      "bad": 2,
+      "why": "Without -i, yq prints the edited YAML to the screen and leaves the file alone. The apply then sends the unchanged file to the cluster.",
+      "fix": "yq -i '.spec.replicas = 3' deployment.yaml"
+    },
+    {
+      "title": "A Settings File Emptied by Its Own Edit",
+      "context": "The script runs with no jq error. After it finishes, settings.json is empty, and the next run fails with no input.",
+      "lines": [
+        "#!/bin/sh",
+        "# Update the log level in settings.json and verify the result",
+        "set -e",
+        "cp settings.json settings.json.bak",
+        "jq '.log_level = \"debug\"' settings.json > settings.json",
+        "jq empty settings.json",
+        "echo \"settings updated\""
+      ],
+      "bad": 4,
+      "why": "The shell opens and truncates settings.json for the redirect before jq ever starts, so jq reads an empty file and writes nothing meaningful back.",
+      "fix": "jq '.log_level = \"debug\"' settings.json > settings.json.tmp && mv settings.json.tmp settings.json"
+    },
+    {
+      "title": "A Chart Value That Loses Its Trailing Zero",
+      "context": "A yq edit set image.tag in values.yaml so the chart deploys app version 1.10. The program that reads image.tag now receives the number 1.1.",
+      "lines": [
+        "image:",
+        "  repository: registry.example.com/app",
+        "  tag: 1.10",
+        "  pullPolicy: IfNotPresent",
+        "service:",
+        "  port: 8080",
+        "resources:",
+        "  requests:",
+        "    cpu: 100m"
+      ],
+      "bad": 2,
+      "why": "An unquoted value that looks like a number becomes a YAML number, and YAML drops a trailing zero after the decimal point, as a calculation does. Quoting the value keeps it a string.",
+      "fix": "  tag: \"1.10\""
+    },
+    {
+      "title": "A Script That Reports TLS On When It Is Off",
+      "context": "config.json holds {\"tls\": false}. The script is meant to print the setting and fall back to true only when the key is missing, but it prints tls=true.",
+      "lines": [
+        "#!/bin/sh",
+        "# Print the TLS setting from config.json.",
+        "# A missing tls key means the default, true.",
+        "set -e",
+        "tls=$(jq -r '.tls // true' config.json)",
+        "echo \"tls=$tls\""
+      ],
+      "bad": 4,
+      "why": "The alternative operator // replaces false as well as null, so a real false setting turns into the default. has tells a missing key apart from a key that holds false.",
+      "fix": "tls=$(jq -r 'if has(\"tls\") then .tls else true end' config.json)",
+      "level": "advanced"
+    },
+    {
+      "title": "A Pagination Loop That Stops Early",
+      "context": "The script calls a flaky paginated API. On one run it stops after the first page with no error message, even though the API has more pages.",
+      "lines": [
+        "#!/bin/sh",
+        "# Print every item from a paginated API, one JSON object per line.",
+        "API=\"https://api.example.com/v1\"",
+        "token=\"\"",
+        "while :; do",
+        "  page=$(curl -fsS \"$API/items?pageToken=$token\")",
+        "  printf '%s\\n' \"$page\" | jq -c '.items[]'",
+        "  token=$(printf '%s\\n' \"$page\" | jq -r '.nextPageToken // empty')",
+        "  if [ -z \"$token\" ]; then",
+        "    break",
+        "  fi",
+        "done"
+      ],
+      "bad": 5,
+      "why": "curl -f exits non-zero on an HTTP error, but nothing checks that status, so the script carries on with an empty or error page. That page has no nextPageToken, the token comes back empty, and the loop ends as if the last page had arrived.",
+      "fix": "  page=$(curl -fsS \"$API/items?pageToken=$token\") || exit 1",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Print the replica count from deployment.yaml without changing the file.",
+      "tiles": [
+        "yq",
+        "'.spec.replicas'",
+        "deployment.yaml"
+      ],
+      "extras": [
+        "-i",
+        "-n",
+        "-s"
+      ],
+      "why": "A yq path reads one field, the same way it does in jq. Without -i, yq only prints, so the file stays as it was."
+    },
+    {
+      "prompt": "Check that response.json is valid JSON, with no other output.",
+      "base": [
+        "jq",
+        "empty",
+        "response.json"
+      ],
+      "flags": [],
+      "extras": [
+        "-e",
+        "-c",
+        "-s"
+      ],
+      "why": "empty outputs nothing, so the only result is the exit status: zero when the file parses and non-zero when it does not. Run it on a temporary file before moving that file into place."
+    },
+    {
+      "prompt": "Save metadata.name from deployment.json into a shell variable, so the variable holds web and not \"web\" with its quote characters.",
+      "tiles": [
+        "jq",
+        "-r",
+        ".metadata.name",
+        "deployment.json"
+      ],
+      "extras": [
+        "-c",
+        "-s",
+        "-n"
+      ],
+      "why": "By default jq prints a string as JSON, quotes included, and the shell variable keeps them. -r prints the bare string."
+    },
+    {
+      "prompt": "Print the name of every pod in pods.json, one bare name per line, ready for a shell loop.",
+      "tiles": [
+        "jq",
+        "-r",
+        "'.items[].metadata.name'",
+        "pods.json"
+      ],
+      "extras": [
+        "'.items.metadata.name'",
+        "'.items[0].metadata.name'",
+        "-c"
+      ],
+      "why": ".items[] sends each pod on separately, so .metadata.name runs once per pod. -r drops the quotes so the loop gets web and not \"web\"."
+    },
+    {
+      "prompt": "Print config.json as one line so grep and a log pipeline see each record as a single line.",
+      "tiles": [
+        "jq",
+        "-c",
+        ".",
+        "config.json"
+      ],
+      "extras": [
+        "-r",
+        "-s",
+        "-n",
+        "-e"
+      ],
+      "why": "-c prints each result on one line, which suits a log pipeline or grep."
+    },
+    {
+      "prompt": "Set replicas to 3 in deployment.yaml and write the change back into the file.",
+      "tiles": [
+        "yq",
+        "-i",
+        "'.spec.replicas = 3'",
+        "deployment.yaml"
+      ],
+      "extras": [
+        "-P",
+        "-n",
+        "-s"
+      ],
+      "why": "-i writes the result back to the file. Without it, yq only prints the edited YAML to standard output."
+    },
+    {
+      "prompt": "A deploy script must continue only when the ready field in status.json is true. Make the step fail when ready is false or missing.",
+      "tiles": [
+        "jq",
+        "-e",
+        ".ready",
+        "status.json"
+      ],
+      "extras": [
+        "-r",
+        "-c",
+        "-s"
+      ],
+      "why": "Without -e, jq exits 0 whatever value it prints. -e sets the exit code from the last output, so false or a missing field (null) fails the step."
+    },
+    {
+      "prompt": "In a script, convert config.yaml to JSON, naming both formats so a renamed file cannot change the result.",
+      "tiles": [
+        "yq",
+        "-p=yaml",
+        "-o=json",
+        ".",
+        "config.yaml"
+      ],
+      "extras": [
+        "-I=0",
+        "-P",
+        "-i"
+      ],
+      "why": "-p names the input format and -o the output format. Left alone, yq guesses the input format from the file extension."
+    },
+    {
+      "prompt": "The shell variable NS holds a namespace. From pods.json, print the name of each pod in that namespace without pasting $NS into the filter text.",
+      "tiles": [
+        "jq",
+        "-r",
+        "--arg",
+        "ns",
+        "\"$NS\"",
+        "'.items[] | select(.metadata.namespace == $ns) | .metadata.name'",
+        "pods.json"
+      ],
+      "extras": [
+        "--argjson",
+        "'.items[] | select(.metadata.namespace == \"$NS\") | .metadata.name'",
+        "-s"
+      ],
+      "why": "--arg binds the jq variable $ns to the shell value as a string. Inside single quotes the shell never expands $NS, so a filter that names it compares against the literal text and matches nothing.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "The TAG variable is exported and holds 1.10. Write it into image.tag in values.yaml so the file keeps it as the string 1.10, not the number 1.1.",
+      "tiles": [
+        "yq",
+        "-i",
+        "'.image.tag = strenv(TAG)'",
+        "values.yaml"
+      ],
+      "extras": [
+        "'.image.tag = env(TAG)'",
+        "-P",
+        "-n"
+      ],
+      "why": "strenv always inserts the value as a string. env parses it as YAML first, so 1.10 becomes a number and loses its trailing zero.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,526 @@
+{
+  "order": [
+    {
+      "title": "One Event Reaches Every Subscriber",
+      "steps": [
+        "The producer publishes the event to a topic",
+        "The broker stores the event under that topic",
+        "The broker delivers a copy to every subscription on the topic",
+        "Each consumer decides on its own what to do with its copy"
+      ],
+      "why": "The producer names only a topic and never a consumer, so the broker has to hold the event and fan it out before any consumer can act. A new subscriber such as a fraud check can join later without the producer changing at all."
+    },
+    {
+      "title": "Publish an Event Through the Transactional Outbox",
+      "steps": [
+        "The service updates its own table and inserts the event into the outbox table, in one local transaction",
+        "The relay reads the unsent row from the outbox table",
+        "The relay publishes the row to the broker",
+        "The broker acknowledges the publish",
+        "The relay marks the row as sent"
+      ],
+      "why": "The state change and the outbox row commit together, so a crash cannot lose the event or announce a change that never happened. The relay marks a row sent only after the broker acknowledges it; a crash between those two steps republishes the row, which is why consumers deduplicate on the event ID."
+    },
+    {
+      "title": "A Redelivered Event Meets an Idempotent Consumer",
+      "steps": [
+        "The event arrives carrying the stable ID its producer assigned",
+        "The consumer inserts the ID and applies the side effect in one transaction, then commits",
+        "The consumer crashes before it acknowledges, so the broker delivers the event again",
+        "The second insert of the same ID fails on the primary key and the transaction rolls back",
+        "The consumer acknowledges the duplicate without applying the side effect again"
+      ],
+      "why": "A redelivery only happens when the work finished but the acknowledgment did not, so the crash has to fall between the commit and the ack. The consumer catches the duplicate because it already committed the ID with the first side effect, and acknowledging it is what finally stops the broker from sending it again."
+    },
+    {
+      "title": "Change Data Capture From a Replication Slot",
+      "steps": [
+        "The CDC connector creates a replication slot on the database",
+        "The application commits a row change, which the database writes to its write-ahead log",
+        "The connector reads the change from the slot's position and turns it into an event",
+        "The connector publishes the event to the broker",
+        "The connector confirms its position, so the slot advances and the database can discard that log"
+      ],
+      "why": "The slot has to exist before the change, or the database keeps no log for the connector. The connector confirms its position only after it publishes the event, so a crash before that rereads the change instead of losing it; until it confirms, the slot holds the log on disk.",
+      "level": "advanced"
+    },
+    {
+      "title": "Run a Two-Step Saga With an Orchestrator",
+      "steps": [
+        "The orchestrator sends the command for the first step",
+        "The first service completes its local transaction and publishes its outcome event",
+        "The orchestrator records that step as done and sends the command for the second step",
+        "The second service completes its local transaction and publishes its outcome event",
+        "The orchestrator records the whole saga as complete"
+      ],
+      "why": "The orchestrator can only send the next command once it has heard back that the previous step finished, which is exactly what its step record is for. That record also lets you find a saga that stops partway through.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Consumer Processes the Same Event Twice",
+      "stages": [
+        {
+          "evidence": "A customer was charged twice after a consumer pod\nrestarted in the middle of a batch.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Compare the event IDs on the two charge events",
+              true,
+              "The ID comparison tells you whether this is an ordinary redelivery or a producer creating a new ID on every retry, and the fix is different for each one."
+            ],
+            [
+              "Ask the broker team to turn on exactly-once delivery",
+              false,
+              "Exactly-once only exists inside one system's own transaction boundary; the moment a side effect such as a charge leaves it, you are back to at-least-once no matter how the broker is configured."
+            ],
+            [
+              "Roll the consumer back to an earlier version",
+              false,
+              "That guesses at a cause before reading any evidence about what happened."
+            ],
+            [
+              "Tell the producer to stop retrying failed sends",
+              false,
+              "Removing retries can lose a charge outright instead of duplicating it, trading one failure for a worse one."
+            ]
+          ]
+        },
+        {
+          "evidence": "Both charge events carry the same event ID.",
+          "ask": "Say what that tells you.",
+          "options": [
+            [
+              "An ordinary redelivery the consumer did not catch",
+              true,
+              "A duplicate with the same ID is exactly what at-least-once delivery produces whenever a consumer fails after doing the work but before acknowledging it."
+            ],
+            [
+              "The producer makes a new ID on every single retry",
+              false,
+              "A new ID on every retry is what you would see if the two events had different IDs, which is not the case here."
+            ],
+            [
+              "The broker dropped the acknowledgment on purpose",
+              false,
+              "Nothing here points at a broker fault; a matching ID on both copies is the expected shape of a normal redelivery."
+            ],
+            [
+              "The database rolled back the first charge",
+              false,
+              "Two copies with the same ID show the broker delivered the message twice, not that a transaction rolled back."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed in the right place.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Record each event ID in the charge's transaction",
+              true,
+              "With the ID recorded in the same transaction as the charge, a duplicate finds it already there and the consumer skips it. Fixing it in the consumer, not the broker, makes a redelivery harmless no matter how often it happens."
+            ],
+            [
+              "Ask the broker to deliver each message exactly once",
+              false,
+              "Exactly-once stops at the edge of one system; it cannot reach past the broker into a side effect like a card charge."
+            ],
+            [
+              "Have the producer read its own logs before retrying",
+              false,
+              "The producer cannot know whether the consumer finished processing before the retry; the check has to live where the side effect happens."
+            ],
+            [
+              "Raise the consumer's acknowledgment timeout",
+              false,
+              "A longer timeout changes when a redelivery happens; it does not stop the same ID from being processed twice."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "One Bad Message Stops a Consumer",
+      "stages": [
+        {
+          "evidence": "A consumer restarts in a loop. Its lag grows behind\none offset that never advances.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Whether the same error hits the same offset each time",
+              true,
+              "A repeating error at the same position is the signature of a poison message, as opposed to a transient failure that would fail at a different point each time."
+            ],
+            [
+              "Scale up the consumer group with more replicas",
+              false,
+              "More replicas do not help when every replica that reads this message fails on it the same way."
+            ],
+            [
+              "Delete the consumer group and create it again",
+              false,
+              "Recreating the group does not remove the message that is failing; the new group hits the same message again."
+            ],
+            [
+              "Turn off acknowledgments so the retries stop",
+              false,
+              "That trades a stuck consumer for silently dropped messages, which loses data instead of fixing the cause."
+            ]
+          ]
+        },
+        {
+          "evidence": "The same malformed payload, at the same offset,\nfails with the same parsing error every time.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "A message that always fails, with no dead-letter path",
+              true,
+              "Without a dead-letter queue or topic, the broker redelivers a message that can never succeed again and again instead of setting it aside."
+            ],
+            [
+              "The consumer is too slow for the rate of new messages",
+              false,
+              "A slow consumer shows rising lag across many offsets, not one offset that never advances while the same error repeats."
+            ],
+            [
+              "The broker lost the leader for one partition",
+              false,
+              "A leadership change shows up as a brief connection error, not a message that fails the same parsing check every time."
+            ],
+            [
+              "The topic has too few partitions for the load",
+              false,
+              "A partition shortage leaves some replicas idle; it does not make one specific message fail to parse."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed so this message stops blocking the\nstream.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Cap retries and park the message in a dead-letter queue",
+              true,
+              "That unblocks every message behind the poison one, and keeping the message with its error is what lets someone go back and fix the real cause later."
+            ],
+            [
+              "Patch the consumer to skip bad messages silently",
+              false,
+              "Silently dropping failed messages loses the event and the chance to diagnose why it failed."
+            ],
+            [
+              "Roll the consumer back to an older release that worked",
+              false,
+              "Nothing says a recent consumer change caused this; the message itself is malformed, which an older consumer version would likely still fail on."
+            ],
+            [
+              "Raise max.poll.interval.ms to give it more time",
+              false,
+              "More time does not help a message that fails every attempt; the consumer is not falling behind on a slow task, it is failing outright."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Events Arrive Out of Order",
+      "stages": [
+        {
+          "evidence": "A consumer applies \"order shipped\" before \"order\nplaced\" for the same order.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "The partition key on each of this order's events",
+              true,
+              "Order only holds within one partition, so the first thing to rule out is events for the same entity landing in different partitions."
+            ],
+            [
+              "Open a ticket saying the broker reordered events",
+              false,
+              "A broker does not reorder events within one partition; the cause is more likely in how the producer keyed the events or the consumer processed them."
+            ],
+            [
+              "Add a fixed delay before processing each event",
+              false,
+              "A fixed delay does not fix a partitioning or processing problem, and it slows down every event, not only the ones at risk."
+            ],
+            [
+              "Switch the whole topic to one single partition",
+              false,
+              "One partition keeps order but removes the ability to scale consumers across partitions; check the keys before giving up that scaling."
+            ]
+          ]
+        },
+        {
+          "evidence": "Printing each record's key and partition shows \"order\nplaced\" and \"order shipped\" landed in different\npartitions.",
+          "ask": "Say what caused that.",
+          "options": [
+            [
+              "The two events were sent with different keys",
+              true,
+              "Events for one entity only stay in order when the producer gives every one of them the same key, so they land in the same partition; different keys send them to different partitions with no ordering between them."
+            ],
+            [
+              "The consumer group rebalanced between them",
+              false,
+              "A rebalance reassigns which consumer reads a partition; it does not move events between partitions or change their order within one."
+            ],
+            [
+              "The producer retried the first of the two events",
+              false,
+              "A retry resends the same event; it does not explain two different events ending up in different partitions."
+            ],
+            [
+              "The broker's replication fell behind for a while",
+              false,
+              "Replication lag can delay when a message becomes visible; it does not change which partition an event was written to."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed so every event for one order stays\nordered.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Key every event for an order by the order's ID",
+              true,
+              "Keying by the order's ID sends every event for one order to the same ordered partition, which is the ordering guarantee this model offers."
+            ],
+            [
+              "Have consumers sort events by their timestamp",
+              false,
+              "Clocks across producers are not reliable enough to sort by, and sorting does not fix events already split across partitions."
+            ],
+            [
+              "Add one global sequence number across all topics",
+              false,
+              "A single global order across all events is rarely needed and does not scale; order per entity is the guarantee this case needs."
+            ],
+            [
+              "Raise the number of partitions on the topic",
+              false,
+              "More partitions spread events across more logs; without a consistent key it makes landing in different partitions more likely, not less."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Saga Stops Halfway",
+      "stages": [
+        {
+          "evidence": "An order has been pending for two days. Payment\nsucceeded, but no shipment was booked, and nothing\nacted on it.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Whether the saga runs as choreography or orchestration",
+              true,
+              "An orchestrator keeps a record of the current step, which is exactly what you need to find a stopped saga; choreography keeps no such record anywhere."
+            ],
+            [
+              "Stop and start every service in the order flow",
+              false,
+              "Restarting services that are otherwise healthy does not make a lost event reappear."
+            ],
+            [
+              "Replay every event since the order was placed",
+              false,
+              "Replaying everything before you know what step is missing can create new duplicate side effects."
+            ],
+            [
+              "Add a compensating action for the payment step",
+              false,
+              "Compensation undoes a completed step; nothing here says the payment step needs to be undone."
+            ]
+          ]
+        },
+        {
+          "evidence": "The flow is choreography: each service reacts only to\nthe previous event, with no coordinator.",
+          "ask": "Say what that means for finding this stuck order.",
+          "options": [
+            [
+              "No one record shows where the saga stopped",
+              true,
+              "That is the usual failure of choreography: during an incident there is no one place that shows where a saga stopped."
+            ],
+            [
+              "The shipment service is definitely down",
+              false,
+              "Nothing here points at any one service being down; the problem is that there is no record to check in the first place."
+            ],
+            [
+              "The payment service never published its outcome",
+              false,
+              "It may not have, but nothing here shows which hop failed. With no saga record, you cannot tell a lost event from a consumer that was down, which is the real problem."
+            ],
+            [
+              "The payment step needs a compensating action",
+              false,
+              "That assumes a conclusion the evidence does not support yet; nobody has found which step is missing."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed for this saga and for the next one like it.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Use an orchestrator that records steps and deadlines",
+              true,
+              "An orchestrator gives you the one place to look during an incident, and a deadline turns a silently stuck saga into one a periodic job can find and act on."
+            ],
+            [
+              "Add more consumers to the shipment service",
+              false,
+              "More consumers do not create the missing record of where this saga stopped."
+            ],
+            [
+              "Switch the whole flow to request and response",
+              false,
+              "Request/response needs every service up at the same moment, and it loses the decoupling and fan-out this system needs."
+            ],
+            [
+              "Raise the retry count on every event across the flow",
+              false,
+              "More retries help a message that failed to deliver; they do not create a record of the saga's progress."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "An Event Whose Field Was Renamed in Place",
+      "context": "The producer team tidied its field names in its last release. Since then the billing consumer fails on every order.placed event with KeyError: 'total'.",
+      "lines": [
+        "{",
+        "  \"specversion\": \"1.0\",",
+        "  \"id\": \"7f3a9c2e\",",
+        "  \"source\": \"/orders\",",
+        "  \"type\": \"order.placed\",",
+        "  \"datacontenttype\": \"application/json\",",
+        "  \"data\": {",
+        "    \"order_id\": \"A-1001\",",
+        "    \"amount\": 42.00,",
+        "    \"currency\": \"EUR\"",
+        "  }",
+        "}"
+      ],
+      "bad": 8,
+      "why": "Consumers the producer never met read total, so renaming it in place breaks every one of them at once. Keep the old field, add any new one as optional, and ship a breaking change as a new event type beside the old.",
+      "fix": "    \"total\": 42.00,"
+    },
+    {
+      "title": "A Dedupe Table That Lets Duplicates Through",
+      "context": "The payment consumer inserts each event ID here in the same transaction as the charge. A redelivered event with the same ID still charges the customer a second time.",
+      "lines": [
+        "-- Records each event the payment consumer has handled.",
+        "-- The consumer inserts here in the same transaction",
+        "-- as the charge, then acknowledges the message.",
+        "CREATE TABLE processed_events (",
+        "  event_id     text NOT NULL,",
+        "  processed_at timestamptz NOT NULL DEFAULT now()",
+        ");"
+      ],
+      "bad": 4,
+      "why": "The dedupe works only because a second insert of the same ID fails and rolls back the charge with it. Without a primary key on event_id, the duplicate insert succeeds, so the transaction commits and the side effect runs again.",
+      "fix": "  event_id     text PRIMARY KEY,"
+    },
+    {
+      "title": "A Producer Whose Retries Look Like New Orders",
+      "context": "Consumers skip any event whose source and id they have already recorded. Yet when the broker is slow to acknowledge, consumers process the producer's retry as a second order.",
+      "lines": [
+        "import json",
+        "",
+        "def publish_order_placed(broker, order):",
+        "    data = {\"order_id\": order.id, \"total\": order.total}",
+        "    for attempt in range(3):",
+        "        event = {",
+        "            \"id\": f\"{order.id}-{attempt}\",",
+        "            \"source\": \"/orders\",",
+        "            \"type\": \"order.placed\",",
+        "            \"data\": data,",
+        "        }",
+        "        if broker.publish(\"orders\", json.dumps(event)):",
+        "            return",
+        "    raise RuntimeError(\"publish failed after 3 tries\")"
+      ],
+      "bad": 6,
+      "why": "Each retry builds a new id from the attempt number, so a copy the broker already stored looks like a new event to every consumer. Set the ID once where you create the event and keep it the same on every retry, so consumers recognize the copy.",
+      "fix": "            \"id\": f\"order-placed-{order.id}\","
+    },
+    {
+      "title": "A Quadlet NATS Service Clients Outside the Node Cannot Reach",
+      "context": "The NATS server starts and answers locally, but devices on the site LAN cannot connect to port 4222 on the node.",
+      "lines": [
+        "[Unit]",
+        "Description=NATS server with JetStream",
+        "After=network-online.target",
+        "Wants=network-online.target",
+        "[Container]",
+        "Image=docker.io/library/nats:2.15.3",
+        "Exec=-c /etc/nats/nats.conf",
+        "Volume=/etc/nats:/etc/nats:ro,Z",
+        "Volume=/var/lib/nats:/var/lib/nats:Z",
+        "Network=bridge",
+        "[Service]",
+        "Restart=always",
+        "TimeoutStartSec=120",
+        "[Install]",
+        "WantedBy=multi-user.target"
+      ],
+      "bad": 9,
+      "why": "On a bridge network the container gets its own private address, and with no published port nothing on the host's LAN interface forwards to 4222. Network=host binds the broker straight to the node's interfaces, so LAN devices reach it at the address it advertises.",
+      "fix": "Network=host",
+      "level": "advanced"
+    },
+    {
+      "title": "A ScaledObject That Cold-Starts a Live Stream",
+      "context": "The order-archiver consumer reads a live stream, not batch work, and after a quiet period the first messages take noticeably longer to process.",
+      "lines": [
+        "apiVersion: keda.sh/v1alpha1",
+        "kind: ScaledObject",
+        "metadata:",
+        "  name: order-archiver",
+        "  namespace: messaging",
+        "spec:",
+        "  scaleTargetRef:",
+        "    name: order-archiver",
+        "  minReplicaCount: 0",
+        "  maxReplicaCount: 6",
+        "  triggers:",
+        "    - type: kafka",
+        "      metadata:",
+        "        bootstrapServers: example-kafka-bootstrap.messaging.svc:9092",
+        "        consumerGroup: archive",
+        "        topic: orders.events",
+        "        lagThreshold: \"500\""
+      ],
+      "bad": 8,
+      "why": "Scaling to zero is for batch work that can tolerate a cold start. For a live stream, minReplicaCount: 1 keeps a consumer always running so the first message after a quiet period does not wait for a new replica to start.",
+      "fix": "  minReplicaCount: 1",
+      "level": "advanced"
+    },
+    {
+      "title": "A CDC Source Whose Disk Fills While the Connector Is Down",
+      "context": "You stopped the CDC connector for a week of maintenance. The database volume filled and PostgreSQL stopped accepting writes, though the application's own tables barely grew.",
+      "lines": [
+        "# postgresql.conf on the primary that feeds the CDC connector",
+        "wal_level = logical",
+        "max_replication_slots = 10",
+        "max_wal_senders = 10",
+        "max_slot_wal_keep_size = -1",
+        "checkpoint_timeout = 15min",
+        "max_wal_size = 4GB"
+      ],
+      "bad": 4,
+      "why": "A replication slot keeps every write-ahead log segment its consumer has not confirmed, and -1 sets no limit. With the connector stopped, the slot held a week of log until the volume filled; a bound caps it, at the cost of a resnapshot once the slot passes the limit.",
+      "fix": "max_slot_wal_keep_size = 50GB",
+      "level": "advanced"
+    }
+  ]
+}

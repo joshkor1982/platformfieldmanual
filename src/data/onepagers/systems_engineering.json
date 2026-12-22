@@ -1,0 +1,124 @@
+{
+  "title": "Systems Engineering",
+  "one_line": "Systems engineering is the set of habits that makes a whole system work when many teams build its parts and it must run for years.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Each part passes", "Parts joined", "System fails"]
+      },
+      "bullets": [
+        "Systems engineering makes the whole system work, not only each part.",
+        "It matters most when many teams build parts that must fit.",
+        "Example: every team's tests pass, yet the parts cannot connect."
+      ]
+    },
+    {
+      "title": "Define the Check Early",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Write requirement", "Write its check", "Build"]
+      },
+      "bullets": [
+        "A system moves through requirements, design, build, testing and operation.",
+        "Decide how you will check each piece when you define it.",
+        "Teams that ship often run this small loop for every change."
+      ]
+    },
+    {
+      "title": "Testable Requirements",
+      "diagram": {
+        "kind": "set",
+        "container": "A Good Requirement",
+        "nodes": ["Says shall", "Has a number", "Holds one idea"]
+      },
+      "bullets": [
+        "\"Highly available\" can never fail a test, so it proves nothing.",
+        "\"Answers 99.9 percent of requests each month\" can pass or fail.",
+        "One idea per requirement lets it pass or fail as a unit."
+      ]
+    },
+    {
+      "title": "Interfaces Between Parts",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Site store", "Opens link", "Hub store"]
+      },
+      "bullets": [
+        "An interface is any place two parts or two teams exchange something.",
+        "For each connection, write which side opens it and which firewalls it crosses.",
+        "An interface control document records the contract both teams agree to."
+      ]
+    },
+    {
+      "title": "Compare Options Fairly",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Drop misfits", "Weight criteria", "Score", "Shift weights"]
+      },
+      "bullets": [
+        "A trade study records why one option beat the others.",
+        "Remove options that fail a hard requirement before scoring anything.",
+        "Fix weights before scoring, then check whether small shifts flip the winner."
+      ]
+    },
+    {
+      "title": "Find Failures Early",
+      "diagram": {
+        "kind": "stack",
+        "container": "One Row per Failure",
+        "nodes": ["How it fails", "What happens", "How likely", "Who notices"],
+        "note": "This table is a failure mode and effects analysis, or FMEA."
+      },
+      "bullets": [
+        "Before building, list each way a part can fail and the result.",
+        "Rate each 1 to 10; severity 9 or 10 always needs action."
+      ]
+    },
+    {
+      "title": "Control Change",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Approve", "Freeze version", "Change by decision"]
+      },
+      "bullets": [
+        "A baseline is an approved snapshot that changes only by recorded decision.",
+        "Git tags, signed releases and pinned versions all serve as baselines."
+      ]
+    },
+    {
+      "title": "Track Risks",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["If this happens", "Score 1 to 25", "Owner acts"]
+      },
+      "bullets": [
+        "Write each risk as: if this happens, then this results.",
+        "Rate likelihood and impact from one to five, then multiply.",
+        "Keep ten or fewer, each with an owner, reviewed every cycle."
+      ]
+    }
+  ],
+  "core": {
+    "title": "A Design Is Ready When",
+    "items": [
+      "Every requirement names how it will be checked.",
+      "Every interface between teams is written down, versioned and owned.",
+      "The design says what happens when each dependency is slow or down.",
+      "Every piece of stored data has a tested restore.",
+      "Upgrade and rollback steps exist before anyone builds.",
+      "Operators can see that it failed and which part failed."
+    ],
+    "note": "Review these before building anything that crosses team boundaries."
+  },
+  "nuggets": [
+    "Verification proves you built it right; validation, the right thing.",
+    "A single team building one service can skip most of it.",
+    "Write an interface document only where another team depends on it.",
+    "Most integration failures happen at interfaces; each side tests half.",
+    "Mark an unknown number as a best estimate with an owner.",
+    "A risk register that only grows is not in use."
+  ],
+  "remember": "Write the check when you write the definition, not after the build."
+}

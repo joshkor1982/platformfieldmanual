@@ -1,0 +1,266 @@
+{
+  "title": "Podman",
+  "cards": [
+    {
+      "name": "Rootless",
+      "group": "Core Ideas",
+      "answer": "Containers run under your ordinary account, with no administrator rights",
+      "note": "Root inside the container maps to your own account on the host. Your containers belong to you alone, and other users on the host cannot touch them."
+    },
+    {
+      "name": "Daemonless engine",
+      "group": "Core Ideas",
+      "answer": "Each command does its own work and exits, with no background service",
+      "note": "Docker sends every command to a long-running, root-owned service called a daemon. Podman has none, so only a small monitor process stays behind for each running container."
+    },
+    {
+      "name": "Pod",
+      "group": "Core Ideas",
+      "answer": "A group of containers that share one network",
+      "note": "Members of a pod reach each other on localhost and share the ports the pod publishes. The idea matches a Kubernetes pod, which is why Podman can run Kubernetes YAML files."
+    },
+    {
+      "name": "Quadlet",
+      "group": "Core Ideas",
+      "answer": "A tool that turns a short file you write into a systemd service",
+      "note": "systemd runs it at boot and at every daemon-reload, and it writes a full service from each small file. systemd then starts, orders and restarts the container for you."
+    },
+    {
+      "name": "Short image name",
+      "group": "Core Ideas",
+      "answer": "A reference like nginx with no registry, which Podman does not guess",
+      "note": "Podman never assumes Docker Hub, so write docker.io/library/nginx in full. Without a registry, Podman may ask you to choose, try several registries in turn, or refuse."
+    },
+    {
+      "name": "Podman machine",
+      "group": "Core Ideas",
+      "answer": "A small Linux VM that runs your containers on a Mac or Windows PC",
+      "note": "Containers need a Linux kernel, so on a Mac or Windows PC the podman command talks to this VM over SSH. After a reboot, start it with podman machine start before any other command."
+    },
+    {
+      "name": "Running podman with sudo",
+      "group": "Core Ideas",
+      "answer": "Uses a separate root-owned store, so your own images are absent",
+      "note": "An image you build or pull as yourself does not appear in sudo podman images, and the reverse is also true. Check which mode you are in before hunting for a missing image."
+    },
+    {
+      "name": "podman ps -a",
+      "group": "Everyday Commands",
+      "answer": "Lists every container, including the ones that have stopped",
+      "note": "Without -a, podman ps shows only running containers. Containers started as root live in a separate store, so they appear only in sudo podman ps."
+    },
+    {
+      "name": "podman logs -f",
+      "group": "Everyday Commands",
+      "answer": "Shows a container's output and keeps printing new lines as they arrive",
+      "note": "Press Ctrl+C to stop following, and the container keeps running. Add --tail with a number to start from the last few lines instead of the whole history."
+    },
+    {
+      "name": "podman run -d -p 8080:80",
+      "group": "Everyday Commands",
+      "answer": "Starts a container in the background and publishes one of its ports on the host",
+      "note": "The -d flag detaches, so your terminal comes back at once. In -p 8080:80 the host port comes first and the container port second, and a host port above 1024 works rootless."
+    },
+    {
+      "name": "podman build -t",
+      "group": "Everyday Commands",
+      "answer": "Makes an image from a Containerfile and gives it a name and tag",
+      "note": "A Containerfile is Podman's name for a Dockerfile, and either name works in the current directory. The image lands in the store of whoever ran the command, yours or root's."
+    },
+    {
+      "name": "podman kube play",
+      "group": "Everyday Commands",
+      "answer": "Starts pods from a YAML file written for a cluster, with no cluster",
+      "note": "Use it to try a pod locally before it goes to a real cluster. The reverse command, podman kube generate, writes a running pod or container out as a YAML file."
+    },
+    {
+      "name": "sudo loginctl enable-linger",
+      "group": "Everyday Commands",
+      "answer": "Lets a user's services keep running after logout",
+      "note": "Without enable-linger, systemd stops every one of that user's services the moment their last login session ends. Rootless containers and Quadlet services both depend on this setting to keep running after a reboot."
+    },
+    {
+      "name": "podman system reset",
+      "group": "Everyday Commands",
+      "answer": "Deletes every container, image, volume, network and machine for one user",
+      "note": "It is a full wipe rather than any kind of repair, so none of that user's Podman data survives. Reach for it only as a last resort, after podman system check --repair has failed."
+    },
+    {
+      "name": "Port 80 refused rootless",
+      "group": "When It Goes Wrong",
+      "answer": "Unprivileged users cannot bind below 1024 until the kernel threshold drops",
+      "note": "Lowering net.ipv4.ip_unprivileged_port_start applies to every user on the host. Publishing a high port behind a reverse proxy leaves the threshold alone."
+    },
+    {
+      "name": "Bind mount denied, files readable",
+      "group": "When It Goes Wrong",
+      "answer": "SELinux blocks the unlabeled host path until you remount with :Z or :z",
+      "note": "Recent denials from ausearch -m avc naming the path confirm it. Never relabel system directories such as /home or /etc, since that can break the host."
+    },
+    {
+      "name": "Names do not resolve",
+      "group": "When It Goes Wrong",
+      "answer": "The containers sit on no network you created, so DNS is off",
+      "note": "Rootful containers land on the default podman network, and rootless ones on their own pasta networks. Create a network and attach both containers to it."
+    },
+    {
+      "name": "Services stop at logout",
+      "group": "When It Goes Wrong",
+      "answer": "Lingering is off, so systemd ends everything you run with your last session",
+      "note": "Check it with loginctl show-user and the Linger property. Turn it on with sudo loginctl enable-linger for the user that owns the services."
+    },
+    {
+      "name": "Image missing after a sudo build",
+      "group": "When It Goes Wrong",
+      "answer": "It went into root's separate store, not your own",
+      "note": "sudo podman images lists it, while podman images run as yourself does not. Build it again as yourself, or copy it across with podman image scp."
+    },
+    {
+      "name": "Unit not found after reload",
+      "group": "When It Goes Wrong",
+      "answer": "Quadlet could not generate it; run the generator with --dryrun to see why",
+      "note": "The usual causes are a misspelled key, a file in the wrong directory, or a key only a newer Podman understands. The dry run names the one that applies.",
+      "level": "advanced"
+    },
+    {
+      "name": "Auto-update never restarts",
+      "group": "When It Goes Wrong",
+      "answer": "The image is a short name, so no registry digest exists to compare",
+      "note": "AutoUpdate=registry needs a fully qualified reference to know which registry holds the newer image. The dry run leaves such a unit out.",
+      "level": "advanced"
+    },
+    {
+      "name": "Broken image kept as an update",
+      "group": "When It Goes Wrong",
+      "answer": "The unit reports no health, so rollback cannot see the failure",
+      "note": "Rollback is on by default but acts only on a failure the unit reports. HealthCmd with Notify=healthy keeps the unit starting until the app answers.",
+      "level": "advanced"
+    },
+    {
+      "name": "Container cannot reach its host",
+      "group": "When It Goes Wrong",
+      "answer": "pasta reuses that IP inside, so the address loops straight back",
+      "note": "Inside a rootless container the host's own IP reaches the container, not the host. Use the special name host.containers.internal, which resolves to the host from inside.",
+      "level": "advanced"
+    },
+    {
+      "name": "conmon",
+      "group": "Under the Hood",
+      "answer": "A small monitor process that watches one running container",
+      "note": "conmon stays behind after the podman command itself exits, and collects the container's exit code when the container stops. No long-running daemon sits behind conmon, so each container's monitor belongs only to the user who started it.",
+      "level": "advanced"
+    },
+    {
+      "name": "User namespace",
+      "group": "Under the Hood",
+      "answer": "Maps root inside a container to your own account on the host",
+      "note": "Root inside the container becomes your own UID on the host, and the container's other UIDs map onto a reserved block of spare host IDs. Running the same command with elevated privilege instead creates a separate set of images and containers.",
+      "level": "advanced"
+    },
+    {
+      "name": "Subordinate ID range",
+      "group": "Under the Hood",
+      "answer": "The block of extra host IDs reserved for one user",
+      "note": "Most distributions create this range automatically when they create the user, though older accounts and directory service users sometimes have none at all. Picking up a newly granted range stops every container the user currently has running, so plan the interruption first.",
+      "level": "advanced"
+    },
+    {
+      "name": "pasta",
+      "group": "Under the Hood",
+      "answer": "The only user-mode network stack rootless Podman still uses",
+      "note": "pasta is an ordinary process that forwards a container's traffic through sockets owned by your own user, needing no root privilege. By default pasta copies the host's address into the container, so the container cannot reach the host through that address.",
+      "level": "advanced"
+    },
+    {
+      "name": "aardvark-dns",
+      "group": "Under the Hood",
+      "answer": "Answers name lookups for containers on a network you create",
+      "note": "It answers only on a network you create; the default podman network has DNS turned off. A rootless container without --network gets its own pasta network, so it cannot resolve other containers either.",
+      "level": "advanced"
+    },
+    {
+      "name": "Named volume",
+      "group": "Under the Hood",
+      "answer": "Storage Podman creates and labels correctly on its own",
+      "note": "Podman applies the right security label automatically when it creates a named volume, so a bind mount's manual relabeling step is never needed. podman volume prune removes unused anonymous volumes only, so named volumes need --all and survive an ordinary cleanup.",
+      "level": "advanced"
+    },
+    {
+      "name": "SELinux label suffix",
+      "group": "Under the Hood",
+      "answer": "A mount flag that relabels a host path for a container",
+      "note": ":z marks a path as shared for several containers, and :Z marks it as private to a single container. Using either suffix on a system directory such as home or etc can relabel far more than intended and break the host.",
+      "level": "advanced"
+    },
+    {
+      "name": "Podman secret",
+      "group": "Under the Hood",
+      "answer": "A named value stored once and handed to a container at run time",
+      "note": "By default it appears as a file under /run/secrets, readable only by what opens it. With type=env it becomes an environment variable that every process in the container can read.",
+      "level": "advanced"
+    },
+    {
+      "name": "systemctl --user daemon-reload",
+      "group": "More Commands",
+      "answer": "Regenerates systemd units after a Quadlet file changes",
+      "note": "Quadlet runs again as part of daemon-reload and rewrites a full unit from every small declarative file it can find. Removing a Quadlet file and then running daemon-reload makes the generated service disappear from the system.",
+      "level": "advanced"
+    },
+    {
+      "name": "systemctl --user cat",
+      "group": "More Commands",
+      "answer": "Shows the full unit Quadlet generated, including its podman run line",
+      "note": "It is the quickest way to see what each key in your .container file turned into. Read it when a setting seems to have no effect, before you edit the file again.",
+      "level": "advanced"
+    },
+    {
+      "name": "podman image scp",
+      "group": "More Commands",
+      "answer": "Copies what you built straight into another host's or user's storage over SSH",
+      "note": "No tar file sits in between the two machines, since the image travels straight from one host's storage to the other's. Copying between root's storage and an ordinary user's storage on the same machine uses this same command.",
+      "level": "advanced"
+    },
+    {
+      "name": "podman inspect --format",
+      "group": "More Commands",
+      "answer": "Prints one chosen field from a container's full state",
+      "note": "A Go template picks out exactly one value, such as the exit code, the process ID or the active network mode. Comparing that one value between two hosts is often the fastest way to see where their behavior diverges.",
+      "level": "advanced"
+    },
+    {
+      "name": "podman events --since",
+      "group": "More Commands",
+      "answer": "Prints past starts, deaths and health changes once, then exits",
+      "note": "Starts, deaths and health changes show up here, narrowed to a time window you choose. Printing a fixed window and exiting suits a quick after-the-fact look better than watching a live stream.",
+      "level": "advanced"
+    },
+    {
+      "name": "podman unshare",
+      "group": "More Commands",
+      "answer": "Runs a command inside your own user namespace directly",
+      "note": "Rootless volume content often belongs to mapped host IDs such as a high-numbered UID, which an ordinary shell cannot chown. Running podman unshare chown fixes that content from inside the same mapping the container sees.",
+      "level": "advanced"
+    },
+    {
+      "name": "podman system migrate",
+      "group": "More Commands",
+      "answer": "Recreates the user namespace after a subordinate range changes",
+      "note": "podman system migrate stops every running container for that user, along with the process holding the namespace open, so the next start rebuilds the namespace with the new ranges. The command never rewrites the ownership of files that already exist, so an earlier permission problem on disk can remain.",
+      "level": "advanced"
+    },
+    {
+      "name": "podman auto-update --dry-run",
+      "group": "More Commands",
+      "answer": "Previews what the next timed pass would change, pulling nothing yet",
+      "note": "The preview pulls and restarts nothing, so it safely shows what a real update would touch. The real update command compares each local image digest against the registry's current digest for that tag.",
+      "level": "advanced"
+    },
+    {
+      "name": "podman system check --repair",
+      "group": "More Commands",
+      "answer": "Removes damaged images left behind by an interrupted write",
+      "note": "A full disk or a sudden power loss during a write can leave the local image store in a state the engine cannot trust. Adding the force option also removes containers that still depend on the damaged images.",
+      "level": "advanced"
+    }
+  ]
+}

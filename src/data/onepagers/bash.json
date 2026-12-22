@@ -1,0 +1,67 @@
+{
+  "title": "Bash",
+  "one_line": "Bash is the shell that reads the commands you type or save in a script, expands variables and wildcards in them, and then runs them in order.",
+  "panels": [
+    {
+      "title": "Bash Defined",
+      "diagram": { "kind": "flow", "nodes": ["You write a line", "Bash expands it", "Command runs"] },
+      "bullets": ["A shell is a program that reads commands and runs them.", "A script is a file of those commands that runs unattended.", "Use Bash to connect commands; move to Python past a few hundred lines."]
+    },
+    {
+      "title": "Every Command Reports",
+      "diagram": { "kind": "flow", "nodes": ["Command runs", "Exit status set", "0 means success"] },
+      "bullets": ["Every command returns a number from 0 to 255 when it ends.", "Zero means success; anything else means something failed.", "Test a command with if, so the script acts on its result."]
+    },
+    {
+      "title": "Expansion Comes First",
+      "diagram": { "kind": "flow", "nodes": ["Fill in $dir", "Split on spaces", "Match wildcards", "Run"] },
+      "bullets": ["Bash replaces variables and wildcards before the command ever starts.", "The command never sees your variable, only the expanded words.", "If $dir holds my files, rm -r $dir gets two paths."]
+    },
+    {
+      "title": "Quote Every Variable",
+      "diagram": { "kind": "flow", "nodes": ["\"$dir\"", "No splitting", "One argument"] },
+      "bullets": ["Double quotes keep a variable's value as one whole argument.", "Build a command line in an array, never in a string.", "Never rebuild commands with eval; any file name becomes code."]
+    },
+    {
+      "title": "Strict Mode",
+      "diagram": { "kind": "set", "nodes": ["Stop on failure", "Unset is an error", "Pipes report failure"] },
+      "bullets": ["By default Bash keeps going after a command fails.", "Starting with set -euo pipefail turns three forgiving defaults off.", "Strict mode is a backstop; handle expected failures with if."]
+    },
+    {
+      "title": "Clean Up On Exit",
+      "diagram": { "kind": "flow", "nodes": ["Script ends", "EXIT trap runs", "Temp files removed"] },
+      "bullets": ["trap runs a command when the script exits or gets a signal.", "The EXIT trap runs on success, failure and Ctrl-C alike.", "Nothing runs on SIGKILL, which ends a process at once."]
+    },
+    {
+      "title": "Check Before Running",
+      "diagram": { "kind": "flow", "nodes": ["Write script", "ShellCheck lints", "bats tests", "Ship it"] },
+      "bullets": ["ShellCheck reads a script and reports likely bugs without running it.", "bats-core runs automated tests against your script's behavior.", "ShellCheck flags unquoted variables as SC2086 before they split a name."]
+    },
+    {
+      "title": "Spot The Usual Failures",
+      "diagram": { "kind": "set", "nodes": ["Permission denied", "$'\\r' not found", "Silent stop"] },
+      "bullets": ["Permission denied, status 126: the file lacks the execute bit.", "$'\\r': command not found means Windows line endings; strip them.", "Silent stop: set -e hit a quiet failure, like grep matching nothing."]
+    }
+  ],
+  "commands": [
+    { "code": "#!/usr/bin/env bash", "does": "First line: run Bash" },
+    { "code": "set -euo pipefail", "does": "Second line: strict mode" },
+    { "code": "chmod +x script.sh", "does": "Make it runnable" },
+    { "code": "bash -n script.sh", "does": "Check syntax only" },
+    { "code": "shellcheck script.sh", "does": "Lint for bugs" },
+    { "code": "./script.sh; echo $?", "does": "Run, print exit status" },
+    { "code": "bash -x script.sh", "does": "Trace each line" },
+    { "code": "bats test/", "does": "Run the tests" }
+  ],
+  "nuggets": [
+    "Exit status 127 means the command was not found.",
+    "Status 141 under pipefail usually means a reader stopped early.",
+    "A variable set inside a piped loop vanishes after it.",
+    "A function tested with || runs with errexit off throughout.",
+    "macOS ships Bash 3.2, so newer features fail there.",
+    "A #!/bin/sh script may run under dash, not Bash.",
+    "Cron runs with a minimal PATH, so set PATH in scripts.",
+    "Write count=$((count + 1)); ((count++)) fails at zero."
+  ],
+  "remember": "Bash expands a line before running it, so quote every variable."
+}

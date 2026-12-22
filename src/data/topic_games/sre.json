@@ -1,0 +1,484 @@
+{
+  "order": [
+    {
+      "title": "Building a Checkout SLO From the User Up",
+      "steps": [
+        "Pick the user journey to protect: paying at checkout",
+        "Measure the SLI: the share of checkout requests that worked, counted at the load balancer",
+        "Set the SLO on that SLI: 99.9 percent over 30 days",
+        "Work out the error budget: 1 minus the SLO, or 0.1 percent",
+        "Sign a policy with the product owner for when the budget is spent"
+      ],
+      "why": "Each step builds on the one before it. A target needs a measurement to sit on, you compute the budget from the target, and a policy about a spent budget only means something once the budget exists."
+    },
+    {
+      "title": "Quieting a Noisy Pager",
+      "steps": [
+        "List last month's pages, grouped by alert name",
+        "Mark each alert whose pages led nobody to act",
+        "Demote those alerts so they no longer page anyone",
+        "Count pages per shift again a month later"
+      ],
+      "why": "You cannot judge an alert until you have counted its pages, and you cannot demote it until you know its pages led to no action. The recount comes last because it checks that the change cut the noise."
+    },
+    {
+      "title": "From Budget Spent to Releases Resuming",
+      "steps": [
+        "A bad release makes checkout requests fail",
+        "The failures use up the rest of the 30-day error budget",
+        "The signed policy takes effect and feature releases stop",
+        "The team ships a fix and the failures stop",
+        "Over the next days the 30-day SLI climbs back above the SLO",
+        "Feature releases resume"
+      ],
+      "why": "The policy fixes this order before any incident. Failures spend the budget, a spent budget stops feature work, and releases wait until the fix has shipped and the 30-day measurement shows the SLO met again."
+    },
+    {
+      "title": "The MTTx Chain of One Failure",
+      "steps": [
+        "The service runs normally, and operating time between failures averages to MTBF",
+        "A failure starts",
+        "Someone notices the failure, which averages to MTTD",
+        "An alert reaches a person and they accept it, averaging to MTTA",
+        "Users are served normally again, which completes MTTR"
+      ],
+      "why": "Each metric times one stretch of the same failure. Nobody can accept an alert before someone notices the failure, and the restore clock stops only when users are served normally again, which comes after the response.",
+      "level": "advanced"
+    },
+    {
+      "title": "Deploying an SLO as Code With Sloth",
+      "steps": [
+        "Write the SLO specification in a YAML file",
+        "Generate the Prometheus rules with the Sloth container",
+        "Check the generated rule file with promtool check rules",
+        "Unit test the rules for no error series, real errors, zero traffic and a failed scrape",
+        "Load the tested rules into Prometheus through rule_files"
+      ],
+      "why": "Each step consumes what the step before it produced. A syntax check comes before behavior tests because a file that does not parse cannot be tested, and the rules prove they behave before Prometheus loads them and starts paging people.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The Error Budget Runs Out and Nothing Changes",
+      "stages": [
+        {
+          "evidence": "The checkout SLI has sat below 99.9 percent for six weeks straight.\nFeature releases continue on the normal weekly schedule.",
+          "ask": "What do you look at first.",
+          "options": [
+            [
+              "Whether the team has a signed error budget policy",
+              true,
+              "A spent budget changes nothing on its own. If releases carry on, the first suspect is a missing or unsigned policy, before any one release."
+            ],
+            [
+              "Freeze all releases yourself until the SLI recovers",
+              false,
+              "A freeze nobody agreed to gets overruled at the next deadline. First learn whether an agreed policy exists to enforce."
+            ],
+            [
+              "Lower the SLO to 99.5 percent so the budget looks fine",
+              false,
+              "Moving the target to match current performance hides the problem before anyone has decided whether the target is right."
+            ],
+            [
+              "Ask the on-call engineer to close incidents faster",
+              false,
+              "Releases going ahead with a spent budget is a policy question about the whole team, not an on-call workload question."
+            ]
+          ]
+        },
+        {
+          "evidence": "No signed policy exists. The team has never agreed in writing what happens when the budget runs out.",
+          "ask": "What should happen before writing a new policy.",
+          "options": [
+            [
+              "Compare the SLO against three months of the SLI",
+              true,
+              "The target itself might be the wrong one to defend. Writing a policy around a target nobody can meet formalizes a fight, so checking the target first tells you whether to fix reliability or fix the SLO."
+            ],
+            [
+              "Write a policy now and settle the number later",
+              false,
+              "A policy built on a target that may already be wrong moves the same argument to a different meeting."
+            ],
+            [
+              "Treat the current SLO as correct and keep it",
+              false,
+              "An SLO is a choice the team made, not a law. Three months of data can show it needs to change."
+            ],
+            [
+              "Run a chaos experiment on the checkout service",
+              false,
+              "A chaos experiment, breaking part of the system on purpose, tests resilience. It does not answer whether the team has a policy or the right target."
+            ]
+          ]
+        },
+        {
+          "evidence": "Three months of SLI history is in hand, and the target looks achievable with focused work.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Write the policy with the product owner, both sign",
+              true,
+              "A policy that both engineering and the product owner signed in advance is what turns a spent budget into an actual pause on feature work, instead of a number nobody acts on."
+            ],
+            [
+              "Stop tracking the SLO until reliability improves",
+              false,
+              "Removing the measurement removes the team's only early warning, and changes nothing about the underlying reliability."
+            ],
+            [
+              "Let engineering write and sign the policy alone",
+              false,
+              "A policy that only one side signed is the same kind of policy that failed to change anything before. Product owners must agree to pause their features."
+            ],
+            [
+              "Announce a new SLA to customers before anything else",
+              false,
+              "A customer-facing promise before the internal policy and the SLO are sorted out adds a new commitment on top of an unresolved one."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Pager Never Stops",
+      "stages": [
+        {
+          "evidence": "On-call log: 14 pages last week, 11 of them from the same two alert names.\nThe checkout SLI stayed above its SLO all week.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Count pages per alert and what each page led to",
+              true,
+              "Pages are what wake people. Counting them per alert over 30 days, beside the action each one produced, shows which alerts are noise before you change anything."
+            ],
+            [
+              "Add another engineer to the on-call rotation",
+              false,
+              "More people share the same noisy pages. It does not reduce how often the pager fires."
+            ],
+            [
+              "Silence every alert until the team has time",
+              false,
+              "That hides a real outage along with the noise, and tells you nothing about which alert is the problem."
+            ],
+            [
+              "Delete the two loudest alerts before the next shift",
+              false,
+              "Deleting before you know what each alert ever caught can remove the one that catches a real outage. Count first, then decide."
+            ]
+          ]
+        },
+        {
+          "evidence": "Top alert: PodCPUHigh, 38 pages in 30 days. It fires whenever one pod restarts and its CPU spikes while it starts, with no wait before it pages.\nThe checkout SLI was above its SLO during every one of those pages.",
+          "ask": "What pattern explains the noise.",
+          "options": [
+            [
+              "It pages on pod CPU, a cause users never feel",
+              true,
+              "The alert watches a cause instead of a symptom users feel, and with no wait it fires on every normal startup spike. Users felt nothing, which is why the SLI stayed green."
+            ],
+            [
+              "The Prometheus server is overloaded and misfiring",
+              false,
+              "Nothing in the evidence points at Prometheus itself. The alert rule fires exactly as written."
+            ],
+            [
+              "The network between regions is running slow",
+              false,
+              "CPU on one pod is a local condition. Network latency is a different symptom with different evidence."
+            ],
+            [
+              "The checkout service is short of replicas for load",
+              false,
+              "More replicas do not change how a CPU alert is written, so it keeps firing on every restart the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "Team reviews three months of pages for PodCPUHigh: none led to an action beyond watching the dashboard.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Remove the page and alert on SLO burn rate instead",
+              true,
+              "An alert with no history of useful action should not page anyone. A burn-rate alert pages only when errors spend the budget fast enough to hurt users."
+            ],
+            [
+              "Keep the page but make it wait 10 minutes first",
+              false,
+              "The wait stops startup spikes from paging, but the alert still watches a cause users do not feel, and three months of pages led to no action."
+            ],
+            [
+              "Have fewer engineers carry the on-call pager",
+              false,
+              "Fewer people does not change how often a noisy alert fires; it wakes each remaining person more often."
+            ],
+            [
+              "Mute the whole checkout dashboard for a month",
+              false,
+              "That removes the view the team needs to see the SLI is healthy, not only the noisy alert."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "SLA Penalties Hit While the SLO Was Green",
+      "stages": [
+        {
+          "evidence": "Dashboard: the 30-day SLO reads 99.92 percent, above the 99.9 percent target.\nFinance: the SLA promises 99.5 percent per calendar month, and a 10 percent credit was paid this month.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "How the SLA and the SLO each measure their number",
+              true,
+              "A green SLO and a paid credit together mean the two numbers are not measuring the same thing. Compare the window, what counts as a failure, and where each one counts."
+            ],
+            [
+              "Recompute the SLO dashboard with more decimal places",
+              false,
+              "More precision on the same measurement does not explain a different number from a different measurement."
+            ],
+            [
+              "Tell engineering to ship fixes faster next month",
+              false,
+              "There is no evidence yet that engineering caused anything. The mismatch may be in how the numbers are defined."
+            ],
+            [
+              "Close the ticket, since finance made an error",
+              false,
+              "Closing the ticket without checking the definitions risks missing a real gap between the SLO and the contract."
+            ]
+          ]
+        },
+        {
+          "evidence": "SLO: rolling 30 days, measured at the load balancer, excludes synthetic traffic.\nSLA: calendar month, measured at the customer's gateway, includes all traffic.",
+          "ask": "What explains the mismatch.",
+          "options": [
+            [
+              "The SLA measures at a different point and window",
+              true,
+              "Two correct numbers can disagree when they count at different points. The customer's gateway also sees the network path the load balancer never sees, and the calendar month against the rolling window widens the gap."
+            ],
+            [
+              "The SLA target of 99.5 percent is set too high",
+              false,
+              "The SLA target, 99.5 percent, is looser than the SLO. The gap comes from where and over what window each one counts."
+            ],
+            [
+              "The customer's gateway is broken and miscounting",
+              false,
+              "Nothing shows a fault in the gateway. It measures a different point by design."
+            ],
+            [
+              "The load balancer counts some requests twice",
+              false,
+              "Double counting good requests would inflate the SLO, but it would not make the customer's own measurement fall below 99.5 percent."
+            ]
+          ]
+        },
+        {
+          "evidence": "Both numbers are now explained: same traffic, different window and measurement point.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Add an SLI measured the way the contract measures",
+              true,
+              "An SLI built the same way as the SLA lets the team see a penalty coming before finance reports it, while the tighter internal SLO still drives day-to-day work."
+            ],
+            [
+              "Renegotiate the SLA so it carries no credits",
+              false,
+              "That changes the business agreement rather than fixing the visibility gap that let the penalty arrive as a surprise."
+            ],
+            [
+              "Switch the SLO to a calendar month window only",
+              false,
+              "That throws away the rolling window's early warning for day-to-day engineering decisions, and the measurement point still differs."
+            ],
+            [
+              "Stop sending the SLO numbers to the finance team",
+              false,
+              "Finance already has its own number from the contract. Hiding the SLO removes visibility without fixing anything."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The 99.99 Target Is Missed Every Month",
+      "stages": [
+        {
+          "evidence": "Checkout SLO: 99.99 percent. Actual, three months running: 99.75 percent.\nNo single incident explains the gap.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Multiply the availability of every hard dependency",
+              true,
+              "A target missed every month with no single cause points at a structural limit, not an incident. Multiplying the availabilities of every part a request needs estimates the ceiling."
+            ],
+            [
+              "Lower the alert thresholds on the checkout service",
+              false,
+              "Thresholds change how loudly the gap is reported. They do not change the gap itself."
+            ],
+            [
+              "Check whether the on-call team missed incidents",
+              false,
+              "Three steady months with no single cause look like a structural ceiling, not missed pages."
+            ],
+            [
+              "Add more replicas to the checkout service itself",
+              false,
+              "More copies of checkout's own code do not help if something checkout calls sets the ceiling."
+            ]
+          ]
+        },
+        {
+          "evidence": "Ten hard dependencies in the path, each independently at 99.95 percent availability.",
+          "ask": "What does the math say.",
+          "options": [
+            [
+              "0.9995 to the 10th power, about 99.5 percent",
+              true,
+              "Series availability multiplies. The ceiling already sits under the 99.99 target before checkout's own code fails once."
+            ],
+            [
+              "The average of the ten, about 99.95 percent",
+              false,
+              "Series availability multiplies, it does not average. Multiplying ten factors below 1 always gives a smaller number."
+            ],
+            [
+              "Still 99.99 percent, because checkout retries calls",
+              false,
+              "A retry helps with a brief blip, but a dependency that is down stays down through every retry, so the product still caps what checkout can deliver."
+            ],
+            [
+              "Unknown until the SLA numbers are included",
+              false,
+              "This is a planning estimate of what the service can ever hit, which uses the dependencies' own availability, not a contract number."
+            ]
+          ]
+        },
+        {
+          "evidence": "The ceiling estimate, 99.50 percent, is confirmed well below the 99.99 percent target.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Lower the SLO, or cache to remove a hard dependency",
+              true,
+              "The target has to match what the dependency chain can deliver, so either the target comes down or the chain gets shorter through a cache, graceful degradation or an asynchronous call."
+            ],
+            [
+              "Demand every dependency commit to 99.999 percent",
+              false,
+              "Asking for a number far above what any of them deliver today does not change what they deliver today."
+            ],
+            [
+              "Keep 99.99 and write a stricter error budget policy",
+              false,
+              "A policy for spending a budget does not raise a ceiling that the dependencies themselves cannot support."
+            ],
+            [
+              "Move every dependency to a different cloud region",
+              false,
+              "A region move does not change each dependency's own availability number used in the ceiling estimate."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Policy That Blocks the Security Fix",
+      "context": "The checkout budget ran out the week a vulnerability was published. The patch sat for nine days because the team read the policy as blocking it.",
+      "lines": [
+        "Error budget policy: checkout",
+        "SLO: 99.9 percent of requests succeed, rolling 30 days.",
+        "Signed by: team lead, product owner, engineering manager.",
+        "",
+        "Budget remains: releases follow the normal process.",
+        "Budget spent:   every release stops until the SLI recovers;",
+        "                reliability work from postmortems goes first;",
+        "                releases resume when the 30-day SLI is above 99.9 percent.",
+        "Disputes:       the engineering manager decides within two working days.",
+        "Review:         every quarter."
+      ],
+      "bad": 5,
+      "why": "A spent budget should stop feature releases, the changes that spend it, not the fixes that protect users. Halting every release turns the policy against security patches and the SLO fixes that would earn the budget back.",
+      "fix": "Budget spent:   feature releases stop; security fixes and SLO fixes continue;"
+    },
+    {
+      "title": "A Slow Burn That Pages at Night",
+      "context": "A slow burn that should only open a ticket for business hours instead pages the on-call engineer overnight.",
+      "lines": [
+        "service: \"web\"",
+        "slos:",
+        "- name: \"availability\"",
+        "  objective: 99.9",
+        "  sli:",
+        "    events:",
+        "      error_query: sum(rate(requests_total{job=\"web\",code=~\"5..|429\"}[5m]))",
+        "      total_query: sum(rate(requests_total{job=\"web\"}[5m]))",
+        "  alerting:",
+        "    page_alert:",
+        "      labels:",
+        "        severity: page",
+        "    ticket_alert:",
+        "      labels:",
+        "        severity: page"
+      ],
+      "bad": 14,
+      "why": "ticket_alert covers the slow-burn thresholds, the ones that can wait for business hours. Giving it severity: page routes it the same way as the fast-burn page_alert, so every slow burn wakes someone up.",
+      "fix": "        severity: ticket"
+    },
+    {
+      "title": "An SLI That Counts Ordinary Errors as Failures",
+      "context": "The web service has answered only 200 OK and 404 Not Found all day, yet the SLI records failed requests. A 404 means a client asked for a page that does not exist.",
+      "lines": [
+        "service: \"web\"",
+        "slos:",
+        "- name: \"availability\"",
+        "  objective: 99.9",
+        "  sli:",
+        "    events:",
+        "      error_query: sum(rate(requests_total{job=\"web\",code=~\"4..|429\"}[5m]))",
+        "      total_query: sum(rate(requests_total{job=\"web\"}[5m]))",
+        "  alerting:",
+        "    page_alert:",
+        "      labels:",
+        "        severity: page"
+      ],
+      "bad": 6,
+      "why": "Bad events are server errors, the 5xx codes, and throttling, 429. Other 4xx codes are normal client mistakes and count as good. Matching 4.. instead of 5.. turns an ordinary 404 into a recorded SLO failure.",
+      "fix": "      error_query: sum(rate(requests_total{job=\"web\",code=~\"5..|429\"}[5m]))"
+    },
+    {
+      "title": "A Burn Rate That Swings With No Real Cause",
+      "context": "The web logs show 0.05 percent server errors, yet the SLI dashboard shows an error ratio many times higher and the burn-rate page fires. web-edge is the CDN job, which carries a small share of the traffic.",
+      "lines": [
+        "service: \"web\"",
+        "slos:",
+        "- name: \"availability\"",
+        "  objective: 99.9",
+        "  sli:",
+        "    events:",
+        "      error_query: sum(rate(requests_total{job=\"web\",code=~\"5..|429\"}[5m]))",
+        "      total_query: sum(rate(requests_total{job=\"web-edge\"}[5m]))",
+        "  alerting:",
+        "    page_alert:",
+        "      labels:",
+        "        severity: page"
+      ],
+      "bad": 7,
+      "why": "The error ratio divides errors by total requests, and both queries must count the same traffic. total_query reads web-edge, a much smaller job, so the query divides the web errors by too few requests and inflates the ratio.",
+      "fix": "      total_query: sum(rate(requests_total{job=\"web\"}[5m]))",
+      "level": "advanced"
+    }
+  ]
+}

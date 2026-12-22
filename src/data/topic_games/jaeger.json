@@ -1,0 +1,470 @@
+{
+  "order": [
+    {
+      "title": "Trying Jaeger in a Lab With One Test Span",
+      "steps": [
+        "Start the all-in-one container with docker run",
+        "Open port 16686 and see an empty search page",
+        "Post a test span to port 4318 with curl",
+        "Pick the test span's service and select Find Traces",
+        "Stop the container, which drops every stored trace"
+      ],
+      "why": "The UI is empty until something sends a span, and search can only find a span after the receiver has accepted it. The lab keeps traces in memory, so stopping the container comes last because it loses them all."
+    },
+    {
+      "title": "Reading One Trace in the UI",
+      "steps": [
+        "Pick a Service, and optionally an Operation, on the search page",
+        "Select Find Traces to list the traces that match",
+        "Open one trace to see it drawn as a waterfall",
+        "Follow the highlighted critical path to the span that made the request slow"
+      ],
+      "why": "You need a trace before you can read it, and the critical path then narrows a waterfall of many spans to the chain that set the total duration."
+    },
+    {
+      "title": "From an App's Request to the Jaeger UI",
+      "steps": [
+        "The app's OpenTelemetry SDK records a span for the request",
+        "The SDK sends the span over OTLP to port 4317 or 4318",
+        "Jaeger receives the span",
+        "Jaeger writes the span to its storage",
+        "The UI on port 16686 reads storage and shows the trace"
+      ],
+      "why": "Jaeger only receives spans an app has already recorded and sent, so the SDK comes first. The UI reads from storage, so a span shows up only after Jaeger has written it there."
+    },
+    {
+      "title": "Finding Why a Service Is Missing From a Trace",
+      "steps": [
+        "Open the trace and note which service is missing from the waterfall",
+        "Copy the trace ID from the trace page address",
+        "Find the trace ID the missing service logged for that request",
+        "See that the two trace IDs differ",
+        "Fix that service so it passes the trace ID to its outgoing calls"
+      ],
+      "why": "You need the trace's own ID before you can compare it with what the missing service logged. A different ID shows the service started a new trace, so the fix belongs in its instrumentation, not in Jaeger."
+    },
+    {
+      "title": "A Span's Path to the Jaeger UI",
+      "steps": [
+        "An application sends a span over OTLP, usually to a Collector in front of Jaeger",
+        "The otlp receiver accepts the span on port 4317 or port 4318",
+        "The traces pipeline hands the span to the jaeger_storage_exporter",
+        "The exporter writes the span to the backend named primary_store",
+        "The jaeger_query extension reads the same primary_store backend",
+        "The Jaeger UI on port 16686 shows the span inside its trace"
+      ],
+      "why": "Only the storage backend keeps state, so a span shows up in the UI only after it passes through the receiver, the pipeline and the exporter into that backend.",
+      "level": "advanced"
+    },
+    {
+      "title": "Tail Sampling Deciding Whether to Keep a Trace",
+      "steps": [
+        "Every span of one trace reaches the same Collector instance",
+        "The tail sampling processor buffers those spans in memory",
+        "The decision timer for that trace expires",
+        "The policies check the buffered spans for errors or high latency",
+        "Kept spans continue down the pipeline to the storage exporter"
+      ],
+      "why": "A tail decision can only judge spans it already holds, so the spans must gather in one place and wait for the timer before any policy can see an error or a slow request.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Traces Disappear After a Restart",
+      "stages": [
+        {
+          "evidence": "Traces were visible yesterday. After the Jaeger\ncontainer restarted, the search page is empty.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Read the start of the container log",
+              true,
+              "The all-in-one image states which storage backend it is using in its first few log lines, before you check anything about the network or the data."
+            ],
+            [
+              "Check connectivity to Elasticsearch",
+              false,
+              "That assumes a distributed backend is configured, which the log has not yet confirmed."
+            ],
+            [
+              "Send a new test span and see if it appears",
+              false,
+              "That can show whether the current instance works, but it does not explain why the earlier traces are gone."
+            ],
+            [
+              "Scale the deployment to more replicas",
+              false,
+              "More replicas do not restore data lost from a restart and do not explain the cause."
+            ]
+          ]
+        },
+        {
+          "evidence": "log: No '--config' flags detected, using default\nAll-in-One configuration with memory storage.",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "Memory storage, which loses every trace on restart",
+              true,
+              "The log line names memory storage, and memory never survives a restart by design. Configure Badger or a distributed backend so Jaeger writes traces to disk or to a database."
+            ],
+            [
+              "A rotated storage password broke the connection",
+              false,
+              "The log names memory storage, not a connection failure to a backend that needs a password."
+            ],
+            [
+              "The index cleaner job deleted the old traces",
+              false,
+              "The index cleaner only applies to Elasticsearch or OpenSearch, and this instance is using memory."
+            ],
+            [
+              "The disk on the host filled up overnight",
+              false,
+              "Memory storage keeps nothing on disk, so free disk space has no part in this."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Yesterday's Trace Is Missing From Search",
+      "stages": [
+        {
+          "evidence": "Traces from the last hour show up in search.\nA trace from yesterday afternoon, which a\nteammate opened at the time, does not.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "The Lookback setting on the search page",
+              true,
+              "Lookback covers only the last hour by default, so a trace from yesterday is outside the window even if storage holds it. It costs one click to rule out."
+            ],
+            [
+              "Whether Jaeger restarted during the night",
+              false,
+              "A restart only loses traces with memory storage. Check the search window first, since it is the cheapest cause and the most common."
+            ],
+            [
+              "The app's OTLP endpoint and port",
+              false,
+              "Recent traces from the same app appear, so its spans reach Jaeger. The export path is working."
+            ],
+            [
+              "The sampling rate in the app's SDK",
+              false,
+              "The teammate opened this trace yesterday, so Jaeger stored it. Sampling did not drop it."
+            ]
+          ]
+        },
+        {
+          "evidence": "Lookback was set to Last Hour.\nWith Lookback set to Last 2 Days,\nyesterday's trace appears.",
+          "ask": "Why did the first search miss it?",
+          "options": [
+            [
+              "Search covers only the last hour by default",
+              true,
+              "Storage held the trace all along. Widen Lookback, or paste the trace ID into the lookup box, to reach older traces."
+            ],
+            [
+              "The trace was archived and left search",
+              false,
+              "Jaeger never archives on its own, and you find an archived trace by ID, not by widening a search."
+            ],
+            [
+              "Its spans were still waiting in a queue",
+              false,
+              "The same trace appears as soon as the window widens, so it was already in storage."
+            ],
+            [
+              "The trace ID changed after midnight",
+              false,
+              "Every span of a trace keeps the same trace ID for good. Only the time window changed between the two searches."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Application's Exporter Reports Send Errors",
+      "stages": [
+        {
+          "evidence": "app log: failed to export spans: Post \"http://jaeger:4317/v1/traces\":\nnet/http: HTTP/1.x transport connection broken: malformed HTTP response\napp config: exporter protocol = http/protobuf, endpoint = jaeger:4317",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Compare the app's protocol with the port it targets",
+              true,
+              "The log shows an HTTP exporter pointed at port 4317, so the next step is to confirm what each Jaeger port expects."
+            ],
+            [
+              "Add a TLS certificate to Jaeger's OTLP receiver",
+              false,
+              "Nothing in the log points at TLS, and adding one before confirming the protocol only adds a second change to test."
+            ],
+            [
+              "Raise the size limit on the receiver's payloads",
+              false,
+              "An oversized payload gets a clear rejection from the receiver. Here the HTTP client could not even parse the reply, which points at the protocol, not the size."
+            ],
+            [
+              "Check the username and password Jaeger uses for storage",
+              false,
+              "The export never reached the storage step. It failed while trying to reach Jaeger itself."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl -s -X POST http://localhost:4318/v1/traces \\\n    -H 'Content-Type: application/json' -d '{}'\n{\"partialSuccess\":{}}\n\nPort 4318 accepts an HTTP post without TLS.",
+          "ask": "The team sends all spans over HTTP. What is the fix?",
+          "options": [
+            [
+              "Point the app's exporter at port 4318",
+              true,
+              "Port 4318 is the OTLP HTTP receiver and it answers without TLS. Port 4317 speaks gRPC, so an HTTP exporter sent there can never succeed."
+            ],
+            [
+              "Turn on TLS for the app's exporter",
+              false,
+              "Port 4318 answered in plain HTTP, so adding TLS on the app side would create a new mismatch."
+            ],
+            [
+              "Move Jaeger's storage to OpenSearch",
+              false,
+              "The spans never reached Jaeger, so the storage backend has no part in this failure."
+            ],
+            [
+              "Send the spans to port 16686 instead",
+              false,
+              "Port 16686 serves the UI and query API. It does not receive spans from apps."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "No Traces Appear in the UI",
+      "stages": [
+        {
+          "evidence": "The search page loads. The service api-gateway is not\nin the Service list, and every search returns nothing.",
+          "ask": "Check whether this instance ever received a span.",
+          "options": [
+            [
+              "Read the accepted spans counter on port 8888",
+              true,
+              "This counter appears only once the first span arrives, so it tells you whether anything reached this instance before you change anything in Jaeger."
+            ],
+            [
+              "Delete the Jaeger pod so that a fresh one starts",
+              false,
+              "A new pod does not tell you whether spans ever arrived, and if the cause is upstream it leaves you with the same empty search page."
+            ],
+            [
+              "Query Elasticsearch directly for the index",
+              false,
+              "That skips past the question of whether a span ever reached Jaeger at all, which is cheaper to check first."
+            ],
+            [
+              "Raise the SDK sampling rate to keep more",
+              false,
+              "Nothing yet shows that sampling is the cause, and changing it before you have evidence adds a second variable."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl -s http://localhost:8888/metrics | grep otlp\n(no matching lines)",
+          "ask": "The counter for the otlp receiver is missing. What do you check next?",
+          "options": [
+            [
+              "The OTLP endpoint set in the application",
+              true,
+              "No spans reached this instance at all, so the fault is upstream of Jaeger: the exporter endpoint, a disabled exporter, or an SDK that never started."
+            ],
+            [
+              "The storage exporter's sent and failed counters",
+              false,
+              "The exporter only runs on spans the receiver already accepted, and the receiver has accepted none, so those counters tell you nothing yet."
+            ],
+            [
+              "The Lookback window on the search page",
+              false,
+              "A longer window cannot surface traces Jaeger never stored, and it stored none because none arrived."
+            ],
+            [
+              "Whether the spark-dependencies job has run",
+              false,
+              "That job only affects the dependencies graph. It has no bearing on why the search page is empty."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl -s http://localhost:8888/metrics | grep otlp\notelcol_receiver_accepted_spans 48213",
+          "ask": "The receiver accepted spans, but the search page is still empty. What next?",
+          "options": [
+            [
+              "Read the exporter's sent and failed span counters",
+              true,
+              "The receiver only confirms spans arrived. Following them through the storage exporter shows whether it wrote them to storage or dropped them."
+            ],
+            [
+              "Check the application's OTLP endpoint setting again",
+              false,
+              "The growing counter already proves the application's spans are reaching this instance, so the endpoint is not the fault."
+            ],
+            [
+              "Delete and rebuild the storage index from scratch",
+              false,
+              "Nothing yet points at a corrupt index, and this throws away data before you know the real cause."
+            ],
+            [
+              "Switch the application's exporter from gRPC to HTTP",
+              false,
+              "Spans already arrive over the configured protocol, so changing it is a guess with no evidence behind it."
+            ]
+          ]
+        },
+        {
+          "evidence": "otelcol_exporter_send_failed_spans is rising.\nlog: failed to create Elasticsearch data client: connection refused",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "The storage exporter cannot reach Elasticsearch",
+              true,
+              "The failed span counter and the connection error together point at the write from Jaeger to storage. Fix the address or credentials in the primary_store entry."
+            ],
+            [
+              "The application never exported a single span",
+              false,
+              "The receiver counter already proved spans are arriving at this instance."
+            ],
+            [
+              "The receiver rejects spans sent with the wrong protocol",
+              false,
+              "The receiver's accepted counter is rising, so it takes the spans the application sends."
+            ],
+            [
+              "The UI reads from another backend than the exporter",
+              false,
+              "The evidence names a connection refusal at write time, not a mismatch between two backend names."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "An App That Sends HTTP Spans to the gRPC Port",
+      "context": "The team sends all spans over OTLP HTTP. The checkout app logs failed to export spans: malformed HTTP response, and checkout never appears in the Service list.",
+      "lines": [
+        "services:",
+        "  checkout:",
+        "    image: registry.example.org/checkout:1.4.0",
+        "    environment:",
+        "      OTEL_SERVICE_NAME: checkout",
+        "      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf",
+        "      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317",
+        "  jaeger:",
+        "    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0",
+        "    ports:",
+        "      - \"127.0.0.1:16686:16686\""
+      ],
+      "bad": 6,
+      "why": "Port 4317 is Jaeger's OTLP gRPC receiver, so an HTTP exporter sent there gets a reply it cannot read. OTLP over HTTP belongs on port 4318.",
+      "fix": "      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318"
+    },
+    {
+      "title": "A Compose Health Check That Probes the Wrong Port",
+      "context": "docker compose ps always shows the container as unhealthy, even though curl to the UI from the host returns success.",
+      "lines": [
+        "services:",
+        "  jaeger:",
+        "    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0",
+        "    ports:",
+        "      - \"127.0.0.1:16686:16686\"",
+        "      - \"127.0.0.1:4317:4317\"",
+        "      - \"127.0.0.1:4318:4318\"",
+        "    healthcheck:",
+        "      test: [\"CMD\", \"wget\", \"--spider\", \"-q\", \"http://localhost:4317/\"]",
+        "      interval: 30s",
+        "      timeout: 5s",
+        "      retries: 3",
+        "    restart: unless-stopped"
+      ],
+      "bad": 8,
+      "why": "The health check must probe the UI port the file publishes, 16686. Port 4317 is the OTLP gRPC receiver, and it does not answer a plain HTTP request, so the check always fails even though the UI itself is fine.",
+      "fix": "      test: [\"CMD\", \"wget\", \"--spider\", \"-q\", \"http://localhost:16686/\"]"
+    },
+    {
+      "title": "An Archive Button That Never Appears",
+      "context": "The archive backend is configured and reachable, but the Save Trace button never appears on the trace page.",
+      "lines": [
+        "extensions:",
+        "  jaeger_query:",
+        "    storage:",
+        "      traces: primary_store",
+        "      traces_archive: archive_store",
+        "    ui:",
+        "      config:",
+        "        archiveEnabled: false",
+        "  jaeger_storage:",
+        "    backends:",
+        "      primary_store:",
+        "        elasticsearch:",
+        "          server_urls: [\"http://es.observability.svc:9200\"]",
+        "      archive_store:",
+        "        elasticsearch:",
+        "          server_urls: [\"http://es-archive.observability.svc:9200\"]"
+      ],
+      "bad": 7,
+      "why": "The archive button on the trace page appears only when the UI configuration sets archiveEnabled to true, even when the archive backend itself is defined and reachable.",
+      "fix": "        archiveEnabled: true"
+    },
+    {
+      "title": "A Query Extension That Reads the Wrong Name",
+      "context": "The receiver accepts spans and the exporter writes them without error, but the UI search page always returns empty.",
+      "lines": [
+        "extensions:",
+        "  jaeger_query:",
+        "    storage:",
+        "      traces: archive_store",
+        "  jaeger_storage:",
+        "    backends:",
+        "      primary_store:",
+        "        elasticsearch:",
+        "          server_urls: [\"http://elasticsearch.observability.svc:9200\"]",
+        "exporters:",
+        "  jaeger_storage_exporter:",
+        "    trace_storage: primary_store"
+      ],
+      "bad": 3,
+      "why": "jaeger_query reads traces by the backend name under storage.traces. The exporter writes to primary_store, but the query extension points at a different name, so it never sees the spans the exporter wrote.",
+      "fix": "      traces: primary_store",
+      "level": "advanced"
+    },
+    {
+      "title": "A gRPC Receiver Only Its Own Pod Can Reach",
+      "context": "Jaeger runs from the Helm chart. Applications in other pods export to jaeger.observability.svc:4317 over gRPC and get connection refused, while their HTTP exports to port 4318 succeed.",
+      "lines": [
+        "userconfig:",
+        "  service:",
+        "    extensions: [jaeger_storage, jaeger_query, healthcheckv2]",
+        "    pipelines:",
+        "      traces:",
+        "        receivers: [otlp]",
+        "        exporters: [jaeger_storage_exporter]",
+        "  receivers:",
+        "    otlp:",
+        "      protocols:",
+        "        grpc:",
+        "          endpoint: localhost:4317",
+        "        http:",
+        "          endpoint: 0.0.0.0:4318"
+      ],
+      "bad": 11,
+      "why": "A receiver bound to localhost accepts connections only from inside its own pod, so it refuses traffic that arrives through the Service on the pod's address. Binding to 0.0.0.0, as the HTTP receiver does, listens on every interface the pod has.",
+      "fix": "          endpoint: 0.0.0.0:4317",
+      "level": "advanced"
+    }
+  ]
+}

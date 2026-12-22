@@ -1,0 +1,97 @@
+{
+  "title": "Prometheus",
+  "one_line": "Prometheus is a monitoring server that collects numbers from your systems every few seconds, keeps their history, and warns you when one heads toward trouble.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Your systems", "Prometheus", "Graphs and alerts"] },
+      "bullets": [
+        "Prometheus records numbers like free disk space, request counts and errors.",
+        "It keeps each number's history so you can see trends.",
+        "One server keeps 15 days by default and stores numbers, not logs."
+      ]
+    },
+    {
+      "title": "The Problem Solved",
+      "diagram": { "kind": "flow", "nodes": ["Disk filling", "Trend spotted", "Person paged", "Fixed in time"] },
+      "bullets": [
+        "Without monitoring, you learn about problems from angry users.",
+        "A falling free space number predicts a full disk hours ahead.",
+        "Alerting on that trend gives someone time to act first."
+      ]
+    },
+    {
+      "title": "The Parts",
+      "diagram": { "kind": "set", "nodes": ["Your apps", "Exporters", "Prometheus server", "Alertmanager", "Grafana"] },
+      "bullets": [
+        "An exporter publishes numbers for software that cannot publish its own.",
+        "Alertmanager is a separate program that delivers alerts to people.",
+        "Grafana or the built in web page draws the graphs."
+      ]
+    },
+    {
+      "title": "Data Collection",
+      "diagram": { "kind": "flow", "nodes": ["App lists numbers", "Prometheus fetches", "Saved to disk"] },
+      "bullets": [
+        "Each app serves a plain text page of its current numbers.",
+        "Prometheus fetches every page on a fixed interval, called scraping.",
+        "A page it cannot reach marks that target as down."
+      ]
+    },
+    {
+      "title": "Metrics Defined",
+      "diagram": { "kind": "flow", "nodes": ["http_requests_total", "{code=\"500\"}", "42 at 10:00:15"] },
+      "bullets": [
+        "A metric is a named number; labels split it into series.",
+        "Example: http_requests_total{code=\"500\"} counts server errors served.",
+        "A counter only climbs; a gauge moves up and down."
+      ]
+    },
+    {
+      "title": "Asking Questions",
+      "diagram": { "kind": "flow", "nodes": ["Stored history", "PromQL query", "Graph or number"] },
+      "bullets": [
+        "PromQL is the query language behind every graph and alert.",
+        "rate(http_requests_total[5m]) gives requests per second over five minutes.",
+        "Grouping by a label compares, for example, errors per service."
+      ]
+    },
+    {
+      "title": "Turning Data Into Alerts",
+      "diagram": { "kind": "flow", "nodes": ["Rule is true", "Holds a while", "Alertmanager", "Person notified"] },
+      "bullets": [
+        "An alerting rule is a query that fires when it stays true.",
+        "The for duration ignores short blips, usually 2 to 15 minutes.",
+        "Alertmanager groups, silences and routes alerts to chat or email."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Target down", "Out of memory", "Alert not delivered"] },
+      "bullets": [
+        "Target down: curl its /metrics page from the Prometheus host.",
+        "Killed for memory: a new label multiplied the series count.",
+        "Firing but nobody paged: check Alertmanager silences first."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "promtool check config prometheus.yml", "does": "Validate the config" },
+    { "code": "curl -X POST <host>:9090/-/reload", "does": "Reload (needs lifecycle flag)" },
+    { "code": "curl -s <host>:9090/api/v1/targets", "does": "See targets and errors" },
+    { "code": "curl -s <target>:9100/metrics | head", "does": "Read a target's raw page" },
+    { "code": "promtool check rules rules/*.yml", "does": "Validate rule files" },
+    { "code": "promtool test rules tests/http_test.yml", "does": "Unit test alert rules" },
+    { "code": "curl -s <host>:9090/api/v1/alerts", "does": "List firing alerts" },
+    { "code": "curl -s <host>:9090/api/v1/status/tsdb", "does": "Find the largest metrics" }
+  ],
+  "nuggets": [
+    "Use a rate window at least four times the scrape interval.",
+    "An unreachable target shows up as up == 0.",
+    "Never put user IDs, request IDs or raw paths in labels.",
+    "Every distinct label combination is its own series in memory.",
+    "Graph a counter through rate(), never as its raw total.",
+    "Lower retention saves disk, but it never saves memory."
+  ],
+  "remember": "Prometheus pulls numbers on a schedule; keep labels bounded or memory runs out."
+}

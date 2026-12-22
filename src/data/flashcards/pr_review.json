@@ -1,0 +1,242 @@
+{
+  "title": "PR Review",
+  "cards": [
+    {
+      "name": "Merged tree",
+      "group": "Core Concepts",
+      "answer": "What main contains after the pull request lands",
+      "note": "Today's main combined with the pull request's changes is the one thing nobody has tested until you build the merged tree yourself. A check that ran on the branch alone, or on an older main, may never have seen this exact combination."
+    },
+    {
+      "name": "Blast radius",
+      "group": "Core Concepts",
+      "answer": "Everything outside the diff that changes when a merge deploys",
+      "note": "A service that restarts, data that migrates and another team's code that calls the changed interface all count. Say it in one sentence before the verdict, even when the answer is no runtime effect."
+    },
+    {
+      "name": "Stale approval",
+      "group": "Core Concepts",
+      "answer": "A review sign-off made on a commit that is no longer the head",
+      "note": "A stale approval says nothing about whatever anyone pushed to the branch after the reviewer looked at that earlier commit. Comparing the reviewed commit with the branch's current head catches a stale approval."
+    },
+    {
+      "name": "Merge base",
+      "group": "Core Concepts",
+      "answer": "The newest commit a branch and main both share",
+      "note": "Everything after that shared point on the branch counts as the pull request's actual changes, nothing before it. Diffing against the merge base instead of against the tip of main shows only those changes, not everything main has gained since."
+    },
+    {
+      "name": "CODEOWNERS",
+      "group": "Core Concepts",
+      "answer": "A file naming who must approve changes to each path",
+      "note": "A path whose owner never reviewed a change does not count as approved, even when some other reviewer signed off. GitHub can silently ignore some of the file's rules, so confirm the file parses without error too."
+    },
+    {
+      "name": "Semantic conflict",
+      "group": "Core Concepts",
+      "answer": "Code that merges cleanly but no longer works",
+      "note": "Git sees no overlapping lines between the two changes, yet combining them breaks something neither change broke alone. One side renaming a setting while the other adds a reader of the old name is a common way this happens."
+    },
+    {
+      "name": "gh pr view",
+      "group": "Everyday Review Commands",
+      "answer": "Prints a pull request's description, state, checks and review decision",
+      "note": "It is the first command of a review, run as gh pr view <n> -R <owner>/<repo>. Everything it shows is a claim to check, because the checks and approvals may describe older commits."
+    },
+    {
+      "name": "git merge-tree --write-tree",
+      "group": "Everyday Review Commands",
+      "answer": "Merges two commits in memory and prints the result",
+      "note": "Nothing about your checkout changes while git merge-tree runs, since it never touches the index or working tree and only adds objects to the repository. Comparing its printed tree with main's tree is the fastest way to tell whether a pull request still changes anything."
+    },
+    {
+      "name": "git grep -nw",
+      "group": "Everyday Review Commands",
+      "answer": "Lists each line that uses a name as a whole word, with line numbers",
+      "note": "Searching for a short name without -w also matches longer names that contain it. Run it against origin/main to find every caller a renamed or removed name would break."
+    },
+    {
+      "name": "git diff -W",
+      "group": "Everyday Review Commands",
+      "answer": "Widens a diff hunk to show the whole function",
+      "note": "A diff hunk shows only the changed lines plus a few lines of surrounding context, which is often too little. Seeing the entire function a change sits inside often lets a reviewer judge whether the change is correct."
+    },
+    {
+      "name": "git worktree add --detach",
+      "group": "Everyday Review Commands",
+      "answer": "Creates a second checkout of the repository in a new directory",
+      "note": "Your original checkout stays as it was the whole time, since git worktree add creates a separate directory instead. Building main plus a change inside a worktree, rather than inside your working copy, keeps the two apart."
+    },
+    {
+      "name": "NOOP test merge",
+      "group": "Read the Signal",
+      "answer": "The work is already on main; close it and cite the commit",
+      "note": "The merged tree equals main's own tree, so merging changes nothing. Point the author at what replaced the work and tell them how to disagree."
+    },
+    {
+      "name": "Approval gone after a push",
+      "group": "Read the Signal",
+      "answer": "A stale-review rule fired; read the new commits, then sign off again",
+      "note": "dismiss_stale_reviews_on_push or require_last_push_approval set in the ruleset confirms it. Read only what changed since your approval with git range-diff."
+    },
+    {
+      "name": "Head branch was modified",
+      "group": "Read the Signal",
+      "answer": "Someone pushed after your review; read that change before you merge",
+      "note": "The --match-head-commit guard refused an unreviewed head. Review the difference, then merge naming the new head commit."
+    },
+    {
+      "name": "Same check fails on both trees",
+      "group": "Read the Signal",
+      "answer": "Unresolved until you compare the individual failures in both logs",
+      "note": "Equal exit statuses do not mean the same failure. The merged tree can fail an old test and a new one at once."
+    },
+    {
+      "name": "New test passes on main",
+      "group": "Read the Signal",
+      "answer": "Inconclusive until you run the same test on the merge base",
+      "note": "Failing on the merge base means main fixed the bug another way. Passing there too means the test never reproduced the bug.",
+      "level": "advanced"
+    },
+    {
+      "name": "Green check on an edited target workflow",
+      "group": "Read the Signal",
+      "answer": "The check ran main's copy, so read the workflow change by hand",
+      "note": "pull_request_target and workflow_run load the workflow file from the default branch. A pull request that edits one never ran its own version.",
+      "level": "advanced"
+    },
+    {
+      "name": "Commit shows bad_email",
+      "group": "Read the Signal",
+      "answer": "The commit's author email is not an identity on the signing key",
+      "note": "Add the email to the key, upload it, then re-sign and push new commits. GitHub keeps the result it recorded for commits already pushed.",
+      "level": "advanced"
+    },
+    {
+      "name": "git cherry -v",
+      "group": "Backlog Triage Commands",
+      "answer": "Flags commits whose patch may already exist on another branch",
+      "note": "A leading minus in git cherry -v's output means main already carries an equivalent patch under a different commit ID. A squash merge breaks this comparison, so trust a clean test merge over git cherry -v whenever the two disagree.",
+      "level": "advanced"
+    },
+    {
+      "name": "git range-diff",
+      "group": "Backlog Triage Commands",
+      "answer": "Compares two commit ranges to spot matching or differing commits",
+      "note": "An equals sign between two paired commits means they make the same change, while an exclamation mark means they differ. Running git range-diff between two suspected duplicate pull requests is a fast way to confirm whether they are the same fix.",
+      "level": "advanced"
+    },
+    {
+      "name": "git merge-base --is-ancestor",
+      "group": "Backlog Triage Commands",
+      "answer": "Tests whether one branch's head already contains another's",
+      "note": "A true result from git merge-base --is-ancestor means one pull request's branch builds directly on top of another's. The lower one in that pair usually merges first, and then you point the upper one at main so it can merge next.",
+      "level": "advanced"
+    },
+    {
+      "name": "git log -S",
+      "group": "Backlog Triage Commands",
+      "answer": "Finds the commit that added or removed one exact string",
+      "note": "Picking one distinctive string from a pull request's added lines, such as an unusual error message, works best. A commit that already added or removed that string on main is a strong lead that the same fix already landed.",
+      "level": "advanced"
+    },
+    {
+      "name": "git diff --color-moved=zebra",
+      "group": "Diff and Test Commands",
+      "answer": "Marks moved code separately so a move looks like a move",
+      "note": "Code that was only relocated, with nothing inside it changed, gets a distinct color instead of looking new. Without color-moved, a block that was only moved can look like a rewrite to a reviewer skimming quickly.",
+      "level": "advanced"
+    },
+    {
+      "name": "gh search code",
+      "group": "Diff and Test Commands",
+      "answer": "Searches code across every repository you can access",
+      "note": "A caller of a changed symbol can live in a different repository, such as a separate client library a team maintains. gh search code only indexes a default branch and caps its results, so an empty result never proves there are no callers.",
+      "level": "advanced"
+    },
+    {
+      "name": "git merge --no-commit --no-ff",
+      "group": "Diff and Test Commands",
+      "answer": "Combines a branch into the current tree without recording it",
+      "note": "The merge records no commit, and Git never prompts for commit signing during a --no-commit merge. Write down any conflict it reports as a finding, then abort the merge rather than resolving it by hand.",
+      "level": "advanced"
+    },
+    {
+      "name": "gh run view --json event,headSha",
+      "group": "Diff and Test Commands",
+      "answer": "Prints which trigger and which commit a run tested",
+      "note": "A run triggered by a pull request usually tested a merge commit GitHub itself made, not the branch's commit alone. Comparing that merge commit's two parents with today's main and the current head shows whether the run tested an outdated combination.",
+      "level": "advanced"
+    },
+    {
+      "name": "gh pr checks --required",
+      "group": "Diff and Test Commands",
+      "answer": "Lists only the checks whose failure blocks a merge",
+      "note": "A red check that nobody requires and a missing required check mean two different things for whether a merge is blocked. Filtering to only the checks that matter avoids wasting review time on a failure nobody cares about.",
+      "level": "advanced"
+    },
+    {
+      "name": "gitleaks git",
+      "group": "Security and Posting Commands",
+      "answer": "Scans Git history for committed keys, tokens and passwords",
+      "note": "A secret that was committed once stays readable in the project's history forever, even after a later commit deletes it. Scanning only the commits between a merge base and the head keeps the scan fast and focused on new work.",
+      "level": "advanced"
+    },
+    {
+      "name": "crane digest",
+      "group": "Security and Posting Commands",
+      "answer": "Resolves an image tag to its exact content hash",
+      "note": "A tag can later point at a different image, while this exact hash always names the same content. Comparing the hash from before a change with the hash from after it is the first step in comparing two images.",
+      "level": "advanced"
+    },
+    {
+      "name": "trivy image",
+      "group": "Security and Posting Commands",
+      "answer": "Scans a container image for known high and critical flaws",
+      "note": "Pointing trivy image at an exact digest rather than a moving tag guarantees the scan covers the image that will ship. Running trivy image on both the old and new digest shows whether a version bump also raised the count of known flaws.",
+      "level": "advanced"
+    },
+    {
+      "name": "gh api .../codeowners/errors",
+      "group": "Security and Posting Commands",
+      "answer": "Lists lines in the owners file GitHub could not parse",
+      "note": "A count above zero from gh api .../codeowners/errors means GitHub is ignoring at least one rule in that file without warning anyone. A broken rule nobody notices can let a change merge without the approval the path owner was meant to give.",
+      "level": "advanced"
+    },
+    {
+      "name": "gh pr review --request-changes",
+      "group": "Security and Posting Commands",
+      "answer": "Posts a review that blocks the merge until fixed",
+      "note": "Where the repository's rules require an approval before merging, a review posted with gh pr review --request-changes stops that merge cold. Checking which account is active before posting matters, since the wrong account may not count toward that rule.",
+      "level": "advanced"
+    },
+    {
+      "name": "pull_request_target trigger",
+      "group": "Security and Dependencies",
+      "answer": "Runs with repository secrets even on a fork's code",
+      "note": "Checking out the pull request's head under this trigger lets outside contributor code run with write tokens and secrets. Current actions/checkout releases block that combination unless a step sets allow-unsafe-pr-checkout, which stays a blocker until someone justifies it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Pinned action SHA",
+      "group": "Security and Dependencies",
+      "answer": "A full 40-character commit ID that, unlike a tag, nobody can move",
+      "note": "Dependency bots pin each action this way, with the version only in a trailing comment. Resolve the claimed tag through the API and compare, because a short prefix or a wrong commit is not the release the comment names.",
+      "level": "advanced"
+    },
+    {
+      "name": "go mod why",
+      "group": "Security and Dependencies",
+      "answer": "Shows the chain of imports that pulled in a module",
+      "note": "A vulnerable dependency often arrives transitively, pulled in by another package rather than named directly in go.mod. Running this command on the flagged module shows that import path, which a reviewer needs before claiming the project controls its version.",
+      "level": "advanced"
+    },
+    {
+      "name": "Major version jump",
+      "group": "Security and Dependencies",
+      "answer": "A semantic versioning bump that can break existing callers",
+      "note": "Crossing a major version boundary in semantic versioning signals a behavior change, not a routine update. Counting the source diff between the two tags in the dependency's repository shows whether green CI alone is enough to trust the bump.",
+      "level": "advanced"
+    }
+  ]
+}

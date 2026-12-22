@@ -1,0 +1,255 @@
+{
+  "title": "Golden Path to Production",
+  "cards": [
+    {
+      "name": "Golden Path",
+      "group": "Core Terms",
+      "answer": "One supported, ready-made route every team uses to take a change to production",
+      "note": "Without one, fifty teams write fifty pipelines, some scanning and some not. With one, a security rule changes in one template and every team gets it when they move to the new version."
+    },
+    {
+      "name": "Reusable Workflow",
+      "group": "Core Terms",
+      "answer": "The shared template the platform team writes once and every team calls",
+      "note": "Teams call it instead of copying its steps, so a security rule changes in one place. The platform team versions it by tag, so each team moves to a new version on its own schedule."
+    },
+    {
+      "name": "Caller Workflow",
+      "group": "Core Terms",
+      "answer": "A file of about 30 lines in each app's repository that invokes the template",
+      "note": "Adding it is how a team joins the path, and it names the template version and the image to build. Everything else, from the build to the rollback, comes from the template it calls."
+    },
+    {
+      "name": "GitOps",
+      "group": "Core Terms",
+      "answer": "Deploying by committing files that a controller inside the cluster pulls and applies",
+      "note": "The pipeline only writes a commit, so it never needs keys that can change the cluster. Argo CD and Flux are common controllers, and each undoes a hand edit to the cluster at its next sync."
+    },
+    {
+      "name": "Environment Repository",
+      "group": "Core Terms",
+      "answer": "The separate Git home of the dev, staging and production deploy files",
+      "note": "Every deploy, promotion and rollback is a commit there, so git log answers what ran where and who approved it. Keeping it apart from the source code lets a different group control production."
+    },
+    {
+      "name": "Image",
+      "group": "Images and Registries",
+      "answer": "A package of the app and everything it needs to run",
+      "note": "The path makes it once from one merged commit and never again for a later stage. Each cluster pulls it from the registry by its digest."
+    },
+    {
+      "name": "Image Tag",
+      "group": "Images and Registries",
+      "answer": "A readable name such as hello:1.4 that its owner can move to new bytes",
+      "note": "The path names each image after its commit SHA so anyone can trace it to the source. Because someone can push over that name, deploys never rely on it and use the digest instead."
+    },
+    {
+      "name": "Digest",
+      "group": "Images and Registries",
+      "answer": "A sha256 fingerprint of an image's exact bytes that never changes",
+      "note": "Unlike a tag, which its owner can move, it cannot point at anything else. That is why every stage after the push, from signatures to deploy files, refers to the image by it."
+    },
+    {
+      "name": "Registry",
+      "group": "Images and Registries",
+      "answer": "The shared store that images are pushed to and pulled from",
+      "note": "The path pushes each image once, from the release job on main, and people only pull. Its cleanup policy must keep every digest an environment still runs, or a rollback has nothing to pull."
+    },
+    {
+      "name": "SBOM",
+      "group": "Images and Registries",
+      "answer": "A list of every package inside the image",
+      "note": "When a new vulnerability appears next month, it lets you find every affected image without pulling any of them again. The path makes it in the scan stage and stores it, signed, beside the image."
+    },
+    {
+      "name": "Build Once",
+      "group": "Path Stages",
+      "answer": "Turns one commit into one image that every later stage reuses by digest",
+      "note": "A rebuild for a later environment usually produces new bytes, a new digest and no signature. Reusing the tested digest is what guarantees production runs exactly what passed."
+    },
+    {
+      "name": "Deploy to Dev",
+      "group": "Path Stages",
+      "answer": "Writes the new digest into the dev files in Git, and the dev cluster pulls it",
+      "note": "A short-lived token that can write only to the environment repository lets CI make that one commit. Argo CD notices the commit, applies it and runs a smoke test, and no cluster key ever leaves the cluster."
+    },
+    {
+      "name": "Promote",
+      "group": "Path Stages",
+      "answer": "Copies a digest that passed one environment into the next, after approval",
+      "note": "It never builds anything, so staging and production run the same bytes that dev already ran. Each promotion is a Git commit, so history shows who approved what."
+    },
+    {
+      "name": "Smoke Test",
+      "group": "Path Stages",
+      "answer": "A quick call to the service after each deploy, proving it answers",
+      "note": "Argo CD runs it as a Job after each sync, calling /healthz from inside the cluster. A finished sync alone does not prove the new version serves requests."
+    },
+    {
+      "name": "Roll Back",
+      "group": "Path Stages",
+      "answer": "Reverts the promotion commit so the previous digest returns through Git",
+      "note": "The controller undoes a hand edit with kubectl at its next sync. A revert restores files only, so a database migration the old version cannot read still breaks it."
+    },
+    {
+      "name": "Easiest Route, Not a Mandate",
+      "group": "Running the Path",
+      "answer": "Teams pick the path because it saves them work, not because policy forces them",
+      "note": "A mandate breeds workarounds, while a path that saves work wins teams on its own. Start thin, with one shared template, before building any portal or catalog."
+    },
+    {
+      "name": "Release Candidate",
+      "group": "Running the Path",
+      "answer": "A trial template version a few volunteer teams run before everyone moves",
+      "note": "Tag something like v1.3.0-rc.1, move two or three volunteer teams to it, and tag v1.3.0 only after their runs pass for a week. One untested template change can break every team at once."
+    },
+    {
+      "name": "Flaky Test",
+      "group": "Running the Path",
+      "answer": "A check that fails at random, which counts as a defect in the path",
+      "note": "Teams learn to rerun until green, and then a real failure gets rerun too. Fix it like any other defect instead of making reruns a habit."
+    },
+    {
+      "name": "Announce, Warn, Block",
+      "group": "Running the Path",
+      "answer": "Rolls out a new gate in three steps so no team gets a surprise",
+      "note": "First tell teams the gate is coming, then report failures without stopping the run, then fail the run. Dated exceptions cover teams that need more time."
+    },
+    {
+      "name": "Pin the Template Version",
+      "group": "Path Rules",
+      "answer": "Callers name an exact release such as v1.2.0, never a branch like main",
+      "note": "A caller on @main gets every template change unreviewed, so one bad change breaks every team at once. A bot such as Dependabot proposes upgrades, so pinned callers still move forward."
+    },
+    {
+      "name": "No Cluster Credentials in CI",
+      "group": "Path Rules",
+      "answer": "The pipeline writes only to the registry and Git; each cluster pulls its own changes",
+      "note": "A cluster key stored in CI is a key to production that every workflow run can reach. With GitOps the controller inside the cluster applies changes, so there is nothing in CI to steal."
+    },
+    {
+      "name": "Pull Requests Never Publish",
+      "group": "Path Rules",
+      "answer": "CI builds, tests and scans unreviewed changes, then stops before the push",
+      "note": "The check job runs with read-only permissions and publishing switched off, so unreviewed code never reaches the registry. Only the release job on main pushes, signs and deploys."
+    },
+    {
+      "name": "Scan Exception",
+      "group": "Path Rules",
+      "answer": "An owned record with an expiry date that lets one known flaw ship for now",
+      "note": "It lives in .trivyignore, which the security team owns, so every exception is a pull request someone else reviews. The scanner reports the flaw again from the expiry date, so no exception becomes permanent by accident."
+    },
+    {
+      "name": "Tag Immutability",
+      "group": "Path Rules",
+      "answer": "Refuses to let an existing tag point at new bytes",
+      "note": "With it on, the commit SHA tag keeps naming the same digest forever. Without it, someone can push over an old tag and silently change what a past reference means.",
+      "level": "advanced"
+    },
+    {
+      "name": "Retention That Keeps What Runs",
+      "group": "Path Rules",
+      "answer": "Never deletes a digest an overlay references, nor the last few before it",
+      "note": "A cleanup policy that removes old images can delete the digest production runs or the one a rollback needs. The next pod then sits in ImagePullBackOff with manifest unknown.",
+      "level": "advanced"
+    },
+    {
+      "name": "Verify in Production",
+      "group": "Verification",
+      "answer": "Checks rollout, Argo CD operation, smoke test and SLO signals in turn",
+      "note": "A finished sync does not prove the service serves users, so each check proves something the last could not. The error ratio and latency come last because they need minutes of real traffic.",
+      "level": "advanced"
+    },
+    {
+      "name": "SLO Signals",
+      "group": "Verification",
+      "answer": "Error ratio and latency compared with the hour before the deploy",
+      "note": "A smoke test proves one request works, while these show whether the service serves real users over minutes. A burn rate alert pages a person before the error budget is gone.",
+      "level": "advanced"
+    },
+    {
+      "name": "Progressive Delivery",
+      "group": "Verification",
+      "answer": "Sends a small share of traffic to the new version and widens it while healthy",
+      "note": "It automates the smoke test and SLO checks instead of one all-or-nothing switch. Argo Rollouts and Flagger are the common controllers, and both fit after the GitOps sync.",
+      "level": "advanced"
+    },
+    {
+      "name": "Expand Then Contract",
+      "group": "Verification",
+      "answer": "Add new schema the old version ignores, and remove old structure only later",
+      "note": "If a release runs a migration the old version cannot read, reverting the digest breaks production a second time. Splitting the change across releases keeps the rollback safe.",
+      "level": "advanced"
+    },
+    {
+      "name": "Provenance",
+      "group": "Signing and Trust",
+      "answer": "A signed record of which repository, commit and workflow built an artifact",
+      "note": "It lets a promotion check or an auditor confirm the image came from the template and not a laptop. The template creates it with GitHub artifact attestations, naming the reusable workflow as the builder.",
+      "level": "advanced"
+    },
+    {
+      "name": "Keyless Signing",
+      "group": "Signing and Trust",
+      "answer": "Signs with a 10 minute certificate tied to the workflow instead of a stored key",
+      "note": "Cosign trades the job's OIDC token for a Fulcio certificate that names the workflow, signs, records it in Rekor and discards the key. No long-lived key exists to steal or rotate.",
+      "level": "advanced"
+    },
+    {
+      "name": "Transparency Log",
+      "group": "Signing and Trust",
+      "answer": "A public record that stores every keyless signature",
+      "note": "Rekor lets anyone confirm a signature existed at a given time instead of trusting a private claim. Private repositories use GitHub's own Sigstore instance, which has no public log.",
+      "level": "advanced"
+    },
+    {
+      "name": "id-token: write",
+      "group": "Signing and Trust",
+      "answer": "The caller permission that lets the sign job request an OIDC token",
+      "note": "The caller's release job must grant it, because a reusable workflow can only keep or lower what its caller grants. Pull request runs never get it, so they can never sign.",
+      "level": "advanced"
+    },
+    {
+      "name": "SLSA Build Level",
+      "group": "Signing and Trust",
+      "answer": "A grade for how hard it is to forge a build's provenance",
+      "note": "Artifact attestations alone reach Level 2, which resists tampering after the build. Building in an isolated reusable workflow can reach Level 3, which adds protection during the build.",
+      "level": "advanced"
+    },
+    {
+      "name": "Signing Identity Pattern",
+      "group": "Signing and Trust",
+      "answer": "Accepts signatures from the template at v1 tags and refuses all others",
+      "note": "The certificate names the workflow and the tag the caller used, so a team that moves to v2 fails promotion until someone updates the pattern on purpose. That turns a major upgrade into a reviewed decision.",
+      "level": "advanced"
+    },
+    {
+      "name": "Branch Ruleset",
+      "group": "Repository Gates",
+      "answer": "Repository rules that block merging unreviewed or unsigned commits",
+      "note": "It can require an approved pull request, passing status checks and signed commits, and block force pushes. Without one, a failing check is only advice a person can ignore.",
+      "level": "advanced"
+    },
+    {
+      "name": "Required Status Check",
+      "group": "Repository Gates",
+      "answer": "A named check run that must pass before a branch can merge",
+      "note": "From a reusable workflow it reports as caller job / called job, here check / build. Copy the exact name from a real pull request, or the rule waits for a check that never reports.",
+      "level": "advanced"
+    },
+    {
+      "name": "GitHub Environment",
+      "group": "Repository Gates",
+      "answer": "A named deploy target with its own reviewers, wait timer and secrets",
+      "note": "A job that names it waits until the rules pass, and only then gets the secrets scoped to it. For production, prevent self-review so whoever started a promotion cannot also approve it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Environment Repository Rules",
+      "group": "Repository Gates",
+      "answer": "Choose pull request deploys or an App bypass, because direct commits fail review rules",
+      "note": "deploy-dev and promote.yml commit straight to main, which a required pull request refuses even from an app. Either deploy by merging pull requests, or let the App bypass and rely on Environment approvals.",
+      "level": "advanced"
+    }
+  ]
+}

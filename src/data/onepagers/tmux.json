@@ -1,0 +1,122 @@
+{
+  "title": "tmux",
+  "one_line": "tmux runs many shells inside one terminal and keeps them running on the remote machine when your SSH connection drops.",
+  "panels": [
+    {
+      "title": "tmux Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Link drops", "Shells keep running", "You reattach"]
+      },
+      "bullets": [
+        "tmux runs many shells inside one terminal window.",
+        "Without it, a dropped SSH connection usually kills your running job.",
+        "With it, the job keeps running and you reconnect to it later."
+      ]
+    },
+    {
+      "title": "Session Persistence",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Your terminal", "tmux client", "tmux server", "Shells"]
+      },
+      "bullets": [
+        "A tmux server process on the remote machine owns your shells.",
+        "Your terminal only connects to that server as a client.",
+        "When the link drops, only the client ends; the server keeps working."
+      ]
+    },
+    {
+      "title": "Sessions, Windows, Panes",
+      "diagram": {
+        "kind": "stack",
+        "container": "Nesting",
+        "nodes": ["Session: a project", "Window: a tab", "Pane: a split"],
+        "note": "A session holds windows, and a window holds panes."
+      },
+      "bullets": [
+        "A session is a named set of work, such as build.",
+        "A window is a full-screen tab listed in the bottom status line.",
+        "A pane splits a window so you see several shells at once."
+      ]
+    },
+    {
+      "title": "The Prefix Key",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Press Ctrl-b", "Release both", "Press command"]
+      },
+      "bullets": [
+        "Every tmux shortcut starts with the prefix key, Ctrl-b by default.",
+        "The prefix tells tmux the next key is for tmux, not your program.",
+        "Ctrl-b then d detaches; Ctrl-b then c opens a new window."
+      ]
+    },
+    {
+      "title": "Detach and Reattach",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Start session", "Detach", "Log out", "Reattach"]
+      },
+      "bullets": [
+        "Start a named session so you can find it again later.",
+        "Detaching leaves everything running, even after you log out.",
+        "Attaching by name brings every window back as you left it."
+      ]
+    },
+    {
+      "title": "Scroll Back and Copy",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Ctrl-b [", "Scroll and select", "Ctrl-b ]"]
+      },
+      "bullets": [
+        "Copy mode lets you scroll back through a pane's earlier output.",
+        "Text you copy goes to a tmux buffer that Ctrl-b ] pastes."
+      ]
+    },
+    {
+      "title": "Persistence Limits",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Host reboot", "Logout cleanup", "Out of memory"]
+      },
+      "bullets": [
+        "Sessions live only in memory, so rebooting the host ends them.",
+        "Gone after logout with no reboot: logind's KillUserProcesses setting killed it.",
+        "Work that must outlive a reboot belongs in a system service."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["No server running", "Nested tmux", "Unsuitable terminal"]
+      },
+      "bullets": [
+        "no server running: the host rebooted, or you ran sudo tmux.",
+        "sessions should be nested with care: you are already inside tmux.",
+        "missing or unsuitable terminal: connect with TERM=xterm-256color ssh <host>."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "tmux new -s <name>", "does": "Start a named session" },
+    { "code": "tmux new -A -s <name>", "does": "Attach or create" },
+    { "code": "tmux ls", "does": "List sessions" },
+    { "code": "tmux attach -t <name>", "does": "Attach to a session" },
+    { "code": "tmux kill-session -t <name>", "does": "Kill a session" },
+    { "code": "ssh -t <host> tmux new -A -s <name>", "does": "SSH straight into a session" },
+    { "code": "tmux capture-pane -p -S - -t <target>", "does": "Print a pane's history" },
+    { "code": "tmux source-file ~/.tmux.conf", "does": "Reload the config" }
+  ],
+  "nuggets": [
+    "tmux reads its config only at server start; source-file reloads it.",
+    "tmux does not detect dead SSH links; set ServerAliveInterval.",
+    "Several people can attach to the same session at once.",
+    "Ctrl-b z zooms one pane to full size and back.",
+    "Ctrl-b ? lists every key binding.",
+    "Turn synchronize-panes off, or one typo hits every pane."
+  ],
+  "remember": "The server owns your shells, so the link can drop while work keeps running."
+}

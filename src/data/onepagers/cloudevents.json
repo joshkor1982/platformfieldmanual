@@ -1,0 +1,73 @@
+{
+  "title": "CloudEvents",
+  "one_line": "CloudEvents is a standard envelope for event messages, so every service names an event's ID, source, type and time the same way and one tool can read them all.",
+  "panels": [
+    {
+      "title": "One Envelope For Events",
+      "diagram": { "kind": "flow", "nodes": ["Something happens", "Wrap in envelope", "Any tool reads it"] },
+      "bullets": ["An event is a message saying something happened, like an order placed.", "Without a standard, every team names the ID and timestamp differently.", "CloudEvents fixes those names, so one router or logger reads every event."]
+    },
+    {
+      "title": "Envelope And Payload",
+      "diagram": { "kind": "stack", "container": "One CloudEvent",
+                   "nodes": ["Attributes: id, type", "data: your payload"],
+                   "note": "Tools read the attributes; only your service reads data." },
+      "bullets": ["Attributes are named fields that describe the event itself.", "The specification never looks inside the data payload."]
+    },
+    {
+      "title": "Spotting Duplicates",
+      "diagram": { "kind": "flow", "nodes": ["Same source + id", "Treated as repeat", "Skipped safely"] },
+      "bullets": ["The pair of source and id must be unique per event.", "Example: source urn:example:orders with id a3b1f6e2-0001.", "Consumers store processed pairs and skip repeats, which makes retries safe."]
+    },
+    {
+      "title": "Not A Transport",
+      "diagram": { "kind": "flow", "nodes": ["Event", "Protocol binding", "HTTP, Kafka, MQTT"] },
+      "bullets": ["CloudEvents moves nothing; HTTP, Kafka or MQTT still delivers the event.", "A binding says where each attribute goes in that transport's message.", "Delivery guarantees and ordering come from the transport, not CloudEvents."]
+    },
+    {
+      "title": "Headers Or Body",
+      "diagram": { "kind": "flow", "nodes": ["Read Content-Type", "cloudevents: body", "Other: headers"] },
+      "bullets": ["Binary mode sends attributes as headers, like ce-id: a3b1f6e2-0001.", "Structured mode sends one JSON body typed application/cloudevents+json.", "Pick structured for many attributes; some servers reject headers over 8 KiB."]
+    },
+    {
+      "title": "Each Transport Differs",
+      "diagram": { "kind": "set", "nodes": ["HTTP: ce-id", "Kafka: ce_id", "MQTT 5: id"] },
+      "bullets": ["Kafka uses an underscore prefix, so HTTP consumer code finds nothing.", "MQTT 3.1.1 and released NATS support structured mode only.", "An official SDK applies each transport's rules for you."]
+    },
+    {
+      "title": "Change Events Safely",
+      "diagram": { "kind": "flow", "nodes": ["Breaking change", "New type, .v2", "Send both a while"] },
+      "bullets": ["A new optional field keeps the same type.", "A removed or renamed field needs a new type, like order.placed.v2.", "Route and filter on type, never by parsing data."]
+    },
+    {
+      "title": "Spot The Usual Failures",
+      "diagram": { "kind": "set", "nodes": ["No attributes found", "Event rejected", "New event dropped"] },
+      "bullets": ["No attributes found: it arrived in the other mode; read Content-Type first.", "Event rejected: id, source, type or specversion is missing or empty.", "New event dropped as duplicate: the producer reused an id; use a UUID."]
+    }
+  ],
+  "core": {
+    "title": "The Eight Attributes",
+    "items": [
+      "id: unique within the producer, reused only when resending.",
+      "source: the service or device where the event happened.",
+      "type: what happened, such as com.example.order.placed.",
+      "specversion: the string 1.0 for every current release.",
+      "time: when it happened, as a timestamp like 2026-12-12T09:30:00Z.",
+      "datacontenttype: the payload's format, such as application/json.",
+      "dataschema: a link to the schema the payload follows.",
+      "subject: the specific thing inside source, like one file in a bucket."
+    ],
+    "note": "The first four are required; set the other four when they apply."
+  },
+  "nuggets": [
+    "Attribute names use only lowercase letters and digits.",
+    "One producer and one consumer that already agree gain little.",
+    "Binary payloads in JSON format travel as data_base64.",
+    "Kafka binary events with no data become deletion tombstones.",
+    "Send batched events only when the receiver asks for them.",
+    "Header values with spaces or symbols are percent-encoded once.",
+    "CloudEvents is a document; there is nothing to install.",
+    "Several producers sharing one source must coordinate their ids."
+  ],
+  "remember": "CloudEvents fixes the envelope; the transport delivers it and you version the data."
+}

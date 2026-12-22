@@ -1,0 +1,491 @@
+{
+  "order": [
+    {
+      "title": "Get a First Model Answering on a GPU Node",
+      "steps": [
+        "Install the GPU Operator so the node can offer its GPUs",
+        "Confirm the node lists nvidia.com/gpu as a resource",
+        "Deploy vLLM with a request for nvidia.com/gpu: 1",
+        "Wait for the weights to load and the startup probe to pass",
+        "Send a test request to the model's endpoint"
+      ],
+      "why": "A pod that asks for a GPU can only schedule once a node offers one, and the node only does that after the operator installs its drivers. The server answers nothing until it loads the weights, which is what the startup probe waits for."
+    },
+    {
+      "title": "Stop a Model Pod From Restarting Mid-Load",
+      "steps": [
+        "Read the pod's events with kubectl describe pod",
+        "See that the startup probe failed while the weights were still loading",
+        "Measure one start, up to the log line Application startup complete",
+        "Set the probe's periodSeconds times failureThreshold well above that time",
+        "Apply the change and watch the pod reach Ready"
+      ],
+      "why": "The events say why the pod was killed, and the probe can only be sized once you know how long a start takes. Only a probe that waits longer than loading lets the pod reach Ready."
+    },
+    {
+      "title": "Scale Out a Model Server Behind an Inference Gateway",
+      "steps": [
+        "Requests arrive faster than the running batch can take them",
+        "Waiting requests pile up in the model server's queue",
+        "KEDA sees the queue pass its threshold and adds a replica",
+        "The new pod gets a free GPU, loads the weights and passes its startup probe",
+        "The picker sees the new copy's short queue and sends it requests"
+      ],
+      "why": "Each step reacts to the one before: KEDA can only act on a queue that has grown, and a new replica only helps once it holds a GPU and has loaded the weights, which takes minutes. That delay is why the queue, the earliest sign, is the signal to scale on."
+    },
+    {
+      "title": "Change a MIG Layout Without Losing Other Pods",
+      "steps": [
+        "Cordon the node, so no new pod lands on it",
+        "Apply the MIG profile through the MIG Manager's label",
+        "Watch the mig.config.state label until it shows success",
+        "Uncordon the node, so pods schedule there again"
+      ],
+      "why": "Changing the layout terminates every GPU pod on the node, so cordoning first keeps a new pod from landing right as the change happens, and uncordoning too early would let a pod schedule before the new layout is confirmed.",
+      "level": "advanced"
+    },
+    {
+      "title": "Deploy the GPU Operator Stack",
+      "steps": [
+        "Create the gpu-operator namespace and label it for privileged pods",
+        "Install the chart with your values.yaml",
+        "Wait for every operator pod to reach Running or Completed",
+        "Confirm the ClusterPolicy reports ready",
+        "Confirm GPU nodes advertise the nvidia.com/gpu resource",
+        "Prove a container can use a GPU with the CUDA sample pod"
+      ],
+      "why": "Each check depends on the one before it finishing. ClusterPolicy cannot report ready before the pods it tracks are running, and nodes cannot advertise a GPU resource before the device plugin pod is up. A test pod cannot prove GPU access before that resource exists to request.",
+      "level": "advanced"
+    },
+    {
+      "title": "Size a Model to a GPU Before You Deploy",
+      "steps": [
+        "Compute the weights' size from parameters times bytes per parameter",
+        "Compute the KV cache cost per token from layers, key-value heads, head dimension and bytes per value",
+        "Multiply the per-token cost by the context length you need to serve",
+        "Add the weights and the KV cache, and compare the total with the GPU's usable memory",
+        "Set --max-model-len to a context length the remaining memory can hold"
+      ],
+      "why": "Each number depends on the one before it: you cannot size the KV cache for a context length before pricing one token, and you cannot pick a safe --max-model-len before knowing what the weights have already used up.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A First Model Pod Stays Pending on New GPU Nodes",
+      "stages": [
+        {
+          "evidence": "The vLLM pod stays Pending on a cluster where GPU\nnodes were just added.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the pod's events with kubectl describe pod",
+              true,
+              "The scheduler writes why it cannot place the pod into the events, so reading them comes before any change."
+            ],
+            [
+              "Add two more replicas to the Deployment",
+              false,
+              "More replicas ask for the same scarce GPU, so they wait too and tell you nothing new."
+            ],
+            [
+              "Delete the pod so a new one gets scheduled",
+              false,
+              "The new pod carries the same request and meets the same scheduler, so it waits for the same reason."
+            ],
+            [
+              "Lower the pod's request to nvidia.com/gpu: 0.5",
+              false,
+              "GPUs are whole devices, so Kubernetes accepts no half GPU, and the events still have not told you why it waits."
+            ]
+          ]
+        },
+        {
+          "evidence": "The events say Insufficient nvidia.com/gpu.\nkubectl describe nodes lists no nvidia.com/gpu on\nany node.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "The GPU Operator has not made the nodes offer GPUs",
+              true,
+              "A node lists nvidia.com/gpu only after the operator's drivers and device plugin run on it. No node lists it, so the operator is the gap."
+            ],
+            [
+              "Every GPU is already taken by other pods",
+              false,
+              "Taken GPUs still show on the node, as allocatable and allocated. Here no node lists the resource at all."
+            ],
+            [
+              "The pod asks for more GPUs than one node has",
+              false,
+              "A node with GPUs would still list nvidia.com/gpu, and none does here."
+            ],
+            [
+              "The weights are too big for the GPU's memory",
+              false,
+              "Memory only matters once the pod runs on a GPU, and this pod has not been placed anywhere yet."
+            ]
+          ]
+        },
+        {
+          "evidence": "kubectl -n gpu-operator get pods returns\nNo resources found.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Install the GPU Operator with its Helm chart",
+              true,
+              "The operator was never installed. Once its pods run, the nodes list nvidia.com/gpu and the waiting pod schedules."
+            ],
+            [
+              "Remove the GPU request from the pod spec",
+              false,
+              "The pod would schedule with no GPU, and the model server could not load the weights onto one."
+            ],
+            [
+              "Add a toleration for the GPU node taint",
+              false,
+              "A missing toleration shows in the events as an untolerated taint, not as no node offering GPUs."
+            ],
+            [
+              "Add more GPU nodes to the cluster's node pool",
+              false,
+              "The new nodes would not offer their GPUs either until the operator runs on them."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Users Wait Longer at Busy Hours but the Autoscaler Adds No Replica",
+      "stages": [
+        {
+          "evidence": "Time to first token climbs every afternoon. The\nautoscaler keeps one replica and reports CPU at\n20 percent.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read which metric the autoscaler scales on",
+              true,
+              "The autoscaler can only react to the number it watches, and CPU at 20 percent while users wait says it may be watching the wrong one."
+            ],
+            [
+              "Give the model server pod two more CPUs",
+              false,
+              "CPU is not what is busy. The GPU and its queue fill first, so more CPU changes nothing users feel."
+            ],
+            [
+              "Delete the pod during the next busy hour",
+              false,
+              "Every request in flight is lost, and the new pod takes minutes to load the weights."
+            ],
+            [
+              "Move the model to a node with a faster GPU card",
+              false,
+              "That may help a little, but you have not yet found why the autoscaler never adds a replica."
+            ]
+          ]
+        },
+        {
+          "evidence": "The autoscaler targets 70 percent CPU. The vLLM\nqueue of waiting requests reaches 30 at peak.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "CPU stays low while the GPU queue fills up",
+              true,
+              "A model server's GPU saturates long before its CPU does, so a CPU target never trips while requests pile up."
+            ],
+            [
+              "The CPU target of 70 percent is set too high",
+              false,
+              "A lower target would still not track the load, because CPU stays low while requests wait on the GPU."
+            ],
+            [
+              "The cluster has no free GPU for a new replica",
+              false,
+              "Then a new pod would sit Pending. Here the autoscaler never asked for one."
+            ],
+            [
+              "The batch is too small for 30 requests",
+              false,
+              "Requests waiting while the batch is full is the normal sign of more load than one copy can take; it calls for another replica."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team wants a new replica as soon as requests\nstart to wait.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Scale on waiting requests with KEDA",
+              true,
+              "KEDA can add a replica per five waiting requests, which tracks what users feel. Waiting requests are the earliest sign that time to first token is about to climb."
+            ],
+            [
+              "Lower the CPU target to 10 percent",
+              false,
+              "CPU still says little about GPU load, so the autoscaler would add replicas at the wrong times or not at all."
+            ],
+            [
+              "Run a fixed four replicas at every hour",
+              false,
+              "That holds four GPUs idle most of the day, while scaling on the queue adds them only when users wait."
+            ],
+            [
+              "Scale on the count of requests per second",
+              false,
+              "One request can be 5 tokens or 5,000, so request rate is a poor signal. Waiting requests show when the batch is full."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Model Server Does Not Scale Up Under Load",
+      "stages": [
+        {
+          "evidence": "vllm:num_requests_waiting stays above the\nthreshold and TTFT climbs. The Deployment keeps one\nreplica.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "kubectl -n llm describe scaledobject qwen",
+              true,
+              "The ScaledObject's own conditions and events name a failed query when one exists, which narrows the search before you guess."
+            ],
+            [
+              "Raise minReplicaCount from one to four",
+              false,
+              "Forcing more baseline replicas does not explain why KEDA itself never scaled, and wastes GPUs if the cause is elsewhere."
+            ],
+            [
+              "Delete the vLLM pod so it starts fresh",
+              false,
+              "Replacing the pod that is already overloaded does not explain why KEDA never added a replica, and the new one takes minutes to load."
+            ],
+            [
+              "Delete and recreate the ScaledObject qwen",
+              false,
+              "Recreating it does not reveal which of the likely causes applies."
+            ]
+          ]
+        },
+        {
+          "evidence": "The ScaledObject's conditions show a failed query.\nRunning the same PromQL query directly in\nPrometheus returns no series at all.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "The query matches no scraped vLLM series",
+              true,
+              "A failed query that returns zero series straight from Prometheus means Prometheus does not scrape the vLLM pods, or a label in the query does not match."
+            ],
+            [
+              "The replica count is at maxReplicaCount",
+              false,
+              "A reached maximum shows as a value above target with replicas already at the cap, not as a failed query with no data."
+            ],
+            [
+              "New replicas stay Pending with no free GPU",
+              false,
+              "That cause only matters once KEDA has decided to add a replica; here the query itself never returns data."
+            ],
+            [
+              "The HPA's target value is unknown",
+              false,
+              "An unknown target is a symptom of the underlying query problem, not a separate cause to fix on its own."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Fix the scrape target or the query's labels",
+              true,
+              "Correcting the scrape, or the query's namespace and model_name labels, makes the query return the series KEDA needs to decide anything."
+            ],
+            [
+              "Raise maxReplicaCount from four to eight",
+              false,
+              "That fixes a different cause, where replicas are already climbing and hit a cap; here the autoscaler adds no replica at all."
+            ],
+            [
+              "Add two more GPU nodes to the cluster",
+              false,
+              "That fixes new pods stuck Pending for lack of GPU, which is not what a failed, empty query shows."
+            ],
+            [
+              "Lower the ScaledObject's threshold to 2",
+              false,
+              "A lower threshold does not help when the query behind it returns no data to compare against."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Out of Memory on a GPU Big Enough for the Model",
+      "stages": [
+        {
+          "evidence": "The server exits at startup with a CUDA\nout-of-memory error, even though the weights are\nsmaller than the GPU.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Run nvidia-smi in the node's driver pod",
+              true,
+              "Find the driver pod on the affected node and run nvidia-smi in it. Seeing who already holds GPU memory narrows which of the likely causes applies."
+            ],
+            [
+              "Move the model to a GPU with more memory",
+              false,
+              "That is one possible fix, chosen before confirming which of the three causes applies here."
+            ],
+            [
+              "Set --max-model-len as low as it goes",
+              false,
+              "That may work by accident, but skips confirming whether another process or a MIG slice is the cause."
+            ],
+            [
+              "Upgrade the GPU Operator to the latest",
+              false,
+              "Nothing here points at the operator; the node already reports memory use."
+            ]
+          ]
+        },
+        {
+          "evidence": "nvidia-smi on the node shows another process\nalready holding several gigabytes of GPU memory,\nfrom a workload sharing the same node.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "Another process already holds GPU memory",
+              true,
+              "A separate process holding gigabytes leaves less memory than the sizing arithmetic assumed, which is what nvidia-smi shows here."
+            ],
+            [
+              "The default context needs more KV cache",
+              false,
+              "That cause would show as this server alone using all the memory, not a separate process holding memory beside it."
+            ],
+            [
+              "A MIG slice is smaller than assumed",
+              false,
+              "nvidia-smi here shows a sharing process, not a MIG partition size; a MIG slice would show as the GPU resource itself being a smaller device."
+            ],
+            [
+              "The weights were loaded onto the GPU twice",
+              false,
+              "Nothing here shows a duplicate load; the memory in question belongs to a different, separate process."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Set --gpu-memory-utilization to this server's share",
+              true,
+              "This leaves room for the other process confirmed on the same GPU, instead of letting vLLM claim memory that is not free."
+            ],
+            [
+              "Redo the sizing and lower --max-model-len",
+              false,
+              "That is the fix for a context or KV cache cause, which the evidence already ruled out here."
+            ],
+            [
+              "Move the server to a larger MIG profile",
+              false,
+              "Nothing here shows this GPU is MIG-partitioned; the cause is a sharing process, not a slice size."
+            ],
+            [
+              "Split the model with --tensor-parallel-size 2",
+              false,
+              "Splitting across more GPUs does not address memory already consumed by another process on this same GPU."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A GPU Limit the API Server Rejects",
+      "context": "The model fits on one GPU. kubectl apply on the Deployment fails validation on nvidia.com/gpu before any pod is created.",
+      "lines": [
+        "          resources:",
+        "            requests:",
+        "              cpu: \"4\"",
+        "              memory: 24Gi",
+        "              nvidia.com/gpu: 1",
+        "            limits:",
+        "              memory: 32Gi",
+        "              nvidia.com/gpu: 2"
+      ],
+      "bad": 7,
+      "why": "Kubernetes requires a GPU's request and limit to match, since GPUs are extended resources with no overcommit. A request of 1 with a limit of 2 fails validation before any pod is created.",
+      "fix": "              nvidia.com/gpu: 1"
+    },
+    {
+      "title": "A ScaledObject Query That Never Matches",
+      "context": "vLLM labels its queue metric with model_name. The ScaledObject shows a failed query, and the same query in Prometheus returns no series at all.",
+      "lines": [
+        "  triggers:",
+        "    - type: prometheus",
+        "      metadata:",
+        "        serverAddress: http://prometheus.monitoring.svc.cluster.local:9090",
+        "        query: sum(vllm:num_requests_waiting{model=\"qwen2.5-7b\"})",
+        "        threshold: \"5\"",
+        "        activationThreshold: \"1\""
+      ],
+      "bad": 4,
+      "why": "vLLM labels this metric model_name, not model. The wrong label name matches no series at all, which is exactly what an empty result in Prometheus shows.",
+      "fix": "        query: sum(vllm:num_requests_waiting{model_name=\"qwen2.5-7b\"})"
+    },
+    {
+      "title": "A values.yaml Where the Operator's Own Pods Cannot Land",
+      "context": "The GPU nodes carry the taint nvidia.com/gpu=present:NoSchedule. Every GPU Operator DaemonSet pod stays Pending on those nodes, so no driver or device plugin ever starts.",
+      "lines": [
+        "driver:",
+        "  enabled: true",
+        "toolkit:",
+        "  enabled: true",
+        "cdi:",
+        "  enabled: true",
+        "daemonsets:",
+        "  tolerations:",
+        "    - key: nvidia.com/gpu",
+        "      operator: Exists",
+        "      effect: NoExecute"
+      ],
+      "bad": 10,
+      "why": "The taint on these nodes is nvidia.com/gpu=present:NoSchedule. A toleration only matches a taint when its effect is the same; NoExecute tolerates a different effect, so these pods still see the node as tainted and never schedule.",
+      "fix": "      effect: NoSchedule"
+    },
+    {
+      "title": "A ClusterQueue That Can Never Admit the Training Job",
+      "context": "The TrainJob runs two nodes with four GPUs each. The team's namespace ResourceQuota allows eight GPUs, but the TrainJob stays suspended forever and Kueue never admits it.",
+      "lines": [
+        "apiVersion: kueue.x-k8s.io/v1beta2",
+        "kind: ClusterQueue",
+        "metadata:",
+        "  name: training",
+        "spec:",
+        "  namespaceSelector: {}",
+        "  resourceGroups:",
+        "    - coveredResources: [\"cpu\", \"memory\", \"nvidia.com/gpu\"]",
+        "      flavors:",
+        "        - name: gpu-node",
+        "          resources:",
+        "            - name: cpu",
+        "              nominalQuota: 64",
+        "            - name: memory",
+        "              nominalQuota: 512Gi",
+        "            - name: nvidia.com/gpu",
+        "              nominalQuota: 4"
+      ],
+      "bad": 16,
+      "why": "Kueue admits a job only when its whole request fits the ClusterQueue's quota. The job needs eight GPUs and the queue offers four, so Kueue can never admit it, no matter how long it waits; the queue must agree with the namespace's own budget.",
+      "fix": "              nominalQuota: 8",
+      "level": "advanced"
+    }
+  ]
+}

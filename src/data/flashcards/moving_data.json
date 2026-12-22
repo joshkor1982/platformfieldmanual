@@ -1,0 +1,239 @@
+{
+  "title": "Moving Data",
+  "cards": [
+    {
+      "name": "checksum",
+      "group": "core concepts",
+      "answer": "A short fingerprint computed from content, such as with SHA-256.",
+      "note": "A checksum is the only thing that catches silent corruption, since a failing disk or bad memory rarely raises any visible error. A transfer that reports success without a checksum check afterward has not proven the bytes arrived correct."
+    },
+    {
+      "name": "manifest",
+      "group": "core concepts",
+      "answer": "A file listing every checksum in a set, verified later with one command.",
+      "note": "Carrying a manifest alongside the data lets a script answer whether everything arrived, rather than a person reading a file list by hand. A manifest stores paths relative to the directory you wrote it in, so checking it from the wrong directory reports files missing."
+    },
+    {
+      "name": "an air gap",
+      "group": "air gap and big files",
+      "answer": "A break with no network between systems, so data travels on carried media.",
+      "note": "Verify the data after every copy step, so a failure tells you where the damage happened. Sign the manifest so nobody can swap both the data and its list of checksums."
+    },
+    {
+      "name": "rsync -a",
+      "group": "rsync flags",
+      "answer": "Copies folders recursively and keeps symlinks, permissions, times, group and owner.",
+      "note": "Archive mode, -a, leaves out ACLs, extended attributes and hard links, so each needs its own flag: -A, -X or -H. Most everyday directory copies use it rather than naming every attribute to keep by hand."
+    },
+    {
+      "name": "rsync -P",
+      "group": "rsync flags",
+      "answer": "Keeps a half-sent file when the link drops and shows how far each file has got.",
+      "note": "-P combines --partial and --progress, so an interrupted run leaves a file the next run can resume from. Adding --partial-dir keeps that half written copy away from any program that might read it too soon."
+    },
+    {
+      "name": "trailing slash on the source",
+      "group": "rsync flags",
+      "answer": "Copies the contents of src into the destination rather than the directory itself.",
+      "note": "Leaving the slash off creates /srv/data/src/, one level deeper than intended, and it is the most common rsync mistake. A dry run with -n shows where each file would land before any byte moves."
+    },
+    {
+      "name": "rsync -n",
+      "group": "rsync flags",
+      "answer": "Shows which files would change without moving a single byte.",
+      "note": "-n is --dry-run, and adding -i prints a code for each file that says why it would transfer. Run it before any command you cannot undo, such as a mirror with --delete."
+    },
+    {
+      "name": "rsync --delete",
+      "group": "rsync flags",
+      "answer": "Removes files at the destination that the source no longer has.",
+      "note": "Nothing brings those files back, so run the same command with -n first on anything you cannot restore. Check which side is the source before you run it for real."
+    },
+    {
+      "name": "rclone",
+      "group": "object store tools",
+      "answer": "Copies data to and from S3-style cloud storage and dozens of other backends.",
+      "note": "A remote is a named, configured endpoint: a storage provider, its address and your credentials for it. One syntax covers S3, Google Cloud Storage, Azure Blob Storage, SFTP and many more."
+    },
+    {
+      "name": "rclone copy",
+      "group": "object store tools",
+      "answer": "Adds what is missing or changed at the destination and deletes nothing.",
+      "note": "Because it never deletes, rclone copy is the safe default when you only need to add data to a remote. Reach for rclone sync only when you mean to mirror, deletions included."
+    },
+    {
+      "name": "rclone sync",
+      "group": "object store tools",
+      "answer": "Makes the destination an exact mirror of the source, deletions included.",
+      "note": "Preview rclone sync with --dry-run first, since the real run removes any destination file the source no longer has. Check which side is the real source before you run it, or you lose files on the wrong end."
+    },
+    {
+      "name": "rclone check",
+      "group": "object store tools",
+      "answer": "Compares sizes and hashes on both sides and exits nonzero on any difference.",
+      "note": "When one side cannot provide a hash, adding --download makes rclone read and compare the bytes instead. Running rclone check after a copy proves the result, rather than trusting that the copy command reported success."
+    },
+    {
+      "name": "a bandwidth cap",
+      "group": "core concepts",
+      "answer": "Keeps a transfer from starving other traffic that shares the same link.",
+      "note": "With no cap, a transfer takes all the capacity it can, so a voice call or a monitoring heartbeat on the same path starts failing. Set rsync's --bwlimit below the link's measured sustained throughput, not its advertised speed."
+    },
+    {
+      "name": "the quick check",
+      "group": "core concepts",
+      "answer": "Deciding whether a file changed from its size and modification time alone.",
+      "note": "The quick check is fast and usually correct, but a restore that resets times or clock drift can make it skip a file whose content changed. aws s3 sync decides what to copy the same way, so it shares the same blind spot."
+    },
+    {
+      "name": "rsync --checksum",
+      "group": "rsync flags",
+      "answer": "Forces a full content comparison on both ends before anything transfers.",
+      "note": "--checksum reads every file on both sides, which costs real time but catches a content change the quick check alone would miss. Save --checksum for a dedicated verification run rather than the everyday sync, since reading everything twice is slow."
+    },
+    {
+      "name": "delta transfer algorithm",
+      "group": "core concepts",
+      "answer": "Sends only the changed blocks of a file instead of resending it whole.",
+      "note": "The receiver first splits its existing file into blocks and checksums each one, and the sender slides a rolling checksum through the new version to match them. Between two local paths rsync skips the delta transfer algorithm, since copying whole files is cheaper on a fast disk."
+    },
+    {
+      "name": "signed manifest",
+      "group": "air gap and big files",
+      "answer": "A protected list of names, sizes and checksums carried together with a bundle.",
+      "note": "Signing the manifest stops an attacker from swapping both the real bundle and its matching manifest together at once. Keeping the previous bundle at the destination lets a bad update roll back without another trip back across the gap."
+    },
+    {
+      "name": "write-once media",
+      "group": "air gap and big files",
+      "answer": "Storage nobody can alter after the data goes on, unlike a read-only mount.",
+      "note": "Mounting an ordinary drive read-only only reduces accidental writes on that one host, since a remount can always switch it back to read-write. Treat anything carried across an air gap as untrusted until its signed manifest verifies, whatever media carried it."
+    },
+    {
+      "name": "split",
+      "group": "air gap and big files",
+      "answer": "Breaks one large file into fixed size pieces for separate media or links.",
+      "note": "split names the pieces with alphabetic suffixes that a shell's own wildcard sorts back into the correct original order. A checksum that passes on every piece still never proves you joined the pieces back together in the right order."
+    },
+    {
+      "name": "stream through tar",
+      "group": "air gap and big files",
+      "answer": "Pipes a whole directory tree over SSH with no archive file on disk; it cannot resume.",
+      "note": "Turn on pipefail first, since a shell pipeline normally reports only its last command's status. The stream cannot resume, so it restarts from the beginning the moment any part of it breaks."
+    },
+    {
+      "name": "rsync stops with no space left on device",
+      "group": "failure modes",
+      "answer": "Usually means the destination disk, or the one holding its partial directory, is full.",
+      "note": "An exhausted inode supply rather than free space can also produce this symptom with many small files. Updating one large file needs room for two copies at once, unless you turn on --inplace to write changes directly into the file."
+    },
+    {
+      "name": "rsync hangs with no progress",
+      "group": "failure modes",
+      "answer": "Usually means a dropped connection that never closed, or an unresponsive remote disk.",
+      "note": "A firewall or NAT device that drops a connection after an idle period is a common cause of this hang. Setting --timeout, and making SSH send periodic keepalive messages, turns an unclosed hang into a clear failure instead."
+    },
+    {
+      "group": "failure modes",
+      "name": "rsync says command not found on the remote side",
+      "answer": "The far host lacks the program, or it sits outside that host's PATH.",
+      "note": "rsync must run on both ends of a transfer. Install it on the remote host, name its location with --rsync-path, or fall back to scp or sftp if you cannot install it."
+    },
+    {
+      "group": "failure modes",
+      "name": "rsync rejects an option on macOS",
+      "answer": "Apple ships openrsync in place of upstream, and it lacks several flags.",
+      "note": "rsync --version names openrsync when this is the cause. Install upstream rsync from a package manager and call it by its full path, or drop the option."
+    },
+    {
+      "group": "failure modes",
+      "name": "rsync exits with code 23",
+      "answer": "Some files or attributes failed to copy while the rest arrived.",
+      "note": "Common causes are source files you cannot read and owners the destination user cannot set. Code 24 instead means source files vanished during the run, which is normal for a directory a program keeps writing to."
+    },
+    {
+      "name": "scp",
+      "group": "scp and sftp",
+      "answer": "Copies one file over SSH, with no delta transfer, no resume and no dry run.",
+      "note": "scp suits one small file, or a host where rsync is not installed, because anything that authenticates ssh also works for it. For a large file or anything you might need to resume, rsync over SSH is the better tool.",
+      "level": "advanced"
+    },
+    {
+      "name": "sftp",
+      "group": "scp and sftp",
+      "answer": "Opens an interactive remote file session instead of running one single copy.",
+      "note": "Inside an sftp session, get and put fetch and send files, and the -R flag carries a whole directory at once. A script form reads its commands from a file and stops at the first command that fails.",
+      "level": "advanced"
+    },
+    {
+      "group": "rsync flags",
+      "name": "compression on a slow link",
+      "answer": "Helps on text, logs and source trees, but not on zip or tar.gz archives.",
+      "note": "rsync's -z spends CPU to send fewer bytes, so it pays only when the link is slower than the CPU. Do not add ssh -C on top, since compressing data twice costs CPU and saves nothing.",
+      "level": "advanced"
+    },
+    {
+      "group": "core concepts",
+      "name": "b3sum instead of sha256sum",
+      "answer": "Hashes large files much faster on every core, with the same corruption detection.",
+      "note": "BLAKE3 and SHA-256 differ in speed, not in how well they catch a changed bit. b3sum is a separate install, so pick one algorithm per transfer and carry its manifest.",
+      "level": "advanced"
+    },
+    {
+      "group": "object store tools",
+      "name": "aws s3 sync",
+      "answer": "Copies to and from S3 buckets, judging change by size and modification time alone.",
+      "note": "Upload checksums protect the data on its way to S3, but nothing proves the object still matches the source file later. Verify with rclone check, or download the object and check it against the manifest.",
+      "level": "advanced"
+    },
+    {
+      "name": "s5cmd",
+      "group": "object store tools",
+      "answer": "Runs many S3 requests at once from a large pool of parallel workers.",
+      "note": "Its pool of 256 workers runs requests concurrently, which is why it beats aws s3 cp on jobs with many objects. Use it for bulk work inside S3; rclone is the general choice when the two ends are different kinds of storage.",
+      "level": "advanced"
+    },
+    {
+      "name": "batch mode",
+      "group": "scp and sftp",
+      "answer": "Runs a list of file session commands from a file with no interactive prompt.",
+      "note": "Batch mode stops at the first command in the list, such as a failed get or put, so a calling script sees the failure. Running sftp commands this way from a script replaces typing each one by hand into an open session.",
+      "level": "advanced"
+    },
+    {
+      "name": "reget",
+      "group": "scp and sftp",
+      "answer": "Continues an interrupted sftp download from where it stopped instead of starting over.",
+      "note": "reget is get -a, and it assumes the partial local copy matches the start of the remote file. Only a checksum of the finished file proves that assumption held.",
+      "level": "advanced"
+    },
+    {
+      "name": "reput",
+      "group": "scp and sftp",
+      "answer": "Continues an interrupted sftp upload from the bytes the remote side already holds.",
+      "note": "reput is put -a, the upload twin of reget, and it trusts that the remote partial copy matches the start of the local file. Verify the finished remote file with a checksum before anyone relies on it.",
+      "level": "advanced"
+    },
+    {
+      "name": "append verify",
+      "group": "rsync flags",
+      "answer": "Sends only the new end of a growing file, then checks the whole thing.",
+      "note": "append verify suits a log file that only ever grows and ships somewhere else while a program still writes to it. Neither append verify nor plain --append is ever safe for a file that can shrink or get rewritten in place.",
+      "level": "advanced"
+    },
+    {
+      "name": "long distance matching",
+      "group": "air gap and big files",
+      "answer": "Finds repeated data far apart inside one large file during compression.",
+      "note": "A window larger than the default 128 MiB needs that same larger window named again with --long on the decompressing side. Choose a smaller window before compressing when the receiving system has far less memory than the sender.",
+      "level": "advanced"
+    },
+    {
+      "name": "scp fails against an old device with a protocol error",
+      "group": "failure modes",
+      "answer": "Newer OpenSSH copies over SFTP underneath, which a legacy appliance cannot speak; add -O.",
+      "note": "Since OpenSSH 9.0, scp defaults to the SFTP protocol, which an old appliance or embedded device was never built to understand. Passing scp -O forces the legacy SCP protocol and restores a working connection to that device.",
+      "level": "advanced"
+    }
+  ]
+}

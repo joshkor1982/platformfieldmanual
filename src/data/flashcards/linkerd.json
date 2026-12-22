@@ -1,0 +1,214 @@
+{
+  "title": "Linkerd",
+  "cards": [
+    {
+      "name": "linkerd2-proxy",
+      "group": "mesh components",
+      "answer": "The small Rust sidecar in every meshed pod that intercepts its TCP traffic.",
+      "note": "It handles HTTP/1.1, HTTP/2, gRPC and plain TCP well enough to retry, time out and report on them. Its narrow feature set means less to configure, and no plugins to extend it with."
+    },
+    {
+      "name": "linkerd-proxy-injector",
+      "group": "mesh components",
+      "answer": "Adds the sidecar to a pod at the moment Kubernetes creates it.",
+      "note": "Acting as a mutating admission webhook, linkerd-proxy-injector only touches a pod that Kubernetes is newly creating, never one already running. An already running pod stays unmeshed until a restart makes Kubernetes create it again."
+    },
+    {
+      "name": "linkerd-destination",
+      "group": "mesh components",
+      "answer": "Tells each proxy where services are and which rules apply to them.",
+      "note": "Every meshed proxy dials linkerd-destination for service discovery, routing and authorization information before handling traffic. linkerd-destination runs as one of three Deployments, alongside linkerd-identity and linkerd-proxy-injector, that make up the control plane."
+    },
+    {
+      "name": "linkerd-identity",
+      "group": "mesh components",
+      "answer": "Issues every proxy its own short lived workload certificate.",
+      "note": "It signs each proxy's 24-hour workload certificate with the issuer certificate, and the proxy renews it with no restart. A site cut off from linkerd-identity keeps working only until those certificates expire, so disconnected sites run their own control plane."
+    },
+    {
+      "name": "mutual TLS",
+      "group": "how the mesh behaves",
+      "answer": "Both ends of a connection prove who they are with a certificate.",
+      "note": "Two meshed pods get it with no configuration at all. The proxies encrypt and decrypt the traffic, so the application still sends and receives plain requests."
+    },
+    {
+      "name": "linkerd.io/inject",
+      "group": "how the mesh behaves",
+      "answer": "Meshes new pods when set to enabled on a namespace or a workload.",
+      "note": "It has to be an annotation, because kubectl label on the namespace changes nothing the webhook reads. Setting it to disabled on a pod or workload overrides an enabled namespace."
+    },
+    {
+      "name": "default inbound policy",
+      "group": "how the mesh behaves",
+      "answer": "Lets any client, meshed or not, reach a port that has no Server.",
+      "note": "The default is all-unauthenticated, so a mesh with no Server objects encrypts traffic but restricts nobody. The proxy accepts plaintext from an unmeshed client until a Server and an AuthorizationPolicy forbid it."
+    },
+    {
+      "name": "ServiceAccount identity",
+      "group": "how the mesh behaves",
+      "answer": "The Kubernetes identity that a workload's own certificate is tied to.",
+      "note": "Two pods sharing the same ServiceAccount also share one mesh identity, such as web.shop.serviceaccount.identity.linkerd.cluster.local. Changing which ServiceAccount a pod uses changes what that pod can authenticate as."
+    },
+    {
+      "name": "Server",
+      "group": "core policy objects",
+      "answer": "Names one port on a set of pods as something authorization rules protect.",
+      "note": "The moment a Server exists for a port, Linkerd denies every request no AuthorizationPolicy allows, including meshed clients. Kubelet probes stay allowed until you attach a route to the Server."
+    },
+    {
+      "name": "AuthorizationPolicy",
+      "group": "core policy objects",
+      "answer": "Names exactly which clients may reach one protected port.",
+      "note": "An AuthorizationPolicy is always written against a Server, named in targetRef, rather than against a whole workload. Applying the AuthorizationPolicy before that Server exists means an allowed client is never blocked even for a moment."
+    },
+    {
+      "name": "HTTPRoute",
+      "group": "core policy objects",
+      "answer": "Splits or directs HTTP traffic to one or more backends behind a Service.",
+      "note": "parentRefs names the Service the route attaches to, and weighted backendRefs split its traffic, such as 90 percent to web and 10 to a canary. A ServiceProfile for the same Service takes precedence over any HTTPRoute while it exists."
+    },
+    {
+      "name": "ServiceProfile",
+      "group": "core policy objects",
+      "answer": "The older per route settings object that a newer routing object cannot override.",
+      "note": "While a ServiceProfile still exists for a Service, retry and timeout annotations and any HTTPRoute for that Service are both ignored. Migrating its routing and retry behavior to Gateway API first, then removing the ServiceProfile, is how to retire it."
+    },
+    {
+      "name": "linkerd check",
+      "group": "linkerd CLI commands",
+      "answer": "Run it right after any install or upgrade, and first in most diagnoses.",
+      "note": "Each failed check prints a hint and a link to the matching entry in the Linkerd documentation. Use the --pre form only on a cluster with no Linkerd installed yet."
+    },
+    {
+      "name": "linkerd check --proxy",
+      "group": "linkerd CLI commands",
+      "answer": "Run it after restarting meshed workloads to confirm every proxy is current.",
+      "note": "It checks the control plane plus every injected proxy, including whether proxies run the current version and trust the current anchor. Wait for it to pass before each next step of a trust anchor rotation."
+    },
+    {
+      "name": "linkerd viz edges",
+      "group": "linkerd CLI commands",
+      "answer": "Use it to prove two meshed workloads talk over mTLS, not assume it.",
+      "note": "A row with no check mark in SECURED means at least one side is not meshed. It needs the viz extension, because the control plane alone stores no metrics."
+    },
+    {
+      "name": "linkerd viz tap",
+      "group": "linkerd CLI commands",
+      "answer": "Use it to watch a problem that comes and goes, one request at a time.",
+      "note": "Each printed line carries a tls field, so a kubelet probe shows tls=no_tls_from_remote while meshed calls show tls=true. A snapshot command can miss an intermittent failure that tap catches as it happens."
+    },
+    {
+      "name": "linkerd viz authz",
+      "group": "linkerd CLI commands",
+      "answer": "Use it in audit mode to find every caller before a Server starts denying.",
+      "note": "It shows which requests each authorization allows and how many the Server rejects. Enforce only when it shows no unexpected unauthorized requests."
+    },
+    {
+      "name": "golden metrics",
+      "group": "traffic settings",
+      "answer": "The three numbers that together say whether a service is healthy.",
+      "note": "Success rate, request rate in RPS, and latency at the 50th, 95th and 99th percentiles together make up the golden metrics. Watching them before and after a configuration change is how you confirm the change helped."
+    },
+    {
+      "name": "accessPolicy: audit",
+      "group": "traffic settings",
+      "answer": "Counts what a Server would deny but still lets those requests through.",
+      "note": "Set it on a new Server for a live service, read linkerd viz authz, and authorize every legitimate caller. Remove the field to enforce the default deny."
+    },
+    {
+      "name": "a request safe to retry",
+      "group": "traffic settings",
+      "answer": "One with the same effect when sent twice, such as a read.",
+      "note": "The usual word for this is idempotent: a GET that reads data qualifies, while a POST that charges a card does not. Each retry also adds load to a backend that may already be failing."
+    },
+    {
+      "name": "timeout.linkerd.io/request",
+      "group": "traffic settings",
+      "answer": "Sets the longest time a whole request may take, written with a unit.",
+      "note": "Setting it shorter than a backend's real response time fails requests the backend would have served. Write a unit such as 300ms, and put it on an HTTPRoute to override the Service's value for one route."
+    },
+    {
+      "name": "workload certificate",
+      "group": "certificates",
+      "answer": "The 24-hour certificate one proxy presents, renewed with no restart.",
+      "note": "linkerd-identity signs it with the issuer, and the proxy renews it automatically, so nobody manages it by hand. A proxy that cannot reach linkerd-identity, such as on a cut-off site, loses mTLS when its current certificate runs out."
+    },
+    {
+      "name": "issuer certificate",
+      "group": "certificates",
+      "answer": "The intermediate certificate that signs each workload's own certificate.",
+      "note": "The trust anchor signs the issuer certificate, and you replace the issuer far more often than the anchor. A warning that the issuer is close to expiring still leaves existing workload certificates working until those expire."
+    },
+    {
+      "name": "trust anchor",
+      "group": "certificates",
+      "answer": "The root certificate at the top of the mesh's chain, which every proxy accepts.",
+      "note": "Every proxy checks the other side's certificate back to it, through the issuer. Its key signs every future issuer, so guard it as carefully as any root key."
+    },
+    {
+      "name": "certificate expires soon warning",
+      "group": "certificates",
+      "answer": "Means a validity window set at creation time is now running out.",
+      "note": "Nothing is broken the moment this warning first appears, since already issued workload certificates keep working until they expire. Once the issuer certificate expires, proxies cannot renew and meshed traffic fails within 24 hours."
+    },
+    {
+      "name": "pod starts without the proxy",
+      "group": "failure modes",
+      "answer": "Usually means the pod predates the setting, or a disabling flag overrides it.",
+      "note": "A pod already running before the namespace was annotated stays unmeshed until it restarts, since the webhook injects only new pods. A linkerd.io/inject: disabled annotation directly on one pod or workload always wins over the namespace annotation."
+    },
+    {
+      "name": "connection between two pods is not secured",
+      "group": "failure modes",
+      "answer": "Usually means one side has no proxy yet, so it cannot do mTLS.",
+      "note": "A proxy that has not yet received its first certificate, or an unmeshed client such as a kubelet health check, both produce this symptom. Confirming that both pods show linkerd-proxy is the fastest way to rule either cause out."
+    },
+    {
+      "name": "requests are denied after you create a server",
+      "group": "failure modes",
+      "answer": "That port now refuses every caller that no AuthorizationPolicy allows.",
+      "note": "The moment a Server exists, the proxy refuses even an already working caller until you add an AuthorizationPolicy for it. Attaching an HTTPRoute to that same Server also removes the automatic allowance that kubelet health probes had been relying on."
+    },
+    {
+      "name": "proxies run two versions after an upgrade",
+      "group": "failure modes",
+      "answer": "The control plane changed, but running pods keep their old proxy until restarted.",
+      "note": "You cannot change a pod in place, so only a restart picks up a newer linkerd2-proxy version. Confirming every workload was restarted with linkerd check --proxy is what brings every proxy back onto one matching version."
+    },
+    {
+      "name": "where retries happen",
+      "group": "how the mesh behaves",
+      "answer": "In the calling pod's proxy, so each retry can reach a different backend.",
+      "note": "With a 90/10 split, a retry of a failed canary request may land on the stable backend. The proxy never retries a request whose body is larger than 64 KiB.",
+      "level": "advanced"
+    },
+    {
+      "name": "linkerd inject",
+      "group": "linkerd CLI commands",
+      "answer": "Use it to mesh one workload without annotating its whole namespace.",
+      "note": "By default linkerd inject only writes the linkerd.io/inject: enabled annotation, leaving linkerd-proxy-injector to add the container later. linkerd inject --manual writes the proxy container directly instead, but then Linkerd's configuration annotations on that workload stop applying.",
+      "level": "advanced"
+    },
+    {
+      "name": "retry.linkerd.io/limit",
+      "group": "traffic settings",
+      "answer": "Sets how many times the proxy tries a single failed request again.",
+      "note": "A request is only worth retrying when it is idempotent, meaning sending it twice has the same effect as sending it once. Each retry adds load to a backend that may already be failing, so watch the golden metrics after raising retry.linkerd.io/limit.",
+      "level": "advanced"
+    },
+    {
+      "name": "certificate from plain linkerd install",
+      "group": "certificates",
+      "answer": "One 365-day certificate acting as both trust anchor and issuer.",
+      "note": "It suits a lab and is wrong for a cluster you keep, because renewing it means the full trust anchor procedure. For a lasting install, create your own anchor and issuer with step and pass them in.",
+      "level": "advanced"
+    },
+    {
+      "name": "requests fail through the mesh but work direct to the pod",
+      "group": "failure modes",
+      "answer": "Usually means a route, a timeout, or a missing authorization is the real cause.",
+      "note": "An HTTPRoute naming the wrong Service or port, a timeout shorter than a slow response needs, or a Server with no AuthorizationPolicy for the caller are the likely causes. Listing every Server, AuthorizationPolicy and HTTPRoute in the namespace against the caller's ServiceAccount usually narrows it down.",
+      "level": "advanced"
+    }
+  ]
+}

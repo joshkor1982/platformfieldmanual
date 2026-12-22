@@ -1,0 +1,122 @@
+{
+  "title": "UDS",
+  "one_line": "UDS delivers a complete, secure Kubernetes platform and your applications as one signed file you can carry and install with no internet connection.",
+  "panels": [
+    {
+      "title": "UDS Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Many packages", "One bundle", "Working platform"]
+      },
+      "bullets": [
+        "A secure Kubernetes cluster needs many add-ons, installed in the right order.",
+        "UDS packs those add-ons and your apps into one file, one deploy.",
+        "It needs no internet at install, so it suits disconnected networks."
+      ]
+    },
+    {
+      "title": "Zarf Underneath",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Charts and images", "Zarf package", "Install offline"]
+      },
+      "bullets": [
+        "Zarf packs one application's charts and images into a single file.",
+        "It installs that file with no network, through a registry in the cluster.",
+        "A UDS bundle is a list of Zarf packages, pinned and ordered."
+      ]
+    },
+    {
+      "title": "Bundle to Cluster",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["uds-bundle.yaml", "uds create", "uds deploy"]
+      },
+      "bullets": [
+        "The bundle file lists packages, their order and their settings.",
+        "uds create builds one file you can carry and sign.",
+        "uds deploy installs each package in list order."
+      ]
+    },
+    {
+      "title": "The Ready-Made Platform",
+      "diagram": {
+        "kind": "set",
+        "container": "UDS Core",
+        "nodes": ["Istio: traffic", "Keycloak: login", "Pepr: policy", "Logs and metrics", "Falco: threats"]
+      },
+      "bullets": [
+        "UDS Core is a curated platform, shipped as Zarf packages.",
+        "Istio routes and encrypts traffic; Keycloak gives one login for every app.",
+        "Falco watches running workloads for threats."
+      ]
+    },
+    {
+      "title": "Install, Then Wire",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Zarf installs", "Operator reads app", "Wiring done"]
+      },
+      "bullets": [
+        "Zarf only installs software; it does not connect the pieces.",
+        "The UDS Operator, a program in the cluster, connects each app.",
+        "Package stuck Pending: run uds monitor pepr operator to read why."
+      ]
+    },
+    {
+      "title": "Plug In an App",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Package resource", "Operator", "Routes and login"]
+      },
+      "bullets": [
+        "An app ships a Package resource that declares what it needs.",
+        "It names the service to expose, traffic to allow and login client.",
+        "Outbound traffic is denied until the Package resource allows it."
+      ]
+    },
+    {
+      "title": "Security Policy",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["New workload", "Set safe defaults", "Allow or reject"]
+      },
+      "bullets": [
+        "A policy engine checks every workload as the cluster admits it.",
+        "It first fills in safe defaults, such as not running as root.",
+        "It rejects what remains unsafe unless an exemption names that rule."
+      ]
+    },
+    {
+      "title": "Upgrade With Care",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["One minor at a time", "No rollback", "Rehearse on staging"]
+      },
+      "bullets": [
+        "Upgrade one minor version at a time, the only tested path.",
+        "Rolling back is unsupported, so back up first and restore instead.",
+        "Rehearse each upgrade on a staging cluster built the same way."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "uds deploy k3d-core-demo:1.19.0 --confirm", "does": "Deploy a lab cluster" },
+    { "code": "uds create . --confirm", "does": "Build a bundle" },
+    { "code": "uds inspect uds-bundle.yaml --list-images", "does": "List bundle images" },
+    { "code": "uds deploy <bundle>", "does": "Deploy a bundle" },
+    { "code": "uds deploy <bundle> --packages core", "does": "Deploy one package" },
+    { "code": "uds monitor pepr --follow --timestamps", "does": "Stream operator events" },
+    { "code": "uds monitor pepr denied --since 15m", "does": "Show rejected workloads" },
+    { "code": "uds remove <bundle> --confirm", "does": "Remove a bundle" }
+  ],
+  "nuggets": [
+    "Connected clusters may suit continuous sync from Git better.",
+    "A bundle signature proves the bytes, not each package's publisher.",
+    "No default storage class leaves volume claims stuck pending.",
+    "Fix a rejected workload's settings before writing an exemption.",
+    "Before every deploy, confirm which cluster your kubeconfig targets.",
+    "Plan at least 12 vCPUs and 32 GiB memory for Core."
+  ],
+  "remember": "Zarf installs the packages in order, and the UDS Operator wires them together."
+}

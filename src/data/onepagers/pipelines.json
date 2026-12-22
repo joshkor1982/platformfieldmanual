@@ -1,0 +1,87 @@
+{
+  "title": "CI/CD Pipelines",
+  "one_line": "A pipeline is automation that builds and tests every change pushed to shared code, catching breaks in minutes and often shipping what passes.",
+  "panels": [
+    {
+      "title": "Catch Breaks Early",
+      "diagram": { "kind": "flow", "nodes": ["You push a change", "Pipeline runs", "Pass or fail"] },
+      "bullets": [
+        "Continuous integration builds and tests every change pushed to shared code.",
+        "A broken change fails within minutes, while the author remembers it.",
+        "Continuous delivery goes further: it packages passing changes to deploy."
+      ]
+    },
+    {
+      "title": "Jobs, Steps, Runners",
+      "diagram": { "kind": "stack", "nodes": ["File: ci.yml", "Job: test", "Steps: npm ci, test"], "note": "Each job runs on its own machine, called a runner." },
+      "bullets": [
+        "Example: .github/workflows/ci.yml runs npm test on every push to main.",
+        "GitHub Actions is hosted; Tekton runs inside your own Kubernetes cluster.",
+        "Each job runs its steps in order on one runner machine."
+      ]
+    },
+    {
+      "title": "Passing Results On",
+      "diagram": { "kind": "flow", "nodes": ["Build job", "Save artifact", "Test job reuses it"] },
+      "bullets": [
+        "An artifact is a file one job saves for later jobs.",
+        "A cache only saves time and can be empty on any run.",
+        "Never pass a build result through a cache; it can vanish."
+      ]
+    },
+    {
+      "title": "Build Once, Promote",
+      "diagram": { "kind": "flow", "nodes": ["Build the image", "Push by digest", "Deploy that digest"] },
+      "bullets": [
+        "An image packages the program; its digest is a content fingerprint.",
+        "Production gets the exact copy that passed tests, never a rebuild.",
+        "A tag name like latest can point at a different image later."
+      ]
+    },
+    {
+      "title": "Short-Lived Credentials",
+      "diagram": { "kind": "flow", "nodes": ["Job proves identity", "Cloud checks it", "Temporary key"] },
+      "bullets": [
+        "Secrets are credentials injected at run time, never stored in code.",
+        "Better: the job trades a signed identity token for a temporary key.",
+        "Code from outside contributors runs with no secrets at all."
+      ]
+    },
+    {
+      "title": "Pin What You Trust",
+      "diagram": { "kind": "set", "nodes": ["Pinned commit", "Movable tag", "Build record"] },
+      "bullets": [
+        "Pipelines reuse shared steps, called actions, written by other people.",
+        "Their owner can move a tag like v7 to different code.",
+        "Pin each one by its full commit hash, which cannot change."
+      ]
+    },
+    {
+      "title": "Deploying From Git",
+      "diagram": { "kind": "flow", "nodes": ["New image digest", "Written to Git", "Cluster pulls it"] },
+      "bullets": [
+        "The release job records the new image in a deployment file.",
+        "A controller in the cluster notices the change and applies it.",
+        "The pipeline never connects to the cluster; the cluster pulls changes."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Stuck in queue", "Empty secrets", "Cache always misses"] },
+      "bullets": [
+        "Job waits for a runner forever: no runner has the labels it needs.",
+        "Secrets empty only on pull requests from forks: by design.",
+        "Cache misses every run: compare the key printed in the step log."
+      ]
+    }
+  ],
+  "nuggets": [
+    "Never paste a pull request title straight into a run script.",
+    "Self-hosted runners on public repositories run strangers' code.",
+    "Failing one run in five teaches people to ignore red.",
+    "Start job tokens read-only; grant write access per job.",
+    "Run the cheapest and likeliest-to-fail checks first.",
+    "Jobs default to 360 minutes; set timeout-minutes near 15."
+  ],
+  "remember": "Build the tested artifact once, then promote that same copy forward."
+}

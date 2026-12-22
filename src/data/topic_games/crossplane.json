@@ -1,0 +1,581 @@
+{
+  "order": [
+    {
+      "title": "Install a Provider and Give It Credentials",
+      "steps": [
+        "Install Crossplane into the cluster with Helm",
+        "Apply a Provider object for your cloud, such as provider-aws-s3",
+        "Wait until kubectl get providers shows HEALTHY as True",
+        "Store the cloud access key in a Kubernetes Secret",
+        "Apply a ClusterProviderConfig, the object that names that Secret",
+        "Apply a managed resource, such as a Bucket"
+      ],
+      "why": "The ClusterProviderConfig kind comes from the provider, so it does not exist until the provider is healthy. It can only point at a Secret that already exists. A managed resource with no working credential behind it can never create anything in the cloud."
+    },
+    {
+      "title": "Find Why a Bucket Shows SYNCED False",
+      "steps": [
+        "Run kubectl get on the bucket and see SYNCED False",
+        "Run kubectl describe on the bucket to read the condition message",
+        "Read the message, which says the cloud denied the create call",
+        "Grant the identity behind the credentials Secret the missing permission",
+        "Wait for the provider's next check and watch SYNCED turn True"
+      ],
+      "why": "The status column only says that the last check failed; the describe output carries the reason, often the cloud API's own error. The provider keeps checking on its own, so once the permission exists its next attempt succeeds without a new apply."
+    },
+    {
+      "title": "From a Team's Request to a Real Cloud Resource",
+      "steps": [
+        "An app team applies an XDatabase object with only a size and a region",
+        "Crossplane picks the Composition, the template written for that kind",
+        "The template's steps turn those few fields into managed resources",
+        "Crossplane creates those managed resources in the team's namespace",
+        "The provider calls the cloud API to create the real resource",
+        "The provider keeps checking and changes back any edit made by hand"
+      ],
+      "why": "Each step hands a narrower, more concrete object to the next: a request with a size and a region becomes a managed resource with cloud settings. Only the provider at the end ever calls the cloud API."
+    },
+    {
+      "title": "Move an Existing Resource Under Crossplane's Management",
+      "steps": [
+        "Find the real resource's name in the cloud account",
+        "Write a managed resource with managementPolicies set to Observe and that name in the crossplane.io/external-name annotation",
+        "Apply it and confirm its status shows the real resource's current state",
+        "Widen managementPolicies to full control once the reported state looks right"
+      ],
+      "why": "Crossplane uses the external-name annotation to find the existing resource instead of creating a new one. Observe lets you confirm it found the right one before Crossplane can change or delete anything.",
+      "level": "advanced"
+    },
+    {
+      "title": "Upgrade Crossplane One Minor Version at a Time",
+      "steps": [
+        "Record every installed provider and function, with its package and health",
+        "Upgrade a matching lab cluster first and compare it with that record",
+        "Upgrade the chart with the same values file, one minor version at a time",
+        "Confirm the core pods and every provider and function report healthy",
+        "Trace a representative set of XRs, not only the pod status"
+      ],
+      "why": "A chart rollback restores the Deployments but not the changes a newer version already made to your XRs and managed resources. To confirm the upgrade worked, check the resources themselves, not only the pods.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Provider Never Turns Healthy",
+      "stages": [
+        {
+          "evidence": "$ kubectl get providers\nNAME                  INSTALLED   HEALTHY\nprovider-aws-s3       True        False",
+          "ask": "Decide your first step.",
+          "options": [
+            [
+              "Describe the provider's package revision",
+              true,
+              "The package revision carries the detailed install or dependency error that the plain HEALTHY column never shows."
+            ],
+            [
+              "Check the AWS credentials Secret for typos",
+              false,
+              "A provider can fail to turn healthy before it ever reads a credential. INSTALLED and HEALTHY describe the package and its controller, not any provider configuration."
+            ],
+            [
+              "Delete the Provider and apply it again",
+              false,
+              "Applying the same package again without reading the revision's error repeats whatever failed the first time."
+            ],
+            [
+              "Read a bucket's SYNCED condition message",
+              false,
+              "No managed resource can reconcile while the provider behind it is unhealthy, so a bucket has nothing useful to say yet."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl describe providerrevisions ...\n...\nstatus: pod started but unhealthy",
+          "ask": "Decide where the real error is printed.",
+          "options": [
+            [
+              "The logs of the provider's own pod",
+              true,
+              "The provider runs as its own pod. Once the revision shows that pod started, its log prints the failure, often missing credentials or permissions."
+            ],
+            [
+              "The logs of the core crossplane pod",
+              false,
+              "The core pod installed the package, and that part worked because the provider's pod started. The crash belongs to the provider's own pod, which prints its own error."
+            ],
+            [
+              "The package name's registry prefix",
+              false,
+              "The revision shows the pod started, which means Crossplane pulled the package and ran it."
+            ],
+            [
+              "The cluster's DNS for the registry",
+              false,
+              "Nothing points at name resolution: the cluster pulled the image and the controller is running."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Team's Database Never Turns Ready",
+      "stages": [
+        {
+          "evidence": "$ kubectl get xdatabases -n team-payments\nNAME          SYNCED   READY\npayments-db   True     False",
+          "ask": "Decide your first step.",
+          "options": [
+            [
+              "Run crossplane resource trace on payments-db",
+              true,
+              "Tracing shows every object created below payments-db with its own status, so you see which one is not ready before you look anywhere else."
+            ],
+            [
+              "Delete payments-db and apply its file again",
+              false,
+              "Recreating the request without reading its trace repeats whatever happened the first time, and deleting it can delete the real database under it."
+            ],
+            [
+              "Open the provider's credentials Secret",
+              false,
+              "That is several layers below the request. Trace it first to see how far it got and which object is stuck."
+            ],
+            [
+              "Edit the Composition and apply it again",
+              false,
+              "Changing the template before you know which object is stuck can break every other team's database that uses it."
+            ]
+          ]
+        },
+        {
+          "evidence": "Trace shows payments-db and one database Instance\n(a managed resource) below it. The Instance has\nSYNCED True, READY False, and is six minutes old.",
+          "ask": "Decide what this tells you.",
+          "options": [
+            [
+              "The database is still being created",
+              true,
+              "SYNCED True means the last call to the cloud API worked. A database takes many minutes to appear, so READY lags behind; describe the Instance and wait before you change anything."
+            ],
+            [
+              "The cloud credentials have expired",
+              false,
+              "Bad credentials fail the cloud call, which shows as SYNCED False with the error in its message, not SYNCED True."
+            ],
+            [
+              "The template never ran for this request",
+              false,
+              "The trace shows a managed resource below payments-db, so Crossplane picked the Composition and ran its steps."
+            ],
+            [
+              "Someone deleted the database by hand",
+              false,
+              "That is a later suspect if READY stays False for a long time. At six minutes old, the cloud is most likely still creating the new database."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A New Database Request Creates Nothing",
+      "stages": [
+        {
+          "evidence": "You apply an XDatabase object.\nkubectl get xdatabases lists it,\nbut no managed resource appears.",
+          "ask": "Decide your first step.",
+          "options": [
+            [
+              "Trace the XDatabase with crossplane resource trace",
+              true,
+              "The trace shows the whole tree under the request, including whether a Composition was picked, which narrows the problem before you guess at a cause."
+            ],
+            [
+              "Delete the XDatabase and apply the file again",
+              false,
+              "Recreating the same object without reading its conditions repeats whatever happened the first time."
+            ],
+            [
+              "Check that the XRD exists with kubectl get xrd",
+              false,
+              "The XDatabase object exists, which it could not if the XRD that defines its kind were missing."
+            ],
+            [
+              "Describe the bucket the request should have made",
+              false,
+              "No managed resource exists to describe, since none ever appeared."
+            ]
+          ]
+        },
+        {
+          "evidence": "Trace shows the XDatabase with its Composition\npicked, but nothing below it. Its SYNCED condition\nis False and the message names the pipeline step\npatch-and-transform.",
+          "ask": "Decide the most likely cause.",
+          "options": [
+            [
+              "The function that step calls is not healthy",
+              true,
+              "A template step runs only when its function package is installed and healthy. Run kubectl get functions before you read the Composition again."
+            ],
+            [
+              "No Composition is written for this kind",
+              false,
+              "The trace already shows a Composition picked, so matching worked. The failure is inside one of its steps."
+            ],
+            [
+              "The provider's cloud credentials are wrong",
+              false,
+              "Credentials matter only once a managed resource exists and its provider calls the cloud. Nothing has reached a provider yet."
+            ],
+            [
+              "The XRD's schema rejects the request's fields",
+              false,
+              "A schema error stops the API server from accepting the object at all, and this one exists."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "kubectl Reports No Matches for a Managed Resource Kind",
+      "stages": [
+        {
+          "evidence": "$ kubectl apply -f bucket.yaml\nerror: no matches for kind \"Bucket\"\nin version \"s3.aws.m.upbound.io/v1beta1\"",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Whether the provider for this kind is healthy",
+              true,
+              "A managed resource kind exists only after the provider that owns it is installed and healthy, so an unhealthy provider is the most common reason the API server knows no such kind."
+            ],
+            [
+              "The kind name's spelling in the YAML file",
+              false,
+              "The error names a group this provider serves, so a typo is not the first suspect. Check whether the provider that installs the kind is healthy before you hunt for spelling."
+            ],
+            [
+              "kubectl apply again with the --force flag",
+              false,
+              "Applying the same file again hits the same missing kind until you find the real cause."
+            ],
+            [
+              "Switch the file to the older cluster-wide Bucket",
+              false,
+              "Switching kinds works around the symptom instead of explaining why this one is missing."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get providers\nprovider-aws-s3   HEALTHY: True",
+          "ask": "Decide what you check next.",
+          "options": [
+            [
+              "Whether the kind's MRD is activated",
+              true,
+              "A healthy provider still installs each kind as an MRD, a managed resource definition, first. An activation policy then decides which MRDs become usable CRDs."
+            ],
+            [
+              "The spelling of the apiVersion's group",
+              false,
+              "The provider is healthy and serves this group, so the spelling is not what differs. A healthy provider can still leave a kind inactive."
+            ],
+            [
+              "Whether the XRD for Bucket offers claims",
+              false,
+              "This error is on a managed resource, Bucket, not a claim; claims and XRDs are not involved."
+            ],
+            [
+              "Crossplane's replica count in the chart",
+              false,
+              "The number of core Crossplane pods has no bearing on which kinds a provider activates."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Provider Configuration That Names the Wrong Key",
+      "context": "You stored the AWS key with kubectl create secret generic aws-secret -n crossplane-system --from-file=creds=./aws-credentials.ini. Every bucket now shows SYNCED False, and the message says the credentials could not be read from aws-secret.",
+      "lines": [
+        "apiVersion: aws.m.upbound.io/v1beta1",
+        "kind: ClusterProviderConfig",
+        "metadata:",
+        "  name: default",
+        "spec:",
+        "  credentials:",
+        "    source: Secret",
+        "    secretRef:",
+        "      namespace: crossplane-system",
+        "      name: aws-secret",
+        "      key: credentials"
+      ],
+      "bad": 10,
+      "why": "The --from-file=creds= part stored the file under the key creds, so a lookup of the key credentials finds nothing. Every bucket that uses this configuration then fails its cloud call and shows SYNCED False.",
+      "fix": "      key: creds"
+    },
+    {
+      "title": "A Bucket That Crossplane Never Creates",
+      "context": "You want Crossplane to create a new bucket. The object applies cleanly, but no bucket ever appears in AWS, and the object only reports that it cannot find an existing one.",
+      "lines": [
+        "apiVersion: s3.aws.m.upbound.io/v1beta1",
+        "kind: Bucket",
+        "metadata:",
+        "  name: team-a-logs",
+        "  namespace: default",
+        "spec:",
+        "  managementPolicies: [\"Observe\"]",
+        "  forProvider:",
+        "    region: us-east-1",
+        "  providerConfigRef:",
+        "    name: default",
+        "    kind: ClusterProviderConfig"
+      ],
+      "bad": 6,
+      "why": "Observe lets Crossplane only read a resource that already exists; it never creates, changes or deletes one. A new bucket needs the default policy, full control, written as [\"*\"] or left out.",
+      "fix": "  managementPolicies: [\"*\"]"
+    },
+    {
+      "title": "A Composition That Matches No Request",
+      "context": "The XRD for XDatabase serves only version v1alpha1. Teams create XDatabase objects and the function is healthy, but no managed resource ever appears.",
+      "lines": [
+        "apiVersion: apiextensions.crossplane.io/v1",
+        "kind: Composition",
+        "metadata:",
+        "  name: xdatabases.aws.custom-api.example.org",
+        "spec:",
+        "  compositeTypeRef:",
+        "    apiVersion: custom-api.example.org/v1beta1",
+        "    kind: XDatabase",
+        "  mode: Pipeline",
+        "  pipeline:",
+        "    - step: patch-and-transform",
+        "      functionRef:",
+        "        name: function-patch-and-transform"
+      ],
+      "bad": 6,
+      "why": "Crossplane picks a Composition by an exact match on the request's kind and apiVersion. The XRD serves v1alpha1, so a Composition pinned to v1beta1 matches no XDatabase and creates nothing.",
+      "fix": "    apiVersion: custom-api.example.org/v1alpha1"
+    },
+    {
+      "title": "A Provider Configuration That Manages the Wrong Cluster",
+      "context": "This provider configuration for a remote cluster never reconciles anything; provider-kubernetes keeps managing only its own cluster's objects instead of the target one.",
+      "lines": [
+        "apiVersion: kubernetes.m.crossplane.io/v1alpha1",
+        "kind: ClusterProviderConfig",
+        "metadata:",
+        "  name: remote-cluster",
+        "spec:",
+        "  credentials:",
+        "    source: InjectedIdentity",
+        "    secretRef:",
+        "      namespace: crossplane-system",
+        "      name: cluster-kubeconfig",
+        "      key: kubeconfig"
+      ],
+      "bad": 6,
+      "why": "InjectedIdentity uses the provider pod's own identity, which only reaches the cluster Crossplane itself runs in. To manage a remote cluster, the provider needs the kubeconfig stored in the Secret, so source must be Secret.",
+      "fix": "    source: Secret",
+      "level": "advanced"
+    },
+    {
+      "title": "An XRD That Mixes the Wrong API With Claims",
+      "context": "Applying this XRD succeeds and XDatabase objects work, but creating a Database claim in a team namespace fails with no matches for kind Database.",
+      "lines": [
+        "apiVersion: apiextensions.crossplane.io/v2",
+        "kind: CompositeResourceDefinition",
+        "metadata:",
+        "  name: xdatabases.custom-api.example.org",
+        "spec:",
+        "  scope: LegacyCluster",
+        "  group: custom-api.example.org",
+        "  claimNames:",
+        "    kind: Database",
+        "    plural: databases",
+        "  names:",
+        "    kind: XDatabase",
+        "    plural: xdatabases"
+      ],
+      "bad": 0,
+      "why": "LegacyCluster scope and claimNames belong to the v1 XRD API, where LegacyCluster is the default. The v2 API rejects claims, so Crossplane never creates a claim kind under it.",
+      "fix": "apiVersion: apiextensions.crossplane.io/v1",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "List the installed providers and functions together in one table, to see whether each is healthy.",
+      "base": [
+        "kubectl",
+        "get",
+        "providers,functions"
+      ],
+      "flags": [],
+      "extras": [
+        "xrd",
+        "describe",
+        "compositions"
+      ],
+      "why": "Providers and functions are both packages with INSTALLED and HEALTHY columns, and a pipeline step or a managed resource cannot work until the package behind it is healthy."
+    },
+    {
+      "prompt": "List the custom APIs, the new kinds a platform team defined, in this cluster.",
+      "base": [
+        "kubectl",
+        "get",
+        "xrd"
+      ],
+      "flags": [],
+      "extras": [
+        "providers",
+        "describe",
+        "compositions"
+      ],
+      "why": "Each XRD defines one new kind such as XDatabase. Its ESTABLISHED column shows True once the API server accepts objects of that kind."
+    },
+    {
+      "prompt": "List the S3 buckets Crossplane manages in the default namespace, naming the namespaced kind in full so you do not hit the older cluster-wide Bucket.",
+      "base": [
+        "kubectl",
+        "get",
+        "buckets.s3.aws.m.upbound.io"
+      ],
+      "flags": [
+        "-n default"
+      ],
+      "extras": [
+        "describe",
+        "buckets",
+        "buckets.s3.aws.upbound.io"
+      ],
+      "why": "The AWS provider installs both a namespaced Bucket and an older cluster-wide Bucket, so the short name bucket can select the wrong one."
+    },
+    {
+      "prompt": "Add the Crossplane project's stable Helm chart repository, https://charts.crossplane.io/stable, under the name crossplane-stable.",
+      "base": [
+        "helm",
+        "repo",
+        "add",
+        "crossplane-stable",
+        "https://charts.crossplane.io/stable"
+      ],
+      "flags": [],
+      "extras": [
+        "install",
+        "update",
+        "list"
+      ],
+      "why": "Helm needs to know where a chart lives before it can install it. After this you run helm repo update, then helm install with the chart name crossplane-stable/crossplane."
+    },
+    {
+      "prompt": "Read the SYNCED message and the recent events of the bucket logs-bucket in the default namespace, naming its full kind.",
+      "base": [
+        "kubectl",
+        "describe",
+        "buckets.s3.aws.m.upbound.io",
+        "logs-bucket"
+      ],
+      "flags": [
+        "-n default"
+      ],
+      "extras": [
+        "get",
+        "logs",
+        "buckets.s3.aws.upbound.io"
+      ],
+      "why": "describe prints each condition's reason and message, often the cloud API's own error, plus the events. That is where a SYNCED False explains itself."
+    },
+    {
+      "prompt": "Trace a composite resource and every object it created, in one namespace.",
+      "base": [
+        "crossplane",
+        "resource",
+        "trace",
+        "xdatabases.custom-api.example.org",
+        "payments-db"
+      ],
+      "flags": [
+        "-n team-payments"
+      ],
+      "extras": [
+        "kubectl get xdatabases",
+        "crossplane composition render",
+        "--include-full-tree"
+      ],
+      "why": "Tracing shows the whole tree under one XR, including a managed resource whose Synced or Ready condition explains why nothing is happening.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Read the logs of the provider-aws-s3 provider pod, which runs in crossplane-system under a generated name.",
+      "base": [
+        "kubectl",
+        "logs"
+      ],
+      "flags": [
+        "-n crossplane-system",
+        "-l pkg.crossplane.io/provider=provider-aws-s3"
+      ],
+      "extras": [
+        "kubectl describe providers",
+        "crossplane resource trace",
+        "-c crossplane"
+      ],
+      "why": "Each provider runs as its own Deployment with a generated pod name, so the label selector finds its pod. When a provider revision says the pod started but is unhealthy, this log names the cause, often missing credentials or permissions.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "List the managed resource kinds a provider installed, and which ones are activated.",
+      "base": [
+        "kubectl",
+        "get",
+        "mrds"
+      ],
+      "flags": [],
+      "extras": [
+        "kubectl get mrap",
+        "kubectl get xrd",
+        "kubectl get crds"
+      ],
+      "why": "A provider installs an MRD for every kind it can manage, but only an activation policy turns a given MRD into a usable CRD.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check whether an XRD offers claims at all, by reading its claimNames field.",
+      "base": [
+        "kubectl",
+        "get",
+        "xrd",
+        "xdatabases.custom-api.example.org"
+      ],
+      "flags": [
+        "-o jsonpath={.spec.claimNames}"
+      ],
+      "extras": [
+        "kubectl get mrap",
+        "kubectl describe xrd",
+        "crossplane resource trace"
+      ],
+      "why": "An empty result means the XRD offers no claim kind at all, which is why applying a claim against it fails with no matches for kind.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Render a Composition locally against a sample XR and its functions, printing the full XR and every function's messages.",
+      "base": [
+        "crossplane",
+        "composition",
+        "render",
+        "xr.yaml",
+        "xdatabase-composition.yaml",
+        "functions.yaml"
+      ],
+      "flags": [
+        "--include-full-xr",
+        "--include-function-results"
+      ],
+      "extras": [
+        "crossplane resource trace",
+        "--include-full-tree",
+        "crossplane xr generate"
+      ],
+      "why": "Rendering runs the real function pipeline on your workstation and prints what it would create, without ever touching a cluster.",
+      "level": "advanced"
+    }
+  ]
+}

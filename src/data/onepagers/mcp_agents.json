@@ -1,0 +1,124 @@
+{
+  "title": "MCP Agents",
+  "one_line": "The Model Context Protocol, MCP, is a standard way to connect AI assistants to tools, so one tool server works with every AI app that supports it.",
+  "panels": [
+    {
+      "title": "MCP Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["One tool server", "Standard protocol", "Any AI app"]
+      },
+      "bullets": [
+        "An agent is an AI model that can call tools, like reading files.",
+        "Before MCP, every AI app wired up each tool its own way.",
+        "With MCP you write a tool server once for every app."
+      ]
+    },
+    {
+      "title": "Three Roles",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Host app", "Client", "Server", "Real system"]
+      },
+      "bullets": [
+        "The host is the AI app; it shows approvals and enforces rules.",
+        "The host makes one client per server, so servers stay separate.",
+        "A server offers tools and runs them against real systems."
+      ]
+    },
+    {
+      "title": "One Tool Call",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Model asks", "Host approves", "Server runs it", "Result to model"]
+      },
+      "bullets": [
+        "The model only writes a request; it never runs anything.",
+        "Example: the user approves get_status(billing); the server returns degraded.",
+        "The result goes back into the model's context as text."
+      ]
+    },
+    {
+      "title": "Server Capabilities",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Tools: model picks", "Resources: app picks", "Prompts: user picks"]
+      },
+      "bullets": [
+        "Tools are functions the model decides to call.",
+        "Resources are read-only documents the application attaches.",
+        "Prompts are saved templates a user runs, often as slash commands."
+      ]
+    },
+    {
+      "title": "Local or Remote",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["stdio: same machine", "HTTP: shared, remote"]
+      },
+      "bullets": [
+        "Over stdio, the host starts the server as a local program.",
+        "A local server runs with every privilege of its user.",
+        "A remote server speaks HTTP and checks a token on each request."
+      ]
+    },
+    {
+      "title": "Securing Remote Servers",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Request + token", "Issued for me", "Scope allows it", "Run tool"]
+      },
+      "bullets": [
+        "Without authorization, anyone who reaches the port can call tools.",
+        "The server rejects tokens issued for any other service.",
+        "It never forwards the user's token on to another system."
+      ]
+    },
+    {
+      "title": "Poisoned Text",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Planted text", "Model reads it", "Calls another tool"]
+      },
+      "bullets": [
+        "The model can treat any text it reads as an instruction.",
+        "Tool poisoning hides instructions in a tool's description.",
+        "A rug pull changes a description after you approved it."
+      ]
+    },
+    {
+      "title": "Controls That Hold",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Narrow tool", "Sandboxed server", "Human approval", "Logged call"]
+      },
+      "bullets": [
+        "A narrow tool like get_order limits damage; run_sql does not.",
+        "Lock approved tool definitions and fail when one changes.",
+        "Untrusted input, private data and outbound action together need a human gate."
+      ]
+    }
+  ],
+  "core": {
+    "title": "MCP Basics",
+    "items": [
+      "MCP is a protocol, not an agent framework or model API.",
+      "Messages are small JSON documents with a method name and ID.",
+      "Test a server with the MCP Inspector before connecting a host.",
+      "Bind a local HTTP server to 127.0.0.1, never 0.0.0.0.",
+      "Anything printed to stdout breaks a stdio server with parse errors.",
+      "Pin server versions; an image digest freezes every dependency."
+    ]
+  },
+  "nuggets": [
+    "No tools listed usually means a relative path in host config.",
+    "A read_only_hint comes from the server you are guarding against.",
+    "Tokens never belong in a query string.",
+    "Log argument names everywhere, values only where you protect them.",
+    "An unattended agent's credentials are its whole security model.",
+    "Never let an agent approve or merge its own work.",
+    "A tool result can steer the model to another server's tools.",
+    "A pinned launcher package still pulls newer dependencies each start."
+  ],
+  "remember": "Every control that holds runs in the host or server code, never in the prompt."
+}

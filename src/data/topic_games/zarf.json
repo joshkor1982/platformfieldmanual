@@ -1,0 +1,613 @@
+{
+  "order": [
+    {
+      "title": "Delivering a Package Across the Air Gap",
+      "steps": [
+        "List the app's Helm charts and images in zarf.yaml",
+        "Run zarf package create on the connected side to build the package file",
+        "Carry the package file across the air gap",
+        "Run zarf package deploy on the far side, in a cluster that already ran zarf init",
+        "The Zarf Agent rewrites each new pod's image address to the local registry",
+        "The pod pulls its image from the local registry"
+      ],
+      "why": "Every step that needs the internet happens before the file crosses the gap, so nothing on the far side ever reaches out for anything the package did not already carry. The agent can only point a pod at the local registry once deploy has pushed the images there."
+    },
+    {
+      "title": "Preparing a New Cluster and Deploying the First Package",
+      "steps": [
+        "Check which cluster your kubectl settings point at",
+        "Run zarf init --confirm once on that cluster",
+        "Check that the registry and agent pods run in the zarf namespace",
+        "Run zarf package deploy with the package file",
+        "Run zarf package list to confirm the package is installed"
+      ],
+      "why": "Zarf acts on whichever cluster your kubectl settings name, so you check that before init touches anything. Init must finish first because deploy pushes images into the registry that init creates."
+    },
+    {
+      "title": "Keeping a Package's Image List Complete",
+      "steps": [
+        "Run zarf dev find-images . to list the images the charts need",
+        "Compare that list with the images already in zarf.yaml",
+        "Add each missing image to zarf.yaml",
+        "Build the package with zarf package create . --confirm",
+        "Run zarf package inspect images on the new file to confirm it carries them"
+      ],
+      "why": "A missing image only shows up on the far side, where nothing can fetch it. find-images catches what the charts name, but it misses images an app pulls only at run time, so a test deploy on a connected cluster is still worth doing before the package ships."
+    },
+    {
+      "title": "Carrying the Init Package Into a New Air Gap",
+      "steps": [
+        "On the connected side, fetch the init package that matches the CLI version with zarf tools download-init",
+        "Verify the init package's signature before you carry it",
+        "Carry the zarf binary and the init package across the gap together",
+        "On the far side, confirm the kubeconfig context names the cluster you mean to initialize",
+        "Run zarf init against that cluster"
+      ],
+      "why": "You verify the file before you trust and carry it, and the CLI and init package must travel as a matched pair. The context check comes last before init because init acts on whatever cluster the context names.",
+      "level": "advanced"
+    },
+    {
+      "title": "Upgrading Zarf Itself in an Air Gap",
+      "steps": [
+        "Record the current versions with zarf version",
+        "On the connected side, fetch the init package that matches the new CLI",
+        "Carry the new binary and the new init package across together",
+        "Run zarf init again with the new binary",
+        "Confirm the agent and registry pods came back in the zarf namespace",
+        "Retire the old binary and init package only after a real package deploys end to end"
+      ],
+      "why": "The CLI and init package share one version, so they move as a pair, and a second init upgrades the registry and agent in place. You keep the old pair until the new one has proved itself, so you can fall back.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Pods Stuck in ImagePullBackOff After a Deploy",
+      "stages": [
+        {
+          "evidence": "$ zarf tools kubectl get pods -n apps\nNAME                 READY   STATUS             RESTARTS\nweb-7d9f6c5b8-x2kqp  0/1     ImagePullBackOff   0",
+          "ask": "Choose the first command to run.",
+          "options": [
+            [
+              "zarf tools kubectl describe pod web-7d9f6c5b8-x2kqp -n apps",
+              true,
+              "The pod's events name the exact image it tried to pull and the error the pull returned. That is what tells a missing image apart from a pod the agent never touched."
+            ],
+            [
+              "zarf tools kubectl logs web-7d9f6c5b8-x2kqp -n apps",
+              false,
+              "The container never started, because its image never arrived, so there are no logs to read yet. The pull error lives in the pod's events."
+            ],
+            [
+              "zarf tools kubectl rollout restart deployment/web -n apps",
+              false,
+              "A restart makes a new pod with the same image address. If the image is missing or the agent never rewrote the pod, the same failure repeats."
+            ],
+            [
+              "zarf package create . --confirm, then deploy the new file",
+              false,
+              "Rebuilding before you know the cause can repeat a build that was already right, and every rebuild means another trip across the gap."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ zarf tools kubectl describe pod web-7d9f6c5b8-x2kqp -n apps\n...\nImage: ghcr.io/example/web:1.4.2\nFailed to pull image: dial tcp: lookup ghcr.io: no such host",
+          "ask": "The image still names ghcr.io, which nothing on this side of the gap can reach. What does that tell you?",
+          "options": [
+            [
+              "The agent never rewrote this pod's image address",
+              true,
+              "A rewritten image names the local registry with a -zarf- tag. This one still names ghcr.io, so the agent never touched the pod, most often because its namespace carries the ignore label."
+            ],
+            [
+              "The image was left out of the package file",
+              false,
+              "The agent still rewrites a missing image to the local registry, and the pull then fails there with manifest unknown. This pod's image still names ghcr.io itself."
+            ],
+            [
+              "The site firewall is blocking traffic to ghcr.io",
+              false,
+              "An air gap has no route to the internet by design, so opening a firewall is not the fix. The pod should never be asking ghcr.io in the first place."
+            ],
+            [
+              "The image tag written in the chart is wrong",
+              false,
+              "The agent still rewrites a wrong tag to the local registry, and the pull fails there. The address still naming ghcr.io points at the rewrite step, not the tag."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ zarf tools kubectl get namespace apps --show-labels\nNAME   STATUS   LABELS\napps   Active   zarf.dev/agent=ignore",
+          "ask": "What is the cause, and what do you do?",
+          "options": [
+            [
+              "Relabel apps to mutate, then recreate the pod",
+              true,
+              "zarf init marks every namespace that already exists as ignore, because it cannot know their images are in its registry. Changing the label to mutate and recreating the pod lets the agent act, since it rewrites pods only when they are created."
+            ],
+            [
+              "Fix the image tag in the chart and deploy again",
+              false,
+              "Nothing here points at the tag. The namespace's own label is what stops the agent from touching this pod at all."
+            ],
+            [
+              "Restart the agent deployment in the zarf namespace",
+              false,
+              "The agent is working. It is doing what the ignore label tells it to do, which is leave this namespace alone."
+            ],
+            [
+              "Grow the Zarf registry volume and deploy again",
+              false,
+              "A full registry would show up as a failed push during deploy, not as a pod whose image the agent never rewrote."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Package That Fails Signature Verification",
+      "stages": [
+        {
+          "evidence": "$ zarf package deploy web-stack.tar.zst --key cosign.pub --verify=always --confirm\nError: signature verification failed",
+          "ask": "Choose the first command to run.",
+          "options": [
+            [
+              "zarf package verify web-stack.tar.zst --key cosign.pub",
+              true,
+              "Verifying on its own, outside a deploy, gives a plain pass or fail on the signature alone. That is the starting point for deciding whether the key or the file is the problem."
+            ],
+            [
+              "zarf package deploy web-stack.tar.zst --verify=never --confirm",
+              false,
+              "That skips the one check that caught the problem and installs a file nobody can vouch for. It hides the failure instead of explaining it."
+            ],
+            [
+              "zarf tools gen-key, then sign the package again",
+              false,
+              "A new key pair says nothing about why the current key failed. Signing again on the far side would also vouch for a file that may have changed."
+            ],
+            [
+              "zarf package create . --confirm, then deploy that file",
+              false,
+              "The far side has no internet, so it cannot rebuild, and a new file says nothing about why this one failed."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ zarf package verify web-stack.tar.zst --key cosign.pub\nError: signature verification failed",
+          "ask": "Verification still fails with the key you expect. Which step comes next?",
+          "options": [
+            [
+              "Match cosign.pub to the key that signed this file",
+              true,
+              "A wrong public key and a file that changed after signing fail the same way. Confirming the key pair first is what tells the two apart."
+            ],
+            [
+              "Discard this package as tampered with in transit",
+              false,
+              "Tampering is one of two possible causes, not a confirmed one. You have not checked the key pair yet."
+            ],
+            [
+              "Raise --timeout and run the deploy again",
+              false,
+              "The timeout controls how long a deploy waits for apps to become ready. It plays no part in checking a signature."
+            ],
+            [
+              "Run zarf init again on the target cluster",
+              false,
+              "Verification reads the package file itself, before anything touches a cluster or its registry."
+            ]
+          ]
+        },
+        {
+          "evidence": "The public key matches the key pair normally used to sign these packages.\nThis copy of the file was downloaded from a new internal mirror.",
+          "ask": "What is the cause, and what do you do?",
+          "options": [
+            [
+              "The file changed after signing; get a fresh copy",
+              true,
+              "With the right key confirmed, a failed check means the file no longer matches the checksums the signature covers. Treat this copy as suspect and fetch one from a source you trust."
+            ],
+            [
+              "An unsigned file slipped through; set --verify=always",
+              false,
+              "This deploy already set --verify=always and named a key. The mode is not the issue; the signature check itself is failing."
+            ],
+            [
+              "The key was rotated; fetch the new public key",
+              false,
+              "You already confirmed the key pair matches. A rotation would show up as a key mismatch, which this is not."
+            ],
+            [
+              "The mode is too strict; deploy with if-possible",
+              false,
+              "if-possible still checks a signed package when you give a key, so it fails the same way. Lowering the mode only hides the problem."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Cluster That Stalls During zarf init",
+      "level": "advanced",
+      "stages": [
+        {
+          "evidence": "$ zarf init --confirm\n...\nWaiting for component \"zarf-seed-registry\"...\n(no progress after several minutes)",
+          "ask": "Choose the first command to run.",
+          "options": [
+            [
+              "zarf tools kubectl get pods -n zarf",
+              true,
+              "Seeing which pod is stuck, and its phase, tells you whether this is the registry pod itself or something before it, before you guess at networking."
+            ],
+            [
+              "zarf destroy --confirm, then init again",
+              false,
+              "Destroying and starting over repeats the same network path that is stalling now. It costs time without telling you anything new."
+            ],
+            [
+              "Run zarf init again with a longer timeout",
+              false,
+              "Waiting longer does not help when nothing is moving, and you still do not know which pod is stuck or why."
+            ],
+            [
+              "zarf package deploy the app package anyway",
+              false,
+              "Without a finished init, the cluster has no registry to push images into. A deploy cannot get further than init did."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ zarf tools kubectl describe pod registry-abc123 -n zarf\n...\nFailed to pull image from 127.0.0.1:31999:\ndial tcp 127.0.0.1:31999: connect: connection refused",
+          "ask": "The pull is failing on the node's own loopback address. What does that point to?",
+          "options": [
+            [
+              "Traffic between nodes to the registry port is blocked",
+              true,
+              "Every node's kubelet pulls through a NodePort on its own 127.0.0.1, which works only when the cluster carries that traffic between nodes. NFTables, an IPv6-only cluster or a firewall between nodes breaks it."
+            ],
+            [
+              "The image reference inside the registry pod is wrong",
+              false,
+              "The pod asks for an image at 127.0.0.1:31999, which is correct by design. The connection to that address is what fails."
+            ],
+            [
+              "The registry container has not started yet",
+              false,
+              "A pod that has not started shows ContainerCreating or Pending, not a refused connection to its own expected address."
+            ],
+            [
+              "The cluster was never initialized by Zarf",
+              false,
+              "Init is running right now, which is why this pod exists and is trying to pull at all."
+            ]
+          ]
+        },
+        {
+          "evidence": "The network plugin uses VXLAN, and the firewall between nodes\ncurrently allows only TCP.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Allow UDP for VXLAN between nodes, then run zarf init again",
+              true,
+              "Once node-to-node traffic flows the way the network plugin expects, the loopback NodePort path the registry depends on works, and the seed step can finish."
+            ],
+            [
+              "Switch the registry to proxy mode and leave the firewall alone",
+              false,
+              "Proxy mode still needs a working path between nodes, over mutual TLS. It does not fix a firewall that blocks the traffic the cluster depends on."
+            ],
+            [
+              "Increase the size of the registry's persistent volume",
+              false,
+              "Nothing here points at storage. Nothing can reach the registry at all, which has nothing to do with how much space its volume has."
+            ],
+            [
+              "Replace the zarf binary, then run zarf init again",
+              false,
+              "The binary already ran init far enough to create the seed registry pod. The failure is in the cluster's network path, not in the CLI."
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Build Script for the Wrong CPU Type",
+      "context": "The far-side nodes run arm64. After deploy, every pod from this package crashes with exec format error.",
+      "lines": [
+        "#!/bin/sh",
+        "# build.sh: run on the connected side",
+        "set -e",
+        "cd web-stack",
+        "zarf dev lint .",
+        "zarf dev find-images .",
+        "zarf package create . -a amd64 --confirm",
+        "ls zarf-package-*.tar.zst"
+      ],
+      "bad": 6,
+      "why": "-a picks the CPU type of the images Zarf downloads. This script builds for amd64, so the images cannot run on arm64 nodes, and the CPU type in the file name says so.",
+      "fix": "zarf package create . -a arm64 --confirm"
+    },
+    {
+      "title": "A Deploy Script That Accepts Unsigned Packages",
+      "context": "A test copy with no signature at all deployed through this script with no error. The team wants any unsigned package refused.",
+      "lines": [
+        "#!/bin/sh",
+        "# deploy.sh: run on the far side",
+        "set -e",
+        "PKG=zarf-package-web-stack-amd64-1.0.0.tar.zst",
+        "zarf tools kubectl config current-context",
+        "zarf package deploy \"$PKG\" --key cosign.pub --confirm",
+        "zarf package list"
+      ],
+      "bad": 5,
+      "why": "By default, deploy checks a signed package when you give a key but still accepts an unsigned one. --verify=always is what makes a missing or failing signature stop the deploy.",
+      "fix": "zarf package deploy \"$PKG\" --key cosign.pub --verify=always --confirm"
+    },
+    {
+      "title": "An Image List That Does Not Match the Chart",
+      "context": "The chart installs podinfo 6.4.0, but after deploy the pod sits in ImagePullBackOff with manifest unknown.",
+      "lines": [
+        "components:",
+        "  - name: core",
+        "    charts:",
+        "      - name: podinfo",
+        "        namespace: web",
+        "        helmRepository:",
+        "          url: https://stefanprodan.github.io/podinfo",
+        "          name: podinfo",
+        "          version: 6.4.0",
+        "    images:",
+        "      - name: ghcr.io/stefanprodan/podinfo:6.3.0"
+      ],
+      "bad": 10,
+      "why": "The images list is what crosses the air gap; an image not listed, or listed at the wrong tag, does not exist on the far side. The chart installs podinfo 6.4.0, but the package carries only the 6.3.0 image, so the pull on the far side fails with manifest unknown.",
+      "fix": "      - name: ghcr.io/stefanprodan/podinfo:6.4.0"
+    },
+    {
+      "title": "A Definition That Still Uses a v1alpha1 Field",
+      "context": "zarf dev lint fails with 'required' does not match any of the regexes, although the file declares apiVersion: zarf.dev/v1beta1.",
+      "lines": [
+        "apiVersion: zarf.dev/v1beta1",
+        "kind: ZarfPackageConfig",
+        "metadata:",
+        "  name: web-stack",
+        "  version: 1.0.0",
+        "components:",
+        "  - name: debug-tools",
+        "    required: true",
+        "    images:",
+        "      - name: docker.io/library/busybox:1.37.0"
+      ],
+      "bad": 7,
+      "why": "v1beta1 replaced required with optional, and rejects required outright. A component is required by default in v1beta1, so the field to write is optional, not required.",
+      "fix": "    optional: false",
+      "level": "advanced"
+    },
+    {
+      "title": "A Manifest Template Zarf Never Fills In",
+      "context": "After deploy, the site ConfigMap's message reads the literal text {{ .Values.site.message }} instead of the package value.",
+      "lines": [
+        "components:",
+        "  - name: core",
+        "    manifests:",
+        "      - name: extras",
+        "        namespace: web",
+        "        enableTemplating: false",
+        "        files:",
+        "          - configmap.yaml",
+        "    images:",
+        "      - name: ghcr.io/stefanprodan/podinfo:6.4.0"
+      ],
+      "bad": 5,
+      "why": "Zarf replaces {{ .Values... }} placeholders in a manifest with package values only when you turn on templating for that manifest. With it off, Zarf applies the file as written, so the braces land in the ConfigMap verbatim.",
+      "fix": "        enableTemplating: true",
+      "level": "advanced"
+    },
+    {
+      "title": "A Package Value That Maps From the Wrong Source",
+      "context": "Deploying with --set-values site.message=\"Hello\" has no effect; podinfo still shows the chart's own default message.",
+      "lines": [
+        "components:",
+        "  - name: core",
+        "    charts:",
+        "      - name: podinfo",
+        "        namespace: web",
+        "        values:",
+        "          - sourcePath: \".site.title\"",
+        "            targetPath: \".ui.message\""
+      ],
+      "bad": 6,
+      "why": "sourcePath names the package value Zarf reads; targetPath names where it lands in the chart. Here sourcePath points at .site.title, a value that does not exist, so the override to .ui.message never fires and the chart keeps its own default.",
+      "fix": "          - sourcePath: \".site.message\"",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Prepare the cluster your kubectl settings point at for its first Zarf package, without stopping to ask.",
+      "base": [
+        "zarf",
+        "init"
+      ],
+      "flags": [
+        "--confirm"
+      ],
+      "extras": [
+        "package",
+        "deploy",
+        "create"
+      ],
+      "why": "init gives the cluster its local registry and the Zarf Agent, once per cluster, before any other deploy. --confirm answers yes to the prompts."
+    },
+    {
+      "prompt": "Build a package from the zarf.yaml in the current directory, without stopping to ask.",
+      "base": [
+        "zarf",
+        "package",
+        "create",
+        "."
+      ],
+      "flags": [
+        "--confirm"
+      ],
+      "extras": [
+        "deploy",
+        "init",
+        "list"
+      ],
+      "why": "create runs on the connected side and downloads everything zarf.yaml names into one file. It is the only step that needs the internet."
+    },
+    {
+      "prompt": "Install the package file zarf-package-web-stack-amd64-1.0.0.tar.zst into a cluster that already ran zarf init, without stopping to ask.",
+      "base": [
+        "zarf",
+        "package",
+        "deploy",
+        "zarf-package-web-stack-amd64-1.0.0.tar.zst"
+      ],
+      "flags": [
+        "--confirm"
+      ],
+      "extras": [
+        "create",
+        "inspect",
+        "remove"
+      ],
+      "why": "deploy pushes the file's images into the local registry and installs its charts, with no internet needed."
+    },
+    {
+      "prompt": "Check the zarf.yaml in the current directory for mistakes before you build.",
+      "base": [
+        "zarf",
+        "dev",
+        "lint",
+        "."
+      ],
+      "flags": [],
+      "extras": [
+        "find-images",
+        "inspect",
+        "package"
+      ],
+      "why": "lint checks the file against the rules for its format and flags images not pinned to a version, before a build spends time on a file that fails later."
+    },
+    {
+      "prompt": "Before you build, list every image that the charts named in the current directory's zarf.yaml need.",
+      "base": [
+        "zarf",
+        "dev",
+        "find-images",
+        "."
+      ],
+      "flags": [],
+      "extras": [
+        "package",
+        "lint",
+        "inspect"
+      ],
+      "why": "find-images reads the charts and manifests and prints every image they name, which is how you catch one missing from zarf.yaml before you build."
+    },
+    {
+      "prompt": "List the images inside the installed package named web-stack.",
+      "base": [
+        "zarf",
+        "package",
+        "inspect",
+        "images",
+        "web-stack"
+      ],
+      "flags": [],
+      "extras": [
+        "definition",
+        "list",
+        "sbom"
+      ],
+      "why": "inspect images works on an installed package by name, not only on a file, which is how you check what runs now without rebuilding anything."
+    },
+    {
+      "prompt": "Check the signature on zarf-package-web-stack-amd64-1.0.0.tar.zst against the public key cosign.pub, without deploying it.",
+      "base": [
+        "zarf",
+        "package",
+        "verify",
+        "zarf-package-web-stack-amd64-1.0.0.tar.zst"
+      ],
+      "flags": [
+        "--key cosign.pub"
+      ],
+      "extras": [
+        "deploy",
+        "sign",
+        "--signing-key cosign.key"
+      ],
+      "why": "verify checks the signature and every file's checksum on its own, so you learn whether the file is intact before anything touches the cluster."
+    },
+    {
+      "prompt": "Build the package in the current directory for an arm64 cluster, split into 500 MB parts, and do not stop to ask.",
+      "base": [
+        "zarf",
+        "package",
+        "create",
+        "."
+      ],
+      "flags": [
+        "-a arm64",
+        "-m 500",
+        "--confirm"
+      ],
+      "extras": [
+        "deploy",
+        "-a amd64",
+        "-o ./build"
+      ],
+      "why": "-a picks the target architecture for the images Zarf pulls, and -m splits the finished tarball for transfer media with a size limit.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Deploy the package archive zarf-package-web-stack-amd64-1.0.0.tar.zst, and refuse to deploy unless it carries a signature from the key cosign.pub.",
+      "base": [
+        "zarf",
+        "package",
+        "deploy",
+        "zarf-package-web-stack-amd64-1.0.0.tar.zst"
+      ],
+      "flags": [
+        "--key ./cosign.pub",
+        "--verify=always",
+        "--confirm"
+      ],
+      "extras": [
+        "--verify=never",
+        "sign",
+        "--key ./cosign.key"
+      ],
+      "why": "The default verification mode, if-possible, lets an unsigned package through. --verify=always is the setting that refuses to deploy an unsigned package.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Let the agent rewrite pods in the apps namespace, which zarf init labeled to ignore.",
+      "base": [
+        "zarf",
+        "tools",
+        "kubectl",
+        "label",
+        "namespace",
+        "apps",
+        "zarf.dev/agent=mutate"
+      ],
+      "flags": [
+        "--overwrite"
+      ],
+      "extras": [
+        "zarf.dev/agent=ignore",
+        "annotate",
+        "--all"
+      ],
+      "why": "The namespace already carries the ignore label, so changing it needs --overwrite. The agent then rewrites pods created from now on, so recreate the existing ones afterward.",
+      "level": "advanced"
+    }
+  ]
+}

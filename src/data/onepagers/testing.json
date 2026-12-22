@@ -1,0 +1,159 @@
+{
+  "title": "Testing",
+  "one_line": "A test is a small program that runs your code with a known input and checks the result, so a broken change fails in minutes instead of in front of users.",
+  "panels": [
+    {
+      "title": "Tests Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Known input",
+          "Run your code",
+          "Check the answer"
+        ]
+      },
+      "bullets": [
+        "Example: Parse(\"8000-8010\") must return the range 8000 to 8010.",
+        "The check, called an assertion, fails the test when the answer is wrong.",
+        "With no tests, your users find the bugs after the change ships."
+      ]
+    },
+    {
+      "title": "Early Bugs Cost Less",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "While typing",
+          "Test run",
+          "Build server",
+          "Production"
+        ]
+      },
+      "bullets": [
+        "A bug caught while you type costs seconds to fix.",
+        "The same bug in production costs outages, rollbacks and sometimes data.",
+        "A build server, called CI, runs every test on each change."
+      ]
+    },
+    {
+      "title": "Three Levels",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Unit",
+          "Integration",
+          "End to end"
+        ]
+      },
+      "bullets": [
+        "A unit test checks one behavior alone and runs in milliseconds.",
+        "An integration test adds one real part, such as a database.",
+        "An end-to-end test drives the whole deployed system, and runs slowest."
+      ]
+    },
+    {
+      "title": "The Test Mix",
+      "diagram": {
+        "kind": "stack",
+        "container": "A healthy suite",
+        "nodes": [
+          "Few end to end",
+          "Some integration",
+          "Many unit tests"
+        ],
+        "note": "Cheap, fast tests form the base; slow ones stay few."
+      },
+      "bullets": [
+        "Put each test at the lowest level that can catch the bug.",
+        "All common models agree: write few slow, whole-system tests."
+      ]
+    },
+    {
+      "title": "Stand-Ins for Real Parts",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Stub",
+          "Fake",
+          "Mock"
+        ]
+      },
+      "bullets": [
+        "A stub returns fixed answers, such as a clock stuck at noon.",
+        "A fake is a small working copy, such as an in-memory database.",
+        "A mock checks expected calls; too many make tests break on refactors."
+      ]
+    },
+    {
+      "title": "Prove a Test Works",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Break the code",
+          "Test fails",
+          "Restore",
+          "Test passes"
+        ]
+      },
+      "bullets": [
+        "A test you have never seen fail may check nothing at all.",
+        "Coverage shows which lines ran, not whether any test checked the result."
+      ]
+    },
+    {
+      "title": "Run Cheap Checks First",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Lint",
+          "Unit",
+          "Integration",
+          "End to end"
+        ]
+      },
+      "bullets": [
+        "A linter checks code for mistakes without running it, in seconds.",
+        "Order the checks so a typo fails before any slow stage starts.",
+        "Budget about 5 minutes for unit tests, 15 for integration."
+      ]
+    },
+    {
+      "title": "Flaky Tests",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Detect",
+          "Set aside",
+          "Assign owner",
+          "Fix cause"
+        ]
+      },
+      "bullets": [
+        "A flaky test passes and fails on the same code.",
+        "Rerunning until green teaches people to ignore every red build.",
+        "Move it out of the required run, give it an owner, fix it."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Marks of a Good Test",
+    "items": [
+      "Fast: it runs every time you save.",
+      "Repeatable: the same code gives the same result every run.",
+      "Isolated: it passes alone, in any order, beside others.",
+      "Readable: its failure message says what broke.",
+      "Focused: it fails for one reason only.",
+      "Proven: you have watched it fail on broken code."
+    ],
+    "note": "Most flaky tests trace to time, randomness, concurrency, ordering, shared state or outside systems."
+  },
+  "nuggets": [
+    "Fails only in CI: check test order, time zone, missing network.",
+    "Go runs only files ending _test.go and functions named TestXxx.",
+    "A sleep added to pass a test is still flaky.",
+    "Fakes are the best default for databases, queues and clocks.",
+    "Require coverage on changed lines, not one global percentage.",
+    "Mutation testing breaks code on purpose to find missing checks."
+  ],
+  "remember": "Watch every new test fail once, so you can trust it when it passes."
+}

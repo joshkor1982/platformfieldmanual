@@ -1,0 +1,497 @@
+{
+  "order": [
+    {
+      "title": "Starting a Pod on a Node",
+      "steps": [
+        "The kubelet asks containerd to pull the image",
+        "containerd downloads the layers into its image store",
+        "The snapshotter unpacks the layers into one filesystem",
+        "containerd starts a shim process for the container",
+        "The shim calls runc, which asks the kernel to create the container"
+      ],
+      "why": "Each step hands off to the next. The shim becomes the container's parent only at the end, so restarting containerd later does not stop a container already running."
+    },
+    {
+      "title": "Diagnose Why a Node Cannot Pull an Image",
+      "steps": [
+        "Read the pod's events for the exact image it asks for",
+        "Run crictl pull for that same image on the node",
+        "Read the registry's error text from that pull",
+        "Fix the tag, credentials, certificate trust, network path or disk"
+      ],
+      "why": "A manual pull on the node shows whether the fault is the node's own path to the registry, and it prints the registry's real error instead of the kubelet's summary. Only then do you know which of the fixes applies."
+    },
+    {
+      "title": "Turn On the CRI Plugin After a Packaged Install",
+      "steps": [
+        "Check config.toml for disabled_plugins listing cri",
+        "Copy the current config.toml aside",
+        "Remove cri from disabled_plugins, or write the full default config",
+        "Set SystemdCgroup = true for the runc runtime",
+        "Restart containerd",
+        "Confirm the cri rows show ok in ctr plugins ls"
+      ],
+      "why": "Docker's containerd.io package ships with the CRI plugin, the part Kubernetes talks to, turned off. You keep a copy before editing so you can undo. containerd reads the file only at startup, so the check comes after the restart."
+    },
+    {
+      "title": "A Pull Travels Through a Registry Mirror",
+      "steps": [
+        "The kubelet asks containerd to pull docker.io/library/nginx:1.27",
+        "containerd reads config_path and opens certs.d/docker.io/hosts.toml",
+        "containerd tries the first host entry with pull capability, the mirror",
+        "The mirror fails, so containerd tries the next host entry in order",
+        "Every host entry has failed, so containerd falls back to the server line",
+        "The layers from whichever source answered land in the content store"
+      ],
+      "why": "containerd reads hosts.toml only after config_path points it there, then walks the host entries in file order and uses the server line last. The content store fills only after some source answers the pull.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Pod Stuck in ImagePullBackOff",
+      "stages": [
+        {
+          "evidence": "$ kubectl describe pod web-7d9-abc\n...\nFailed to pull image: manifest unknown",
+          "ask": "Decide what you run on the node first.",
+          "options": [
+            [
+              "Delete the pod so the Deployment makes a new one",
+              false,
+              "A new pod from the same Deployment asks for the same image reference and fails the same way."
+            ],
+            [
+              "Run sudo crictl pull <image> on the node",
+              true,
+              "The node's own pull prints the registry's real error text, separate from the kubelet's summarized event."
+            ],
+            [
+              "Check that the containerd service is running",
+              false,
+              "The kubelet already got a reply from the registry, so containerd is up. The question is the pull itself."
+            ],
+            [
+              "Scale the Deployment up to three replicas",
+              false,
+              "More pods asking for the same broken reference do not change the result."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo crictl pull web:2.0\nError: manifest unknown",
+          "ask": "Decide what this error points to.",
+          "options": [
+            [
+              "A private certificate authority the node does not trust",
+              false,
+              "That failure reads x509: certificate signed by unknown authority, not manifest unknown."
+            ],
+            [
+              "A wrong name or tag, or no build for this CPU type",
+              true,
+              "manifest unknown means the registry has no matching tag or image for the requested reference, including no build for this node's CPU architecture."
+            ],
+            [
+              "Missing or wrong credentials for the private registry",
+              false,
+              "That failure reads 401 Unauthorized or pull access denied, not manifest unknown."
+            ],
+            [
+              "A full disk on the node where the layers unpack",
+              false,
+              "That failure reads no space left on device, not manifest unknown."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "crictl or kubeadm Reports an Unknown Runtime Service",
+      "stages": [
+        {
+          "evidence": "$ sudo kubeadm init\n...\nrpc error: ... unknown service\nruntime.v1.RuntimeService",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "grep disabled_plugins /etc/containerd/config.toml",
+              true,
+              "The containerd.io package ships the CRI plugin turned off, so this one line rules that cause in or out at once."
+            ],
+            [
+              "Compare the kubeadm and kubelet package versions",
+              false,
+              "The error names a missing runtime service on the node, not a mismatch between the Kubernetes packages."
+            ],
+            [
+              "Run kubeadm reset and then run kubeadm init again",
+              false,
+              "A reset clears kubeadm's own state, but containerd still refuses the CRI service, so init fails the same way."
+            ],
+            [
+              "Reboot the node to reset the runtime socket",
+              false,
+              "A reboot starts containerd with the same config.toml, so the plugin stays off."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ grep disabled_plugins config.toml\ndisabled_plugins = [\"cri\"]",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Install the cri-tools package so crictl can reach it",
+              false,
+              "cri-tools only provides the crictl client. The daemon still refuses the CRI service while cri sits in disabled_plugins."
+            ],
+            [
+              "Remove cri from disabled_plugins, then restart containerd",
+              true,
+              "That turns the CRI plugin back on; writing the full default config does the same. The cgroup driver must still match the kubelet before the node is ready."
+            ],
+            [
+              "Install Docker beside it so dockerd provides the CRI",
+              false,
+              "Since Kubernetes removed dockershim, the kubelet talks to containerd directly, so Docker does not supply the CRI any more."
+            ],
+            [
+              "Downgrade the kubelet to an older minor version",
+              false,
+              "An older kubelet still needs a CRI plugin that is turned on. The config.toml setting is unrelated to the Kubernetes version."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Pods Stuck in ContainerCreating on a Disconnected Node",
+      "stages": [
+        {
+          "evidence": "$ kubectl describe pod worker-0\n...\nFailed to pull sandbox image\n\"pause:3.10\"",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Read the sandbox image containerd expects in its config dump",
+              true,
+              "Every pod needs the sandbox image, called pause, before its containers start. Reading the configured reference shows what the node is trying, and failing, to pull."
+            ],
+            [
+              "Rebuild the application image and push it to the registry",
+              false,
+              "The event names the sandbox image, not the application container, as the one that failed to pull."
+            ],
+            [
+              "Scale the Deployment down to one replica to cut pulls",
+              false,
+              "Fewer pods still each need the same unreachable sandbox image."
+            ],
+            [
+              "Delete the pod so the scheduler places it again",
+              false,
+              "A new pod needs the same sandbox image and fails the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo crictl images | grep pause\n(no output)",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Import the pause image into k8s.io, or pin a reachable copy",
+              true,
+              "The node has no route to the public registry, so the pause image must arrive by import or from a registry the node can reach."
+            ],
+            [
+              "Install Docker on the node so it supplies the pause image",
+              false,
+              "Docker does not provide containerd's sandbox image, and the node still has no route to fetch it either way."
+            ],
+            [
+              "Turn off the pod sandbox requirement in config.toml",
+              false,
+              "There is no such setting. Every pod container needs a sandbox."
+            ],
+            [
+              "Raise the image pull timeout so the slow pull can finish",
+              false,
+              "A longer timeout does not create a route to a registry the node cannot reach."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Registry Pulls Skip the Configured Mirror",
+      "stages": [
+        {
+          "evidence": "Pulls succeed, but packet capture shows traffic\ngoing to registry-1.docker.io instead of\nthe configured mirror.",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Rewrite hosts.toml with a different mirror URL",
+              false,
+              "Changing the mirror address does not help if nobody set config_path or restarted the daemon to read it."
+            ],
+            [
+              "Look for config_path in the containerd config dump",
+              true,
+              "containerd reads no hosts.toml file until you set config_path and restart the daemon."
+            ],
+            [
+              "Check the mirror server's access log for requests",
+              false,
+              "Nothing yet shows the mirror itself is down. Pulls are reaching the public registry instead, which is a routing question."
+            ],
+            [
+              "Flush the node's DNS cache so the mirror name resolves",
+              false,
+              "containerd reads the hosts.toml folder directly; it is not a DNS answer that needs clearing."
+            ]
+          ]
+        },
+        {
+          "evidence": "config_path is set correctly, and containerd was\nrestarted after the change.",
+          "ask": "Decide what you check next.",
+          "options": [
+            [
+              "Whether crictl is too old to show mirror routing",
+              false,
+              "crictl's version affects what it can show you, not how containerd itself routes a pull through hosts.toml."
+            ],
+            [
+              "Whether the mirror holds a copy of the image",
+              false,
+              "Pulls succeed, but from the wrong source, so the mirror's content is not yet the question."
+            ],
+            [
+              "Whether the hosts.toml folder name matches the host",
+              true,
+              "A folder name that misses the host, or its port, gives no error at all; containerd ignores it and pulls straight from the registry."
+            ],
+            [
+              "Whether the kubelet's cgroup driver matches containerd's",
+              false,
+              "A cgroup driver mismatch affects pod stability under resource pressure, not which registry a pull reaches."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Node That Kubernetes Cannot Use",
+      "context": "kubeadm init fails its preflight check with unknown service runtime.v1.RuntimeService, although containerd is running and ctr version answers.",
+      "lines": [
+        "version = 4",
+        "disabled_plugins = [\"cri\"]",
+        "",
+        "[plugins.'io.containerd.cri.v1.images'.registry]",
+        "  config_path = \"/etc/containerd/certs.d\"",
+        "",
+        "[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]",
+        "  SystemdCgroup = true"
+      ],
+      "bad": 1,
+      "why": "Docker's containerd.io package ships with the CRI plugin, the part Kubernetes talks to, turned off. With cri in this list the kubelet's calls find no runtime service, so empty the list and restart containerd.",
+      "fix": "disabled_plugins = []"
+    },
+    {
+      "title": "A Cgroup Driver Mismatch",
+      "context": "This systemd host runs a kubelet set to cgroupDriver: systemd. Its pods turn unstable and restart whenever the node comes under memory pressure.",
+      "lines": [
+        "version = 4",
+        "",
+        "[plugins.'io.containerd.cri.v1.images'.registry]",
+        "  config_path = \"/etc/containerd/certs.d\"",
+        "",
+        "[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]",
+        "  SystemdCgroup = false"
+      ],
+      "bad": 6,
+      "why": "The host boots with systemd, so containerd must ask systemd to create cgroups too. Leaving SystemdCgroup false while the kubelet expects systemd lets two managers fight over the same cgroup tree under pressure.",
+      "fix": "  SystemdCgroup = true"
+    },
+    {
+      "title": "A Mirror Entry With the Wrong Capabilities",
+      "context": "Pulls through the mirror fail even though the mirror host answers fine on its own, while the same pulls succeed once containerd falls back to the public registry.",
+      "lines": [
+        "# /etc/containerd/certs.d/docker.io/hosts.toml",
+        "server = \"https://registry-1.docker.io\"",
+        "",
+        "[host.\"https://mirror.example.test\"]",
+        "  capabilities = [\"push\"]",
+        "",
+        "[host.\"https://registry-1.docker.io\"]",
+        "  capabilities = [\"pull\", \"resolve\"]"
+      ],
+      "bad": 4,
+      "why": "A host entry's capabilities decide what containerd uses it for. Without pull and resolve, containerd cannot pull images through the mirror entry at all, and every request falls through to the server line.",
+      "fix": "  capabilities = [\"pull\", \"resolve\"]"
+    },
+    {
+      "title": "A Proxy Drop-In That Never Applies",
+      "context": "Pulls from the public registry still time out after you added the proxy drop-in and restarted containerd.",
+      "lines": [
+        "# /etc/systemd/system/containerd.service.d/http-proxy.conf",
+        "[Unit]",
+        "Environment=\"HTTP_PROXY=http://proxy.example.test:3128\"",
+        "Environment=\"HTTPS_PROXY=http://proxy.example.test:3128\"",
+        "Environment=\"NO_PROXY=localhost,127.0.0.1,.svc,.cluster.local\"",
+        "",
+        "# daemon-reload and restart containerd to apply"
+      ],
+      "bad": 1,
+      "why": "systemd only applies Environment= settings to a unit's own [Service] section. systemd accepts a drop-in that opens with [Unit] at load time, but containerd's process never receives the proxy variables.",
+      "fix": "[Service]",
+      "level": "advanced"
+    },
+    {
+      "title": "A Pinned Sandbox Image That Never Takes Effect",
+      "context": "After adding this block and restarting containerd, pods still try to pull the public pause image instead of the one mirrored internally.",
+      "lines": [
+        "version = 4",
+        "",
+        "[plugins.'io.containerd.cri.v1.images'.registry]",
+        "  config_path = \"/etc/containerd/certs.d\"",
+        "",
+        "[plugins.'io.containerd.grpc.v1.cri'.pinned_images]",
+        "  sandbox = 'registry.example.test/pause:3.10'"
+      ],
+      "bad": 5,
+      "why": "This file declares version = 4, which uses the 2.x CRI plugin table names. A setting placed under the 1.x grpc.v1.cri name does not stop the daemon from starting, but it also never takes effect.",
+      "fix": "[plugins.'io.containerd.cri.v1.images'.pinned_images]",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "List every container on this Kubernetes node, including the ones that have stopped.",
+      "base": [
+        "sudo",
+        "crictl",
+        "ps"
+      ],
+      "flags": [
+        "-a"
+      ],
+      "extras": [
+        "pods",
+        "images",
+        "-q"
+      ],
+      "why": "crictl ps shows running containers only; -a adds the stopped ones, which is how you find the ID of a container that exited."
+    },
+    {
+      "prompt": "Print the log of one container on this Kubernetes node, by its container ID.",
+      "tiles": [
+        "sudo",
+        "crictl",
+        "logs",
+        "<container-id>"
+      ],
+      "extras": [
+        "inspect",
+        "ps",
+        "pods"
+      ],
+      "why": "crictl logs prints what the container wrote to standard output and standard error, read through the same interface the kubelet uses."
+    },
+    {
+      "prompt": "Remove every image on this Kubernetes node that no container uses, with crictl.",
+      "base": [
+        "sudo",
+        "crictl",
+        "rmi"
+      ],
+      "flags": [
+        "--prune"
+      ],
+      "extras": [
+        "rm",
+        "--all",
+        "images"
+      ],
+      "why": "--prune removes only images nothing references, without touching running containers or logs."
+    },
+    {
+      "prompt": "With ctr, list every image containerd holds for Kubernetes.",
+      "tiles": ["sudo", "ctr", "-n k8s.io", "images", "ls"],
+      "extras": [
+        "-n default",
+        "-n moby",
+        "rm"
+      ],
+      "why": "ctr and nerdctl default to the default namespace, so you see no Kubernetes images without -n k8s.io."
+    },
+    {
+      "prompt": "Pull an image directly on the node, authenticating with a username, to test credentials outside Kubernetes.",
+      "tiles": ["sudo", "crictl", "pull", "--username <user>", "<image>"],
+      "extras": [
+        "login",
+        "push",
+        "--creds <user>"
+      ],
+      "why": "A manual pull with a username isolates whether the credential itself works, separate from the pod's imagePullSecrets. --username asks for the password; --creds needs USERNAME:PASSWORD in one value."
+    },
+    {
+      "prompt": "Set crictl's runtime endpoint to the default containerd socket.",
+      "base": [
+        "sudo",
+        "crictl",
+        "config"
+      ],
+      "flags": [
+        "--set runtime-endpoint=unix:///run/containerd/containerd.sock"
+      ],
+      "extras": [
+        "ctr config",
+        "nerdctl config",
+        "--set image-endpoint"
+      ],
+      "why": "Writing the endpoint to /etc/crictl.yaml once avoids crictl trying a list of default sockets on every call.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Follow a container's log starting from the last 100 lines.",
+      "tiles": ["sudo", "crictl", "logs", "-f", "--tail=100", "<container-id>"],
+      "extras": ["ctr logs", "crictl inspect", "--since"],
+      "why": "-f follows new log lines as the container writes them, and --tail=100 starts with recent history instead of the whole log.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Deploy the Compose stack defined in the current directory, in the background, with nerdctl.",
+      "base": [
+        "sudo",
+        "nerdctl",
+        "compose",
+        "up"
+      ],
+      "flags": [
+        "-d"
+      ],
+      "extras": [
+        "nerdctl compose down",
+        "docker compose up",
+        "nerdctl run"
+      ],
+      "why": "nerdctl compose reuses most Compose syntax so a containerd host without Docker can still run a Compose stack.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Import a saved image tarball into the Kubernetes namespace.",
+      "tiles": ["sudo", "ctr", "-n k8s.io", "images", "import", "image.tar"],
+      "extras": ["ctr images export", "crictl pull", "docker load"],
+      "why": "A node with no registry access can still get an image from a tar file, as long as it lands in the k8s.io namespace where the kubelet looks.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "See a container's host process IDs from containerd's own view, bypassing the CRI.",
+      "tiles": ["sudo", "ctr", "-n k8s.io", "task", "ps", "<container-id>"],
+      "extras": ["crictl exec", "ctr task kill", "crictl stats"],
+      "why": "ctr task ps helps when crictl exec cannot start, for example because the image has no shell.",
+      "level": "advanced"
+    }
+  ]
+}

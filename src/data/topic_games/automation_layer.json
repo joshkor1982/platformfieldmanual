@@ -1,0 +1,448 @@
+{
+  "order": [
+    {
+      "title": "Change a Network With a Reviewed Plan",
+      "steps": [
+        "Edit the network declaration in a new Git branch",
+        "Run tofu plan and read every create, change and delete",
+        "Have a teammate review the plan before merging",
+        "Merge the reviewed change",
+        "Run tofu apply to make the change",
+        "Run tofu plan again and confirm it shows no changes"
+      ],
+      "why": "The plan exists to show every change before it happens, so you must read and review it before the merge and apply. The last plan proves the real network now matches the declaration."
+    },
+    {
+      "title": "Catch Drift With a Nightly Check",
+      "steps": [
+        "A scheduled job runs tofu plan -detailed-exitcode",
+        "The plan exits with code 2, meaning changes are present",
+        "The job raises an alert for the team",
+        "Someone reads the plan output to see what differs",
+        "They write the wanted change into code, or apply to put the declared value back"
+      ],
+      "why": "A one-shot tool reports drift only when something runs it, so the schedule comes first and the exit code drives the alert. A non-zero exit can also mean an API failure, so a person reads the output before deciding what to fix."
+    },
+    {
+      "title": "The OpenTofu to Ansible Hand-Off",
+      "steps": [
+        "OpenTofu creates the machines and publishes their addresses as an output",
+        "The pipeline renders that output into an inventory file",
+        "Ansible waits for each host to accept connections and for first boot to finish",
+        "Ansible reads the inventory and configures the inside of each machine"
+      ],
+      "why": "OpenTofu owns the machine and Ansible owns what runs inside it, so data flows one way through one file: Ansible cannot wait on hosts it has no inventory for, and configuring a host before first boot finishes races cloud-init."
+    },
+    {
+      "title": "Release an OpenTofu Resource Without Deleting It",
+      "steps": [
+        "Back up the state before changing what it tracks",
+        "Delete the resource block and add a removed block with destroy = false",
+        "Plan the change and confirm it shows no destroy",
+        "Apply the reviewed change",
+        "Confirm OpenTofu no longer tracks the resource",
+        "Run the new owner's drift check and confirm no changes"
+      ],
+      "why": "The plan step exists to catch a destroy before it happens, so reading it before applying is what keeps a release from becoming the deletion it is meant to avoid.",
+      "level": "advanced"
+    },
+    {
+      "title": "Move a Layer From One Tool to Another",
+      "steps": [
+        "Pause the old tool and adopt the resource in the new tool without changing anything",
+        "Hand over the hand-offs so downstream consumers point at the new tool",
+        "Release the resource from the old tool without deleting it",
+        "Enable writes in the new tool and run both tools' drift checks"
+      ],
+      "why": "Releasing before the new tool has adopted the resource, or before hand-offs point at it, leaves a gap where nothing owns the resource or two tools both try to write it.",
+      "level": "advanced"
+    },
+    {
+      "title": "Build a Platform From Nothing, Bottom to Top",
+      "steps": [
+        "A provisioning system installs the hypervisor on each bare metal server",
+        "OpenTofu creates the hypervisor's bridges, storage pools and management cluster VMs",
+        "image-builder boots a temporary VM on that storage and saves the node template",
+        "Cluster API, in the management cluster, builds the production and staging clusters from the template",
+        "A bootstrap job reads the new cluster's kubeconfig Secret and installs Flux once",
+        "Flux deploys platform services and applications from Git"
+      ],
+      "why": "Each tool consumes what the layer below handed it: OpenTofu needs a running hypervisor, the template build needs its bridges and storage, Cluster API needs the template, and the bootstrap job can only install Flux into a cluster that already exists.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Pick the Owner for Each Layer",
+      "stages": [
+        {
+          "evidence": "A site needs its VLANs, DNS zone and firewall rules automated. They change a few times a year, and one mistake takes the whole site offline.",
+          "ask": "Which kind of tool should own them?",
+          "options": [
+            [
+              "OpenTofu, with a plan a person reviews before each change",
+              true,
+              "Rare, severe changes want a plan someone reads first. A mistake caught in review never reaches the site."
+            ],
+            [
+              "A GitOps controller that corrects any drift every few minutes",
+              false,
+              "A controller suits layers that change often. Here it would push a bad merge to the whole site within minutes, with no plan to read first."
+            ],
+            [
+              "An Ansible playbook with network and cloud modules",
+              false,
+              "Ansible records no state, so a rule removed from the playbook stays live on the device and nothing lists what still exists."
+            ],
+            [
+              "Hand edits through each device's own admin web page",
+              false,
+              "Nothing records or checks a hand edit, so the next person cannot tell the intended state from drift."
+            ]
+          ]
+        },
+        {
+          "evidence": "The same site deploys its web applications several times a day, and they must keep matching Git between deploys.",
+          "ask": "Which kind of tool should own the applications?",
+          "options": [
+            [
+              "Argo CD or Flux, deploying each commit from Git",
+              true,
+              "Applications change often and must stay correct between changes, which suits a controller. It applies each commit and puts back any hand edit."
+            ],
+            [
+              "OpenTofu, with a reviewed plan before each deploy",
+              false,
+              "A reviewed plan suits rare, risky changes. Several deploys a day would queue behind reviews, and nothing corrects a hand edit between applies."
+            ],
+            [
+              "An Ansible playbook run after each merge to main",
+              false,
+              "Ansible acts only when someone runs it, so nothing corrects drift between runs, and it keeps no state to list what it deployed."
+            ],
+            [
+              "A shell script that runs kubectl apply every night",
+              false,
+              "A nightly script leaves a hand edit live all day and is imperative, so it records nothing about what it deployed."
+            ]
+          ]
+        },
+        {
+          "evidence": "OpenTofu now builds the site's VMs. Each VM also needs nginx and a set of user accounts installed inside it.",
+          "ask": "Which tool should own what runs inside the VMs?",
+          "options": [
+            [
+              "Ansible, reading the VM addresses OpenTofu outputs",
+              true,
+              "OpenTofu owns the VM and Ansible owns the packages inside it. The addresses are the hand-off, passed as data, so each tool owns one thing."
+            ],
+            [
+              "OpenTofu too, through a remote-exec provisioner",
+              false,
+              "A provisioner runs once, when OpenTofu creates the VM. Editing its package list later changes nothing on the running VMs."
+            ],
+            [
+              "Argo CD, syncing a folder of package lists from Git",
+              false,
+              "Argo CD deploys into a Kubernetes cluster. It does not log in to VMs and install packages."
+            ],
+            [
+              "Each VM's owner, logging in by hand after boot",
+              false,
+              "Nothing records a hand change, so the next VM starts without it and nobody can tell intended state from drift."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Hand Fix Disappeared After the Next Run",
+      "stages": [
+        {
+          "evidence": "An operator changed a setting by hand during an incident. After the next scheduled run, the change is gone and the incident returns.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "The change list from the tool's last run",
+              true,
+              "The Ansible recap, the apply log or the controller's events name the tool that put the old value back, which you need before you can stop it."
+            ],
+            [
+              "The server's hardware health and error logs",
+              false,
+              "The setting changed back right after a scheduled run, which points to a tool doing its job, not to failing hardware."
+            ],
+            [
+              "The tool's settings, so you can switch it off",
+              false,
+              "Switching the tool off removes the protection it gives every other resource it manages, before you even know which tool it was."
+            ],
+            [
+              "Who made the hand fix, to block them next time",
+              false,
+              "The hand fix was a reasonable way to stop the incident. The problem is that the declaration was never updated to match it."
+            ]
+          ]
+        },
+        {
+          "evidence": "The confirmed cause is the declaration still holding the old value, and the tool correctly restored it.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Write the fix into the declaration today",
+              true,
+              "Updating the declaration is the only way the fix survives the next run. If you need time, pause the tool on purpose and resume it after the commit lands."
+            ],
+            [
+              "Make the same hand fix again and leave it",
+              false,
+              "The next run reverts it again, since the declaration still holds the old value."
+            ],
+            [
+              "Turn off drift correction for this resource",
+              false,
+              "This trades a one-time gap for permanent drift on a resource that still needs an owner checking it."
+            ],
+            [
+              "Wait for the next change window to fix it",
+              false,
+              "The incident returns in the meantime, with no fix recorded anywhere."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Removing a Resource From Code Deleted the Real Resource",
+      "stages": [
+        {
+          "evidence": "During a migration, a resource block was deleted from one tool's code, and the real database it managed was destroyed.",
+          "ask": "What step was skipped?",
+          "options": [
+            [
+              "The release step before someone deleted the code",
+              true,
+              "Deleting a declaration tells the tool to destroy what it no longer declares, which is exactly what a release step with no destroy exists to prevent."
+            ],
+            [
+              "A backup of the database before the change",
+              false,
+              "A backup would help recovery afterward, but it does not explain why the deletion happened in the first place."
+            ],
+            [
+              "A firewall rule in front of the database server",
+              false,
+              "Nothing in the symptom points at network access. The tool itself destroyed the resource it no longer declared."
+            ],
+            [
+              "A version pin on the tool that ran the change",
+              false,
+              "The tool behaved exactly as documented for a removed declaration, so nothing points at a version problem."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team must move the next resource in the same migration safely.",
+          "ask": "What do you do before merging the next change?",
+          "options": [
+            [
+              "Run a plan and read every delete it lists",
+              true,
+              "A plan lists every destroy before it happens, so reading it before the merge is the one point where you can still stop a deletion."
+            ],
+            [
+              "Merge the change and check the result afterward",
+              false,
+              "Checking afterward is too late to stop a destroy the merge already set off."
+            ],
+            [
+              "Skip the plan, since the code was reviewed",
+              false,
+              "The code review missed the last deletion. The plan shows the real list of changes, which the code alone does not."
+            ],
+            [
+              "Ask a second person to review the code only",
+              false,
+              "A second reader of the same code can miss the same thing. Only the plan lists what the tool destroys."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Two Tools Keep Changing the Same Setting Back and Forth",
+      "stages": [
+        {
+          "evidence": "A Kubernetes Deployment's replica count changes, then changes back, every night. The Argo CD application goes OutOfSync after every sync.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "The field's managers, from --show-managed-fields",
+              true,
+              "More than one manager listed on the same field is the direct sign that two declarations both claim it."
+            ],
+            [
+              "Roll back to the last known good commit in Git",
+              false,
+              "A revert does not explain why the field keeps reverting itself, and the same fight returns on the next sync."
+            ],
+            [
+              "Delete the Deployment and let it be recreated",
+              false,
+              "A fresh object still has the same two declarations fighting over it."
+            ],
+            [
+              "Turn off the Argo CD application until it settles",
+              false,
+              "This stops Argo CD from managing anything, instead of finding the other owner."
+            ]
+          ]
+        },
+        {
+          "evidence": "--show-managed-fields shows two different managers on spec.replicas: one from a Terraform provider's apply, one from the Argo CD application controller.",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "Terraform and Argo CD both declare this object",
+              true,
+              "Two named managers on one field is exactly what two owners of the same resource looks like."
+            ],
+            [
+              "An autoscaler resizes the Deployment under load",
+              false,
+              "The manager names point at Terraform and Argo CD specifically, not an autoscaler."
+            ],
+            [
+              "The cluster's etcd database is corrupted",
+              false,
+              "Two named managers on one field is an ownership conflict, not a storage failure."
+            ],
+            [
+              "A new image version is rolled out each night",
+              false,
+              "Nothing about an image update explains two different managers writing the same field."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team wants Argo CD to be the one owner of this Deployment going forward.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Release it from Terraform with a removed block",
+              true,
+              "This gives the resource exactly one declared owner, which is the only way to stop the field from reverting."
+            ],
+            [
+              "Add the field to Argo CD's ignoreDifferences",
+              false,
+              "This tells Argo CD to stop comparing the field, leaving Terraform free to keep changing it, instead of resolving who owns it."
+            ],
+            [
+              "Run terraform state rm and keep the block",
+              false,
+              "state rm alone leaves the declaration in the code, so the next Terraform run creates the object again."
+            ],
+            [
+              "Add the field to Terraform's ignore_changes only",
+              false,
+              "This stops Terraform from fighting the field but leaves the resource declared in two places, which is still two owners."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Drift Job That Never Alerts",
+      "context": "The nightly drift job runs cleanly every night, even on a night when the plan clearly lists a change, and nobody is ever alerted.",
+      "lines": [
+        "#!/bin/sh",
+        "tofu plan -detailed-exitcode -lock-timeout=10m -no-color > plan.txt",
+        "case $? in",
+        "  0) echo \"no drift\" ;;",
+        "  2) echo \"drift found, see plan.txt\" ;;",
+        "  *) echo \"plan failed, see plan.txt\"; exit 1 ;;",
+        "esac"
+      ],
+      "bad": 4,
+      "why": "A scheduled job is only useful if its own exit code tells the alerting system what happened. Without exit 2 on the drift case, the script's final exit status does not mark drift as different from no drift to anything watching the job.",
+      "fix": "  2) echo \"drift found, see plan.txt\"; exit 2 ;;"
+    },
+    {
+      "title": "A Pipeline That Skips the New Web Servers",
+      "context": "OpenTofu added two web VMs this morning. The pipeline below ran cleanly, but Ansible configured only the older hosts and skipped the new ones.",
+      "lines": [
+        "#!/bin/sh",
+        "set -e",
+        "tofu apply reviewed.tfplan",
+        "# Hand-off: Ansible reads its hosts from inventory.json.",
+        "cp inventory/saved-hosts.json inventory.json",
+        "ansible-playbook -i inventory.json site.yml"
+      ],
+      "bad": 4,
+      "why": "The pipeline copies the inventory from a saved file, so it lists only the hosts that existed when someone saved it. Generating it from tofu output -json in the same run keeps it matching what OpenTofu just built.",
+      "fix": "tofu output -json ansible_inventory > inventory.json"
+    },
+    {
+      "title": "A Release That Would Delete the Bucket",
+      "context": "A new tool now owns the logs bucket, so OpenTofu should stop tracking it and leave it running. The plan for this change says aws_s3_bucket.logs will be destroyed.",
+      "lines": [
+        "# The logs bucket now belongs to another tool.",
+        "# Stop tracking it here, and keep the bucket.",
+        "removed {",
+        "  from = aws_s3_bucket.logs",
+        "",
+        "  lifecycle {",
+        "    destroy = true",
+        "  }",
+        "}"
+      ],
+      "bad": 6,
+      "why": "A removed block takes a resource out of OpenTofu's state. With destroy = true it also destroys the real bucket, while destroy = false makes OpenTofu forget the bucket and leave it running.",
+      "fix": "    destroy = false"
+    },
+    {
+      "title": "A Package Change That Never Reaches the Hosts",
+      "context": "The team adds htop to the install command below and runs tofu apply. The plan shows no changes, and the running web hosts never get htop.",
+      "lines": [
+        "resource \"aws_instance\" \"web\" {",
+        "  count         = 2",
+        "  ami           = var.ami",
+        "  instance_type = \"t3.small\"",
+        "",
+        "  provisioner \"remote-exec\" {",
+        "    inline = [\"sudo apt-get install -y nginx htop\"]",
+        "  }",
+        "}"
+      ],
+      "bad": 5,
+      "why": "A provisioner runs once, when OpenTofu creates the resource, so editing it later changes nothing on running hosts. The operating system belongs to a tool that owns it on every run: publish the address as an output and let Ansible configure the inside.",
+      "fix": "  (remove the provisioner; output the address and configure the host with Ansible)",
+      "level": "advanced"
+    },
+    {
+      "title": "A Management Policy That Lets a Cleanup Delete Production Data",
+      "context": "This bucket holds production logs. During a cleanup someone deletes the Bucket object by mistake, and Crossplane deletes the real bucket and its data at the same moment.",
+      "lines": [
+        "apiVersion: s3.aws.m.upbound.io/v1beta1",
+        "kind: Bucket",
+        "metadata:",
+        "  name: prod-logs",
+        "  namespace: default",
+        "  annotations:",
+        "    crossplane.io/external-name: prod-logs-bucket",
+        "spec:",
+        "  managementPolicies: [\"Observe\", \"Create\", \"Update\", \"Delete\"]",
+        "  forProvider:",
+        "    region: us-east-1"
+      ],
+      "bad": 8,
+      "why": "Delete in the management policies lets a deleted managed resource object delete the external resource too. Leaving Delete out of the list for data whose loss would hurt means a mistaken object deletion leaves the real bucket in place.",
+      "fix": "  managementPolicies: [\"Observe\", \"Create\", \"Update\"]",
+      "level": "advanced"
+    }
+  ]
+}

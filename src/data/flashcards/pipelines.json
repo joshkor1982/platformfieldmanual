@@ -1,0 +1,216 @@
+{
+  "title": "CI/CD Pipelines",
+  "cards": [
+    {
+      "name": "Workflow",
+      "group": "Actions Building Blocks",
+      "answer": "One YAML file in the repository that lists a pipeline's jobs and triggers",
+      "note": "GitHub reads the workflow file from the repository and starts jobs whenever a listed trigger event fires. Keep the workflow's branches and paths filters narrow so an unrelated push starts no run."
+    },
+    {
+      "name": "Job",
+      "group": "Actions Building Blocks",
+      "answer": "A unit of work whose steps run in order on one machine",
+      "note": "Each job starts on a fresh runner with an empty workspace, so files from an earlier job do not carry over. The needs key orders jobs when one must wait for another to finish first."
+    },
+    {
+      "name": "Runner",
+      "group": "Actions Building Blocks",
+      "answer": "The machine that picks up a job and executes its steps",
+      "note": "Each job lands on its own fresh machine, so files from one job are not there for the next. A job that waits forever usually means no online machine carries the labels it asks for."
+    },
+    {
+      "name": "Action",
+      "group": "Actions Building Blocks",
+      "answer": "A shared, packaged step written by someone else and reused in pipelines",
+      "note": "A step uses one with uses:, such as uses: actions/checkout@v7. Its owner can move a tag like v7 to different code, so pin it by full commit hash where it matters."
+    },
+    {
+      "name": "Self-hosted runner",
+      "group": "Actions Building Blocks",
+      "answer": "A machine you register with GitHub yourself to execute jobs",
+      "note": "You attach a self-hosted runner by its label set, such as self-hosted, linux and arm64, rather than a hosted image name. Never attach the runner to a public repository, since any pull request could run its code on your machine."
+    },
+    {
+      "name": "Set a timeout on every job",
+      "group": "Core Pipeline Practices",
+      "answer": "Stop hung work after a set number of minutes, not hours",
+      "note": "A job with no limit can hang for hours and tie up a runner the whole time doing nothing. A short limit turns a hung job into a quick, cheap failure instead."
+    },
+    {
+      "name": "Fail fast",
+      "group": "Core Pipeline Practices",
+      "answer": "Put the cheapest checks, and the likeliest to break, at the start",
+      "note": "A lint or unit test that fails in seconds stops a doomed run before a slow integration step burns runner time. The person who pushed hears back within minutes, while the change is still fresh in mind."
+    },
+    {
+      "name": "Passing build output between jobs",
+      "group": "Core Pipeline Practices",
+      "answer": "Upload it as an artifact, because a cache may be empty on any run",
+      "note": "Each job starts on a fresh runner, so the test job must download the build job's binary to test it. A cache can miss, and GitHub evicts an entry unused for 7 days, which leaves the next job with nothing."
+    },
+    {
+      "name": "Build once, promote the same artifact",
+      "group": "Core Pipeline Practices",
+      "answer": "Ship to production the exact copy that passed tests, never a fresh one",
+      "note": "Identify the artifact that passed tests by its content hash, and run a smoke test against that digest before you promote the artifact. Rebuilding instead of promoting risks shipping code that never passed the test suite."
+    },
+    {
+      "name": "Pin third-party code",
+      "group": "Core Pipeline Practices",
+      "answer": "Lock an action, component or task to an exact commit",
+      "note": "A moving tag such as a major version number can point at different code later without warning. Pin by the full commit hash or image digest wherever a dependency matters for security."
+    },
+    {
+      "name": "Never run untrusted code with secrets",
+      "group": "Core Pipeline Practices",
+      "answer": "Deny credentials to code from a fork or outsider",
+      "note": "A pull request from a fork runs with a read-only token and no secrets by default for this reason. Move any step that needs a credential to a separate workflow that checks the source before the step runs."
+    },
+    {
+      "name": "Secret",
+      "group": "Security and Delivery Concepts",
+      "answer": "A credential injected at run time, never stored in the code",
+      "note": "A step reads it from the secrets context, such as ${{ secrets.API_KEY }}, and GitHub prints *** in place of its value in logs. Pull requests from forks receive none at all."
+    },
+    {
+      "name": "GITHUB_TOKEN",
+      "group": "Security and Delivery Concepts",
+      "answer": "The automatic per-run key that lets steps call the repository's API",
+      "note": "The permissions block sets what GITHUB_TOKEN may do, and a sensible default starts every job as read-only. A run that comes from a fork pull request gets GITHUB_TOKEN with write access removed."
+    },
+    {
+      "name": "OIDC token",
+      "group": "Security and Delivery Concepts",
+      "answer": "A signed statement of identity a cloud provider exchanges for credentials",
+      "note": "The job trades this token for a temporary cloud key, so no long-lived key has to sit in a secret. The workflow must grant the job id-token: write before it can ask for one."
+    },
+    {
+      "name": "Build provenance",
+      "group": "Security and Delivery Concepts",
+      "answer": "A signed record of which repository and commit built a file",
+      "note": "Anyone who downloads the file can check the provenance to see exactly where that file came from. The job that creates the provenance record needs id-token: write and attestations: write; artifact-metadata: write only adds a linked artifacts record."
+    },
+    {
+      "name": "gh run rerun --failed",
+      "group": "CLI Commands",
+      "answer": "Repeats only the jobs that did not pass, leaving passed jobs alone",
+      "note": "gh run rerun --failed creates a new attempt of the same run rather than a fresh one, so earlier attempts stay readable by number. Add --debug when you want debug logging turned on for the new attempt."
+    },
+    {
+      "name": "gh run view --log-failed",
+      "group": "CLI Commands",
+      "answer": "Prints only the output of steps that did not pass",
+      "note": "A full job log often runs to thousands of lines, and this skips straight to the part that broke. Add --job with a job id to narrow it to one job."
+    },
+    {
+      "name": "gh cache delete",
+      "group": "CLI Commands",
+      "answer": "Removes one saved dependency entry by its exact key",
+      "note": "Use gh cache delete when a cache holds bad content, such as a corrupted dependency download, that keeps breaking builds. The next run after deletion downloads and rebuilds everything that entry held, so that run is slower."
+    },
+    {
+      "name": "gh workflow disable",
+      "group": "CLI Commands",
+      "answer": "Stops a pipeline file from starting runs, without deleting the file",
+      "note": "Use gh workflow disable to silence a schedule or trigger that misbehaves while you keep the history of past runs intact. Turn the workflow back on with gh workflow enable once you fix the problem."
+    },
+    {
+      "name": "actionlint",
+      "group": "CLI Commands",
+      "answer": "A static checker that catches mistakes in workflow files before a push",
+      "note": "actionlint checks syntax, unknown keys, expression types and runner labels, and runs shellcheck on every run block when shellcheck is installed. It needs no network access or account, so run it in CI too and a broken workflow fails before it merges."
+    },
+    {
+      "name": "Matrix strategy",
+      "group": "Actions Building Blocks",
+      "answer": "A cross product fan out that turns one job into many",
+      "note": "Each combination of listed values becomes its own job, up to 256 per run, and the fail fast default cancels the rest on a first failure. Exclude and include adjust which combinations run.",
+      "level": "advanced"
+    },
+    {
+      "name": "Composite action",
+      "group": "Actions Building Blocks",
+      "answer": "A packaged list of steps that removes duplicated steps inside jobs",
+      "note": "A composite action lives in its own repository or directory, and every run step must declare shell. A run step starts in the caller's checkout, so a packaged script needs github.action_path to locate itself.",
+      "level": "advanced"
+    },
+    {
+      "name": "Reusable workflow",
+      "group": "Actions Building Blocks",
+      "answer": "A whole set of jobs that other pipeline files call by reference",
+      "note": "The caller references the reusable workflow by repository, path and version, and can pass secrets through with inherit. The reusable workflow declares the workflow_call trigger and its own required inputs.",
+      "level": "advanced"
+    },
+    {
+      "name": "Environment",
+      "group": "Security and Delivery Concepts",
+      "answer": "A named group of secrets with its own approval rules",
+      "note": "A job that targets an environment must pass the environment's protection rules, such as required reviewers, before it starts and receives the environment's secrets. Creating the environment's name alone adds no approval step unless you configure reviewers for it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Concurrency group",
+      "group": "Security and Delivery Concepts",
+      "answer": "A shared run name that lets a new push cancel the older run",
+      "note": "Give every run on a branch the same group name and set cancel-in-progress: true, and a new push cancels the older run. That keeps a flood of pushes from queuing dozens of runs nobody needs.",
+      "level": "advanced"
+    },
+    {
+      "name": "gh workflow run --ref",
+      "group": "CLI Commands",
+      "answer": "Starts a manual pipeline from the file copy on a named branch",
+      "note": "Without --ref the command reads the default branch's copy, which fails with HTTP 422 when only your branch has the workflow_dispatch trigger. Use it to try a new manual trigger before you merge it.",
+      "level": "advanced"
+    },
+    {
+      "name": "tkn pipelinerun logs --last -f",
+      "group": "CLI Commands",
+      "answer": "Streams output from the newest Tekton execution as it happens",
+      "note": "The -f flag follows the run while it executes, so you watch each task's output as it happens instead of waiting for the end. For a finished run, tkn pipelinerun logs <run> --log-failed prints only the tasks that failed.",
+      "level": "advanced"
+    },
+    {
+      "name": "Task",
+      "group": "Tekton Objects",
+      "answer": "An ordered list of steps that run as containers in one pod",
+      "note": "Each step is its own container in that pod, named step- plus the step name, so kubectl logs -c step-compile reads one step. Running a Task creates a TaskRun object that records the result.",
+      "level": "advanced"
+    },
+    {
+      "name": "TaskRun",
+      "group": "Tekton Objects",
+      "answer": "The record of one execution of a step list, backed by one pod",
+      "note": "Every step inside a TaskRun runs as one named container in a single pod created for that run. Read the failure message first with tkn taskrun describe before checking the pod directly.",
+      "level": "advanced"
+    },
+    {
+      "name": "Pipeline",
+      "group": "Tekton Objects",
+      "answer": "A set of tasks connected together with data passed between them",
+      "note": "A Pipeline orders Tasks with runAfter, or implicitly when one task reads another task's result, and running it creates a PipelineRun. A workspace mapped in the Pipeline lets a clone task hand its files to a build task.",
+      "level": "advanced"
+    },
+    {
+      "name": "PipelineRun",
+      "group": "Tekton Objects",
+      "answer": "The record of one execution of a connected set of tasks",
+      "note": "A PipelineRun records the order Tasks ran in, their params and any failure messages for the whole run. Run tkn pipelinerun describe to see those details before you go looking at individual pods.",
+      "level": "advanced"
+    },
+    {
+      "name": "Workspace",
+      "group": "Tekton Objects",
+      "answer": "A shared directory that carries files between tasks in a pipeline",
+      "note": "A Task declares a Workspace, a Pipeline maps it, and a run binds it to a real volume only when the run starts. An emptyDir binding gives scratch space for one TaskRun only, while a volumeClaimTemplate gives each run a clean PersistentVolumeClaim.",
+      "level": "advanced"
+    },
+    {
+      "name": "Tekton result",
+      "group": "Tekton Objects",
+      "answer": "A small value one task writes for later tasks to read",
+      "note": "A result reference such as $(tasks.clone.results.commit) also orders the tasks, so you need no runAfter. Use a workspace instead when the data is files rather than a short string.",
+      "level": "advanced"
+    }
+  ]
+}

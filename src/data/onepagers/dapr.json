@@ -1,0 +1,94 @@
+{
+  "title": "Dapr",
+  "one_line": "Dapr is a helper process that runs beside your app and gives it one simple API for calling services, saving data and sending events, whatever backend sits behind.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Your app", "Dapr sidecar", "Database or broker"] },
+      "bullets": [
+        "Apps usually import a vendor library for each database or message system.",
+        "Switching vendors then means rewriting code everywhere that library appears.",
+        "Dapr puts one fixed API between your code and those vendors."
+      ]
+    },
+    {
+      "title": "The Sidecar",
+      "diagram": { "kind": "flow", "nodes": ["App calls localhost", "daprd", "Backend"] },
+      "bullets": [
+        "A sidecar is a separate process running next to each app copy.",
+        "Dapr's sidecar, daprd, listens on localhost for your app's calls.",
+        "It does the vendor-specific work so your code never has to."
+      ]
+    },
+    {
+      "title": "Building Blocks",
+      "diagram": { "kind": "set", "nodes": ["Call a service", "Save state", "Publish events", "External triggers", "Read secrets", "Retries"] },
+      "bullets": [
+        "Each feature, called a building block, is one fixed API.",
+        "Retry and timeout policies live in configuration, not in your code."
+      ]
+    },
+    {
+      "title": "Components Pick Backends",
+      "diagram": { "kind": "flow", "nodes": ["Code: statestore", "Component file", "Redis today"] },
+      "bullets": [
+        "A component is a short file that says which backend to use.",
+        "Code saves key order-1 to statestore; the file says Redis on redis:6379.",
+        "Swap the file to move from Redis to PostgreSQL without code changes."
+      ]
+    },
+    {
+      "title": "App to App",
+      "diagram": { "kind": "flow", "nodes": ["Order app", "Its sidecar", "Inventory sidecar", "Inventory app"] },
+      "bullets": [
+        "Your app calls another app by name through its own sidecar.",
+        "The sidecars find each other and handle retries along the way.",
+        "Both sides check certificates, so traffic is encrypted and identified."
+      ]
+    },
+    {
+      "title": "Two Ways to Run",
+      "diagram": { "kind": "set", "nodes": ["Self-hosted", "Kubernetes"] },
+      "bullets": [
+        "Self-hosted means you start one daprd beside each app instance yourself.",
+        "On Kubernetes, a control plane installed once adds sidecars automatically.",
+        "A pod is Kubernetes' running unit; annotate it to get a sidecar."
+      ]
+    },
+    {
+      "title": "Compared to a Mesh",
+      "diagram": { "kind": "set", "nodes": ["Mesh: intercepts", "Dapr: you call it"] },
+      "bullets": [
+        "A service mesh secures traffic your app already sends, unchanged.",
+        "Dapr is an API your app calls on purpose.",
+        "The two can run together: mesh for traffic, Dapr for data and events."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["No sidecar", "daprd crash loop", "Component not found", "Expired certificate"] },
+      "bullets": [
+        "No daprd container in the pod: move annotations to the pod template.",
+        "daprd crash-loops: its log shows INIT_COMPONENT_FAILURE naming the unreachable backend.",
+        "Certificate errors after about a year: renew, then restart every Dapr app."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "helm upgrade --install dapr dapr/dapr", "does": "Install the control plane" },
+    { "code": "dapr status -k", "does": "Check control plane health" },
+    { "code": "kubectl apply -n <ns> -f <component>.yaml", "does": "Load a component" },
+    { "code": "curl -s http://localhost:3500/v1.0/metadata", "does": "List loaded components" },
+    { "code": "kubectl rollout restart deployment/<dep>", "does": "Restart onto new certificates" },
+    { "code": "dapr mtls renew-certificate -k", "does": "Renew certificates" }
+  ],
+  "nuggets": [
+    "Events can arrive twice; handlers must tolerate repeats.",
+    "Changing a component swaps the backend, not the stored data.",
+    "The injector adds sidecars only when a pod is created.",
+    "Always set maxRetries; the default retries forever.",
+    "ERR_STATE_STORE_NOT_FOUND: check the component's name, namespace and scopes.",
+    "One vendor and no plan to move: call its library directly."
+  ],
+  "remember": "Your app calls its own sidecar; the sidecar handles the vendors."
+}

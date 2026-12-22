@@ -1,0 +1,315 @@
+{
+  "title": "Helm Terms",
+  "blurb": "Chart files, commands, flags and template functions.",
+  "prompt": "What does this do?",
+  "order": 30,
+  "cards": [
+    {
+      "name": "Chart",
+      "group": "concept",
+      "answer": "A package of templates and default settings that describes an application",
+      "note": "A chart's structure is fixed, with Chart.yaml for metadata, values.yaml for defaults and a templates directory for the manifests Helm renders. Helm treats a chart as the unit of versioning and distribution, the same way a package manager treats a package."
+    },
+    {
+      "name": "Release",
+      "group": "concept",
+      "answer": "One installed instance of a chart in a cluster, with its own name",
+      "note": "Installing the same chart into the same cluster twice under two different names creates two independent releases, each tracked and upgraded separately. A release's name, not the chart's name, is what most helm commands such as upgrade, rollback and uninstall take as their argument."
+    },
+    {
+      "name": "values.yaml",
+      "group": "file",
+      "answer": "Holds the default settings that templates read",
+      "note": "values.yaml only supplies the defaults; anything passed with --set or -f merges on top of it at render time. A template reading a key missing from both values.yaml and any values file you pass renders that value as empty unless default or required catches it."
+    },
+    {
+      "name": "Chart.yaml",
+      "group": "file",
+      "answer": "Holds the package's name, version and dependencies",
+      "note": "Chart.yaml records the chart's apiVersion, name and version, plus the appVersion of the application it deploys and its list of dependencies. Bumping the chart version on every change, separately from the appVersion, lets a repository and helm upgrade track meaningful history."
+    },
+    {
+      "name": "helm install",
+      "group": "command",
+      "answer": "Renders a chart and creates a new release in the cluster",
+      "note": "helm install only works when no release of that name exists in the target namespace, and fails outright if one does. Most workflows reach for helm upgrade --install instead, so the same command works for the first install and every update after it."
+    },
+    {
+      "name": "helm uninstall",
+      "group": "command",
+      "answer": "Removes a release and the resources it created",
+      "note": "helm uninstall deletes the resources a release created and removes it from the release history by default, though --keep-history preserves the revision records. It does not touch a chart's crds directory resources, which Helm never deletes even when the release is removed."
+    },
+    {
+      "name": "Repository",
+      "group": "concept",
+      "answer": "A place that stores packaged charts for download",
+      "note": "A chart repository can be a plain HTTP server with an index.yaml file or, more commonly, an OCI registry that stores charts the way it stores images. helm repo add works against the older index style, while helm pull fetches OCI charts."
+    },
+    {
+      "name": "Revision",
+      "group": "concept",
+      "answer": "A numbered version of a release, created by each install, upgrade or rollback",
+      "note": "Revision numbers only increase; a rollback creates a new revision with the old content rather than rewinding the counter. helm history lists every revision of a release with its status, the command to check before deciding what to roll back to."
+    },
+    {
+      "name": "templates/ directory",
+      "group": "file",
+      "answer": "Holds the manifests Helm renders with the settings",
+      "note": "Every file in the templates directory runs through Go's text/template engine with the merged values as context, except files that start with an underscore, which Helm treats as helpers rather than standalone manifests. helm template renders this directory locally so you can inspect the YAML first."
+    },
+    {
+      "name": "helm upgrade --install",
+      "group": "command",
+      "answer": "Updates a release, or creates it when it does not exist yet",
+      "note": "helm upgrade --install is the idempotent command most CI pipelines run, since it creates the release on a first run and performs a normal upgrade after that. Dropping --install on a fresh namespace where the release does not exist fails instead of creating it."
+    },
+    {
+      "name": "helm rollback",
+      "group": "command",
+      "answer": "Returns a release to an earlier revision",
+      "note": "helm rollback reverts a release's live resources to the templates and values of an earlier revision, and that rollback itself becomes a new, later revision rather than deleting ones between. Rollback hooks, if the chart defines any, run the same way install hooks do."
+    },
+    {
+      "name": "helm history",
+      "group": "command",
+      "answer": "Lists the revisions of a release with their status",
+      "note": "helm history lists every revision of a release with its status, such as deployed, superseded or failed, and the chart version tied to each. It is the first command to run before a rollback, so you know which revision number to roll back to."
+    },
+    {
+      "name": "helm template",
+      "group": "command",
+      "answer": "Renders manifests locally without contacting the cluster",
+      "note": "helm template renders a chart's manifests locally using the given values without ever contacting the cluster or creating a release record. It is the fast, safe way to review exactly what YAML a chart produces before you run helm install or upgrade."
+    },
+    {
+      "name": "helm lint",
+      "group": "command",
+      "answer": "Checks a chart for errors and bad practice",
+      "note": "helm lint checks a chart's structure and template syntax for errors and bad practice, such as a missing required value with no default. It renders the templates with your values as helm template does, and it also checks Chart.yaml and the values schema."
+    },
+    {
+      "name": "--set",
+      "group": "flag",
+      "answer": "Overrides a single setting on the command line",
+      "note": "--set overrides one value on the command line using dot notation, such as --set image.tag=1.2.3, which suits one-off changes but is harder to track than a values file. You can combine multiple --set flags, or the --set-string and --set-file variants, on one command."
+    },
+    {
+      "name": "-f, --values",
+      "group": "flag",
+      "answer": "Supplies a file of settings that override the defaults",
+      "note": "-f, or --values, points Helm at a YAML file of settings merged on top of values.yaml, read in order when more than one file is given. A later -f file or --set flag on the line wins over an earlier one for the same key."
+    },
+    {
+      "name": "--create-namespace",
+      "group": "flag",
+      "answer": "Makes the destination for the release first if it does not exist yet",
+      "note": "--create-namespace tells helm install to create the target namespace if missing, instead of failing with a not found error. It has no effect on helm upgrade for a namespace already there, and does not delete the namespace again on uninstall."
+    },
+    {
+      "name": "--dry-run",
+      "group": "flag",
+      "answer": "Simulates the operation and prints the result without changing anything",
+      "note": "--dry-run renders the chart and runs it through the same validation Helm normally uses, but stops short of applying anything to the cluster. Unlike helm template, it still talks to the cluster to validate against the live API and check resource ownership."
+    },
+    {
+      "name": "helm get values",
+      "group": "command",
+      "answer": "Shows the settings you supplied for a release",
+      "note": "helm get values shows the values you supplied for an installed release, not the chart's own values.yaml, unless -a merges in the defaults too. It is the fastest way to check which settings a release runs with, without digging through logs."
+    },
+    {
+      "name": "--wait",
+      "group": "flag",
+      "answer": "Blocks until the resources are ready before reporting success",
+      "note": "--wait makes helm install or upgrade block until the created or updated resources, such as Deployments and their Pods, report ready, instead of returning once the API server accepts the manifests. Combining it with --timeout keeps a CI pipeline from hanging forever if a Pod never becomes ready."
+    },
+    {
+      "name": "NOTES.txt",
+      "group": "file",
+      "answer": "Text Helm prints after an install or upgrade",
+      "note": "Helm renders NOTES.txt with the same template engine and values as any other file in the chart, so it can show computed values like a generated Service URL right after install or upgrade. It is purely informational and creates no Kubernetes object of its own."
+    },
+    {
+      "name": "Hook",
+      "group": "concept",
+      "answer": "A resource that runs at a set point in the life of a release, such as before install",
+      "note": "A hook is a Kubernetes manifest with a helm.sh/hook annotation naming the lifecycle point where it runs, such as pre-install or post-upgrade. Hook resources are not part of the release's manifest set, so helm uninstall leaves them in place unless told otherwise."
+    },
+    {
+      "name": "helm status",
+      "group": "command",
+      "answer": "Shows the state of a release and its notes",
+      "note": "helm status reports a release's current deployment status along with the same NOTES.txt output Helm showed right after the last install or upgrade. It is a quick health check for a release without pulling the full manifest or value history.",
+      "level": "advanced"
+    },
+    {
+      "name": "helm show values",
+      "group": "command",
+      "answer": "Prints the default settings of a chart before installing it",
+      "note": "helm show values prints a chart's default values.yaml before you install anything, a way to discover what settings it supports without reading every template file by hand. It works against a packaged chart or a repository reference, so you need not download the chart first.",
+      "level": "advanced"
+    },
+    {
+      "name": "helm get manifest",
+      "group": "command",
+      "answer": "Shows the rendered Kubernetes objects of an installed release",
+      "note": "helm get manifest prints the exact rendered YAML Helm applied for a release's revision, what exists in the cluster rather than what the templates say in the abstract. Comparing this against helm template's output is a quick way to see if the cluster has drifted.",
+      "level": "advanced"
+    },
+    {
+      "name": "helm package",
+      "group": "command",
+      "answer": "Builds a versioned archive file from a chart directory",
+      "note": "helm package bundles a chart directory into a single versioned archive named after the chart and its version in Chart.yaml. You push that archive, not the loose directory of files, to a repository or OCI registry.",
+      "level": "advanced"
+    },
+    {
+      "name": "helm push",
+      "group": "command",
+      "answer": "Uploads a packaged chart to an OCI registry",
+      "note": "helm push uploads a packaged chart archive to an OCI registry, the modern way to distribute charts instead of running a separate repository server. In Helm 4, helm registry login takes a bare domain name rather than a full URL with its scheme.",
+      "level": "advanced"
+    },
+    {
+      "name": "helm dependency update",
+      "group": "command",
+      "answer": "Downloads the charts listed as dependencies into charts/",
+      "note": "helm dependency update reads the dependencies listed in Chart.yaml, downloads the matching chart versions into the charts directory, and writes the exact versions it resolved into Chart.lock. Running helm dependency build instead reuses the versions already pinned in Chart.lock rather than re-resolving them from scratch.",
+      "level": "advanced"
+    },
+    {
+      "name": "helm test",
+      "group": "command",
+      "answer": "Runs the check Pods a release defines to prove it works",
+      "note": "helm test runs Pods that the chart defines with a helm.sh/hook of test, checking that the release came up healthy rather than that the manifests merely applied. These test Pods are not part of the application's workload and run only on demand.",
+      "level": "advanced"
+    },
+    {
+      "name": "Subchart",
+      "group": "concept",
+      "answer": "A chart pulled in as a dependency of another chart",
+      "note": "The parent's Chart.yaml lists a subchart as a dependency, helm dependency update downloads it into the charts directory, and Helm renders it with the parent. It only sees its own values unless the parent passes values down or it reads global values.",
+      "level": "advanced"
+    },
+    {
+      "name": "Library chart",
+      "group": "concept",
+      "answer": "A package that only shares template helpers and installs nothing itself",
+      "note": "A library chart has type library set in Chart.yaml, which stops Helm from installing anything from it directly; other charts import it for shared template logic. This is how an organization keeps common label or resource patterns consistent across many application charts.",
+      "level": "advanced"
+    },
+    {
+      "name": "Release Secret",
+      "group": "concept",
+      "answer": "Where Helm records each revision, in the same namespace as the installed app",
+      "note": "Helm stores the rendered manifest and values for each revision inside a Secret in the release's own namespace, named like sh.helm.release.v1 plus the release name and revision. Anyone with read access to Secrets there can read the chart's values, a real security boundary.",
+      "level": "advanced"
+    },
+    {
+      "name": "values.schema.json",
+      "group": "file",
+      "answer": "Validates supplied settings before anything is rendered",
+      "note": "values.schema.json is a JSON Schema document Helm checks merged values against before rendering, so a bad setting fails fast with a clear error instead of broken YAML. Adding one is the difference between a chart that validates its inputs and one that fails later.",
+      "level": "advanced"
+    },
+    {
+      "name": "_helpers.tpl",
+      "group": "file",
+      "answer": "Holds named template snippets that other templates reuse",
+      "note": "By convention, _helpers.tpl holds named templates that other templates call with include, keeping repeated snippets like label sets in one place instead of copied everywhere. The leading underscore tells Helm not to render the file as a standalone manifest on its own.",
+      "level": "advanced"
+    },
+    {
+      "name": "crds/ directory",
+      "group": "file",
+      "answer": "Holds custom resource definitions Helm installs once and never upgrades",
+      "note": "Helm installs everything in the crds directory exactly once, before rendering happens, and never applies updates or deletions to those CRDs later. Changing a CRD afterward needs a separate kubectl apply, a frequent source of confusion for anyone expecting helm upgrade to manage them.",
+      "level": "advanced"
+    },
+    {
+      "name": "Chart.lock",
+      "group": "file",
+      "answer": "Records the exact dependency versions that were resolved",
+      "note": "Chart.lock records the exact dependency chart versions and repository URLs that helm dependency update last resolved, so a later helm dependency build reproduces that set without re-resolving ranges. It plays the role for a chart's dependencies that a lock file plays in most package managers.",
+      "level": "advanced"
+    },
+    {
+      "name": ".Values",
+      "group": "template",
+      "answer": "The merged settings from the defaults and your overrides",
+      "note": ".Values holds the merged settings after combining the chart's own values.yaml, any parent or subchart values, and anything you supplied with -f or --set, in order of priority. A key missing from that merge renders as empty unless default or required catches it.",
+      "level": "advanced"
+    },
+    {
+      "name": ".Release.Name",
+      "group": "template",
+      "answer": "What this installed instance is called",
+      "note": "The value of .Release.Name is the name you gave this installed chart instance, and templates use it as a prefix so two releases of one chart do not collide on resource names. Unlike .Chart.Name, it reflects the release, so changing it creates a new release, not a rename.",
+      "level": "advanced"
+    },
+    {
+      "name": "default",
+      "group": "template",
+      "answer": "Uses a fallback when a setting is empty",
+      "note": "default supplies a fallback value whenever the given value is empty, nil or unset, without stopping rendering the way required does. Templates commonly chain it right before writing a field, such as piping a replica count through default with a value of one.",
+      "level": "advanced"
+    },
+    {
+      "name": "required",
+      "group": "template",
+      "answer": "Stops rendering with a message when a setting is missing",
+      "note": "required takes a message and a value, and stops rendering with that message if the value is nil or empty, instead of silently rendering a blank field. A chart author uses it to force whoever installs the chart to supply a setting with no safe default.",
+      "level": "advanced"
+    },
+    {
+      "name": "range",
+      "group": "template",
+      "answer": "Repeats a block for each item in a list or map",
+      "note": "range iterates over a list or map from values.yaml, running the enclosed block once per item and setting the loop context to it. It is how a chart turns a list of environment variables or ports in values.yaml into one manifest block per entry.",
+      "level": "advanced"
+    },
+    {
+      "name": "with",
+      "group": "template",
+      "answer": "Narrows the scope to one value and skips the block when it is empty",
+      "note": "with changes the dot context inside its block to the given value as long as it is truthy, and skips the block entirely if the value is empty or missing. It differs from range by narrowing scope to one value rather than looping over several.",
+      "level": "advanced"
+    },
+    {
+      "name": "include",
+      "group": "template",
+      "answer": "Renders a named template and returns the text so you can pipe it",
+      "note": "include calls a named template defined with define and returns its output as a string, so you can pipe it into another function such as nindent, unlike template which cannot. It is the standard way to reuse _helpers.tpl snippets like labels across manifest files.",
+      "level": "advanced"
+    },
+    {
+      "name": "toYaml with nindent",
+      "group": "template",
+      "answer": "Writes a settings block into a manifest at the right indentation",
+      "note": "toYaml converts a Go value, like a map from values.yaml, into a YAML string, and nindent adds a newline and indents each line to line up when inserted. Getting the indent number wrong is one of the most common ways a template produces invalid YAML.",
+      "level": "advanced"
+    },
+    {
+      "name": "tpl",
+      "group": "template",
+      "answer": "Renders a string from the settings as a template",
+      "note": "tpl renders a string as if it were itself a Go template, so a value from values.yaml can contain template syntax that Helm still resolves. It lets a chart's NOTES.txt or a ConfigMap entry reference other values dynamically rather than as fixed text.",
+      "level": "advanced"
+    },
+    {
+      "name": "lookup",
+      "group": "template",
+      "answer": "Reads an existing object from the cluster during rendering",
+      "note": "lookup queries the live Kubernetes API during rendering to read an object that already exists, unlike everything else a template does by rendering only from values. It returns an empty result rather than erroring when not found, and helm template cannot use it at all.",
+      "level": "advanced"
+    },
+    {
+      "name": "global values",
+      "group": "template",
+      "answer": "Settings that a parent chart shares with all of its dependencies",
+      "note": "Values under a global key in values.yaml reach a parent chart and every subchart, unlike ordinary values a subchart cannot see unless the parent passes them down. This is the standard way to share a setting, such as an image registry, across an umbrella chart.",
+      "level": "advanced"
+    }
+  ]
+}

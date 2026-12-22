@@ -1,0 +1,101 @@
+{
+  "title": "Patterns and Anti-Patterns",
+  "one_line": "A pattern is a proven fix for a problem shared software platforms keep hitting; an anti-pattern looks reasonable but makes the problem worse.",
+  "panels": [
+    {
+      "title": "Good Intent, Bad Result",
+      "diagram": { "kind": "flow", "nodes": ["Good intention", "Shortcut", "Harm later"] },
+      "bullets": [
+        "Most platform failures repeat across organizations; they are not new.",
+        "Each starts with a good aim: control, speed, safety or novelty.",
+        "Naming the mistake links it to a known, tested fix."
+      ]
+    },
+    {
+      "title": "Spot It by Symptom",
+      "diagram": { "kind": "flow", "nodes": ["What you see", "Mistake behind it", "Proven fix"] },
+      "bullets": [
+        "Start from a symptom you can show, not a label.",
+        "Example: staging and production run different builds of one commit.",
+        "Cause: rebuilding per environment; fix: build once, promote that copy."
+      ]
+    },
+    {
+      "title": "Delivery Mistakes",
+      "diagram": { "kind": "set", "nodes": ["Rebuild per stage", "Tag like latest", "CI holds admin key"] },
+      "bullets": [
+        "Rebuilding for each environment ships a build nobody tested.",
+        "A tag like latest hides which build each machine runs.",
+        "A pipeline holding a cluster admin key lets workflow editors change production."
+      ]
+    },
+    {
+      "title": "Delivery Fixes",
+      "diagram": { "kind": "set", "nodes": ["Build once", "Deploy by digest", "Cluster pulls"] },
+      "bullets": [
+        "Build each image once and promote that exact copy forward.",
+        "Deploy by digest, a content fingerprint that cannot point elsewhere.",
+        "An agent inside the cluster pulls changes, so pipelines hold no keys."
+      ]
+    },
+    {
+      "title": "Team Mistakes",
+      "diagram": { "kind": "set", "nodes": ["Nobody asked", "Ticket per change", "One expert"] },
+      "bullets": [
+        "A platform built before any team needed it goes unused.",
+        "If every change needs a ticket, the platform team grows endlessly.",
+        "A system only one engineer understands stops when that person leaves."
+      ]
+    },
+    {
+      "title": "Team Fixes",
+      "diagram": { "kind": "set", "nodes": ["Start small", "Self-service options", "Two maintainers"] },
+      "bullets": [
+        "Start with the smallest platform that measurably speeds teams up.",
+        "Turn common tickets into options teams set themselves.",
+        "Make sure two people can maintain every part."
+      ]
+    },
+    {
+      "title": "Operations Mistakes",
+      "diagram": { "kind": "set", "nodes": ["Hand-built servers", "Alerts ignored", "Untested backups"] },
+      "bullets": [
+        "A server fixed by hand for years becomes impossible to rebuild.",
+        "Alerts that need no action train people to miss real outages.",
+        "A green backup job proves bytes were written, not that restores work."
+      ]
+    },
+    {
+      "title": "Making Change Stick",
+      "diagram": { "kind": "flow", "nodes": ["Show the symptom", "Pick the fix", "Owner and date"] },
+      "bullets": [
+        "Agreeing on a mistake changes nothing until the fix has an owner.",
+        "Check each pattern's limits; a throwaway prototype needs no second maintainer.",
+        "Argue about evidence you can show, never about labels."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Questions Before Building",
+    "items": [
+      "Which team asked for it, and which job does it speed up?",
+      "Can two people maintain every part?",
+      "Can a team leave the standard path without skipping required checks?",
+      "Do you ship one tested build, with no cluster key in the pipeline?",
+      "Does every resource and data store have exactly one owner?",
+      "Does each migration run old and new together until callers move?",
+      "Which credentials are long-lived, and which system decides access?",
+      "When did someone last run and time a restore?"
+    ],
+    "note": "Ask these of a design before anyone builds it."
+  },
+  "nuggets": [
+    "For one or two teams, a shared template is enough.",
+    "Two services writing one database break each other's changes.",
+    "Page a person only when a person must act.",
+    "Give learning its own lab time, not a production project.",
+    "Green CPU and uptime charts can hide failures users see.",
+    "Short-lived credentials beat long-lived shared secrets."
+  ],
+  "remember": "Match the symptom you can show to a known mistake and its fix."
+}

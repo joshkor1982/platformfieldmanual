@@ -1,0 +1,252 @@
+{
+  "title": "Databases",
+  "cards": [
+    {
+      "name": "Relational",
+      "group": "Database families",
+      "answer": "Linked data in tables that must stay correct, as in PostgreSQL",
+      "note": "Pick it when records link to each other and the rules between them must hold while many users write at once. It stops fitting when writes outgrow what one primary server can accept."
+    },
+    {
+      "name": "Key-value",
+      "group": "Database families",
+      "answer": "Fast single-item lookups for caches and sessions, not data you cannot lose",
+      "note": "A cache, a session store, a rate limiter and a leaderboard are the classic workloads this family serves well. It is the wrong choice once queries need to filter by field or join across records."
+    },
+    {
+      "name": "Document",
+      "group": "Database families",
+      "answer": "Self-contained nested records, read and written whole as one unit",
+      "note": "Each record can carry its own shape, such as one JSON order with its line items inside it. It becomes the wrong choice once records reference each other everywhere and your application code joins them."
+    },
+    {
+      "name": "Time-series",
+      "group": "Database families",
+      "answer": "Timestamped metrics, read as ranges over recent time",
+      "note": "The database usually drops old data once it passes a chosen window. Storing an identifier with millions of distinct values, such as a user ID, as a label is a common mistake here."
+    },
+    {
+      "name": "Search",
+      "group": "Database families",
+      "answer": "Ranked text retrieval and log lookups over records another store owns",
+      "note": "OpenSearch is the usual pick, kept as an index you can rebuild from the real records. Check how it recovers from a crash before you make it the only copy of any data."
+    },
+    {
+      "name": "Vector",
+      "group": "Database families",
+      "answer": "Similarity lookups over embeddings, the lists of numbers a model makes from text",
+      "note": "The pgvector extension adds this inside PostgreSQL, so many teams need no separate product. Count the pieces of text you plan to store first, since many collections fit in one table."
+    },
+    {
+      "name": "Transaction",
+      "group": "Core guarantees and WAL concepts",
+      "answer": "Groups several changes so all of them happen or none do",
+      "note": "Moving money between two accounts is the classic case, where a half-finished result does real harm. Without it, a crash partway through could debit one account and never credit the other."
+    },
+    {
+      "name": "Commit",
+      "group": "Core guarantees and WAL concepts",
+      "answer": "The moment a whole group of changes becomes permanent",
+      "note": "Before it, you can still roll back the changes as if they never happened. Once it returns, the database promises the changes survive a crash or a power cut."
+    },
+    {
+      "name": "Durability",
+      "group": "Core guarantees and WAL concepts",
+      "answer": "A committed change survives even an unexpected power cut",
+      "note": "The write-ahead log is the mechanism that delivers durability in PostgreSQL. A change only counts as committed once it has reached that log on disk."
+    },
+    {
+      "name": "Write-ahead log",
+      "group": "Core guarantees and WAL concepts",
+      "answer": "A sequential record flushed to disk before data files change",
+      "note": "After a crash, the server replays this same log to reach a consistent state again instead of trusting the data files alone. The identical log also feeds both streaming replication and point in time recovery."
+    },
+    {
+      "name": "Streaming replication",
+      "group": "Core guarantees and WAL concepts",
+      "answer": "Ships the write-ahead log continuously to standby servers",
+      "note": "A standby built this way replays the same changes the primary committed, usually only moments behind, mistakes included. It is asynchronous by default, so a failover can still lose the last few committed writes."
+    },
+    {
+      "name": "Point-in-time recovery",
+      "group": "Core guarantees and WAL concepts",
+      "answer": "Replays saved log on top of a backup to reach any chosen moment",
+      "note": "It can stop right before a bad deploy instead of only going back to last night's full backup. It needs a backup plus every saved log segment written after that backup."
+    },
+    {
+      "name": "pg_isready",
+      "group": "Everyday commands and tools",
+      "answer": "Tests whether a server accepts connections at a host and port",
+      "note": "Run it from the client side as the first check when a client reports Connection refused. No response means the server is down, listens elsewhere, or a firewall blocks the port."
+    },
+    {
+      "name": "pg_cancel_backend",
+      "group": "Everyday commands and tools",
+      "answer": "Stops one session's running query and leaves the session connected",
+      "note": "Try it first, since the client keeps its connection and can retry. It does nothing for a session idle in transaction, which has no running query to stop."
+    },
+    {
+      "name": "pg_terminate_backend",
+      "group": "Everyday commands and tools",
+      "answer": "Ends a whole session and rolls back its open transaction",
+      "note": "Use it when stopping the query is not enough, such as a session left idle in transaction that holds a lock. Ending the session releases every lock it held."
+    },
+    {
+      "name": "EXPLAIN",
+      "group": "Everyday commands and tools",
+      "answer": "Shows the plan a query follows, such as a full table scan",
+      "note": "Adding ANALYZE runs the query for real and reports actual rows and timing beside the estimates. A wide gap between estimated and actual rows means the planner misjudged the data."
+    },
+    {
+      "name": "VACUUM",
+      "group": "Everyday commands and tools",
+      "answer": "Reclaims space held by old row versions that updates leave behind",
+      "note": "PostgreSQL never overwrites a row in place, so every update leaves a dead version until cleanup removes it. Background autovacuum workers run it on their own, and a manual run helps when they fall behind."
+    },
+    {
+      "name": "Connection pooler",
+      "group": "Everyday commands and tools",
+      "answer": "Shares a few server sessions among many application clients",
+      "note": "PgBouncer is the standard choice, and a few dozen real server connections can serve thousands of clients this way. In transaction pooling, session settings such as a plain SET do not follow a client between borrowed connections."
+    },
+    {
+      "name": "pgBackRest",
+      "group": "Everyday commands and tools",
+      "answer": "Takes physical copies of the data files and archives the log continuously",
+      "note": "A backup plus the archived log after it lets a restore stop at any moment, such as right before a bad deploy. Run its check command after setup, because a gap in archiving leaves restores without the segments they need."
+    },
+    {
+      "name": "pg_dump",
+      "group": "Everyday commands and tools",
+      "answer": "Exports a portable logical copy of one database's tables and rows",
+      "note": "It suits migrations and small databases, but a restore rebuilds every index from scratch. You can lose everything written since the last export, so it is not the main protection for a large database."
+    },
+    {
+      "name": "sqlite3 .backup",
+      "group": "Everyday commands and tools",
+      "answer": "Makes a consistent copy of a live single-file database, unlike cp",
+      "note": "A plain copy can catch half-written pages and miss recent commits kept in a separate -wal file. Check the copy afterward with PRAGMA integrity_check, which prints ok for a healthy file."
+    },
+    {
+      "name": "sorry, too many clients already",
+      "group": "Reading symptoms",
+      "answer": "Every slot under max_connections is taken; add a pooler such as PgBouncer",
+      "note": "Raising max_connections only moves the limit later and costs memory for every extra session. Many idle sessions point at an application that opens more connections than it uses."
+    },
+    {
+      "name": "A deploy hangs waiting on a lock",
+      "group": "Reading symptoms",
+      "answer": "Look for a session left idle in transaction, then end it",
+      "note": "Such a session opened a transaction, never committed, and keeps every lock it took. End it with pg_terminate_backend, and set idle_in_transaction_session_timeout so the server ends such sessions next time."
+    },
+    {
+      "name": "Disk fills up in pg_wal",
+      "group": "Reading symptoms",
+      "answer": "A stopped standby or failing archiving is holding old log segments",
+      "note": "PostgreSQL keeps each log segment until every standby slot has received it and archiving has copied it. If that disk fills, the server shuts down, so find the stuck standby or archive destination early."
+    },
+    {
+      "name": "EXPLAIN shows a Seq Scan on a filtered query",
+      "group": "Reading symptoms",
+      "answer": "Refresh statistics with ANALYZE, then check that an index covers the filter",
+      "note": "Stale statistics, a missing index, or a filter that matches much of the table all produce a full scan. A sequential scan over 40 percent of the rows is often the right plan, not a bug."
+    },
+    {
+      "name": "Connection refused from a remote client",
+      "group": "Reading symptoms",
+      "answer": "Nothing listens there, often because the server listens only on localhost",
+      "note": "An authentication problem gives its own FATAL message, so a refused connection points at the server, its listen address or a firewall. Changing listen_addresses needs a restart."
+    },
+    {
+      "name": "Wide-column",
+      "group": "Database families",
+      "answer": "Handles write volume beyond one primary across many machines",
+      "note": "Data in this family partitions naturally by a key plus time, which suits a workload spread across several datacenters. At modest scale, skip this family if your team cannot staff ongoing repair and compaction work.",
+      "level": "advanced"
+    },
+    {
+      "name": "pg_stat_activity",
+      "group": "Triage views",
+      "answer": "Lists every current session, its state and what it waits on",
+      "note": "Background workers also show up here, so filter to the client backend type to count real clients. Check pg_stat_activity first during triage, for connections, locks and long transactions at once.",
+      "level": "advanced"
+    },
+    {
+      "name": "pg_locks",
+      "group": "Triage views",
+      "answer": "Shows every lock that sessions hold or wait for right now",
+      "note": "A row with its granted flag false marks a session that is stuck waiting rather than one that is working. Joining pg_locks against pg_stat_activity by hand is less reliable than asking pg_blocking_pids() directly for the blocker.",
+      "level": "advanced"
+    },
+    {
+      "name": "pg_stat_statements",
+      "group": "Triage views",
+      "answer": "Records every query's call count and total execution time",
+      "note": "The server loads pg_stat_statements at start through shared_preload_libraries, so adding it later needs one restart. To find an expensive query, sort its output by total time first.",
+      "level": "advanced"
+    },
+    {
+      "name": "pg_stat_user_tables",
+      "group": "Triage views",
+      "answer": "Shows live and dead row counts for every table",
+      "note": "A high dead row percentage next to a stale or empty last_autovacuum time means cleanup is not keeping up with the table. Compare that percentage against a fixed threshold to catch a growing bloat problem early.",
+      "level": "advanced"
+    },
+    {
+      "name": "pg_stat_replication",
+      "group": "Triage views",
+      "answer": "Reports each standby's lag in both bytes and time",
+      "note": "Read the byte figure together with the time columns, so an idle primary with nothing new to replay does not fool you. A number here that keeps climbing points at a standby that is falling behind.",
+      "level": "advanced"
+    },
+    {
+      "name": "Bloat",
+      "group": "Vacuum, replication and upgrades",
+      "answer": "Leftover dead row space a table keeps until vacuum reclaims it",
+      "note": "An update or a delete never removes the old row version immediately, since other open transactions might still need to see it. Regular cleanup reclaims that space for reuse.",
+      "level": "advanced"
+    },
+    {
+      "name": "Autovacuum",
+      "group": "Vacuum, replication and upgrades",
+      "answer": "The background process that reclaims dead rows automatically",
+      "note": "Autovacuum is almost always the correct default, and your job is to confirm it keeps up. A long running open transaction can hold back its cleanup horizon no matter how well you tune it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Replication slot",
+      "group": "Vacuum, replication and upgrades",
+      "answer": "Keeps the write-ahead log until a named consumer receives it",
+      "note": "When its standby stops or disappears, the slot turns inactive but keeps holding WAL for it. An abandoned slot can fill the primary's disk and hold back vacuum's cleanup horizon.",
+      "level": "advanced"
+    },
+    {
+      "name": "Log sequence number",
+      "group": "Vacuum, replication and upgrades",
+      "answer": "A position inside the write-ahead log, used to measure lag",
+      "note": "Subtracting two LSN values gives the exact number of bytes between them, which measures replication lag. Read the time based lag columns in pg_stat_replication alongside that byte figure rather than trusting them alone.",
+      "level": "advanced"
+    },
+    {
+      "name": "Transaction ID wraparound",
+      "group": "Vacuum, replication and upgrades",
+      "answer": "Running out of the 32-bit counters that identify transactions",
+      "note": "A database that reaches this limit stops accepting any new writes until you fix the problem. Regular cleanup prevents it by freezing old rows so the database can safely reuse their counters.",
+      "level": "advanced"
+    },
+    {
+      "name": "pg_upgrade",
+      "group": "Vacuum, replication and upgrades",
+      "answer": "Rewrites the system catalog and reuses the existing data files",
+      "note": "pg_upgrade is faster for a large cluster than dumping and reloading every row through client tools. Run its --check pass first, which reports incompatibilities and changes no data.",
+      "level": "advanced"
+    },
+    {
+      "name": "age of datfrozenxid keeps climbing",
+      "group": "Reading symptoms",
+      "answer": "Something holds back vacuum's horizon, such as an old transaction or slot",
+      "note": "Autovacuum cannot freeze rows that an open transaction, an inactive slot or a forgotten prepared transaction might still need. Left alone, the database stops accepting writes to protect itself.",
+      "level": "advanced"
+    }
+  ]
+}

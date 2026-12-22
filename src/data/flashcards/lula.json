@@ -1,0 +1,231 @@
+{
+  "title": "Lula",
+  "cards": [
+    {
+      "name": "control",
+      "group": "core concepts",
+      "answer": "One security requirement a system must meet, identified by a family code.",
+      "note": "Most US government systems draw their controls from NIST SP 800-53, where the leading letters name the broader control family. SC-8, Transmission Confidentiality and Integrity, is one concrete example, filed under System and Communications Protection."
+    },
+    {
+      "name": "compliance as code",
+      "group": "core concepts",
+      "answer": "Keeping controls, claims and checks together in the same reviewed repository.",
+      "note": "Written evidence kept in a separate spreadsheet drifts out of date the moment a configuration change goes unrecorded there. Storing the controls, claims and checks next to the system instead means every claim goes through review and a check can test it."
+    },
+    {
+      "name": "drift",
+      "group": "core concepts",
+      "answer": "A change that makes a running system stop meeting a control it met before.",
+      "note": "It often arrives months after approval, through an ordinary configuration change nobody tied to a control. Lula 1 exists to catch it, by failing lula evaluate when a newer result is worse than the threshold."
+    },
+    {
+      "group": "core concepts",
+      "name": "choosing Lula 1 over the current Lula",
+      "answer": "When you want automated checks that fail a build if a control gets worse.",
+      "note": "Lula 1 is in maintenance mode and reads OSCAL 1.1.x only, so it gains no new features. Choose the current Lula when controls live in spreadsheets and assessors want narrative and human review."
+    },
+    {
+      "name": "threshold",
+      "group": "core concepts",
+      "answer": "The last good result, which lula evaluate compares every newer result against.",
+      "note": "A newer result worse than the threshold fails the pipeline, while an improved result moves the threshold forward instead. With fewer than two results on file, lula evaluate has nothing to compare and exits 0 anyway."
+    },
+    {
+      "name": "Lula Validation",
+      "group": "core concepts",
+      "answer": "The check linked to one claim: a domain collects evidence and a provider judges it.",
+      "note": "The domain collects evidence, such as Kubernetes resources, a file or an HTTP response, and the provider judges it with a Rego or Kyverno policy. Splitting the two lets you test a policy against saved resources before it ever reads a live system."
+    },
+    {
+      "group": "current Lula concepts",
+      "name": "one YAML file per control",
+      "answer": "Lets every change to a control statement go through a reviewed pull request diff.",
+      "note": "Lula derives each control's family from its ID, so SC-8 lands under controls/SC. A CODEOWNERS entry on the compliance directory can then require a compliance reviewer for every control change."
+    },
+    {
+      "name": "mapping",
+      "group": "current Lula concepts",
+      "answer": "A link from a control to the code that meets it, such as SC-8 to TLS settings.",
+      "note": "Each mapping carries a UUID and a status of planned, implemented or verified for that link between a control and its code. Tying a mapping to the exact matching lines still needs a lulaStart and lulaEnd annotation placed directly in the source file."
+    },
+    {
+      "name": "lulaStart and lulaEnd annotation",
+      "group": "current Lula concepts",
+      "answer": "Comments wrapping code lines, tagged with the exact same mapping identifier.",
+      "note": "Both tags must carry the identical UUID in lowercase hexadecimal, or crawl matches nothing and the block goes unchecked. crawl flags a changed or removed block, but a block that is new in the pull request produces no finding."
+    },
+    {
+      "name": "crawl command",
+      "group": "current Lula concepts",
+      "answer": "Finds pull requests that change marked code lines and asks for a compliance review.",
+      "note": "By default crawl posts a GitHub review that requests changes, forcing a compliance reviewer to look before the pull request can merge. crawl only checks the first page of a pull request's changed files, about 30 by default, so a large pull request can hide blocks from it."
+    },
+    {
+      "name": "lula validate",
+      "group": "Lula 1 commands",
+      "answer": "Runs every linked check, records one result, and exits zero even when a control fails.",
+      "note": "lula validate exits 0 even when a control comes back not-satisfied, since Lula records an unsatisfied control as a result, not an error. Only a malformed component definition or a validation that cannot run makes lula validate fail."
+    },
+    {
+      "name": "lula evaluate",
+      "group": "Lula 1 commands",
+      "answer": "Compares the newest result against the threshold and fails on regression.",
+      "note": "A control that went from satisfied to not-satisfied makes lula evaluate exit with a nonzero status. Use lula evaluate to gate a pipeline, since lula validate never fails a build on its own."
+    },
+    {
+      "name": "lula validate --save-resources",
+      "group": "Lula 1 commands",
+      "answer": "Keeps the evidence each check collected, so you can confirm it is not empty.",
+      "note": "Lula writes the collected resources to a resources directory next to the assessment results. An empty list there means the check judged nothing, so its pass proves nothing."
+    },
+    {
+      "name": "lula dev validate",
+      "group": "Lula 1 commands",
+      "answer": "Tests one check's policy against saved evidence on your laptop, with no cluster needed.",
+      "note": "Each top level key inside the saved resources file stands in for one resource name the domain would otherwise have collected live. Passing -e=false states the expected outcome up front, so lula dev validate can confirm a policy edit broke the check before it reaches a real cluster."
+    },
+    {
+      "name": "file domain",
+      "group": "Lula 1 domains and providers",
+      "answer": "Reads a local or remote config document and passes its parsed contents to the policy.",
+      "note": "The parsed contents reach the policy under the name you give the file, so name: config means the policy reads input.config. Reading the wrong key finds nothing, and the control comes back not-satisfied even when the file is right."
+    },
+    {
+      "name": "kubernetes domain",
+      "group": "Lula 1 domains and providers",
+      "answer": "Collects live resources, such as pods, from the cluster your kubeconfig context points at.",
+      "note": "The kubernetes domain can also create test resources and wait on them, making it the one domain able to write to a cluster. It acts through whatever kubeconfig context is active, so confirm that context before every run."
+    },
+    {
+      "name": "api domain",
+      "group": "Lula 1 domains and providers",
+      "answer": "Collects HTTP responses from a list of URLs the validation names.",
+      "note": "Use it when the evidence is what a running service answers, such as a settings or health endpoint. A request flagged executable can change the system, so it runs only when you pass --confirm-execution."
+    },
+    {
+      "name": "provider",
+      "group": "Lula 1 domains and providers",
+      "answer": "Judges the collected evidence with a policy rule and marks the control satisfied or not.",
+      "note": "Lula 1 offers two, OPA for policies written in Rego and Kyverno for Kyverno policies. The provider only sees what the domain collected, so an empty collection can still pass."
+    },
+    {
+      "group": "operating Lula",
+      "name": "pinning the lula2 version in CI",
+      "answer": "Stops an unannounced breaking release from changing or failing the compliance job.",
+      "note": "The current Lula is early-stage and expects breaking changes between releases, so npx lula2 without a version can pull one in. Test a new version on a branch before you change the pinned version in CI."
+    },
+    {
+      "group": "operating Lula",
+      "name": "Kubernetes domain permissions",
+      "answer": "Run it with a service account that can only get and list resources.",
+      "note": "The Kubernetes domain acts with whatever the active kubeconfig allows, including create rights. A read-only account keeps a validation from changing the cluster it judges."
+    },
+    {
+      "name": "kubectl config current-context before a run",
+      "group": "operating Lula",
+      "answer": "Shows which cluster Lula reads, so a check never judges the wrong one.",
+      "note": "The Kubernetes domain reads, and can write to, whatever cluster the current context names. Point it at a lab or CI cluster, never at production with an administrator context."
+    },
+    {
+      "group": "operating Lula",
+      "name": "the current Lula's web interface on a shared server",
+      "answer": "Anyone who reaches the port can edit control files, because there is no login.",
+      "note": "The interface listens on every network interface, not only localhost. Run it on your own workstation, keep the port closed in the host firewall and stop it when you finish."
+    },
+    {
+      "name": "the build stays green after a control regressed",
+      "group": "failure modes",
+      "answer": "Means the pipeline ran lula validate alone and never ran lula evaluate.",
+      "note": "lula validate records a not-satisfied result and still exits 0 when the run completes. Add a lula evaluate step after it, which exits 1 when a control got worse than the threshold."
+    },
+    {
+      "name": "evaluate says no comparison is possible",
+      "group": "failure modes",
+      "answer": "Means the results file holds only a single result for that target.",
+      "note": "This usually happens because nobody committed a reviewed threshold result, or a pipeline job wrote to an unexpected new file instead. Commit one reviewed baseline result first, so every later lula evaluate run has something real to compare against."
+    },
+    {
+      "name": "the web interface fails with EADDRINUSE",
+      "group": "failure modes",
+      "answer": "Means another already running process is still listening on that exact port.",
+      "note": "An earlier session of the current Lula that nobody stopped is the most common cause of this port conflict. Stop that older process, or start the new one on a different port with --port 3001."
+    },
+    {
+      "name": "a no-privileged-pods check passes too easily",
+      "group": "failure modes",
+      "answer": "The rule may have judged an empty list, often because Lula read the wrong cluster.",
+      "note": "A rule that says no item breaks it passes when there are no items at all. Save the collected evidence to see the list, and add count(input.pods) > 0 so an empty collection fails."
+    },
+    {
+      "name": "Lula 1 versus an admission controller",
+      "group": "core concepts",
+      "answer": "One reports afterwards whether the system still meets a control; the other rejects bad objects up front.",
+      "note": "Kyverno or Pepr can block a bad object at the moment someone creates it, but cannot show an assessor that a control holds. Lula 1 records that evidence, so teams often run both.",
+      "level": "advanced"
+    },
+    {
+      "name": "component definition",
+      "group": "core concepts",
+      "answer": "An OSCAL document describing how one product satisfies a control.",
+      "note": "A component definition carries a control claim, such as SC-8, along with a links entry that points at the validation meant to prove that claim. Running lula tools compose before handing the definition to another team inlines every linked validation so the document travels on its own.",
+      "level": "advanced"
+    },
+    {
+      "name": "CODEOWNERS review",
+      "group": "current Lula concepts",
+      "answer": "A file naming the reviewers a path under the controls folder requires.",
+      "note": "Pointing a CODEOWNERS entry at the compliance directory makes a qualified reviewer approve every control change before merge. It complements crawl, which catches changes to mapped code outside that directory.",
+      "level": "advanced"
+    },
+    {
+      "group": "Lula 1 domains and providers",
+      "name": "OPA versus Kyverno provider",
+      "answer": "Both judge the same collected evidence; pick the policy language your reviewers read.",
+      "note": "The OPA provider runs a named Rego rule that decides pass or fail and records other values as observations. The policies are what your team maintains and reviews, so their language matters more than the engine.",
+      "level": "advanced"
+    },
+    {
+      "name": "lula tools compose",
+      "group": "Lula 1 commands",
+      "answer": "Inlines every linked validation into a component definition's own back matter.",
+      "note": "After lula tools compose runs, the document no longer depends on any separate validation file. It still carries none of the real evidence those validations read, so the input files must travel alongside the component definition.",
+      "level": "advanced"
+    },
+    {
+      "group": "operating Lula",
+      "name": "pinning a remote validation",
+      "answer": "Add an @checksum suffix to its https link, or compose it in.",
+      "note": "Without a pin, an edit to the remote file changes your result with no change in your repository. A checksum or a composed copy ties the result to the validation you reviewed.",
+      "level": "advanced"
+    },
+    {
+      "name": "the current Lula prints EBADENGINE or crashes on start",
+      "group": "failure modes",
+      "answer": "Means the installed Node.js runtime is older than the required minimum version.",
+      "note": "An npm warning naming the engine unsupported appears first, and the current Lula can then fail once it starts running. Install Node.js 22.20 or later, and set the matching node-version in any CI job, to clear this warning.",
+      "level": "advanced"
+    },
+    {
+      "name": "brew install lula fails with 404",
+      "group": "failure modes",
+      "answer": "Means the formula still points at an old repository's abandoned download URLs.",
+      "note": "Lula 1 moved from defenseunicorns/lula to defenseunicorns-labs/lula1, leaving the old Homebrew formula's download links permanently broken. Download the binary from the lula1 release page instead and check its checksum.",
+      "level": "advanced"
+    },
+    {
+      "name": "crawl fails with 403 resource not accessible",
+      "group": "failure modes",
+      "answer": "Means the workflow token lacks write access, often because the pull request is from a fork.",
+      "note": "A missing pull-requests write permission in the workflow's permissions block is the other common cause of this error. A pull request from a fork gets a read-only GITHUB_TOKEN, so a maintainer must run crawl from a workstation instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "error creating catalog",
+      "group": "failure modes",
+      "answer": "Means the named catalog carries a newer OSCAL version than this tool reads.",
+      "note": "Read the oscal-version recorded in the catalog's own metadata to confirm whether this mismatch is the cause. Pin the oscal-content v1.4.0 tag, the last one that carries OSCAL 1.1.3, to resolve it.",
+      "level": "advanced"
+    }
+  ]
+}

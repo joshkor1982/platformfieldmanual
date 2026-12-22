@@ -1,0 +1,256 @@
+{
+  "title": "Node and VM Hardening",
+  "cards": [
+    {
+      "name": "Baseline",
+      "group": "core concepts",
+      "answer": "The written list of settings every node of a role must have.",
+      "note": "A baseline usually starts from a published security benchmark such as CIS or a STIG, plus the exceptions your team wrote down with reasons. In a fleet it lives in Git, so code applies the same settings to node one and node four hundred."
+    },
+    {
+      "name": "Drift",
+      "group": "core concepts",
+      "answer": "The gap that opens between the baseline and a running node.",
+      "note": "SSH root login turned back on during an incident, a package that rewrote a file, or a node built before the baseline changed can all cause it. A fleet drifts by default, so a nightly scan that finds it matters as much as the baseline itself."
+    },
+    {
+      "name": "Golden image",
+      "group": "core concepts",
+      "answer": "A signed, versioned machine disk that every node boots from, with the baseline already built in.",
+      "note": "Packer builds one from a template in a pipeline, so every node that boots from it starts identical. Replacing a drifted node with a fresh one from the current image is the fix, not editing the running node by hand."
+    },
+    {
+      "name": "Immutable node OS",
+      "group": "core concepts",
+      "answer": "A read-only system you replace as a whole unit, with little to configure or drift.",
+      "note": "Talos Linux, Flatcar and Bottlerocket are examples, and each ships as a signed image you swap rather than edit. The cost is losing the package manager, usually the shell, and often the CIS and STIG content auditors expect."
+    },
+    {
+      "name": "Tailoring",
+      "group": "core concepts",
+      "answer": "A file listing your accepted exceptions to the baseline, each with its reason, that every scan reuses.",
+      "note": "Each exception, such as keeping IP forwarding on for a Kubernetes node, is recorded once with the reason beside it. A scan that reads the file skips accepted exceptions instead of failing them every night, and the next rule update cannot erase them."
+    },
+    {
+      "name": "Packer",
+      "group": "fleet tools",
+      "answer": "Builds a machine image the same way every time from a template file.",
+      "note": "Packer boots a temporary VM from a base image, runs setup steps such as Ansible inside it, then saves the disk. Because the template lives in Git, every image version can be reviewed and rebuilt like any other code."
+    },
+    {
+      "name": "kured",
+      "group": "fleet tools",
+      "answer": "Drains, reboots and returns one patched node at a time, inside a set window.",
+      "note": "Each kured pod checks whether its node needs a reboot, on Ubuntu by looking for /var/run/reboot-required, and takes a cluster-wide lock before draining. The window defaults to every day, all day, in UTC, so set it before you rely on it."
+    },
+    {
+      "name": "kube-bench",
+      "group": "fleet tools",
+      "answer": "Checks the kubelet, Kubernetes' node agent, and its files against CIS guidance.",
+      "note": "kube-bench runs as a Kubernetes Job and prints one line per check, marked PASS, FAIL or WARN, with the benchmark's own numbering. A fleet runs one scan per node and fixes each failure in the image, not on the node."
+    },
+    {
+      "name": "Nightly drift scan",
+      "group": "fleet tools",
+      "answer": "A scheduled check that compares each node with the baseline and alerts on failure.",
+      "note": "The example runs OpenSCAP from a systemd timer each night, and the service ends failed on any node that no longer matches. Monitoring that alerts on failed services turns that into an alert, such as worker 17 allowing root login."
+    },
+    {
+      "name": "LUKS",
+      "group": "disk and boot security",
+      "answer": "The Linux disk encryption format that protects data while a node is switched off.",
+      "note": "A key slot in this format can be unlocked by a person typing a passphrase, or bound to a TPM chip or Tang server so nobody is needed at boot. It protects a disk that is taken away, not a node that is already running and compromised."
+    },
+    {
+      "name": "Tang",
+      "group": "disk and boot security",
+      "answer": "A key server on the local network that lets a node unlock its disk unattended.",
+      "note": "The Tang server never sees or stores the disk key, and a node can rebuild the key only while it reaches the server. Run at least two per site and back up their keys, so one failure does not stop every node from booting."
+    },
+    {
+      "name": "TPM chip",
+      "group": "disk and boot security",
+      "answer": "Hardware in the node that releases the disk key only if boot measurements match.",
+      "note": "The tpm2 pin compares platform configuration registers, measurements of firmware and the boot chain, with their values when the disk was bound. A firmware update can change PCR 7 and leave the node at a passphrase prompt until someone rebinds it."
+    },
+    {
+      "name": "Recovery passphrase slot",
+      "group": "disk and boot security",
+      "answer": "A typed secret kept on the disk for the day the TPM and Tang both fail.",
+      "note": "Binding the disk to a TPM or Tang uses a free slot and asks for the existing passphrase, which stays as the way in after a firmware update or a Tang outage. Keep it in your secret store, because losing every Tang key means typing it on every node."
+    },
+    {
+      "name": "Replace a drifted node",
+      "group": "fleet decisions",
+      "answer": "A fresh machine from the current signed image cannot carry the hand change.",
+      "note": "A hand fix leaves no record, and the next node built from the same image needs it again. Putting the change in the image or playbook fixes every future node, and the nightly scan proves it held."
+    },
+    {
+      "name": "Sign the golden image",
+      "group": "fleet decisions",
+      "answer": "Lets provisioning refuse any disk your own pipeline did not build.",
+      "note": "A checksum proves the file did not change, but not who built it. The pipeline signs the exact bytes, and every site verifies the signature before any node imports the file."
+    },
+    {
+      "name": "Reboot one node at a time",
+      "group": "fleet decisions",
+      "answer": "Keeps enough capacity running that drained pods always have somewhere to go.",
+      "note": "A kernel update only takes effect after a reboot, and each drained node's pods must restart on the others. kured holds a lock so only one node reboots at once, and raising its concurrency above one is unsafe in production."
+    },
+    {
+      "name": "Keep secrets out of user data",
+      "group": "fleet decisions",
+      "answer": "Anyone allowed to describe the instance through the cloud API can read what was passed at launch.",
+      "note": "cloud-init also keeps a copy on the disk, and any process that reaches the metadata service can read it as well. Give the VM an identity and fetch secrets from your secret store at boot instead."
+    },
+    {
+      "name": "Require a metadata token",
+      "group": "fleet decisions",
+      "answer": "Stops a buggy pod from fetching the node's cloud credentials with a forged request.",
+      "note": "Every major cloud serves instance metadata at 169.254.169.254, including temporary role credentials on AWS. IMDSv2 needs a session token from a PUT request, which most request-forgery bugs cannot send, and a hop limit of 1 keeps pods from finishing the exchange."
+    },
+    {
+      "name": "drain never finishes",
+      "group": "failure modes",
+      "answer": "A disruption budget, the limit on replicas down at once, allows zero, so eviction is refused.",
+      "note": "kubectl get pdb -A shows the blocker as 0 under ALLOWED DISRUPTIONS, usually a single-replica workload whose budget demands one available. Scale to two replicas or fix the budget, because forcing the drain takes the workload down."
+    },
+    {
+      "name": "node waits at a passphrase prompt",
+      "group": "failure modes",
+      "answer": "Tang was unreachable during early boot, or a firmware change moved PCR 7.",
+      "note": "Type the recovery passphrase to bring the node up, then list its unlock bindings to see which method failed. A Tang server that answers from the running node points at networking that came up too late in early boot."
+    },
+    {
+      "name": "DHCP mixes up two new nodes",
+      "group": "failure modes",
+      "answer": "Both were cloned with the same machine ID, so they look like one host.",
+      "note": "An image must clear /etc/machine-id before it is captured, so each clone generates its own at first boot. Comparing machine IDs across a new batch and printing duplicates catches a bad image before the nodes take work."
+    },
+    {
+      "name": "drift scan fails on every node",
+      "group": "failure modes",
+      "answer": "A cause shared by the whole fleet, usually new rules from an update to the scan's rule set.",
+      "note": "One failing node means that node changed, while all of them failing points at the rule content, an image change or the scan itself. Exit status 2 means rules failed and status 1 means oscap could not run, so read the status first."
+    },
+    {
+      "name": "CIS Level 1 Server",
+      "group": "core concepts",
+      "answer": "The benchmark tier of settings that rarely break a working system.",
+      "note": "Level 2 adds stricter settings for high-security systems that can reduce function, which is why the example image bakes in Level 1 only. Server and Workstation name separate profiles, because the two kinds of machine accept different tradeoffs.",
+      "level": "advanced"
+    },
+    {
+      "name": "rebootSentinelCommand",
+      "group": "fleet tools",
+      "answer": "Tells kured how to detect a pending reboot on nodes with no sentinel file.",
+      "note": "RHEL-family nodes never create /var/run/reboot-required, so kured needs a command whose exit status 0 means reboot needed. needs-restarting --reboothint exits 1 when a reboot is needed, so the documented command inverts it with !.",
+      "level": "advanced"
+    },
+    {
+      "name": "fapolicyd",
+      "group": "fleet tools",
+      "answer": "Allows or denies each program execution based on whether it is trusted.",
+      "note": "fapolicyd decides trust from the RPM package database or from a file list an operator maintains under /etc/fapolicyd/, denying anything untrusted even for the root account. Kubernetes binaries installed from a tarball instead of a package often need adding to that trust list by hand.",
+      "level": "advanced"
+    },
+    {
+      "name": "Clevis",
+      "group": "fleet tools",
+      "answer": "Binds an encrypted disk's key to a policy checked automatically at boot.",
+      "note": "The pin it runs can be `tpm2`, sealed to firmware and boot-chain measurements, `tang`, an exchange with a Tang server, or `sss`, splitting the key across several pins with a threshold. This lets an encrypted LUKS volume unlock at boot with nobody standing at the console.",
+      "level": "advanced"
+    },
+    {
+      "name": "Secure Boot",
+      "group": "disk and boot security",
+      "answer": "Firmware that refuses to start any loader or kernel lacking a trusted signature.",
+      "note": "Secure Boot enforces a signature check at the earliest stage of starting the machine, before any operating system code has run, and records its state in PCR 7. It stops an unsigned boot loader or kernel but does nothing about signed code that turns out to have a vulnerability.",
+      "level": "advanced"
+    },
+    {
+      "name": "Measured boot",
+      "group": "disk and boot security",
+      "answer": "Records a hash of each start-up stage into TPM registers, blocking nothing.",
+      "note": "Each stage hashes the next into TPM PCRs, such as PCR 11 for the measured UKI, and only keeps a record rather than blocking anything by itself. A remote attestation service such as Keylime can check a signed quote of those PCRs before deciding whether to trust the node.",
+      "level": "advanced"
+    },
+    {
+      "name": "NBDE",
+      "group": "disk and boot security",
+      "answer": "Disk decryption that depends on reaching a server over the network.",
+      "note": "A node bound to the tang pin rebuilds its disk key only while it reaches a Tang server, so cutting it off the network keeps the disk locked. NBDE defends against a stolen disk or node, not against an attacker who also holds the network.",
+      "level": "advanced"
+    },
+    {
+      "name": "anonymous authentication",
+      "group": "kubelet settings",
+      "answer": "Lets a caller with no credentials in as an unauthenticated identity.",
+      "note": "When on, a request to the kubelet API on port 10250 with no credentials gets in as system:anonymous, leaving only the authorization mode between a stranger and the node. kube-bench check 4.2.1 tests it, and a fleet baseline sets authentication.anonymous.enabled: false everywhere.",
+      "level": "advanced"
+    },
+    {
+      "name": "authorization mode",
+      "group": "kubelet settings",
+      "answer": "Decides whether every caller's action is checked against policy or always allowed.",
+      "note": "Set to `authorization.mode: Webhook`, each request to the kubelet is checked against the API server the same way a cluster already checks other API requests. The alternative, `AlwaysAllow`, permits everything regardless of identity, which defeats the purpose of authentication.",
+      "level": "advanced"
+    },
+    {
+      "name": "readOnlyPort",
+      "group": "kubelet settings",
+      "answer": "An older unauthenticated port that lists pods and node data openly.",
+      "note": "Leaving `readOnlyPort` nonzero, historically port 10255, gives anyone who can reach the node a view of pod and node data with no login. Setting it to `0` closes that port, leaving the authenticated API on port 10250 as the only way in.",
+      "level": "advanced"
+    },
+    {
+      "name": "protectKernelDefaults",
+      "group": "kubelet settings",
+      "answer": "Refuses to start the agent if kernel settings differ from expectations.",
+      "note": "Rather than quietly changing a wrong kernel value, `protectKernelDefaults: true` stops the kubelet and forces someone to notice the mismatch before the node joins. The six kernel settings it checks must already be baked into the image, such as `/etc/sysctl.d/90-kubelet.conf`, or every node refuses to start.",
+      "level": "advanced"
+    },
+    {
+      "name": "seccompDefault",
+      "group": "kubelet settings",
+      "answer": "Applies a restrictive default syscall filter to workloads that specify none.",
+      "note": "A workload that specifies `Unconfined` or another profile still gets what it asked for, so `seccompDefault: true` only changes the fallback to `RuntimeDefault`. Admission policy is the tool for blocking a workload that asks to opt out of the filter.",
+      "level": "advanced"
+    },
+    {
+      "name": "Generate a fix playbook instead of remediating live",
+      "group": "fleet decisions",
+      "answer": "Reviewed, committed remediation changes every node the same way and leaves a record.",
+      "note": "oscap xccdf eval --remediate runs each failed rule's fix on the live host during the scan, and its man page says to use it only with trusted content. oscap xccdf generate fix --fix-type ansible writes a playbook you review and commit instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "Outer sss threshold of 2",
+      "group": "fleet decisions",
+      "answer": "Unlocks only when a Tang server answers and the TPM measurement matches.",
+      "note": "The outer threshold ties the key to both the network and the same hardware, so a stolen disk or node stays locked. The inner Tang threshold of 1 lets either of the site's two servers answer.",
+      "level": "advanced"
+    },
+    {
+      "name": "ssh timeout during image build",
+      "group": "failure modes",
+      "answer": "The guest never accepted Packer's key: wrong key, unread seed, or no KVM.",
+      "note": "Rerun with PACKER_LOG=1 and read the log: ssh: unable to authenticate means the guest is up and only the key is wrong. Timeouts or refusals instead mean the guest never applied the seed or finished booting, so check /dev/kvm and watch the VNC console.",
+      "level": "advanced"
+    },
+    {
+      "name": "nodes go notready after new image",
+      "group": "failure modes",
+      "answer": "A CIS rule turned IP forwarding off, so the machines cannot route pod traffic.",
+      "note": "sysctl net.ipv4.ip_forward returning 0 on a new node confirms it. The fix belongs in the image, through the router exception or a tailored rule, followed by a new image version, never a hand edit on the running node.",
+      "level": "advanced"
+    },
+    {
+      "name": "kured never reboots a pending node",
+      "group": "failure modes",
+      "answer": "The reboot window, an alert, a blocking pod or a stuck lock is holding it.",
+      "note": "Each safeguard that keeps reboots safe can also hold one back indefinitely. The kured pod on that node logs which one applied, and a lock naming a healthy, uncordoned node is stale and released by lockTtl.",
+      "level": "advanced"
+    }
+  ]
+}

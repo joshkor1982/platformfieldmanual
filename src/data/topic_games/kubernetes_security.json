@@ -1,0 +1,595 @@
+{
+  "order": [
+    {
+      "title": "A Write Request Passing Through the API Server",
+      "steps": [
+        "kubectl or a pod sends the request with its credential",
+        "Authentication turns the credential into a username and groups, or fails with 401",
+        "Authorization checks whether that identity may use this verb on this resource, or fails with 403",
+        "Admission checks the object itself and may change or reject it",
+        "The API server stores the object in etcd"
+      ],
+      "why": "Each gate answers a different question, so a 401 points at authentication and a 403 at authorization or admission; knowing the order tells you which configuration to check first."
+    },
+    {
+      "title": "Giving a Teammate Read Access to Pods in One Namespace",
+      "steps": [
+        "Run kubectl auth can-i list pods -n shop --as=sam and see no",
+        "Create a Role in shop that allows get, list and watch on pods",
+        "Create a RoleBinding in shop that gives that Role to sam",
+        "Run the same kubectl auth can-i check again and see yes"
+      ],
+      "why": "A Role only lists permissions and grants nothing until a RoleBinding gives it to someone. Checking before and after with can-i proves the grant worked, without waiting for sam to try."
+    },
+    {
+      "title": "Tightening a Namespace to the Restricted Profile",
+      "steps": [
+        "Label the namespace pod-security.kubernetes.io/warn=restricted",
+        "Apply the workloads again and read the warnings kubectl prints",
+        "Fix the pod templates the warnings name",
+        "Label the namespace pod-security.kubernetes.io/enforce=restricted",
+        "Roll the workloads out once more and confirm new pods are created"
+      ],
+      "why": "warn shows what would break without blocking anything, so you fix templates before enforce starts rejecting pods. The last rollout proves the fixed templates pass, since a rejected template shows up as a Deployment with no pods."
+    },
+    {
+      "title": "Rolling Out a Pod Security Profile Without Breaking Workloads",
+      "steps": [
+        "Turn on audit and warn at the target profile in every namespace, with no enforce yet",
+        "Fix the pod templates that the warnings and audit events name",
+        "Dry-run the enforce label on one namespace and confirm no running pod is listed",
+        "Enforce the profile on that namespace, pinned to the current minor version",
+        "Check its ReplicaSets for FailedCreate events after the next rollout"
+      ],
+      "why": "audit and warn show every violation without blocking anything, so you fix templates before enforce can reject them. The dry run proves the fixes reached the running pods, and enforce checks only Pod objects, so a template it rejects shows up afterward as FailedCreate on a ReplicaSet.",
+      "level": "advanced"
+    },
+    {
+      "title": "Keeping a Pod's Bound Token Valid",
+      "steps": [
+        "The kubelet requests a token for the pod's service account through the TokenRequest API",
+        "The kubelet writes the token into the pod's projected volume",
+        "The application reads the token file and sends the token with each API call",
+        "Past 80 percent of the token's lifetime, the kubelet writes a fresh token to the same file",
+        "The application reads the file again and keeps working after the first token expires"
+      ],
+      "why": "Rotation only helps an application that rereads the file. One that caches the token at startup keeps the first token and starts getting 401 when it expires, with a fresh token sitting on disk.",
+      "level": "advanced"
+    },
+    {
+      "title": "Renewing Control Plane Certificates on a kubeadm Node",
+      "steps": [
+        "Run kubeadm certs check-expiration to see which certificates are close to expiry",
+        "Run kubeadm certs renew all on this control plane node",
+        "Move the kube-apiserver manifest out of /etc/kubernetes/manifests and wait for the kubelet to stop it",
+        "Move the manifest back and confirm the API server answers with the new certificate",
+        "Repeat the restart for the other components, then move on to the next control plane node"
+      ],
+      "why": "The control plane components read their certificates only at start, so renewing alone changes nothing until each static pod restarts. Restarting one component and one node at a time keeps the other API servers serving while each one comes back.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Deployment That Applies but Creates No Pods",
+      "stages": [
+        {
+          "evidence": "$ kubectl apply -f web.yaml\ndeployment.apps/web created\n$ kubectl get pods -n shop -l app=web\nNo resources found.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "kubectl describe replicaset -n shop -l app=web",
+              true,
+              "The API server accepted the Deployment, so the refusal came later, at pod creation. Its ReplicaSet is what tries to create them, and it records each refusal, such as a Pod Security rejection, as a FailedCreate event."
+            ],
+            [
+              "kubectl rollout restart deploy/web -n shop",
+              false,
+              "Restarting a Deployment whose template is still refused creates the same failing ReplicaSet again."
+            ],
+            [
+              "kubectl auth can-i create pods -n shop",
+              false,
+              "You created the Deployment itself without error, and the ReplicaSet controller, not you, creates the pods. Your own permissions are not the question."
+            ],
+            [
+              "kubectl logs deployment/web -n shop",
+              false,
+              "No pod exists, so there are no logs to read. The object that tried to create them records why the pods are missing."
+            ]
+          ]
+        },
+        {
+          "evidence": "FailedCreate: pods \"web-7d9-\" is forbidden:\nviolates PodSecurity \"restricted:latest\":\nallowPrivilegeEscalation != false",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Set allowPrivilegeEscalation: false on the container",
+              true,
+              "The event names the exact field and the value the restricted profile requires. Set it in the container's securityContext and apply, and the ReplicaSet can create pods that pass admission."
+            ],
+            [
+              "Label the namespace enforce=privileged instead",
+              false,
+              "That removes the protection the profile exists to provide, instead of fixing the one field the container is missing."
+            ],
+            [
+              "Delete the ReplicaSet so the Deployment makes a new one",
+              false,
+              "A new ReplicaSet from the same unfixed template hits the same PodSecurity rejection."
+            ],
+            [
+              "Raise the Deployment's replica count from 3 to 5",
+              false,
+              "More replicas of a template that still violates the profile still create zero pods."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "DNS Breaks After a Default-Deny Policy",
+      "stages": [
+        {
+          "evidence": "Right after applying default-deny-all to the payments namespace,\npods start logging:\nTemporary failure in name resolution\nConnections by IP address still work.",
+          "ask": "Which check narrows the cause fastest?",
+          "options": [
+            [
+              "kubectl rollout restart deploy/coredns -n kube-system",
+              false,
+              "Nothing shows CoreDNS is unhealthy, and the failure began the moment the policy landed. A restart costs every namespace its DNS for a moment and tells you nothing."
+            ],
+            [
+              "kubectl delete networkpolicy default-deny-all -n payments",
+              false,
+              "Removing the policy restores all traffic, including whatever it was meant to block, instead of finding the one path it broke."
+            ],
+            [
+              "Run nslookup in a payments pod and in another namespace",
+              true,
+              "Use a name such as kubernetes.default. If the lookup works elsewhere and fails only in payments, CoreDNS is healthy and the new policy is blocking the pods' traffic to it."
+            ],
+            [
+              "kubectl logs deploy/api -n payments --tail=50",
+              false,
+              "The logs already show the failure. They do not say where the lookup stops, which is the question here."
+            ]
+          ]
+        },
+        {
+          "evidence": "From payments: ;; connection timed out; no servers could be reached\nFrom default: Name: kubernetes.default.svc.cluster.local\n$ kubectl get networkpolicy -n payments\nNAME               POD-SELECTOR\ndefault-deny-all   <none>",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Set dnsPolicy: Default in each payments pod template",
+              false,
+              "dnsPolicy picks which resolver configuration the pod uses. It does not open a path the NetworkPolicy blocks."
+            ],
+            [
+              "Allow egress on port 53 to the kube-system DNS pods",
+              true,
+              "A default deny blocks every outgoing connection, DNS included. A policy allowing UDP and TCP port 53 to the cluster DNS pods restores lookups and keeps everything else closed."
+            ],
+            [
+              "Allow egress on port 53 to every destination",
+              false,
+              "Lookups work again, but pods may now query any DNS server, including ones outside the cluster, which is a path for leaking data the deny was meant to close."
+            ],
+            [
+              "Turn off policy enforcement in the CNI plugin",
+              false,
+              "That turns off NetworkPolicy enforcement for the whole cluster, undoing every other policy along with this one."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A 403 Forbidden on a Familiar Command",
+      "stages": [
+        {
+          "evidence": "$ kubectl get pods -n payments\nError from server (Forbidden): pods is forbidden:\nUser \"oidc:ana@example.test\" cannot list resource \"pods\"\nin API group \"\" in the namespace \"payments\"",
+          "ask": "What do you look at first?",
+          "options": [
+            [
+              "kubectl auth can-i list pods -n payments",
+              false,
+              "That repeats the check the error already reported. It confirms the denial without telling you which binding is missing or wrong."
+            ],
+            [
+              "kubectl get rolebindings -n payments -o yaml",
+              true,
+              "Authentication worked, and the message names the exact user RBAC saw. The cause sits in the bindings: a wrong namespace, a missing rule, or a subject that does not match that name exactly."
+            ],
+            [
+              "Create a RoleBinding giving Ana view in payments",
+              false,
+              "Granting access before you know why it is missing can hand out more than Ana needs, and leaves the broken binding in place."
+            ],
+            [
+              "Switch to the payments-admin context and retry",
+              false,
+              "Switching to a different identity sidesteps the question of what Ana herself may do."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get rolebindings -n payments -o yaml\nsubjects:\n- kind: User\n  name: ana@example.test\nroleRef:\n  name: pod-reader",
+          "ask": "The binding names ana@example.test, with no prefix. What is the fix?",
+          "options": [
+            [
+              "Change the subject name to oidc:ana@example.test",
+              true,
+              "RBAC matches a username exactly as authentication produced it. The API server added the oidc: prefix to Ana's identity, so a subject with no prefix matches no real request. Correct it and apply the binding."
+            ],
+            [
+              "Bind the Role to the group oidc:payments-oncall",
+              false,
+              "That grants the whole group access rather than fixing the one subject that was supposed to match Ana specifically."
+            ],
+            [
+              "Remove the username prefix from the API server",
+              false,
+              "Removing the prefix cluster-wide changes every user's identity, not only this one binding, and risks a username collision with a built-in user or group."
+            ],
+            [
+              "Add list to the verbs in the pod-reader Role",
+              false,
+              "The Role may well be fine. The binding's subject never matches the name the server resolved for Ana, so no change to the Role's rules reaches her."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Workload That Was Fine for Hours, Then Gets 401",
+      "stages": [
+        {
+          "evidence": "A pod that called the API server successfully for hours now gets:\n401 Unauthorized\nNothing in the application or RBAC changed.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Decode the token and read its exp field",
+              true,
+              "Bound service account tokens expire by design. Reading the token's own expiry, and its aud field, tells you whether that is what happened before you look anywhere else."
+            ],
+            [
+              "Check its RBAC grants with kubectl auth can-i",
+              false,
+              "can-i checks the rules for the identity, but 401 means authentication failed before authorization ran, so the rules are not the question yet."
+            ],
+            [
+              "Restart the API server to clear its cache",
+              false,
+              "Nothing here points at the API server itself, which is still serving every other identity correctly."
+            ],
+            [
+              "Grant the ServiceAccount cluster-admin",
+              false,
+              "More permissions do not fix an expired credential. The request never gets past authentication to have its permissions checked."
+            ]
+          ]
+        },
+        {
+          "evidence": "Decoded token: exp is 40 minutes in the past.\nThe kubelet's token file on disk shows a newer exp,\n50 minutes in the future.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Make the app reread the token file on each use",
+              true,
+              "The kubelet already rewrote the file with a fresh token before the old one expired. The application still uses what it read once at startup, so reading the file again fixes this for good."
+            ],
+            [
+              "Issue a 24 hour token by hand and hardcode it",
+              false,
+              "A hardcoded token is itself a long-lived credential copied out of the normal rotation, and it expires and needs replacing the same way, only later."
+            ],
+            [
+              "Set a larger expirationSeconds on the token",
+              false,
+              "A longer lifetime delays the next expiry but does not fix an application that never reads the refreshed file at all."
+            ],
+            [
+              "Turn off service account token automount",
+              false,
+              "That removes the pod's only credential, which breaks every call to the API server, not only this one."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Role That Grants More Than Intended",
+      "context": "A security review flags the pod-reader Role as granting far more than its name suggests, though nobody remembers approving broad access.",
+      "lines": [
+        "apiVersion: rbac.authorization.k8s.io/v1",
+        "kind: Role",
+        "metadata:",
+        "  namespace: payments",
+        "  name: pod-reader",
+        "rules:",
+        "- apiGroups: [\"\"]",
+        "  resources: [\"pods\", \"pods/log\"]",
+        "  verbs: [\"*\"]"
+      ],
+      "bad": 8,
+      "why": "A wildcard in verbs grants every action that exists today, including delete, on the named resources, plus anything a future upgrade adds. A Role named pod-reader must list only the read verbs it needs.",
+      "fix": "  verbs: [\"get\", \"list\", \"watch\"]"
+    },
+    {
+      "title": "A Pod Refused in a Restricted Namespace",
+      "context": "The shop namespace enforces the restricted Pod Security profile, which blocks reaching into the host machine. Applying this pod fails with violates PodSecurity restricted:latest. Someone copied the container settings from a node agent.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Pod",
+        "metadata:",
+        "  name: web",
+        "  namespace: shop",
+        "spec:",
+        "  securityContext:",
+        "    runAsNonRoot: true",
+        "    seccompProfile: {type: RuntimeDefault}",
+        "  containers:",
+        "  - name: web",
+        "    image: registry.example.org/web:1.4",
+        "    securityContext:",
+        "      allowPrivilegeEscalation: false",
+        "      privileged: true",
+        "      capabilities: {drop: [\"ALL\"]}"
+      ],
+      "bad": 14,
+      "why": "privileged: true gives the container every capability and every host device, which is exactly the host access restricted blocks. A web server needs none of it; the rest of the file already meets the profile.",
+      "fix": "      privileged: false"
+    },
+    {
+      "title": "A Namespace Where Warn Is Looser Than Enforce",
+      "context": "The payments namespace must enforce the restricted profile. Developers keep tripping over PodSecurity rejections with no warning beforehand, even though the namespace sets a warn label.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Namespace",
+        "metadata:",
+        "  name: payments",
+        "  labels:",
+        "    pod-security.kubernetes.io/enforce: restricted",
+        "    pod-security.kubernetes.io/enforce-version: v1.37",
+        "    pod-security.kubernetes.io/warn: baseline",
+        "    pod-security.kubernetes.io/warn-version: v1.37"
+      ],
+      "bad": 7,
+      "why": "warn returns a warning only for the level it is set to, not for whatever enforce rejects. Set below enforce, it can pass a kubectl apply with no warning for a pod that enforce then rejects outright, so keep warn at least as strict as enforce.",
+      "fix": "    pod-security.kubernetes.io/warn: restricted"
+    },
+    {
+      "title": "An Audit Policy That Fills the Disk",
+      "context": "Three weeks after turning on auditing, the control plane disk is nearly full and the API server has slowed down.",
+      "lines": [
+        "apiVersion: audit.k8s.io/v1",
+        "kind: Policy",
+        "omitStages:",
+        "- RequestReceived",
+        "rules:",
+        "- level: None",
+        "  userGroups: [\"system:authenticated\"]",
+        "  nonResourceURLs: [\"/api*\", \"/healthz*\"]",
+        "- level: RequestResponse"
+      ],
+      "bad": 8,
+      "why": "RequestResponse keeps both the request and response body for every event it matches. Set as the catch-all for everything else, including pods and events that change constantly, it records far more than an incident needs and fills the disk.",
+      "fix": "- level: Metadata",
+      "level": "advanced"
+    },
+    {
+      "title": "A Binding Stuck Between Warn and Deny",
+      "context": "Applying the ValidatingAdmissionPolicyBinding itself fails validation before it ever gets a chance to check a single pod.",
+      "lines": [
+        "apiVersion: admissionregistration.k8s.io/v1",
+        "kind: ValidatingAdmissionPolicyBinding",
+        "metadata:",
+        "  name: images-from-internal-registry",
+        "spec:",
+        "  policyName: images-from-internal-registry",
+        "  validationActions: [Warn, Deny]",
+        "  matchResources:",
+        "    namespaceSelector:",
+        "      matchExpressions:",
+        "      - key: kubernetes.io/metadata.name",
+        "        operator: NotIn",
+        "        values: [\"kube-system\"]"
+      ],
+      "bad": 6,
+      "why": "You cannot combine Deny and Warn on the same binding. Start with Warn alone while you confirm the policy catches the right containers, then switch the list to Deny alone once you are ready to enforce it.",
+      "fix": "  validationActions: [Deny]",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Ask the API server who it thinks you are.",
+      "base": [
+        "kubectl",
+        "auth",
+        "whoami"
+      ],
+      "flags": [],
+      "extras": [
+        "can-i",
+        "config",
+        "describe"
+      ],
+      "why": "whoami returns the identity, UID and groups the server resolved from your credential, which is the first thing to confirm in any access problem."
+    },
+    {
+      "prompt": "Pods in the shop namespace suddenly cannot reach each other. List the traffic policies in force there.",
+      "base": [
+        "kubectl",
+        "get",
+        "networkpolicy"
+      ],
+      "flags": [
+        "-n shop"
+      ],
+      "extras": [
+        "delete",
+        "pods",
+        "-n default"
+      ],
+      "why": "A NetworkPolicy that selects a pod denies every connection no rule allows, so the list of policies in the namespace is the first thing to read."
+    },
+    {
+      "prompt": "The API server refuses new pods in the shop namespace with exceeded quota. See how much of each capped resource is already used.",
+      "base": [
+        "kubectl",
+        "describe",
+        "quota"
+      ],
+      "flags": [
+        "-n shop"
+      ],
+      "extras": [
+        "delete",
+        "limitrange",
+        "-n default"
+      ],
+      "why": "describe quota prints each capped resource with its used and hard values side by side, so the one at its limit stands out."
+    },
+    {
+      "prompt": "You joined a new team. See every action you yourself may take in the shop namespace.",
+      "base": [
+        "kubectl",
+        "auth",
+        "can-i"
+      ],
+      "flags": [
+        "--list",
+        "-n shop"
+      ],
+      "extras": [
+        "whoami",
+        "-n default",
+        "--as=shop"
+      ],
+      "why": "can-i with --list prints every verb and resource your own identity may use in that namespace, without trying each one."
+    },
+    {
+      "prompt": "On a kubeadm control plane node, see how long each control plane certificate has left before it expires.",
+      "base": [
+        "sudo",
+        "kubeadm",
+        "certs",
+        "check-expiration"
+      ],
+      "flags": [],
+      "extras": [
+        "renew",
+        "csr",
+        "openssl"
+      ],
+      "why": "kubeadm issues component certificates for one year. When the API server certificate expires, every TLS client fails at once, so check the dates before they become an outage."
+    },
+    {
+      "prompt": "Check whether you may delete nodes, as a specific user in a specific group.",
+      "base": [
+        "kubectl",
+        "auth",
+        "can-i",
+        "delete",
+        "nodes"
+      ],
+      "flags": [
+        "--as=ana",
+        "--as-group=ops"
+      ],
+      "extras": [
+        "whoami",
+        "reconcile",
+        "--as=ops",
+        "get"
+      ],
+      "why": "--as and --as-group run the check as that identity instead of your own.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Before granting more access, list everything the api service account may already do in the payments namespace.",
+      "base": [
+        "kubectl",
+        "auth",
+        "can-i"
+      ],
+      "flags": [
+        "--list",
+        "-n payments",
+        "--as=system:serviceaccount:payments:api"
+      ],
+      "extras": [
+        "--as=api",
+        "whoami",
+        "-n default"
+      ],
+      "why": "A service account's username has the form system:serviceaccount:<namespace>:<name>, and impersonating it with --list shows its full grant before you add anything on top.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Create a token for the service account api in the payments namespace, valid for 10 minutes.",
+      "base": [
+        "kubectl",
+        "create",
+        "token",
+        "api"
+      ],
+      "flags": [
+        "-n payments",
+        "--duration 10m"
+      ],
+      "extras": [
+        "secret",
+        "whoami",
+        "--duration 24h",
+        "-n default"
+      ],
+      "why": "create token issues a short-lived bound token on demand instead of a Secret that never expires.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Preview enforcing the restricted Pod Security profile on the payments namespace without changing anything.",
+      "base": [
+        "kubectl",
+        "label",
+        "ns",
+        "payments",
+        "pod-security.kubernetes.io/enforce=restricted"
+      ],
+      "flags": [
+        "--dry-run=server",
+        "--overwrite"
+      ],
+      "extras": [
+        "annotate",
+        "--dry-run=client",
+        "apply"
+      ],
+      "why": "the server dry run returns one warning per pod that would be rejected, without saving the label.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "During an access review, list every ClusterRoleBinding that grants cluster-admin, with its subjects.",
+      "base": [
+        "kubectl",
+        "get",
+        "clusterrolebindings"
+      ],
+      "flags": [
+        "-o jsonpath='{range .items[?(@.roleRef.name==\"cluster-admin\")]}{.metadata.name}{\"\\t\"}{.subjects}{\"\\n\"}{end}'"
+      ],
+      "extras": [
+        "clusterroles",
+        "rolebindings",
+        "describe"
+      ],
+      "why": "The filter keeps only bindings whose roleRef is cluster-admin and prints who they name, which is the list of identities with full cluster control.",
+      "level": "advanced"
+    }
+  ]
+}

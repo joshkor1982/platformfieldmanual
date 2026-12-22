@@ -1,0 +1,214 @@
+{
+  "title": "UDS",
+  "cards": [
+    {
+      "name": "Bundle",
+      "group": "Core vocabulary",
+      "answer": "A pinned, ordered list of Zarf packages built into one file",
+      "note": "A file named uds-bundle.yaml lists the packages, their install order and their settings. Running uds create turns that list into one file you can carry and sign."
+    },
+    {
+      "name": "Zarf package",
+      "group": "Core vocabulary",
+      "answer": "One application's charts and images packed into a single file for offline install",
+      "note": "Zarf installs that file with no network, by pushing its images into a registry that runs inside the cluster. A bundle holds several of these, so one deploy installs them all in order."
+    },
+    {
+      "name": "UDS CLI",
+      "group": "Core vocabulary",
+      "answer": "One binary that builds, inspects and installs bundles, with Zarf and kubectl inside",
+      "note": "Zarf runs as uds zarf and kubectl as uds zarf tools kubectl, so a disconnected workstation needs no other download. You type it as uds, as in uds create and uds deploy."
+    },
+    {
+      "name": "Package resource",
+      "group": "Core vocabulary",
+      "answer": "Declares what one app needs: the service to expose, traffic to allow, a login client",
+      "note": "An app ships this small Kubernetes object, kind Package, next to its own workloads. It is not a Zarf package, even though a Zarf package usually carries one inside it."
+    },
+    {
+      "name": "UDS Operator",
+      "group": "Core vocabulary",
+      "answer": "Reads each app's declaration and writes its routes, login client and monitoring",
+      "note": "Zarf only installs software, and this program in the cluster connects each app to the platform afterwards. Because the install and the wiring are separate steps, they fail separately and you debug them separately."
+    },
+    {
+      "name": "Policy Engine",
+      "group": "Core vocabulary",
+      "answer": "Checks each new workload, fills in safe defaults, then rejects what is still unsafe",
+      "note": "It runs when the cluster admits a workload, before anything starts. A pod that sets no user therefore starts as a non-root user, UID 1000, instead of being refused."
+    },
+    {
+      "name": "Exemption",
+      "group": "Core vocabulary",
+      "answer": "Lets one named workload skip specific security rules it needs to do its job",
+      "note": "A node monitoring agent that needs privileged access is the usual example. Fix the workload's own settings first, and write one of these only for the rules that fix cannot remove."
+    },
+    {
+      "name": "uds create",
+      "group": "CLI commands",
+      "answer": "Builds one bundle file from uds-bundle.yaml in the given directory",
+      "note": "It pulls every listed package and pins each one by digest, so a tag moved later cannot change what you carry. The output is one .tar.zst file named after the bundle, its architecture and version."
+    },
+    {
+      "name": "uds deploy",
+      "group": "CLI commands",
+      "answer": "Installs a bundle's packages onto the current cluster, one at a time in list order",
+      "note": "Without --confirm it first prints every package and setting and waits for you to approve. It installs onto whatever cluster your kubeconfig points at, so check the context before you run it."
+    },
+    {
+      "name": "uds inspect",
+      "group": "CLI commands",
+      "answer": "Reads a bundle or its definition file and lists images or settings, no cluster needed",
+      "note": "Add --list-images to see every container image the bundle carries before you build it. It never touches a cluster, so it is safe to run anywhere."
+    },
+    {
+      "name": "uds remove",
+      "group": "CLI commands",
+      "answer": "Uninstalls every package a bundle deployed and deletes their workloads",
+      "note": "Add --packages with a name to take out only one package and leave the rest in place. It always needs --confirm, so back up any data you need first."
+    },
+    {
+      "name": "uds monitor pepr",
+      "group": "CLI commands",
+      "answer": "Streams the operator's and policy engine's decisions, such as denials and wiring errors",
+      "note": "Add denied to see only rejected workloads, or operator to see only Package wiring events. Add --since 15m to limit the output to the last fifteen minutes."
+    },
+    {
+      "name": "UDS Core",
+      "group": "UDS Core components",
+      "answer": "A ready-made secure platform of mesh, login, policy, logs and metrics, shipped as Zarf packages",
+      "note": "You install it once on a cluster, then deploy your own app bundles on top of it. A lab copy runs on a laptop with Docker and k3d."
+    },
+    {
+      "name": "Istio",
+      "group": "UDS Core components",
+      "answer": "Routes traffic to each app and encrypts it, as the platform's service mesh",
+      "note": "The UDS Operator writes the Istio routing for you once an app declares what to expose. Application teams on UDS do not write that routing by hand."
+    },
+    {
+      "name": "Keycloak",
+      "group": "UDS Core components",
+      "answer": "Gives users one login that works for every application on the platform",
+      "note": "The UDS Operator creates a Keycloak login client for each app that asks for one in its Package resource. Users then sign in once and reach every app they are allowed to use."
+    },
+    {
+      "name": "Falco",
+      "group": "UDS Core components",
+      "answer": "Watches running workloads on every node for suspicious behaviour and threats",
+      "note": "It reads the system calls that processes make on each node. What it finds goes to the platform's logs, so you search threats beside ordinary app logs."
+    },
+    {
+      "name": "Pepr",
+      "group": "UDS Core components",
+      "answer": "The framework that both the policy engine and the operator are built on",
+      "note": "Its pods run in the pepr-system namespace, which is why the event stream command is uds monitor pepr. If its admission pods are down, the cluster refuses new pods until they return."
+    },
+    {
+      "name": "Deploy Hit the Wrong Cluster",
+      "group": "Failure modes",
+      "answer": "Means the kubeconfig's current context was not the one you intended",
+      "note": "The lab bundles switch your context to their own k3d-uds cluster, so the next deploy can land there or somewhere worse. Run uds zarf tools kubectl config current-context before every deploy."
+    },
+    {
+      "name": "Pods Rejected at Admission",
+      "group": "Failure modes",
+      "answer": "Means the policy engine found unsafe settings it could not fix with a default",
+      "note": "Run uds monitor pepr denied --since 15m to see which rule refused the workload. Fix the workload's own settings first, and write an Exemption only for access it needs."
+    },
+    {
+      "name": "App Cannot Reach an Outside Service",
+      "group": "Failure modes",
+      "answer": "Means outbound traffic stays denied until its Package resource allows that host",
+      "note": "Every namespace with a Package resource denies outbound traffic by default. Add an allow entry with direction Egress, the calling pods' selector, the remote host name and port 443."
+    },
+    {
+      "name": "Volume Claims Stuck Pending",
+      "group": "Failure modes",
+      "answer": "Means the cluster has no default storage class to provide their disks",
+      "note": "Run uds zarf tools kubectl get storageclass, and one class should show default after its name. Without it, any pod that asks for a volume waits forever and its package times out."
+    },
+    {
+      "name": "Package Resource Stays Pending",
+      "group": "Failure modes",
+      "answer": "Means the operator cannot finish wiring, often because a dependency is not ready",
+      "note": "Keycloak or Istio not being ready is the usual reason, though an error in the spec can also cause it. Run uds monitor pepr operator --since 10m to read the exact reason."
+    },
+    {
+      "name": "uds publish",
+      "group": "CLI commands",
+      "answer": "Pushes a built bundle file up to a registry so others can pull it",
+      "note": "It needs credentials with write access to the registry path, and a failed push often traces back to an expired login. Deployers then run uds deploy against that oci:// reference.",
+      "level": "advanced"
+    },
+    {
+      "name": "UDS Portal",
+      "group": "UDS Core components",
+      "answer": "Shows a signed-in landing page with a tile for each application",
+      "note": "A user reaches it at portal.<your-domain>, after Keycloak has handled their login. It exists to launch other applications, not to carry their traffic.",
+      "level": "advanced"
+    },
+    {
+      "name": "Envoy Gateway",
+      "group": "UDS Core components",
+      "answer": "Adds UDP ingress that the service mesh cannot provide alone",
+      "note": "Istio carries ordinary HTTP and TCP ingress but has no UDP ingress. Envoy Gateway deploys only when a bundle turns it on, so a UDP service fails until someone enables it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Override",
+      "group": "Bundle configuration",
+      "answer": "Changes a Helm value inside a package without rebuilding it",
+      "note": "The bundle author writes it into uds-bundle.yaml under overrides, so uds create fixes its values when it builds the bundle. A variables entry is the form that leaves the value for the deployer to set.",
+      "level": "advanced"
+    },
+    {
+      "name": "Variable",
+      "group": "Bundle configuration",
+      "answer": "Lets the deployer supply a value for an override at deploy time",
+      "note": "The deployer sets it in uds-config.yaml, as a UDS_ environment variable, or with --set, and --set wins over the others. Names in uds-config.yaml sit under the package name, and UDS reads them case-insensitively.",
+      "level": "advanced"
+    },
+    {
+      "name": "Flavor",
+      "group": "Bundle configuration",
+      "answer": "Picks which set of container images a Core build uses",
+      "note": "The upstream flavor pulls public images from each open source project, while the unicorn flavor carries cryptography validated under FIPS 140. Choosing between them changes where the images came from, not what the platform does.",
+      "level": "advanced"
+    },
+    {
+      "name": "Next mode",
+      "group": "Bundle configuration",
+      "answer": "Reads an HCL bundle file instead of the default YAML one",
+      "note": "It sits behind the NextMode feature flag and reads bundle.uds.hcl instead of uds-bundle.yaml. Running uds create against bundle.uds.hcl, or the uds bundle commands against uds-bundle.yaml, finds nothing.",
+      "level": "advanced"
+    },
+    {
+      "name": "Package Times Out During Deploy",
+      "group": "Failure modes",
+      "answer": "Means a chart's pods never became ready, or a policy denial blocked them",
+      "note": "Checking uds monitor pepr denied first separates a policy denial from an ordinary scheduling problem such as a missing default storage class. Raising the package's timeout only helps when slow image pushes are the cause.",
+      "level": "advanced"
+    },
+    {
+      "name": "Override Has No Effect",
+      "group": "Failure modes",
+      "answer": "Means the named component or chart does not match the package",
+      "note": "An override reaches a chart by two names, the Zarf component and then the chart inside it, and a typo in either leaves it nowhere to land. Copy both names from uds zarf package inspect definition.",
+      "level": "advanced"
+    },
+    {
+      "name": "Bundle Architecture Mismatch",
+      "group": "Failure modes",
+      "answer": "Means the bundle was built for a different CPU type than the nodes",
+      "note": "uds deploy compares the bundle's architecture with the nodes' before changing anything. Rebuild with uds create -a amd64 or -a arm64 for the target rather than passing --skip-architecture-check.",
+      "level": "advanced"
+    },
+    {
+      "name": "Login Loops After Keycloak",
+      "group": "Failure modes",
+      "answer": "Means the user's group or the redirect address does not match",
+      "note": "A user missing from the group listed in groups.anyOf, or a redirectUris entry that does not match the exposed host, are the two usual causes. A machine client blocked by Authservice needs an audience mapping instead, since groups.anyOf never applies to it.",
+      "level": "advanced"
+    }
+  ]
+}

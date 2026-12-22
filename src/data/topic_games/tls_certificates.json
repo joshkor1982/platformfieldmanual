@@ -1,0 +1,644 @@
+{
+  "order": [
+    {
+      "title": "Opening a TLS Connection",
+      "steps": [
+        "The client sends a hello that names the host it wants",
+        "The server sends its certificate and the intermediate certificates",
+        "The server signs part of the handshake with its private key",
+        "The client checks every signature, the dates and the name in the SAN list",
+        "Both sides make session keys and start encrypting"
+      ],
+      "why": "Each step needs the one before it. The server picks its certificate from the host name in the hello, its signature covers the handshake so far, certificate included, and the client checks all of that before both sides start encrypting."
+    },
+    {
+      "title": "Trusting a Private CA on a Debian Host",
+      "steps": [
+        "Confirm with the CA's owner that this root deserves trust",
+        "Copy the root certificate into /usr/local/share/ca-certificates as a .crt file",
+        "Run update-ca-certificates to rebuild the system trust store",
+        "Run openssl verify on a server certificate with no -CAfile, so it reads the system store"
+      ],
+      "why": "Trusting a root lets it vouch for any name on this host, so the decision comes before any file moves. The rebuild reads the file you copied, and the test means something only once the store it reads has been rebuilt."
+    },
+    {
+      "title": "Fixing a Server That Sends an Incomplete Chain",
+      "steps": [
+        "Probe the server with openssl s_client -showcerts and see what it sends",
+        "Read which intermediate signed the server certificate and get that file",
+        "Rebuild the chain file: the server certificate first, then the intermediate",
+        "Test the configuration, then reload the service so it loads the new chain",
+        "Probe again and confirm the chain now verifies"
+      ],
+      "why": "You cannot fix the chain file before you know which certificate is missing from it, and the service keeps sending the old chain until it reloads. Only the second probe shows what clients now receive."
+    },
+    {
+      "title": "Issuing a Leaf From Your Own CA and Putting It in Service",
+      "steps": [
+        "Generate the CA key",
+        "Create the self-signed CA certificate with that key, marked CA:TRUE with keyCertSign",
+        "Sign the server's CSR with the CA certificate and key, applying the extension file",
+        "Verify the signed certificate against the CA file under strict rules",
+        "Install the certificate on the server and reload the service",
+        "Probe the live server and confirm it presents the new certificate"
+      ],
+      "why": "Each step needs what the one before it made: the CA certificate needs the CA key, and signing needs the CA certificate. Verifying before installing catches a bad profile while no client can see it yet, and only a live probe proves the server serves the new file.",
+      "level": "advanced"
+    },
+    {
+      "title": "Rotating a Server Certificate Without an Outage",
+      "steps": [
+        "Generate the new key and a CSR that lists every name in its SANs",
+        "Read the CSR back and confirm the SAN list is complete",
+        "Have the CA sign the CSR and return the certificate",
+        "Compare the public key hashes of the new certificate and the new key",
+        "Install the key, certificate and chain, then test the server configuration",
+        "Reload the service and probe the live server for the new expiry date"
+      ],
+      "why": "Each check looks at the output of the step before it while a mistake is still cheap: a missing name before the CA signs, a mismatched key before the server loads it, a configuration error before the reload. The live probe comes last because only it shows what clients receive.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Unable to Get Local Issuer Certificate",
+      "stages": [
+        {
+          "evidence": "$ curl https://portal.example.test/\ncurl: (60) SSL certificate problem: unable to get\nlocal issuer certificate",
+          "ask": "Which step comes first.",
+          "options": [
+            [
+              "Probe the server with openssl s_client -showcerts",
+              true,
+              "This shows every certificate the server sends, so you learn whether the chain is incomplete before you change any trust store. An incomplete chain is the most common cause of this message."
+            ],
+            [
+              "Add the company root CA to the system trust store",
+              false,
+              "Nothing yet shows the root is missing. The same message comes from a server that leaves out its intermediate, and adding a root does not fix that."
+            ],
+            [
+              "Retry the request a few times to rule out a blip",
+              false,
+              "This is not a network blip. The client rejected the chain the server sent, and a retry gets the same chain again."
+            ],
+            [
+              "Pass curl -k to skip the check and load the page",
+              false,
+              "-k turns off the check that found the problem. The page loads, and you learn nothing about which certificate is missing."
+            ]
+          ]
+        },
+        {
+          "evidence": "-showcerts output: one certificate only.\nSubject: CN=portal.example.test\nIssuer: CN=Example Intermediate CA",
+          "ask": "The server sent one certificate, its own, and an intermediate CA signed it. What does this tell you.",
+          "options": [
+            [
+              "The server is not sending its intermediate certificate",
+              true,
+              "The server certificate names an intermediate as its issuer, and no intermediate came with it. Clients hold only roots, so they cannot climb from this certificate to one."
+            ],
+            [
+              "The root CA is missing from this client's trust store",
+              false,
+              "The client never got as far as the root. The missing link is the intermediate between the server certificate and the root."
+            ],
+            [
+              "The certificate file on the server is corrupted",
+              false,
+              "openssl read and printed the subject and issuer cleanly, so the file parses. A corrupted file would fail to print at all."
+            ],
+            [
+              "The certificate was issued for some other host name",
+              false,
+              "The subject is CN=portal.example.test, the name you asked for. A wrong name gives a hostname mismatch, not this message."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: the server's chain file holds only its own certificate.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Put the intermediate after the server cert in its chain file",
+              true,
+              "The server must send its own certificate plus every intermediate, in that order. Then any client can climb from the server certificate to a root it already holds."
+            ],
+            [
+              "Add the intermediate to every client's trust store as a root",
+              false,
+              "An intermediate is not meant to be a starting point of trust, and you would have to change every client. Fix what the one server sends instead."
+            ],
+            [
+              "Turn off certificate checks in curl for this one host",
+              false,
+              "That switches off the check that caught a real fault, and every other client still fails."
+            ],
+            [
+              "Issue a brand new server certificate from the same CA",
+              false,
+              "The server certificate is fine. The fault is the intermediate the server leaves out beside it, and the server would still send a new certificate alone."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Renewed Certificate Is Still Not Served",
+      "stages": [
+        {
+          "evidence": "$ openssl x509 -in /etc/ssl/local/server.pem -noout -enddate\nnotAfter=Mar 15 00:00:00 2027 GMT\n\nServed certificate: notAfter=Dec 15 00:00:00 2026 GMT",
+          "ask": "What do you do first.",
+          "options": [
+            [
+              "Reload the service that serves this certificate",
+              true,
+              "The file on disk is newer than what clients receive. A service that loaded the certificate at startup keeps serving that copy until it reloads."
+            ],
+            [
+              "Renew the certificate again through the CA",
+              false,
+              "The file on disk already carries the new date. Renewing again writes another new file that the service also ignores."
+            ],
+            [
+              "Delete the old certificate file from the disk",
+              false,
+              "The service serves a copy it holds in memory, not the file. Deleting a file does not change what it sends, and it can break the next start."
+            ],
+            [
+              "Add the CA root to each client's trust store",
+              false,
+              "No client reported a trust failure. The question is which certificate the server sends, not whether clients trust it."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo systemctl reload nginx\nServed certificate after reload: notAfter=Dec 15 00:00:00 2026 GMT",
+          "ask": "The reload ran, and clients still get the old date. What do you check next.",
+          "options": [
+            [
+              "Test the nginx configuration and list its certificate paths",
+              true,
+              "A reload that fails keeps the old configuration and the old certificate. nginx -T names any error and prints the certificate paths nginx uses."
+            ],
+            [
+              "Stop nginx fully, then start it again in place of a reload",
+              false,
+              "If the configuration has an error, nginx fails to start and the site goes down. A failed reload at least kept the old certificate serving, so find the error first."
+            ],
+            [
+              "Run the renewal tool again, then reload nginx once more",
+              false,
+              "The renewal already worked: the file on disk shows the new date. A second reload fails the same way as the first."
+            ],
+            [
+              "Wait an hour for clients to drop the cached old certificate",
+              false,
+              "Each new connection gets the certificate fresh from the server, and your probe opened a new connection. Waiting changes nothing the server sends."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo nginx -T 2>&1 | grep -E 'emerg|test failed|ssl_certificate'\nnginx: [emerg] cannot load certificate\n\"/etc/ssl/local/server-old.pem\"\nnginx: configuration file test failed",
+          "ask": "What is the cause and the fix.",
+          "options": [
+            [
+              "Point ssl_certificate at the renewed file, then reload",
+              true,
+              "The emerg line names the file nginx tried to load, server-old.pem, which is not the file you renewed. Fix the path and test again, and the reload then picks up the new certificate."
+            ],
+            [
+              "Issue the renewed certificate again under a new name",
+              false,
+              "The renewed file is fine. nginx never looks at it, because its configuration names another path."
+            ],
+            [
+              "Replace the private key, which no longer fits the certificate",
+              false,
+              "A key mismatch reports key values mismatch after both files load. This error says nginx could not load the certificate file at all."
+            ],
+            [
+              "Copy the renewed file into each client's trust store",
+              false,
+              "Clients trust a root, not a server certificate, and nothing here is a trust failure. The server is reading the wrong path."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Wrong Certificate Without SNI",
+      "stages": [
+        {
+          "evidence": "Monitoring probe: handshake error against 192.0.2.10:443.\nBrowsers reach https://portal.example.test/ with no problem.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Probe the address twice, with -servername and without",
+              true,
+              "Comparing the two runs shows whether the server returns a different certificate when the client sends no name, which is what a probe that connects by address does."
+            ],
+            [
+              "Silence the alert, since browsers reach the site fine",
+              false,
+              "Browsers working while one tool fails is a real signal. It matches a server that picks its certificate by the name the client sends."
+            ],
+            [
+              "Add the IP address to the certificate's SAN list",
+              false,
+              "Nothing yet shows the probe even receives this certificate. Find out which certificate the server returns first."
+            ],
+            [
+              "Reload the web server so it rereads its certificates",
+              false,
+              "A reload does not change how the server chooses a certificate. That choice comes from its configuration and the name the client sends."
+            ]
+          ]
+        },
+        {
+          "evidence": "With -servername portal.example.test: the portal certificate.\nWithout -servername: a different, default certificate.",
+          "ask": "What is the cause and the fix.",
+          "options": [
+            [
+              "The server picks by SNI and the probe sends none; set it",
+              true,
+              "Two different certificates from the same address confirm the server chooses by SNI. Make the probe send the name, for example with curl --resolve, while it still targets the address."
+            ],
+            [
+              "The certificate the server sends has already expired",
+              false,
+              "The runs differ in which certificate came back, not in its dates. Nothing here shows an expired certificate."
+            ],
+            [
+              "The DNS record for portal.example.test points elsewhere",
+              false,
+              "The probe connects by address, so DNS is not involved. Browsers, which do use DNS, reach the right server."
+            ],
+            [
+              "The server needs a single wildcard certificate instead",
+              false,
+              "A wildcard does not stop the server from choosing by name. A client that sends no name still gets the default certificate."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Python Rejects a Certificate That curl Accepts",
+      "stages": [
+        {
+          "evidence": "Python 3.13 service: certificate verify failed: Missing\nAuthority Key Identifier\n\ncurl against the same endpoint: connects with no error.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Run openssl verify -x509_strict against the CA file",
+              true,
+              "This applies the same strict rules that Python's default context turns on, so you confirm the cause without touching application code."
+            ],
+            [
+              "Turn off certificate checks in the Python client",
+              false,
+              "Turning off verification removes the protection it exists for, and the fault is in the certificate, not the application."
+            ],
+            [
+              "Upgrade curl so it applies the same rules as Python",
+              false,
+              "curl already connects. The gap is that Python enforces a rule curl does not, and a newer curl does not tell you which rule."
+            ],
+            [
+              "Pin the service to Python 3.12, which accepted it",
+              false,
+              "That hides the fault in one place. Every other strict client still rejects the certificate, and you still do not know why."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ openssl verify -x509_strict -CAfile ca.pem server.pem\nerror 85 at 0 depth lookup: missing authority key\nidentifier",
+          "ask": "What does this confirm.",
+          "options": [
+            [
+              "The leaf lacks an extension that strict checks require",
+              true,
+              "Error 85 at depth 0 means the leaf, the server's own certificate, has no Authority Key Identifier, the same fact Python reports. curl does not check in strict mode, so it never noticed."
+            ],
+            [
+              "The CA file passed to openssl is not the one that signed it",
+              false,
+              "openssl built the chain with this CA file and then rejected one certificate's contents. A wrong CA file gives an issuer error instead."
+            ],
+            [
+              "The server sends its chain certificates in the wrong order",
+              false,
+              "This check reads local files, not what the server sends. Error 85 names a missing extension, not an ordering problem."
+            ],
+            [
+              "The private key on the server does not match its certificate",
+              false,
+              "This check reads only certificates. It never compares a certificate with a private key."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: the certificate profile is missing a required extension under strict checking.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Reissue the leaf with authorityKeyIdentifier in its profile",
+              true,
+              "Strict mode enforces RFC 5280 rules that many hand-made private CAs skip. A leaf issued to that profile satisfies curl and Python alike, now and at every renewal."
+            ],
+            [
+              "Clear the strict verification flag in the Python code",
+              false,
+              "The certificates are what is wrong. Loosening the application's checks leaves the same gap for every future certificate."
+            ],
+            [
+              "Tell users to call the service with curl instead of Python",
+              false,
+              "This avoids the fix instead of correcting the certificate profile that every client should accept."
+            ],
+            [
+              "Reissue the leaf with a shorter lifetime and the same profile",
+              false,
+              "A shorter lifetime does not add the missing extension. The new leaf fails strict checks the same way."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Certificate Request With the Wrong Name",
+      "context": "Browsers that open https://portal.example.test/ reject the certificate issued from this request with a name mismatch.",
+      "lines": [
+        "#!/bin/sh",
+        "# Make a key and a certificate request for the portal.",
+        "set -eu",
+        "openssl genpkey -algorithm EC \\",
+        "  -pkeyopt ec_paramgen_curve:P-256 -out server.key",
+        "openssl req -new -key server.key -out server.csr \\",
+        "  -subj \"/CN=portal.example.test\" \\",
+        "  -addext \"subjectAltName=DNS:www.example.test\""
+      ],
+      "bad": 7,
+      "why": "Browsers match the host name against the SAN list and ignore the Common Name. The CN says portal.example.test, but the only SAN is www.example.test, so the name the browser asked for is missing from the list.",
+      "fix": "  -addext \"subjectAltName=DNS:portal.example.test\""
+    },
+    {
+      "title": "A Server Certificate That Can Sign Others",
+      "context": "A reviewer finds that the server certificate issued from this extension file can act as a CA and sign other certificates.",
+      "lines": [
+        "# server.ext",
+        "basicConstraints = CA:TRUE",
+        "keyUsage = critical, digitalSignature",
+        "extendedKeyUsage = serverAuth",
+        "subjectAltName = DNS:portal.example.test",
+        "subjectKeyIdentifier = hash",
+        "authorityKeyIdentifier = keyid,issuer"
+      ],
+      "bad": 1,
+      "why": "basicConstraints says whether a certificate may act as a CA. CA:TRUE on a server certificate lets it sign other certificates, which it must never do. A server certificate needs CA:FALSE, or no basicConstraints line at all.",
+      "fix": "basicConstraints = CA:FALSE"
+    },
+    {
+      "title": "An Expiry Check That Warns Too Late",
+      "context": "The weekly check ran on schedule and stayed silent for a month. The portal certificate expired on Tuesday, and the first warning came the following week.",
+      "lines": [
+        "#!/bin/sh",
+        "# Weekly check: warn when the portal certificate",
+        "# has 14 days or less left.",
+        "cert=/etc/ssl/local/server.pem",
+        "if ! openssl x509 -in \"$cert\" -noout -checkend 14; then",
+        "  echo \"EXPIRING: $cert\" | mail -s \"Certificate expiry\" ops@example.com",
+        "fi"
+      ],
+      "bad": 4,
+      "why": "-checkend takes a number of seconds, not days. A 14 second window only fails once the certificate is already about to expire, so the weekly run never caught it in time. Fourteen days is 1209600 seconds.",
+      "fix": "if ! openssl x509 -in \"$cert\" -noout -checkend 1209600; then"
+    },
+    {
+      "title": "A Chain File Built in the Wrong Order",
+      "context": "nginx treats the first certificate in fullchain.pem as its own and checks it against server.key. After this install script runs, nginx -t fails with key values mismatch, though server.pem and server.key belong together.",
+      "lines": [
+        "#!/bin/sh",
+        "# Install the renewed certificate for nginx.",
+        "set -eu",
+        "cd /etc/ssl/local",
+        "cp /tmp/issued/server.pem server.pem",
+        "cp /tmp/issued/intermediate.pem intermediate.pem",
+        "cat intermediate.pem server.pem > fullchain.pem",
+        "nginx -t",
+        "systemctl reload nginx"
+      ],
+      "bad": 6,
+      "why": "The first certificate in fullchain.pem is the intermediate, whose public key does not match server.key. The server's own certificate must come first, then each certificate that signed it, which is also the order clients expect.",
+      "fix": "cat server.pem intermediate.pem > fullchain.pem"
+    },
+    {
+      "title": "A Certificate Issued for the Wrong Purpose",
+      "context": "Clients reject a freshly issued web server certificate with verify code 26, unsuitable certificate purpose.",
+      "lines": [
+        "# server.ext",
+        "basicConstraints = CA:FALSE",
+        "keyUsage = critical, digitalSignature",
+        "extendedKeyUsage = clientAuth",
+        "subjectAltName = DNS:portal.example.test",
+        "subjectKeyIdentifier = hash",
+        "authorityKeyIdentifier = keyid,issuer"
+      ],
+      "bad": 3,
+      "why": "Extended Key Usage states the application purpose. serverAuth is required for a server leaf, and clientAuth names a different purpose, so a client doing a TLS handshake with a server rejects this certificate with verify code 26.",
+      "fix": "extendedKeyUsage = serverAuth",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Print every field of the certificate file cert.pem as readable text, without the encoded certificate block.",
+      "base": [
+        "openssl",
+        "x509"
+      ],
+      "flags": [
+        "-in cert.pem",
+        "-noout",
+        "-text"
+      ],
+      "extras": [
+        "-dates",
+        "-pubkey",
+        "-subject"
+      ],
+      "why": "-text prints every field in readable form, and -noout stops openssl from also printing the encoded PEM block after it."
+    },
+    {
+      "prompt": "Show only the start and expiry dates of the certificate file cert.pem, without the encoded certificate block.",
+      "base": [
+        "openssl",
+        "x509"
+      ],
+      "flags": [
+        "-in cert.pem",
+        "-noout",
+        "-dates"
+      ],
+      "extras": [
+        "-text",
+        "-pubkey",
+        "-subject"
+      ],
+      "why": "-dates prints the notBefore and notAfter lines. Today must fall between them, or clients reject the certificate."
+    },
+    {
+      "prompt": "See every certificate the live server at portal.example.test sends on port 443, not only its own.",
+      "base": [
+        "openssl",
+        "s_client"
+      ],
+      "flags": [
+        "-connect portal.example.test:443",
+        "-showcerts"
+      ],
+      "extras": [
+        "-brief",
+        "-noout",
+        "-connect portal.example.test:80"
+      ],
+      "why": "-showcerts prints the whole chain the server sends, not only its own certificate. OpenSSL sends the host name from -connect in its hello; add -servername when you connect by IP address."
+    },
+    {
+      "prompt": "Check that the certificate in cert.pem chains up to the CA certificate in ca.pem.",
+      "tiles": [
+        "openssl",
+        "verify",
+        "-CAfile ca.pem",
+        "cert.pem"
+      ],
+      "extras": [
+        "-untrusted ca.pem",
+        "-CAfile cert.pem",
+        "-in cert.pem"
+      ],
+      "why": "-CAfile names the CA to trust for this check, and the file to check comes last, after every option. A good chain prints cert.pem: OK."
+    },
+    {
+      "prompt": "Print the public half of the private key in server.key, to compare it with the key inside a certificate.",
+      "base": [
+        "openssl",
+        "pkey"
+      ],
+      "flags": [
+        "-in server.key",
+        "-pubout"
+      ],
+      "extras": [
+        "-in cert.pem",
+        "-pubkey",
+        "-noout"
+      ],
+      "why": "-pubout writes only the public half of the key. If it matches the certificate's -pubkey output, the key and certificate belong together."
+    },
+    {
+      "prompt": "On a Debian host, rebuild the system trust store after copying a new root CA certificate into /usr/local/share/ca-certificates.",
+      "base": [
+        "sudo",
+        "update-ca-certificates"
+      ],
+      "flags": [],
+      "extras": [
+        "update-ca-trust",
+        "c_rehash"
+      ],
+      "why": "update-ca-certificates reads every file under the local CA directory and rebuilds the single bundle OpenSSL and most Linux programs read by default.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check whether the certificate cert.pem expires within 14 days, as a script would.",
+      "base": [
+        "openssl",
+        "x509"
+      ],
+      "flags": [
+        "-in cert.pem",
+        "-noout",
+        "-checkend 1209600"
+      ],
+      "extras": [
+        "-checkend 14",
+        "-enddate",
+        "-dates"
+      ],
+      "why": "-checkend takes a number of seconds, so 14 days is 1209600. It exits nonzero if the certificate expires inside that window, which a script tests instead of parsing a date.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Print the subject, issuer, validity dates and SAN list of the certificate file cert.pem.",
+      "base": [
+        "openssl",
+        "x509"
+      ],
+      "flags": [
+        "-in cert.pem",
+        "-noout",
+        "-subject",
+        "-issuer",
+        "-dates",
+        "-ext subjectAltName"
+      ],
+      "extras": [
+        "-fingerprint",
+        "-serial",
+        "-text"
+      ],
+      "why": "-noout stops openssl from also printing the raw PEM text, so only the fields named by the other flags show.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Create a CSR for server.key naming portal.example.test as both the common name and the SAN, with no configuration file.",
+      "base": [
+        "openssl",
+        "req"
+      ],
+      "flags": [
+        "-new",
+        "-key server.key",
+        "-out server.csr",
+        "-subj /CN=portal.example.test",
+        "-addext subjectAltName=DNS:portal.example.test"
+      ],
+      "extras": [
+        "-x509",
+        "-days 90",
+        "-noenc"
+      ],
+      "why": "-addext adds the SAN extension directly without a config file, and the SAN is what RFC 9525 clients check, not the common name in -subj.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Sign server.csr with the CA in ca.pem and ca.key, applying the extensions in server.ext and creating the serial file on first use. Write server.pem.",
+      "base": [
+        "openssl",
+        "x509"
+      ],
+      "flags": [
+        "-req",
+        "-in server.csr",
+        "-CA ca.pem",
+        "-CAkey ca.key",
+        "-CAcreateserial",
+        "-extfile server.ext",
+        "-out server.pem"
+      ],
+      "extras": [
+        "-copy_extensions copy",
+        "-x509_strict",
+        "-new"
+      ],
+      "why": "Signing does not copy extensions from the CSR, so -extfile applies the profile you wrote. -copy_extensions copy would let the requester choose the names and purposes, and -CAcreateserial creates ca.srl to number what the CA issues.",
+      "level": "advanced"
+    }
+  ]
+}

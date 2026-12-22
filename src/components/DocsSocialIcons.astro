@@ -7,6 +7,8 @@ const { t, link } = pageLanguage(Astro.url);
 <nav class="docs-nav" aria-label={t('Site')}>
   <a href={link('/library/')} data-fold="4">{t('Library')}</a>
   <a href={link('/manuals/')} data-fold="7">{t('All Manuals')}</a>
+  <a href={link('/onepagers/')} data-fold="9">One-Pagers</a>
+  <a href={link('/games/')} data-fold="8">Games</a>
   <a href={link('/cli/')} data-fold="3">CLI</a>
   <a href={link('/resources/')} data-fold="6">{t('Cool Resources')}</a>
   <a href={link('/about/')} data-fold="2">{t('About')}</a>

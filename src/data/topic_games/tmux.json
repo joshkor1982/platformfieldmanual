@@ -1,0 +1,626 @@
+{
+  "order": [
+    {
+      "title": "Start a Session, Leave It and Come Back",
+      "steps": [
+        "Run tmux new -s build to start a named session",
+        "Start the long build in the session's shell",
+        "Press Ctrl-b then d to detach from the session",
+        "Log out of the SSH connection while the build runs",
+        "Log in again and run tmux attach -t build"
+      ],
+      "why": "A session must exist before work can run inside it, and detaching only leaves something running if the build has already started. The tmux server keeps the build alive after you log out, so attaching by name later finds it where you left it."
+    },
+    {
+      "title": "Surviving a Dropped SSH Connection",
+      "steps": [
+        "SSH into the host and run tmux new -A -s work in one command",
+        "Start the long job inside the session",
+        "The connection drops, and the SSH client and the tmux client end with it",
+        "The tmux server and every pane keep running under it",
+        "Run the same ssh command again to reattach to the same session"
+      ],
+      "why": "The job has to start before the connection can drop on it, and the server can only keep panes running because the client, not the server, ends when the link breaks. Running the same command again works because new -A attaches to work when it already exists."
+    },
+    {
+      "title": "Scroll Back and Copy an Error Into Another Pane",
+      "steps": [
+        "Press Ctrl-b [ to enter copy mode in the pane with the error",
+        "Scroll up until the error message is on the screen",
+        "Select the error text and copy it, which leaves copy mode",
+        "Move to the pane where you want the text",
+        "Press Ctrl-b ] to paste the copied text"
+      ],
+      "why": "Scrolling and selecting only work inside copy mode, so entering it comes first. Ctrl-b ] pastes the most recent copy into the current pane, so the copy and the move to the other pane both have to happen before it."
+    },
+    {
+      "title": "Change One Setting and Apply It",
+      "steps": [
+        "Check the current value with tmux show-options -g mouse, which shows off",
+        "Open ~/.tmux.conf in an editor",
+        "Add the line set -g mouse on and save the file",
+        "Run tmux source-file ~/.tmux.conf to reload it",
+        "Click another pane to check the setting took effect"
+      ],
+      "why": "You need the old value to know later that the change worked, and the server only sees the new line after you save it and reload. The test comes last because nothing changes for the running server until source-file runs."
+    },
+    {
+      "title": "Running One Command on Every Host at Once",
+      "steps": [
+        "Split the window into one pane per host",
+        "Connect each pane to its own host with ssh",
+        "Turn on synchronize-panes for the window",
+        "Type the command once and read the output in every pane",
+        "Turn synchronize-panes off before any host-specific work"
+      ],
+      "why": "Each pane needs its own connection before you turn on shared typing, or every pane would connect to the same host. Turning it off comes last and cannot be skipped: while it is on, a mistake on one host is a mistake on every host.",
+      "level": "advanced"
+    },
+    {
+      "title": "Building a Two-Pane Layout From a Script",
+      "steps": [
+        "Check whether the session already exists with has-session",
+        "If it does not exist, create it detached with new-session -d and capture the first pane's ID",
+        "Split that pane and capture the second pane's ID",
+        "Send the startup command into each pane with send-keys",
+        "Attach to the session, whether the script created it or it already existed"
+      ],
+      "why": "The existence check decides whether the creation and split steps run at all, and send-keys needs the pane IDs the split step captured. Attaching comes last so the script works the same way on every run.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Attach Fails With no server running",
+      "stages": [
+        {
+          "evidence": "$ tmux attach -t build\nno server running on /tmp/tmux-1000/default",
+          "ask": "Which check comes first.",
+          "options": [
+            [
+              "See how long the host has been up with uptime",
+              true,
+              "The two usual causes are a reboot, which ends every session, and a session started by another user. uptime rules the first in or out in a second."
+            ],
+            [
+              "Start a new build session and carry on",
+              false,
+              "If the old server still runs under another user, a new empty session hides it, and the build you started keeps running where you cannot see it."
+            ],
+            [
+              "Run tmux kill-server, then attach again",
+              false,
+              "There is no server for your user to kill, so this changes nothing and the attach fails the same way."
+            ],
+            [
+              "Delete the /tmp/tmux-1000 folder, then retry",
+              false,
+              "That folder holds the socket that clients connect through. Deleting it removes evidence and can cut you off from a server that is still running."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ uptime\n 09:12:03 up 3 days,  2:41,  1 user\n$ history | grep tmux\n  512  sudo tmux new -s build",
+          "ask": "What does this tell you.",
+          "options": [
+            [
+              "The build session belongs to root, not to you",
+              true,
+              "sudo tmux started a separate server owned by root. Your own user has no server at all, so your attach finds nothing."
+            ],
+            [
+              "A reboot overnight ended the build session",
+              false,
+              "uptime shows three days without a restart, so a reboot did not end it."
+            ],
+            [
+              "You typed the session name build wrongly",
+              false,
+              "A wrong name would still find your server and complain about the session. This message says your user has no tmux server at all."
+            ],
+            [
+              "tmux crashed and took the build session with it",
+              false,
+              "Nothing points at a crash. The history shows someone started the session with sudo, which explains the message."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: the build session runs under root's tmux server.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Attach as root with sudo tmux attach -t build",
+              true,
+              "A tmux server belongs to the user who started it, so attach as that user. Next time, start the session without sudo so your own user owns it."
+            ],
+            [
+              "Start your own session called build and rerun it",
+              false,
+              "The first build is still running as root. Running it again doubles the work, and both copies may write the same files."
+            ],
+            [
+              "Reboot the host to clear out root's session",
+              false,
+              "A reboot ends the running build and every other session on the host, which loses the work you came back for."
+            ],
+            [
+              "Wait for root's session to finish, then attach",
+              false,
+              "When the last shell in a session exits, the session ends, so there is nothing left to attach to."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Setting in Your Configuration File Has No Effect",
+      "stages": [
+        {
+          "evidence": "You add set -g mode-keys vi to ~/.tmux.conf,\ndetach and attach again.\n$ tmux show-options -g mode-keys\nmode-keys emacs",
+          "ask": "What do you do first.",
+          "options": [
+            [
+              "Reload it with tmux source-file ~/.tmux.conf",
+              true,
+              "The server reads the file only when it starts, and detaching and attaching does not restart it. A reload applies the new line and prints any error in the file."
+            ],
+            [
+              "Run tmux kill-server and start a fresh session",
+              false,
+              "A new server would read the file, but kill-server ends every session and every job running in them, for a change a reload can apply."
+            ],
+            [
+              "Copy the same line into /etc/tmux.conf as well",
+              false,
+              "tmux reads that file only at server start too, so a second copy has the same problem: the running server has not read either file since the edit."
+            ],
+            [
+              "Move the new line up to the top of the file",
+              false,
+              "Line position is not the issue yet. The running server has not read the file since you edited it."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ tmux source-file ~/.tmux.conf\n(no output)\n$ tmux show-options -g mode-keys\nmode-keys vi",
+          "ask": "What does this confirm.",
+          "options": [
+            [
+              "The server had not read the file since the edit",
+              true,
+              "A clean reload with no error, and the new value showing straight after it, means the line was fine all along. Only the read was missing."
+            ],
+            [
+              "Detaching earlier had applied it, only slowly",
+              false,
+              "Detaching does not reload anything. The value changed at the moment source-file ran."
+            ],
+            [
+              "The line held an error that has now gone away",
+              false,
+              "A line with an error makes source-file print the file name and line number. It printed nothing, so the line was correct."
+            ],
+            [
+              "mode-keys only changes in a brand new session",
+              false,
+              "The value changed in the running server with no new session, so the option applies at once."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "tmux Refuses to Start Inside tmux",
+      "stages": [
+        {
+          "evidence": "Inside a tmux pane you run:\n$ tmux new -s logs\nsessions should be nested with care, unset $TMUX to force",
+          "ask": "What does the message mean.",
+          "options": [
+            [
+              "This shell already runs inside a tmux session",
+              true,
+              "tmux sets the TMUX variable in every pane it starts. Seeing it, tmux refuses to start a second tmux inside the first one."
+            ],
+            [
+              "A session named logs already exists on the server",
+              false,
+              "A duplicate name gives a different error about the name. This one is about where you ran the command."
+            ],
+            [
+              "The server has reached its limit on sessions",
+              false,
+              "The message says nothing about a limit. It names TMUX, the variable that marks a shell already inside tmux."
+            ],
+            [
+              "Your user is not allowed to create new sessions",
+              false,
+              "A permission problem would name a socket or a file. This message names the TMUX variable instead."
+            ]
+          ]
+        },
+        {
+          "evidence": "You wanted a second session for logs, next to the one you are in.",
+          "ask": "Which step gets you there safely.",
+          "options": [
+            [
+              "Detach with Ctrl-b d, then run tmux new -s logs",
+              true,
+              "Outside tmux the TMUX variable is gone, so the new session starts normally. The first session keeps running, and Ctrl-b s switches between them later."
+            ],
+            [
+              "Unset TMUX, then run tmux new -s logs again",
+              false,
+              "That runs tmux inside tmux. Every key goes to the outer tmux first, which is confusing and rarely what you want."
+            ],
+            [
+              "Kill the session you are in, then create logs",
+              false,
+              "Killing it stops every job in it, for a problem that detaching solves without losing anything."
+            ],
+            [
+              "Run tmux kill-server, then start both sessions",
+              false,
+              "That ends every session on the server and every job running in them."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Sessions Are Gone After You Log Out",
+      "stages": [
+        {
+          "evidence": "Every time you detach, log out of SSH and log back in:\n$ tmux ls\nno server running on /tmp/tmux-1000/default\nuptime shows the host up for 12 days.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Check logind's KillUserProcesses setting",
+              true,
+              "The server disappears at every logout and the host did not reboot. logind can kill every process of a login when it ends, and this setting controls that."
+            ],
+            [
+              "Search the kernel log for out of memory kills",
+              false,
+              "Memory kills are random, not tied to the moment you log out. A loss on every logout points at something that runs at logout."
+            ],
+            [
+              "Ask whether a teammate ran tmux kill-server",
+              false,
+              "A teammate would have to time it to every one of your logouts. The pattern points at logout itself."
+            ],
+            [
+              "Upgrade tmux to the newest upstream release",
+              false,
+              "The server ran fine until logout. A newer tmux is still ended by whatever kills it at logout."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ systemd-analyze cat-config systemd/logind.conf | grep -i KillUserProcesses\nKillUserProcesses=yes",
+          "ask": "What does this confirm.",
+          "options": [
+            [
+              "logind kills every process of your login at logout",
+              true,
+              "This setting is exactly what ends the tmux server at the moment you log out, which matches the symptom."
+            ],
+            [
+              "tmux itself has a bug that drops sessions at logout",
+              false,
+              "This is standard systemd behavior under this setting, not a defect in tmux."
+            ],
+            [
+              "tmux's destroy-unattached option ended the session",
+              false,
+              "That is a separate cause this check does not touch. The output is about logind, not a tmux session option."
+            ],
+            [
+              "The host ran short of memory as you logged out",
+              false,
+              "Nothing here points at memory. The setting alone explains losing the server at every logout."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: KillUserProcesses=yes ends the server at logout.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Use systemd-run --scope plus loginctl enable-linger",
+              true,
+              "systemd-run --scope --user tmux new -s work keeps tmux out of the login session that gets killed, and lingering keeps your user manager, which owns that scope, running after you log out."
+            ],
+            [
+              "Set KillUserProcesses=no for every user on the host",
+              false,
+              "Changing a system-wide logind setting affects every user's login, well past fixing one person's tmux sessions."
+            ],
+            [
+              "Run tmux as root so your logout cannot reach it",
+              false,
+              "Running as a different user creates a session owned by the wrong account, and you have to attach as root every time."
+            ],
+            [
+              "Detach more quickly before logging out next time",
+              false,
+              "Logout itself kills the server, however quickly you detach beforehand."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Prefix Move That Leaves Ctrl-b in Charge",
+      "context": "You wanted Ctrl-a as the prefix. After a reload, Ctrl-a d types into the shell, and Ctrl-b d still detaches.",
+      "lines": [
+        "# ~/.tmux.conf: use Ctrl-a as the prefix",
+        "set -g base-index 1",
+        "setw -g pane-base-index 1",
+        "set -g mouse on",
+        "set -g prefix C-b",
+        "unbind C-b",
+        "bind C-a send-prefix"
+      ],
+      "bad": 4,
+      "why": "The prefix option still names C-b, so tmux keeps listening for Ctrl-b and passes Ctrl-a to the shell. The two lines after it are right for a Ctrl-a prefix, but only once the prefix line names C-a.",
+      "fix": "set -g prefix C-a"
+    },
+    {
+      "title": "Windows Still Numbered From 0",
+      "context": "You want the first window to be number 1, to match the 1 key. Panes now start at 1, but the first window of a new session is still 0.",
+      "lines": [
+        "# ~/.tmux.conf",
+        "set -g mouse on",
+        "set -g history-limit 50000",
+        "set -g base-index 0",
+        "setw -g pane-base-index 1",
+        "set -g mode-keys vi"
+      ],
+      "bad": 3,
+      "why": "base-index sets the first window number and pane-base-index sets the first pane number. Panes already start at 1, so the window line is the one still set to 0.",
+      "fix": "set -g base-index 1"
+    },
+    {
+      "title": "A Split Key That Splits the Wrong Way",
+      "context": "You bound Ctrl-b | to split left and right, like the bar it shows, and Ctrl-b - to split top and bottom. Both keys split top and bottom.",
+      "lines": [
+        "# ~/.tmux.conf",
+        "set -g base-index 1",
+        "setw -g pane-base-index 1",
+        "set -g mouse on",
+        "bind r source-file ~/.tmux.conf",
+        "bind | split-window -v -c \"#{pane_current_path}\"",
+        "bind - split-window -v -c \"#{pane_current_path}\""
+      ],
+      "bad": 5,
+      "why": "-h splits a pane into left and right halves and -v into top and bottom. Both bindings use -v, so the bar key needs -h to split side by side.",
+      "fix": "bind | split-window -h -c \"#{pane_current_path}\""
+    },
+    {
+      "title": "A Prefix Change That Stops Ctrl-a Reaching the Shell",
+      "context": "After moving the prefix to C-a, pressing C-a C-a in a shell pane no longer jumps to the start of the command line.",
+      "lines": [
+        "# ~/.tmux.conf",
+        "set -g prefix C-a",
+        "unbind C-b",
+        "bind C-b send-prefix",
+        "set -g base-index 1",
+        "setw -g pane-base-index 1",
+        "set -g mouse on"
+      ],
+      "bad": 3,
+      "why": "send-prefix passes one prefix key through to the program in the pane, and it fires on the key it is bound to after the prefix. Bound to C-b, it waits for C-a C-b, so C-a C-a never sends Ctrl-a to the shell.",
+      "fix": "bind C-a send-prefix",
+      "level": "advanced"
+    },
+    {
+      "title": "A Clipboard Setting That Never Reaches the Terminal",
+      "context": "Copying text in copy mode pastes fine inside tmux, but nothing shows up when pasting into another application.",
+      "lines": [
+        "# ~/.tmux.conf",
+        "set -g base-index 1",
+        "setw -g pane-base-index 1",
+        "set -g mode-keys vi",
+        "set -s set-clipboard off",
+        "set -g mouse on",
+        "set -as terminal-features \",xterm-256color:clipboard\""
+      ],
+      "bad": 4,
+      "why": "set-clipboard off stops tmux from sending the OSC 52 sequence at all, so the copy never reaches the terminal's clipboard no matter what terminal-features are set. external is the default that sends the sequence on every copy.",
+      "fix": "set -s set-clipboard external",
+      "level": "advanced"
+    },
+    {
+      "title": "A Setup Script That Hangs Instead of Returning",
+      "context": "The first run of the layout script attaches you to a one-pane session straight away, and the split and the pane commands appear only after you detach.",
+      "lines": [
+        "#!/bin/sh",
+        "if ! tmux has-session -t work 2>/dev/null; then",
+        "  first_pane=$(tmux new-session -P -F '#{pane_id}' -s work -n main) || exit 1",
+        "  second_pane=$(tmux split-window -h -P -F '#{pane_id}' \\",
+        "    -t \"$first_pane\") || exit 1",
+        "  tmux send-keys -t \"$first_pane\" 'htop' Enter",
+        "  tmux send-keys -t \"$second_pane\" 'tail -f /var/log/syslog' Enter",
+        "fi",
+        "exec tmux attach -t work"
+      ],
+      "bad": 2,
+      "why": "Without -d, new-session attaches a client and does not return until that client detaches, so the rest of the script waits. With -d, it creates the session in the background and the script goes on to split the pane and send the commands.",
+      "fix": "  first_pane=$(tmux new-session -d -P -F '#{pane_id}' -s work -n main) || exit 1",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Start a new session named build, so you can find it again later.",
+      "base": [
+        "tmux",
+        "new"
+      ],
+      "flags": [
+        "-s build"
+      ],
+      "extras": [
+        "-t build",
+        "attach",
+        "ls"
+      ],
+      "why": "new starts a session and -s gives it a name. -t points at a session that already exists, which is what attach uses to find one."
+    },
+    {
+      "prompt": "From a new SSH login after a dropped connection, see which sessions are still running.",
+      "base": [
+        "tmux",
+        "ls"
+      ],
+      "flags": [],
+      "extras": [
+        "list-clients",
+        "kill-server",
+        "attach"
+      ],
+      "why": "ls lists every session the running server holds. If the server is still up, your session is listed and you can attach to it; if it reports no server, the work is gone."
+    },
+    {
+      "prompt": "The session build is still running. Reconnect to it by name.",
+      "base": [
+        "tmux",
+        "attach"
+      ],
+      "flags": [
+        "-t build"
+      ],
+      "extras": [
+        "-s build",
+        "kill-session",
+        "ls"
+      ],
+      "why": "attach reconnects your terminal to a running session, and -t names the one you want. -s names a session when you create one with new."
+    },
+    {
+      "prompt": "Attach to the session work if it exists, or create it if it does not.",
+      "base": [
+        "tmux",
+        "new"
+      ],
+      "flags": [
+        "-A",
+        "-s work"
+      ],
+      "extras": [
+        "-d",
+        "-t work",
+        "attach"
+      ],
+      "why": "-A makes new safe to run whether the session already exists or not, attaching to it either way instead of failing when it is already there."
+    },
+    {
+      "prompt": "The finished session old is no longer needed. End it and its processes, and leave every other session running.",
+      "base": [
+        "tmux",
+        "kill-session"
+      ],
+      "flags": [
+        "-t old"
+      ],
+      "extras": [
+        "kill-server",
+        "-a",
+        "kill-window"
+      ],
+      "why": "kill-session ends one named session and every process in it. kill-server would end every session on the server, and -a would kill every session except the one named."
+    },
+    {
+      "prompt": "You saved a change to ~/.tmux.conf. Make the running server read it without ending any session.",
+      "base": [
+        "tmux",
+        "source-file",
+        "~/.tmux.conf"
+      ],
+      "flags": [],
+      "extras": [
+        "kill-server",
+        "show-options",
+        "/etc/tmux.conf"
+      ],
+      "why": "The server reads its config only when it starts, and source-file makes it read the file again on the spot. A new server after kill-server would also read it, but only after every session has ended."
+    },
+    {
+      "prompt": "From outside tmux, open a new window named logs in the running session deploy.",
+      "base": [
+        "tmux",
+        "new-window"
+      ],
+      "flags": [
+        "-t deploy",
+        "-n logs"
+      ],
+      "extras": [
+        "-s logs",
+        "split-window",
+        "-h"
+      ],
+      "why": "-t picks the session to add the window to and -n names the window. A window is a full tab, unlike split-window, which divides the current window into panes.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Split the current pane in session deploy into left and right halves, from outside tmux.",
+      "base": [
+        "tmux",
+        "split-window"
+      ],
+      "flags": [
+        "-t deploy",
+        "-h"
+      ],
+      "extras": [
+        "-v",
+        "new-window",
+        "-n right"
+      ],
+      "why": "-h splits into left and right panes. -v would split top and bottom instead.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Let a colleague watch the live deploy in session work without being able to type into it.",
+      "base": [
+        "tmux",
+        "attach"
+      ],
+      "flags": [
+        "-t work",
+        "-r"
+      ],
+      "extras": [
+        "-d",
+        "new",
+        "-s work"
+      ],
+      "why": "-r attaches the client read-only, so nothing typed at the observer's keyboard reaches the session. -d would instead detach everyone else, including the person running the deploy.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Capture pane 1 of window main in session work, with its whole scrollback history, not only the visible screen.",
+      "base": [
+        "tmux",
+        "capture-pane"
+      ],
+      "flags": [
+        "-p",
+        "-S -",
+        "-t work:main.1"
+      ],
+      "extras": [
+        "-e",
+        "-J",
+        "send-keys"
+      ],
+      "why": "-S - tells capture-pane to start at the first line of scrollback instead of only the visible screen, and -p prints the result to standard output.",
+      "level": "advanced"
+    }
+  ]
+}

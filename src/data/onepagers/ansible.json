@@ -1,0 +1,124 @@
+{
+  "title": "Ansible",
+  "one_line": "Ansible sets up and maintains many servers from one machine by logging into each over SSH and making it match a written description.",
+  "panels": [
+    {
+      "title": "Role of Ansible",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Your machine", "SSH login", "Small program runs", "Removed after"]
+      },
+      "bullets": [
+        "The control node, your machine, logs into managed nodes over SSH.",
+        "It copies a module, a small one-job program, runs it, deletes it.",
+        "Managed nodes need only an SSH server and Python, no agent."
+      ]
+    },
+    {
+      "title": "Inventory Lists Servers",
+      "diagram": {
+        "kind": "stack",
+        "container": "Inventory file",
+        "nodes": ["Groups", "Hosts", "Variables"],
+        "note": "Example: group web holds web1.example.com and web2.example.com."
+      },
+      "bullets": [
+        "The inventory names every server and sorts them into groups.",
+        "Variables set per group or host let one playbook fit many."
+      ]
+    },
+    {
+      "title": "Playbooks Describe State",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Playbook", "Play", "Task", "Module"]
+      },
+      "bullets": [
+        "A playbook is a file listing the end state you want.",
+        "A play picks a group of hosts and a list of tasks.",
+        "Example task: package module, name chrony, state present."
+      ]
+    },
+    {
+      "title": "Safe to Run Twice",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["First run: changed", "Second run: ok"]
+      },
+      "bullets": [
+        "The first run reports changed where it fixed something.",
+        "A second run reports ok because nothing needed changing.",
+        "A changed result later means someone edited the server by hand."
+      ]
+    },
+    {
+      "title": "Handlers Restart Services",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Config changes", "Notifies handler", "Restart once"]
+      },
+      "bullets": [
+        "A handler is a task that runs only when a change notifies it.",
+        "Handlers run once, after the other tasks in the play.",
+        "If a later task fails, the restart can be missed."
+      ]
+    },
+    {
+      "title": "Vault Hides Secrets",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Secret file", "Vault encrypts", "Safe in Git"]
+      },
+      "bullets": [
+        "Vault encrypts secrets with a password so they can sit in Git.",
+        "View or edit the file with the password instead of decrypting it.",
+        "Decrypting rewrites the file as plaintext on disk until re-encrypted."
+      ]
+    },
+    {
+      "title": "Failed Runs",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["UNREACHABLE", "MODULE FAILURE", "Sudo password"]
+      },
+      "bullets": [
+        "UNREACHABLE: run plain ssh with the same user and key.",
+        "MODULE FAILURE on a reachable host: Python is missing or too old.",
+        "Missing sudo password: rerun with -b to use sudo, -K to prompt."
+      ]
+    },
+    {
+      "title": "Ansible and Terraform",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Terraform builds", "Inventory", "Ansible configures"]
+      },
+      "bullets": [
+        "Terraform creates machines, disks and networks through a cloud API.",
+        "Ansible then logs in and manages packages, files and services.",
+        "The inventory hands the new machines from one tool to the other."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "ansible --version", "does": "Show version and config" },
+    { "code": "ansible-inventory --graph", "does": "Show hosts by group" },
+    { "code": "ansible all -m ansible.builtin.ping", "does": "Test SSH and Python" },
+    { "code": "ansible-playbook site.yml --syntax-check", "does": "Check playbook syntax" },
+    { "code": "ansible-playbook site.yml --check --diff", "does": "Preview changes" },
+    { "code": "ansible-playbook site.yml --limit <host>", "does": "Run on one host" },
+    { "code": "ansible-playbook site.yml", "does": "Apply the playbook" },
+    { "code": "ansible-vault edit <file>", "does": "Edit a secret file" }
+  ],
+  "nuggets": [
+    "Service names differ: chronyd on Red Hat, chrony on Debian.",
+    "Read PLAY RECAP: any failed or unreachable count needs attention.",
+    "A clean check run does not prove a clean real run.",
+    "Prefer command over shell; shell lets a variable inject commands.",
+    "A value passed with -e beats every other definition.",
+    "Pass booleans with -e as JSON; key=value is always a string.",
+    "Rebuilt host? Remove its old key with ssh-keygen -R <address>.",
+    "Set become (sudo to root) only on tasks needing it."
+  ],
+  "remember": "Describe the end state; a second run that changes nothing proves it holds."
+}

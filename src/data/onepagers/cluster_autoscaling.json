@@ -1,0 +1,71 @@
+{
+  "title": "Cluster Autoscaling",
+  "one_line": "Cluster autoscaling adds Kubernetes nodes when pods cannot find room and removes nodes when their pods fit elsewhere, so capacity follows demand.",
+  "panels": [
+    {
+      "title": "Node Capacity Limits",
+      "diagram": { "kind": "flow", "nodes": ["Pods need room", "Nodes are full", "Pods wait Pending"] },
+      "bullets": ["A cluster's capacity is the CPU and memory of its nodes.", "Pods that do not fit wait in the Pending state.", "When load drops, half-empty nodes cost money for nothing."]
+    },
+    {
+      "title": "Three Layers",
+      "diagram": { "kind": "stack", "container": "What Scales",
+                   "nodes": ["Event autoscaling", "Pod autoscaling", "Node autoscaling"],
+                   "note": "Upper layers only ask for pods; only nodes add capacity." },
+      "bullets": ["Pod autoscalers change how many pods run, from CPU or queue length.", "Only the node autoscaler turns waiting pods into new machines."]
+    },
+    {
+      "title": "A Burst In Steps",
+      "diagram": { "kind": "flow", "nodes": ["More pods", "Some Pending", "Nodes added", "Pods placed"] },
+      "bullets": ["Example: a sale lifts pods from 4 to 10; 4 wait Pending.", "The autoscaler adds 2 nodes; booting takes minutes, not seconds.", "Most tuning is about covering that gap of several minutes."]
+    },
+    {
+      "title": "Requests Drive Decisions",
+      "diagram": { "kind": "flow", "nodes": ["Pod requests", "Simulated fit", "Add or remove"] },
+      "bullets": ["A request is the CPU and memory a pod reserves.", "Autoscalers count requests, never real usage, when deciding.", "A pod with no requests looks free and triggers nothing."]
+    },
+    {
+      "title": "Cluster Autoscaler",
+      "diagram": { "kind": "flow", "nodes": ["Pending pod", "Test node groups", "Grow one group"] },
+      "bullets": ["It resizes fixed groups of identical nodes, within each group's limits.", "It tests pending pods against an imaginary node from each group.", "It supports the most platforms, including owned hardware."]
+    },
+    {
+      "title": "Karpenter",
+      "diagram": { "kind": "flow", "nodes": ["Pending pod", "Pick instance type", "Launch one node"] },
+      "bullets": ["Karpenter chooses the machine type per need instead of fixed groups.", "It also repacks pods onto fewer, cheaper nodes, called consolidation.", "It runs on AWS and Azure; clouds also offer managed versions."]
+    },
+    {
+      "title": "Safe Scale-Down",
+      "diagram": { "kind": "flow", "nodes": ["Node underused", "Pods evicted", "Node deleted"] },
+      "bullets": ["Removing a node evicts its pods so they restart elsewhere.", "A PodDisruptionBudget caps how many replicas of an app go down.", "Run two replicas with a budget for anything users depend on."]
+    },
+    {
+      "title": "Spot The Usual Failures",
+      "diagram": { "kind": "set", "nodes": ["Pending, no node", "Never scales down", "Nodes flap"] },
+      "bullets": ["Pending, no node: read the pod's NotTriggerScaleUp event for each group's reason.", "Never scales down: a PodDisruptionBudget allowing 0 disruptions; run kubectl get pdb.", "Nodes join and leave every few minutes: raise the scale-down wait times."]
+    }
+  ],
+  "core": {
+    "title": "Default Timings",
+    "items": [
+      "The Cluster Autoscaler looks for pending pods every 10 seconds.",
+      "A node qualifies for removal below 50 percent requested.",
+      "An idle node waits 10 minutes before removal.",
+      "Scale-down pauses 10 minutes after any scale-up.",
+      "The autoscaler abandons a node that fails to register in 15 minutes.",
+      "Karpenter disrupts at most 10 percent of nodes at once.",
+      "Karpenter replaces nodes older than 30 days."
+    ]
+  },
+  "nuggets": [
+    "Never run two autoscalers over the same nodes.",
+    "Spot capacity can vanish with two minutes' notice, or less.",
+    "A Spot-only NodePool never falls back to on-demand capacity.",
+    "Match the Cluster Autoscaler minor version to your control plane.",
+    "Placeholder pods keep spare room so bursts start at once.",
+    "Keep a small fixed node group for the autoscaler itself.",
+    "Expiration and Spot interruption ignore Karpenter's do-not-disrupt mark.",
+    "Alert when a pod waits longer than normal node start."
+  ],
+  "remember": "Nodes scale from pod requests and Pending pods, never from live usage graphs."
+}

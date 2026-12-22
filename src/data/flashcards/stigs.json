@@ -1,0 +1,204 @@
+{
+  "title": "STIGs in Practice",
+  "cards": [
+    {
+      "name": "STIG",
+      "group": "Core vocabulary",
+      "answer": "Lists exact settings to check and fix for one specific product",
+      "note": "DISA, the defense department's IT agency, publishes one STIG for each product, such as RHEL 9 or Kubernetes. Defense systems must meet the STIG for every product they run."
+    },
+    {
+      "name": "SRG",
+      "group": "Core vocabulary",
+      "answer": "States requirements for a whole class of technology, with no exact settings",
+      "note": "An SRG covers a class such as any web server, and each STIG turns one SRG into exact settings for one product. An assessor checks a product with no STIG of its own against its SRG instead."
+    },
+    {
+      "name": "CIS Benchmark",
+      "group": "Core vocabulary",
+      "answer": "Gives consensus hardening settings for a product, used mostly outside defense work",
+      "note": "The Center for Internet Security writes these guides, with Level 1 and Level 2 profiles for each product. They are the usual alternative to a STIG when a system has no defense requirement."
+    },
+    {
+      "name": "CAT",
+      "group": "Core vocabulary",
+      "answer": "Ranks a rule's severity from I, the most serious, down to III",
+      "note": "Open CAT I findings generally block approval to operate the system. Work through findings in order, CAT I first and then CAT II, to close the most dangerous gaps first."
+    },
+    {
+      "name": "Checklist",
+      "group": "Core vocabulary",
+      "answer": "Records a status and evidence for every rule against one asset",
+      "note": "A checklist covers one STIG applied to one host, image or cluster. An assessor accepts a completed checklist, not a passing scan on its own."
+    },
+    {
+      "name": "Rule ID revision",
+      "group": "Core vocabulary",
+      "answer": "A suffix that changes each time DISA rewrites a rule's text",
+      "note": "A scan result lands in the checklist only when its rule ID and revision both match. Scanner content written for an older release leaves revised rules unmatched and still Not Reviewed."
+    },
+    {
+      "name": "POA&M, Plan of Action and Milestones",
+      "group": "Core vocabulary",
+      "answer": "Sets a dated schedule to fix an open finding you must keep for now",
+      "note": "An Open finding you keep needs one, referenced in the rule's Comments with any mitigation already in place. The Authorizing Official, who accepts risk for the system, may then accept the finding."
+    },
+    {
+      "name": "Open",
+      "group": "Checklist statuses",
+      "answer": "Means the asset does not meet the rule today",
+      "note": "A scanner fail result becomes Open in the checklist. Fixing the setting and scanning again is what moves it to Not a Finding."
+    },
+    {
+      "name": "Not a Finding",
+      "group": "Checklist statuses",
+      "answer": "Means the asset meets the rule, with evidence attached",
+      "note": "A scanner pass becomes this status, and so does a rule met another way, when you attach evidence of the equivalent. The evidence holds the command you ran, its output, the date and the host."
+    },
+    {
+      "name": "Not Applicable",
+      "group": "Checklist statuses",
+      "answer": "Means the condition the rule checks does not exist on this asset",
+      "note": "This status needs proof, such as a command that shows the condition is missing, plus a date. A reason like \"we use containers\" gives an assessor nothing to check, so the assessor rejects it."
+    },
+    {
+      "name": "Not Reviewed",
+      "group": "Checklist statuses",
+      "answer": "Means nobody has decided the rule yet; every rule starts here",
+      "note": "Your job on a new checklist is to move every rule from this status to one of the other three. A check that errors or could not run also lands here, never as a pass."
+    },
+    {
+      "name": "fail",
+      "group": "Scan result codes",
+      "answer": "Shows the scanned system does not meet the rule as written",
+      "note": "This result becomes Open in the checklist and needs a fix or a written exception. Work through these by CAT, since an open CAT I generally blocks approval."
+    },
+    {
+      "name": "notapplicable",
+      "group": "Scan result codes",
+      "answer": "Shows the rule does not fit this kind of target, such as a container",
+      "note": "A boot loader rule reports this on a container image, because a container has no boot loader to check. Record a reason in the checklist, such as a pointer to the host's own checklist."
+    },
+    {
+      "name": "notchecked",
+      "group": "Scan result codes",
+      "answer": "Shows no automated check exists for the rule, so a person decides",
+      "note": "Scanners automate most rules but not all; on RHEL 9, 52 of 445 rules always need a person. These rules stay Not Reviewed in the checklist until someone decides them by hand."
+    },
+    {
+      "name": "error and unknown",
+      "group": "Scan result codes",
+      "answer": "Shows the check could not run, so it proves nothing either way",
+      "note": "Treat these results as Not Reviewed, never as a pass, because nothing was judged. A sudden rise in them between scans means the scan itself broke."
+    },
+    {
+      "name": "oscap",
+      "group": "The work loop",
+      "answer": "Scanner command that checks a host or image against a profile of rules",
+      "note": "oscap is the command of OpenSCAP, an open source scanner, and the stig profile selects the STIG rules. It reads a content file such as ssg-rhel9-ds.xml and prints a Result line for every rule."
+    },
+    {
+      "name": "Rescan",
+      "group": "The work loop",
+      "answer": "Runs the same scan after a fix to prove the fix worked",
+      "note": "A fix only counts once the next scan shows the rule passing. Patches can rewrite settings too, so scan again nightly and after every patch."
+    },
+    {
+      "name": "oscap exit code 2",
+      "group": "The work loop",
+      "answer": "Means the scan finished and at least one rule failed",
+      "note": "This is the normal result on a real system, because most hosts fail a few rules. A pipeline must treat it as a completed scan, not as a crash."
+    },
+    {
+      "name": "oscap exit code 1",
+      "group": "The work loop",
+      "answer": "Means the scan itself broke, so no rule was judged",
+      "note": "A mistyped profile ID or a wrong path to the content file are the usual causes. Fail the pipeline job on this code, because its results prove nothing about the system."
+    },
+    {
+      "name": "Baseline",
+      "group": "The work loop",
+      "answer": "Saved list of today's open findings, so a pipeline fails only on new ones",
+      "note": "A pipeline that fails on every open finding fails on every run, and teams turn it off. Comparing against the saved list catches a finding that is new or came back."
+    },
+    {
+      "name": "Quarterly STIG release",
+      "group": "The work loop",
+      "answer": "DISA revises the rules every three months, so new findings appear",
+      "note": "A new release can add rules and rewrite existing ones, which changes their revisions. Plan for it, and update the scanner content once a version targets the new release."
+    },
+    {
+      "name": "Account lockout",
+      "group": "Settings that break systems",
+      "answer": "Blocks logins for any user, root included, after three bad passwords in 15 minutes",
+      "note": "A script with an old saved password can lock its account within minutes. Confirm console login works before you apply the rule, and clear a lock with sudo faillock --user <username> --reset."
+    },
+    {
+      "name": "Audit storage",
+      "group": "Settings that break systems",
+      "answer": "Can halt the whole host on purpose when its partition fills up",
+      "note": "The STIG fix text sets disk_full_action = HALT, so a full /var/log/audit stops the host. A separate, sized partition with records forwarded to another host prevents it."
+    },
+    {
+      "name": "FIPS mode",
+      "group": "Settings that break systems",
+      "answer": "Allows only approved encryption, and works only when set at install time",
+      "note": "You cannot turn on FIPS mode correctly on a system that is already installed. Build it into the image or the installer, because fixing it later means a reinstall."
+    },
+    {
+      "name": "noexec mounts",
+      "group": "Settings that break systems",
+      "answer": "Stops programs from running out of temporary directories such as /tmp",
+      "note": "noexec is a mount option meaning no execute, so an installer that unpacks into /tmp fails with Permission denied. Point the installer at another directory instead of loosening the mount."
+    },
+    {
+      "name": "FIPS crypto policy",
+      "group": "Settings that break systems",
+      "answer": "Removes algorithms that are not approved from services at their next start",
+      "note": "Services such as the SSH server and OpenSSL drop every non-approved algorithm once the FIPS crypto policy takes effect at their next start. A peer or client offering only an older algorithm then fails to connect at all.",
+      "level": "advanced"
+    },
+    {
+      "name": "SSH ciphers and MACs",
+      "group": "Settings that break systems",
+      "answer": "Restricts the server to a short list of approved encryption algorithms",
+      "note": "An old client pinned to a cipher outside the approved list, such as one without GCM or CTR mode, fails with no matching cipher found. The fix is to update the client, because widening the server list reopens a CAT I finding.",
+      "level": "advanced"
+    },
+    {
+      "name": "ComplianceAsCode",
+      "group": "Tools",
+      "answer": "Publishes the open content a scanner reads, one file per product",
+      "note": "Each ComplianceAsCode release bundles the rules, their checks and a named profile such as stig, together with generated Bash and Ansible remediation. The release a scanner uses, such as 0.1.83, can target an older STIG revision than the newest official guide.",
+      "level": "advanced"
+    },
+    {
+      "name": "STIG Viewer",
+      "group": "Tools",
+      "answer": "Builds and edits the checklist that an assessor reviews",
+      "note": "STIG Viewer imports the --stig-viewer results file and matches each result on Rule ID and revision, importing only exact matches by default. Version 3 writes the JSON .cklb format, which eMASS now imports, and still reads older .ckl files.",
+      "level": "advanced"
+    },
+    {
+      "name": "STIG Manager",
+      "group": "Tools",
+      "answer": "Tracks who reviewed each checklist item across many assets over time",
+      "note": "STIG Manager stores every review with who changed it and when, and exports .ckl, .cklb or XCCDF for eMASS. Running STIG Manager alongside a scanner answers who decided something, not only what is currently wrong.",
+      "level": "advanced"
+    },
+    {
+      "name": "SCC",
+      "group": "Tools",
+      "answer": "Scans with DISA and NIWC benchmarks as a government SCAP-validated tool",
+      "note": "SCC comes from NIWC Atlantic and appears most on networks with many Windows systems, where OpenSCAP is not the usual tool. Its XCCDF results feed the same STIG Viewer checklist as an OpenSCAP scan.",
+      "level": "advanced"
+    },
+    {
+      "name": "Evaluate-STIG",
+      "group": "Tools",
+      "answer": "Detects which guides apply and answers many rules a scanner cannot",
+      "note": "Evaluate-STIG is a PowerShell tool from NSWC Crane Division, distributed only through DoD smart-card sites. Evaluate-STIG also supports saved answer files for the same manual questions that keep coming up at every assessment.",
+      "level": "advanced"
+    }
+  ]
+}

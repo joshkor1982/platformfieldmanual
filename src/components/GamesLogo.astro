@@ -1,0 +1,55 @@
+---
+// The mark for the play pages: the start page's PFM logo with its blinking
+// cursor and stars, and a red tag centred under it that names the page.
+const { word = 'GAMES', small = false } = Astro.props;
+const star = (x: number, y: number, r: number) => `M${x},${y - r} Q${x},${y} ${x + r},${y} Q${x},${y} ${x},${y + r} Q${x},${y} ${x - r},${y} Q${x},${y} ${x},${y - r} Z`;
+---
+<div class:list={['gm-logo', { small }]} role="img" aria-label={`PFM ${word}`}>
+  <svg class="gl-stars" viewBox="0 0 400 150" aria-hidden="true">
+    <path d={star(22, 44, 15)} /><path d={star(44, 8, 7)} /><path d={star(8, 108, 6)} />
+    <path d={star(380, 30, 13)} /><path d={star(344, 8, 6)} /><path d={star(392, 96, 6)} />
+  </svg>
+  <span class="gl-mark">
+    <img class="gl-l gl-body" src="/pfm-logo-ink.png" alt="" width="1218" height="417" />
+    <img class="gl-l gl-cur" src="/pfm-logo-ink.png" alt="" width="1218" height="417" />
+    <img class="gl-d gl-body" src="/pfm-logo-new.png" alt="" width="1218" height="417" />
+    <img class="gl-d gl-cur" src="/pfm-logo-new.png" alt="" width="1218" height="417" />
+  </span>
+  <span class="gl-call">{word}</span>
+</div>
+<style is:global>
+  .gm-logo { position: relative; width: min(330px, 74vw); margin: 2.2rem auto 1.6rem; padding: 0; text-align: center; }
+  .gm-logo.small { width: min(190px, 56vw); margin: 1.4rem auto 1.1rem; }
+  .gm-logo .gl-stars { position: absolute; left: -17%; top: 0; width: 134%; height: 100%; overflow: visible; fill: #d95a4f; pointer-events: none; }
+  .gm-logo .gl-mark { position: relative; display: block; aspect-ratio: 1218 / 417; filter: drop-shadow(0 0 14px rgb(184 69 63 / .18)); }
+  :root[data-theme='dark'] .gm-logo .gl-mark { filter: drop-shadow(0 0 18px rgb(236 90 72 / .3)); }
+  .gm-logo .gl-mark img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .gm-logo img.gl-d { display: none; }
+  :root[data-theme='dark'] .gm-logo img.gl-l { display: none; }
+  :root[data-theme='dark'] .gm-logo img.gl-d { display: block; }
+  /* The cursor is the logo's underscore, cut out of one copy and blinking in a second. */
+  .gm-logo .gl-body {
+    -webkit-mask: linear-gradient(#000 0 0) 99.71% 62% / 14.04% 9.11% no-repeat, linear-gradient(#000 0 0);
+            mask: linear-gradient(#000 0 0) 99.71% 62% / 14.04% 9.11% no-repeat, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude;
+  }
+  .gm-logo .gl-cur { clip-path: inset(56.35% 0.25% 34.54% 85.71%); animation: gl-blink 1.15s steps(1) 8; }
+  @keyframes gl-blink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
+  /* The tag sits as far under the subtitle as the subtitle sits under the letters: 85 of the image's 1218 pixels. */
+  .gm-logo .gl-call {
+    position: relative; display: inline-block; margin-top: 6.98%; padding: .28em .8em .22em;
+    background: #c0413a; color: #fff8ee; border-radius: 3px;
+    font: 700 1.5rem/1 var(--font-display); letter-spacing: .12em; white-space: nowrap;
+    box-shadow: 3px 4px 0 rgb(0 0 0 / .32);
+  }
+  .gm-logo.small .gl-call { font-size: .9rem; box-shadow: 2px 3px 0 rgb(0 0 0 / .32); }
+  /* A phone gives the logo less of the first screen, and a page that carries
+     its own mark (a one-pager, a game) drops the small one. */
+  @media (max-width: 560px) {
+    .gm-logo { width: min(210px, 60vw); margin: 1.2rem auto 1rem; }
+    .gm-logo .gl-call { font-size: 1.05rem; }
+    .gm-logo.small { display: none; }
+  }
+  @media print { .gm-logo { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .gm-logo .gl-cur { animation: none; } }
+</style>

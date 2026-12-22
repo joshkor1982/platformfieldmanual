@@ -1,0 +1,257 @@
+{
+  "title": "TLS and Certificates",
+  "cards": [
+    {
+      "name": "TLS",
+      "group": "Core vocabulary",
+      "answer": "Encrypts a connection and proves you reached the server you meant",
+      "note": "TLS is the protocol under HTTPS and most other encrypted connections. Certificates do the proving half of its job, and that half is the one that breaks."
+    },
+    {
+      "name": "Certificate",
+      "group": "Core vocabulary",
+      "answer": "Signed file tying a public key to the names it covers",
+      "note": "It also carries the dates it is valid and the signature of the CA that issued it. The server sends it to every client, and the matching private key stays behind."
+    },
+    {
+      "name": "Private key",
+      "group": "Core vocabulary",
+      "answer": "Secret half of the pair that never leaves the server",
+      "note": "The server signs part of each handshake with it, which proves it holds the key the certificate names. A certificate and a private key from different issuances never work together."
+    },
+    {
+      "name": "Certificate authority",
+      "group": "Core vocabulary",
+      "answer": "Whoever signs certificates, vouching that a key belongs to a name",
+      "note": "A client trusts a certificate only when its signatures lead up to a root it already holds. A private CA issues certificates for internal names that no public CA signs."
+    },
+    {
+      "name": "Trust store",
+      "group": "Core vocabulary",
+      "answer": "Local list of root CAs a client accepts as starting points",
+      "note": "The operating system keeps one, and Java, Python and containers often keep their own. That is why curl can connect while an application on the same host reports an untrusted certificate."
+    },
+    {
+      "name": "SNI",
+      "group": "Core vocabulary",
+      "answer": "The host name the client puts in its first hello message",
+      "note": "SNI stands for Server Name Indication, and the server uses it to pick which certificate to send. A client that connects by IP address sends no name and can get a default certificate."
+    },
+    {
+      "name": "Chain",
+      "group": "Chain of trust",
+      "answer": "The server's certificate plus each intermediate up to a root",
+      "note": "Each certificate in it is signed by the one above. The server sends its own certificate and every intermediate, and it can leave the root out because clients already hold roots."
+    },
+    {
+      "name": "Root CA",
+      "group": "Chain of trust",
+      "answer": "Top of the line of signers, already held in each client's trust store",
+      "note": "A root signs itself, so trust has to start from the copy the client already holds. A private root works only after you add it to the trust store of every client."
+    },
+    {
+      "name": "Intermediate CA",
+      "group": "Chain of trust",
+      "answer": "Sits between a root and the server, signing server certificates",
+      "note": "Clients do not keep intermediates, so the server must send them. A server that leaves one out causes the error unable to get local issuer certificate."
+    },
+    {
+      "name": "Self-signed certificate",
+      "group": "Chain of trust",
+      "answer": "Vouches for itself with no separate CA above it",
+      "note": "It suits a short test on your own machine and nothing longer. Clients reject it unless you add it to their trust store, so issue longer-lived certificates from a CA."
+    },
+    {
+      "name": "SAN list",
+      "group": "What a certificate holds",
+      "answer": "The exact host names and IP addresses a client matches",
+      "note": "SAN stands for Subject Alternative Name. The name you typed must appear in this list, or the client reports a hostname mismatch even when every signature checks out."
+    },
+    {
+      "name": "Validity dates",
+      "group": "What a certificate holds",
+      "answer": "The start and end of the window when clients accept it",
+      "note": "Today must fall between the start and expiry of every certificate in the chain. A host whose clock is wrong can reject a good certificate, so check the clock too."
+    },
+    {
+      "name": "Common Name",
+      "group": "What a certificate holds",
+      "answer": "Older subject field browsers skip when checking which host was reached",
+      "note": "Browsers match names only against the SAN list, so a name that sits only in the Common Name fails there. Put every name the server answers to in the SAN list."
+    },
+    {
+      "name": "Issuer signature",
+      "group": "What a certificate holds",
+      "answer": "The CA's proof that it vouches for everything in the certificate",
+      "note": "The client checks this signature with the public key of the certificate above it. Change one byte of the certificate and the signature no longer checks out."
+    },
+    {
+      "name": "Certificate expired",
+      "group": "Verification failure meanings",
+      "answer": "Today falls after the end date of a certificate in the chain",
+      "note": "Renewal stopped, renewal ran but the service still serves the old file, or an intermediate expired. Compare the expiry the server sends with the file on disk to tell them apart."
+    },
+    {
+      "name": "Certificate not yet valid",
+      "group": "Verification failure meanings",
+      "answer": "Today falls before the start date, often because a clock runs behind",
+      "note": "The certificate is usually fine and the clock on the host is wrong. Compare date -u with the certificate's start date, then fix time sync on that host."
+    },
+    {
+      "name": "Hostname mismatch",
+      "group": "Verification failure meanings",
+      "answer": "The address you typed is missing from the SAN list",
+      "note": "Browsers ignore a name that appears only in the Common Name. Reissue the certificate with every name in the SAN list, and use an IP entry for a service reached by address."
+    },
+    {
+      "name": "Unable to get local issuer certificate",
+      "group": "Verification failure meanings",
+      "answer": "The served chain is incomplete, or the client lacks the root",
+      "note": "A server that leaves out its intermediate is the most common cause. Probe it with openssl s_client -showcerts to see exactly which certificates it sends."
+    },
+    {
+      "name": "New date on disk, old date served",
+      "group": "Verification failure meanings",
+      "answer": "The service loaded the file at startup and never reloaded",
+      "note": "Most servers read the certificate once and keep it in memory. Reload the service, then probe it again to confirm clients receive the new expiry date."
+    },
+    {
+      "name": "openssl s_client -connect host:443",
+      "group": "Everyday openssl commands",
+      "answer": "Opens a live TLS session to a server and prints what it sends",
+      "note": "Files on disk show what a server should send, and this shows what it does send. Read the output from the bottom up: the verify result first, then the chain."
+    },
+    {
+      "name": "openssl s_client -showcerts",
+      "group": "Everyday openssl commands",
+      "answer": "Prints the whole chain the server sends, not only its own certificate",
+      "note": "Without it, the probe prints only the server's own certificate. Use it first when a client reports unable to get local issuer certificate, to see whether an intermediate is missing."
+    },
+    {
+      "name": "openssl x509 -in cert.pem -noout -text",
+      "group": "Everyday openssl commands",
+      "answer": "Prints every field of a certificate file in readable form",
+      "note": "-noout stops openssl from also printing the encoded block after the fields. It reads only the first certificate in a file, so a bundle needs a different command."
+    },
+    {
+      "name": "openssl x509 -in cert.pem -noout -dates",
+      "group": "Everyday openssl commands",
+      "answer": "Prints when a certificate file starts and stops being accepted",
+      "note": "The output has a notBefore and a notAfter line. Compare notAfter with what the live server sends to find a service that never reloaded."
+    },
+    {
+      "name": "openssl verify -CAfile ca.pem cert.pem",
+      "group": "Everyday openssl commands",
+      "answer": "Checks that a certificate file leads up to the given CA",
+      "note": "A good chain prints cert.pem: OK on one line. The CA file goes after -CAfile, and the certificate to check comes last on the line."
+    },
+    {
+      "name": "ACME",
+      "group": "Lifetimes and renewal",
+      "answer": "Lets software request and renew certificates with no person involved",
+      "note": "Short public lifetimes work only because ACME clients renew on their own. Let's Encrypt is the best known free CA that issues certificates this way."
+    },
+    {
+      "name": "Short certificate lifetimes",
+      "group": "Lifetimes and renewal",
+      "answer": "Limit the damage that one stolen private key can do",
+      "note": "Public certificates may last at most 200 days from 2026, 100 from 2027 and 47 from 2029. That schedule works only when software renews certificates with no person involved."
+    },
+    {
+      "name": "Renewal timing",
+      "group": "Lifetimes and renewal",
+      "answer": "Once a third of the certificate's lifetime remains",
+      "note": "A 90-day certificate renews with about 30 days left, which leaves time to fix a failed renewal. An expiry alert should fire only after that point has passed."
+    },
+    {
+      "name": "Service reload",
+      "group": "Lifetimes and renewal",
+      "answer": "Makes a running server pick up the renewed file from disk",
+      "note": "Renewal writes a new file, and many services keep serving the copy they loaded at startup. Reload after every renewal, then probe the live server to confirm the new date."
+    },
+    {
+      "name": "Unsuitable certificate purpose",
+      "group": "Verification failure meanings",
+      "answer": "The Extended Key Usage does not allow this use of the certificate",
+      "note": "A server leaf issued with clientAuth instead of serverAuth fails with verify code 26 even though its chain and dates are fine. Read the extendedKeyUsage extension and reissue with the purpose the certificate serves.",
+      "level": "advanced"
+    },
+    {
+      "name": "Missing Authority Key Identifier",
+      "group": "Verification failure meanings",
+      "answer": "A strict verifier such as Python 3.13 refused a certificate lacking key identifiers",
+      "note": "Strict mode enforces RFC 5280 rules that many hand-made private CAs skip, so curl can accept a certificate that Python rejects. Reissue the leaf with authorityKeyIdentifier rather than turning strict checking off in application code.",
+      "level": "advanced"
+    },
+    {
+      "name": "ARI",
+      "group": "Lifetimes and renewal",
+      "answer": "Publishes a suggested renewal time for one certificate from its issuer",
+      "note": "A client follows the ARI time instead of the default Let's Encrypt advises, renewing when a third of the lifetime remains. An expiry alert should fire only after the ARI point has passed, so it means renewal failed.",
+      "level": "advanced"
+    },
+    {
+      "name": "OCSP",
+      "group": "Lifetimes and renewal",
+      "answer": "Answers a live query asking whether one certificate has been revoked",
+      "note": "Let's Encrypt retired its OCSP service on 2025-08-06 in favor of publishing a CRL instead. A server fetching the OCSP answer ahead of time and attaching it to the handshake is what a stapled response means.",
+      "level": "advanced"
+    },
+    {
+      "name": "Certificate signing request",
+      "group": "Requests and file formats",
+      "answer": "Carries your public key and wanted names to a CA",
+      "note": "A signature inside it proves that whoever sent it holds the matching private key. Signing does not copy its extensions unless told to, so the CA's extension file must list the SANs again.",
+      "level": "advanced"
+    },
+    {
+      "name": "PEM",
+      "group": "Requests and file formats",
+      "answer": "Holds one or more certificates as base64 text between marker lines",
+      "note": "Most Linux servers read PEM, and one PEM file can hold the leaf and its intermediates back to back. openssl x509 reads only the first certificate in a file, so checking a bundle that way misses every certificate after the leaf.",
+      "level": "advanced"
+    },
+    {
+      "name": "DER",
+      "group": "Requests and file formats",
+      "answer": "Holds the same certificate bytes as PEM in raw binary form",
+      "note": "Because DER is binary, a DER file holds exactly one certificate, so a chain cannot travel in one DER file the way it travels in a PEM bundle. Converting with openssl x509 -outform DER or -inform DER changes nothing inside the certificate.",
+      "level": "advanced"
+    },
+    {
+      "name": "PKCS#12",
+      "group": "Requests and file formats",
+      "answer": "Bundles a key, its certificate and the chain into one protected file",
+      "note": "A password encrypts the whole .p12 or .pfx bundle, so extracting any single piece with openssl pkcs12 still asks for that same password. Windows and Java tools generally prefer importing certificates and keys together in this one combined file.",
+      "level": "advanced"
+    },
+    {
+      "name": "Basic Constraints",
+      "group": "Certificate extensions",
+      "answer": "Marks whether a certificate is allowed to sign other certificates",
+      "note": "A CA certificate carries CA:TRUE, and an ordinary leaf carries CA:FALSE or leaves the field out. A leaf is never allowed to sign other certificates, no matter what other extensions it carries.",
+      "level": "advanced"
+    },
+    {
+      "name": "Key Usage",
+      "group": "Certificate extensions",
+      "answer": "States what the key inside a certificate is allowed to do",
+      "note": "A server's leaf certificate needs digitalSignature, while a CA certificate instead needs keyCertSign, the use that lets it sign other certificates. Strict verifiers reject a CA certificate that is missing Key Usage.",
+      "level": "advanced"
+    },
+    {
+      "name": "Extended Key Usage",
+      "group": "Certificate extensions",
+      "answer": "States the application purpose a certificate was issued to serve",
+      "note": "A server certificate needs serverAuth and a client certificate needs clientAuth, and a valid chain still fails if the CA issued the wrong purpose. Let's Encrypt dropped clientAuth from its default profile on 2026-02-11, so client certificates now come from a private CA.",
+      "level": "advanced"
+    },
+    {
+      "name": "Authority Key Identifier",
+      "group": "Certificate extensions",
+      "answer": "A hash that ties a certificate to the issuer key that signed it",
+      "note": "Strict verifiers, including Python 3.13 and later, reject a non-root certificate that lacks it. OpenSSL 3.2 and later add it by default when signing, and an extension file can list it too.",
+      "level": "advanced"
+    }
+  ]
+}

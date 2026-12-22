@@ -1,0 +1,676 @@
+{
+  "order": [
+    {
+      "title": "Your First Connection to a New Server",
+      "steps": [
+        "Run ssh deploy@web.example.org for the first time",
+        "ssh shows the server's key fingerprint and asks yes or no",
+        "Compare that fingerprint with the one on the server's console",
+        "Type yes, because the two fingerprints match",
+        "The client saves the server's host key in known_hosts",
+        "Later connections check the key without asking you"
+      ],
+      "why": "The client cannot know the server's key until it connects, so the fingerprint appears before you can compare it. Once you confirm it, known_hosts holds the key and every later login checks it with no question."
+    },
+    {
+      "title": "Set Up Key Login to a New Server",
+      "steps": [
+        "Run ssh-keygen -t ed25519 and set a passphrase",
+        "Run ssh-copy-id and type the account password one last time",
+        "Log in with ssh and type the key's passphrase, not the password",
+        "Run ssh-add so the agent holds the unlocked key",
+        "Connect again and get a shell with no prompt at all"
+      ],
+      "why": "ssh-copy-id installs the public half that ssh-keygen wrote, and the server must hold it before a key login can work. The agent then keeps the unlocked key, so later connections ask for nothing."
+    },
+    {
+      "title": "Logging In With ssh deploy@db.example.org",
+      "steps": [
+        "The client opens TCP port 22 and both sides agree on encryption",
+        "The server proves itself with its host key, checked against known_hosts",
+        "You prove who you are by signing a challenge with your private key",
+        "The server checks your signature against the keys in authorized_keys",
+        "The encrypted session opens your shell"
+      ],
+      "why": "The client cannot know the server's key until it connects, so the fingerprint appears before you can compare it. Once you confirm it, known_hosts holds the key and every later login checks it with no question."
+    },
+    {
+      "title": "Replace a Host Key After a Known Rebuild",
+      "steps": [
+        "ssh refuses to connect: REMOTE HOST IDENTIFICATION HAS CHANGED",
+        "Confirm with the server's owner that it was rebuilt today",
+        "Remove the old entry with ssh-keygen -R web.example.org",
+        "Connect again and read the new fingerprint ssh shows",
+        "Type yes once it matches the fingerprint on the console"
+      ],
+      "why": "The old entry is your only protection until you know the change is the rebuild and not an attacker, so it stays until you confirm the rebuild. With the entry gone, ssh treats the server as new and asks you to check its fingerprint before it saves the key."
+    },
+    {
+      "title": "Set Up Key Login to a New Server",
+      "steps": [
+        "Run ssh-keygen -t ed25519 and set a passphrase",
+        "Run ssh-copy-id and type the account password one last time",
+        "Log in with ssh and type the key's passphrase, not the password",
+        "Run ssh-add so the agent holds the unlocked key",
+        "Connect again and get a shell with no prompt at all"
+      ],
+      "why": "ssh-copy-id installs the public half that ssh-keygen wrote, and the server must hold it before a key login can work. The agent then keeps the unlocked key, so later connections ask for nothing.",
+      "level": "advanced"
+    },
+    {
+      "title": "Replace a Host Key After a Known Rebuild",
+      "steps": [
+        "ssh refuses to connect: REMOTE HOST IDENTIFICATION HAS CHANGED",
+        "Confirm with the server's owner that it was rebuilt today",
+        "Remove the old entry with ssh-keygen -R web.example.org",
+        "Connect again and read the new fingerprint ssh shows",
+        "Type yes once it matches the fingerprint on the console"
+      ],
+      "why": "The old entry is your only protection until you know the change is the rebuild and not an attacker, so it stays until you confirm the rebuild. With the entry gone, ssh treats the server as new and asks you to check its fingerprint before it saves the key.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Permission Denied (publickey)",
+      "stages": [
+        {
+          "evidence": "$ ssh deploy@db.example.org\ndeploy@db.example.org: Permission denied\n(publickey).",
+          "ask": "What do you run first.",
+          "options": [
+            [
+              "ssh -v deploy@db.example.org",
+              true,
+              "Verbose output shows which keys the client offered and what the server answered, so you learn where login stops before you change any file."
+            ],
+            [
+              "ssh-keygen -R db.example.org",
+              false,
+              "That removes the server's saved host key from known_hosts. The message is about your user key, not the server's."
+            ],
+            [
+              "ssh-keygen -t ed25519 -C deploy",
+              false,
+              "A brand new key pair is not on the server either, so it is refused the same way. Find out why the current key fails first."
+            ],
+            [
+              "ssh -p 2222 deploy@db.example.org",
+              false,
+              "The server already answered on port 22 and refused the key. Another port does not change which keys the account accepts."
+            ]
+          ]
+        },
+        {
+          "evidence": "debug1: Offering public key: /home/you/.ssh/id_ed25519 ED25519\ndebug1: Authentications that can continue: publickey\ndeploy@db.example.org: Permission denied (publickey).",
+          "ask": "Your key was offered and refused. Where do you look next.",
+          "options": [
+            [
+              "The known_hosts file in your own ~/.ssh folder",
+              false,
+              "known_hosts checks the server's identity, and that check already passed. The refusal is about your key."
+            ],
+            [
+              "The authorized_keys file for deploy on the server",
+              true,
+              "An offered key that the server refuses means the server lacks that public key or ignores the file, and the file and its modes show both."
+            ],
+            [
+              "The firewall rules in front of the server's port 22",
+              false,
+              "The server answered and reached the login step, so packets get through."
+            ],
+            [
+              "The passphrase you set on your private key file",
+              false,
+              "The client already unlocked and offered the key. A passphrase never travels to the server."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ ls -ld ~/.ssh ~/.ssh/authorized_keys\ndrwxrwxr-x 2 deploy deploy 4096 /home/deploy/.ssh\n-rw-rw-r-- 1 deploy deploy  103 /home/deploy/.ssh/authorized_keys\n(the key line matches your id_ed25519.pub exactly)",
+          "ask": "What is the cause.",
+          "options": [
+            [
+              "Others can read the file, so sshd refuses to use it",
+              false,
+              "Public keys are not secret, so sshd allows read access for others. What sshd refuses is write access for group or others."
+            ],
+            [
+              "The private key on your laptop has the wrong mode",
+              false,
+              "A private key with loose modes makes your client refuse to offer it, yet the debug output showed the key was offered."
+            ],
+            [
+              "Group can write ~/.ssh and the file, so sshd skips it",
+              true,
+              "sshd ignores authorized_keys when the folder or the file is writable by group or others. Fix it with chmod 700 ~/.ssh and chmod 600 ~/.ssh/authorized_keys."
+            ],
+            [
+              "The public key line in the file was pasted wrong",
+              false,
+              "You checked the line and it matches your public key. The modes in the listing are what is wrong."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Server's Host Key Changed",
+      "stages": [
+        {
+          "evidence": "$ ssh deploy@web.example.org\n@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nIT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!\nHost key verification failed.",
+          "ask": "What do you find out first.",
+          "options": [
+            [
+              "Whether StrictHostKeyChecking no gets past it",
+              false,
+              "It would connect, but it turns off the check that protects you from a machine posing as the server. Never use it to silence this warning."
+            ],
+            [
+              "Whether someone rebuilt the server today",
+              true,
+              "A rebuilt or reinstalled server gets new host keys, which explains the warning. If nobody rebuilt it, the change may be an attacker in the path, so stop and report it."
+            ],
+            [
+              "Whether the account password still works",
+              false,
+              "The client stops before any login, at the host key check, so the password is never asked for."
+            ],
+            [
+              "Whether a fresh key pair of your own fixes it",
+              false,
+              "Your user key proves you. The warning is about the server's host key, which your keys cannot change."
+            ]
+          ]
+        },
+        {
+          "evidence": "The server's owner confirms web.example.org was reinstalled this morning and reads you the new fingerprint from its console.",
+          "ask": "What is your next step.",
+          "options": [
+            [
+              "Delete the whole known_hosts file on your side",
+              false,
+              "That forgets every server you ever checked, so each one becomes an unverified first connection. Remove only the one stale entry."
+            ],
+            [
+              "Run ssh-copy-id against the server again",
+              false,
+              "That installs your user key on the server. The problem is the server's old host key saved on your side."
+            ],
+            [
+              "Remove the old entry with ssh-keygen -R",
+              true,
+              "This deletes the stale line for that one host and keeps every other server's saved key. The next connection then asks about the new key."
+            ],
+            [
+              "Connect once with StrictHostKeyChecking no",
+              false,
+              "Turning the check off skips comparing the new key with the fingerprint you were given, which is the step that keeps you safe."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ ssh deploy@web.example.org\nThe authenticity of host 'web.example.org' can't be established.\nED25519 key fingerprint is SHA256:Xb3qT0...\nAre you sure you want to continue connecting (yes/no/[fingerprint])?",
+          "ask": "What do you do at this prompt.",
+          "options": [
+            [
+              "Type yes, since you removed the old entry already",
+              false,
+              "Removing the entry proves nothing about the key now offered. Anyone in the path could answer, so compare the fingerprint first."
+            ],
+            [
+              "Press Enter to accept the default answer",
+              false,
+              "ssh asks again until you type yes, no or a fingerprint. What matters is whether the fingerprint matches the one you were given."
+            ],
+            [
+              "Type no and restore the old known_hosts line",
+              false,
+              "The old key belonged to the server before the reinstall, so it never matches again."
+            ],
+            [
+              "Type yes once it matches the console fingerprint",
+              true,
+              "The owner read you the new fingerprint from the console, so a match proves this is the rebuilt server. Only then should the client save its key."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "SSH Times Out, Then Says Connection Refused",
+      "stages": [
+        {
+          "evidence": "$ ssh deploy@203.0.113.10\n(no output for two minutes)\nssh: connect to host 203.0.113.10 port 22: Connection timed out",
+          "ask": "What does a timeout point to.",
+          "options": [
+            [
+              "sshd on the server is stopped and refuses you",
+              false,
+              "A host with sshd stopped still answers, quickly, with Connection refused. Silence means the packets never got an answer."
+            ],
+            [
+              "The server rejected every key that you offered",
+              false,
+              "sshd checks keys only after a connection opens, and a refusal prints Permission denied. This connection never opened."
+            ],
+            [
+              "A firewall or a wrong address is dropping packets",
+              true,
+              "A timeout means nothing answered at all. Check the address first, then any firewall between you and the server."
+            ],
+            [
+              "The host key changed since your last connection",
+              false,
+              "A changed host key prints a loud warning after the connection opens. This one never opened."
+            ]
+          ]
+        },
+        {
+          "evidence": "The ticket says the server is 203.0.113.11, not .10.\n$ ssh deploy@203.0.113.11\nssh: connect to host 203.0.113.11 port 22: Connection refused",
+          "ask": "The error changed. What does it tell you now.",
+          "options": [
+            [
+              "A firewall on the way still drops every packet",
+              false,
+              "Dropped packets give a timeout. A refusal comes back from the host itself, so packets reach it."
+            ],
+            [
+              "The host answered and nothing listens on 22",
+              true,
+              "Refused is an answer from the host, so the address and the network now work. The SSH server is stopped or listens on another port."
+            ],
+            [
+              "Your public key is missing from authorized_keys",
+              false,
+              "A missing key gives Permission denied, after the connection opens. This connection was refused before any login."
+            ],
+            [
+              "The saved host key for the new address is wrong",
+              false,
+              "The client never got far enough to see a host key. The host turned the connection away at the port."
+            ]
+          ]
+        },
+        {
+          "evidence": "On the server's console:\n$ systemctl status ssh\n     Active: inactive (dead)",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Open port 22 in the firewall in front of the host",
+              false,
+              "A refusal already proves packets reach the host. The port is closed because nothing runs there."
+            ],
+            [
+              "Connect again with ssh -p 2222 instead of 22",
+              false,
+              "The status shows the service is stopped, not moved. No port answers until it runs."
+            ],
+            [
+              "Remove the host with ssh-keygen -R and retry",
+              false,
+              "known_hosts plays no part yet, since the connection is refused before any key is exchanged."
+            ],
+            [
+              "Start sshd from the console, then log in again",
+              true,
+              "The SSH server is not running, so nothing listens on port 22. Start it with sudo systemctl start ssh and try the login again."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Locked Out After Changing sshd_config",
+      "stages": [
+        {
+          "evidence": "$ ssh deploy@web.example.org\n@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nIT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!\nHost key verification failed.",
+          "ask": "What do you do first.",
+          "options": [
+            [
+              "Close every session and log in again from scratch",
+              false,
+              "Closing your working session removes your only way back in while the config is still wrong."
+            ],
+            [
+              "Use the open second session to run sudo sshd -T",
+              true,
+              "Keeping a second session open before a reload is for this moment. Use it to print the settings sshd now applies before you change anything."
+            ],
+            [
+              "Reboot the host and test the login once it is up",
+              false,
+              "A reboot keeps the same config, so the lockout stays, and it ends the session you could have fixed it from."
+            ],
+            [
+              "Edit sshd_config again and reload once more",
+              false,
+              "Changing a config you have not diagnosed can make the lockout worse."
+            ]
+          ]
+        },
+        {
+          "evidence": "The server's owner confirms web.example.org was reinstalled this morning and reads you the new fingerprint from its console.",
+          "ask": "deploy is not a member of ops-team. What does this tell you.",
+          "options": [
+            [
+              "PermitRootLogin no is blocking the deploy account",
+              false,
+              "PermitRootLogin affects only the root account, and deploy is not root."
+            ],
+            [
+              "The host key changed when sshd was reloaded",
+              false,
+              "A reload keeps the same host keys, and the symptom is Permission denied, not a host key warning."
+            ],
+            [
+              "The reload moved sshd over to a different port",
+              false,
+              "A port change shows as Connection refused or a timeout, not a refusal after the connection opens."
+            ],
+            [
+              "AllowGroups now shuts deploy out of logging in",
+              true,
+              "AllowGroups lets only members of the named group log in, and deploy is not one. That matches the Permission denied after the reload."
+            ]
+          ]
+        },
+        {
+          "evidence": "AllowGroups confirmed as the cause.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Delete the AllowGroups line for every account",
+              false,
+              "That removes the restriction for every account, not only the one you locked out."
+            ],
+            [
+              "Add deploy to ops-team, reload, test a new login",
+              true,
+              "This closes the gap without lifting the limit for everyone, and testing from a new session while the old one stays open keeps your way back in."
+            ],
+            [
+              "Set PermitRootLogin yes and work as root instead",
+              false,
+              "This does not touch group membership, and opening root login weakens the host."
+            ],
+            [
+              "Have deploy log in with another user name",
+              false,
+              "Typing a different name does not change which groups the real account belongs to."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Host Block on the Wrong Port",
+      "context": "ssh -p 2222 deploy@203.0.113.10 logs in, but ssh prod-db fails with Connection refused.",
+      "lines": [
+        "Host prod-db",
+        "    HostName 203.0.113.10",
+        "    User deploy",
+        "    Port 22",
+        "    IdentityFile ~/.ssh/id_ed25519",
+        "",
+        "Host web",
+        "    HostName 203.0.113.20",
+        "    User deploy"
+      ],
+      "bad": 3,
+      "why": "The server listens on port 2222, and this block sends ssh prod-db to port 22, where nothing listens, so the host refuses the connection. Every other value in the block matches the command that works.",
+      "fix": "    Port 2222"
+    },
+    {
+      "title": "A Key Install Script That Leaves the File Group-Writable",
+      "context": "This script runs on the server as deploy. The key line in authorized_keys is correct, yet logins still fail with Permission denied (publickey).",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "mkdir -p ~/.ssh",
+        "chmod 700 ~/.ssh",
+        "cat /tmp/you.pub >> ~/.ssh/authorized_keys",
+        "chmod 664 ~/.ssh/authorized_keys",
+        "rm /tmp/you.pub",
+        "echo \"key installed\""
+      ],
+      "bad": 5,
+      "why": "Mode 664 lets the group write the file, and sshd ignores an authorized_keys file that anyone but its owner can change. Mode 600 leaves it readable and writable by deploy alone.",
+      "fix": "chmod 600 ~/.ssh/authorized_keys"
+    },
+    {
+      "title": "A Setup Script That Sends the Wrong Half of the Key",
+      "context": "This script should let you log in to build.example.org with your new key. Logins still ask for the account password, and a reviewer warns that the script leaked a secret.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "ssh-keygen -t ed25519 -C \"you@example.org\" -f ~/.ssh/id_ed25519",
+        "ssh-add ~/.ssh/id_ed25519",
+        "cat ~/.ssh/id_ed25519 | ssh deploy@build.example.org \\",
+        "  'mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys'",
+        "ssh deploy@build.example.org hostname"
+      ],
+      "bad": 4,
+      "why": "The pipeline sends the private half, which must never leave your machine, while authorized_keys needs the public half from the .pub file. The server finds no public key it can check, so it falls back to asking for the password.",
+      "fix": "cat ~/.ssh/id_ed25519.pub | ssh deploy@build.example.org \\"
+    },
+    {
+      "title": "A Jump Host Entry That Lands on the Bastion",
+      "context": "ssh app should go through the bastion and open a shell on the internal server 10.0.1.20. Instead it logs in to the bastion itself, as deploy.",
+      "lines": [
+        "Host bastion",
+        "    HostName bastion.example.org",
+        "    User jump",
+        "",
+        "Host app",
+        "    HostName bastion.example.org",
+        "    User deploy",
+        "    ProxyJump bastion"
+      ],
+      "bad": 5,
+      "why": "HostName is where the final connection goes, and the app block names the bastion, so ssh jumps through the bastion and lands back on the bastion. Pointing HostName at 10.0.1.20 sends the jump on to the internal server.",
+      "fix": "    HostName 10.0.1.20"
+    },
+    {
+      "title": "A Host Block on the Wrong Port",
+      "context": "ssh -p 2222 deploy@203.0.113.10 logs in, but ssh prod-db fails with Connection refused.",
+      "lines": [
+        "Host prod-db",
+        "    HostName 203.0.113.10",
+        "    User deploy",
+        "    Port 22",
+        "    IdentityFile ~/.ssh/id_ed25519",
+        "",
+        "Host web",
+        "    HostName 203.0.113.20",
+        "    User deploy"
+      ],
+      "bad": 3,
+      "why": "The server listens on port 2222, and this block sends ssh prod-db to port 22, where nothing listens, so the host refuses the connection. Every other value in the block matches the command that works.",
+      "fix": "    Port 2222",
+      "level": "advanced"
+    },
+    {
+      "title": "A Hardening Script That Loses to Cloud-Init",
+      "context": "/etc/ssh/sshd_config.d/ already holds 50-cloud-init.conf with PasswordAuthentication yes, a file cloud-init owns. After this script runs, sudo sshd -T still prints passwordauthentication yes.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "cat > /etc/ssh/sshd_config.d/99-hardening.conf <<'EOF'",
+        "PermitRootLogin no",
+        "PasswordAuthentication no",
+        "KbdInteractiveAuthentication no",
+        "EOF",
+        "sshd -t",
+        "systemctl reload ssh"
+      ],
+      "bad": 2,
+      "why": "sshd keeps the first value it reads for each keyword and reads the drop-ins in name order, so 50-cloud-init.conf sets yes before sshd reads 99-hardening.conf. A name that sorts first, such as 00-hardening.conf, makes the baseline win.",
+      "fix": "cat > /etc/ssh/sshd_config.d/00-hardening.conf <<'EOF'",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Open a shell as deploy on db.example.org, whose SSH server listens on port 2222.",
+      "base": [
+        "ssh",
+        "deploy@db.example.org"
+      ],
+      "flags": [
+        "-p 2222"
+      ],
+      "extras": [
+        "-P 2222",
+        "-L 2222",
+        "-D 2222"
+      ],
+      "why": "-p sets the port ssh connects to. The capital -P is the port flag for scp, not ssh, and -L and -D open tunnels instead of choosing a port."
+    },
+    {
+      "prompt": "Make a new Ed25519 key pair labeled you@example.org, so others can tell whose key it is.",
+      "base": [
+        "ssh-keygen"
+      ],
+      "flags": [
+        "-t ed25519",
+        "-C you@example.org"
+      ],
+      "extras": [
+        "-t rsa",
+        "-c you@example.org",
+        "-b 4096"
+      ],
+      "why": "-t picks the key type and the capital -C sets the label stored with the public key. Lowercase -c changes the label of a key that already exists, and -b sets a size for RSA keys."
+    },
+    {
+      "prompt": "Install your public key ~/.ssh/id_ed25519.pub for the account deploy on db.example.org.",
+      "tiles": [
+        "ssh-copy-id",
+        "-i ~/.ssh/id_ed25519.pub",
+        "deploy@db.example.org"
+      ],
+      "extras": [
+        "-i ~/.ssh/known_hosts",
+        "-i ~/.ssh/config",
+        "db.example.org@deploy"
+      ],
+      "why": "-i names the public key to install, and the target is written user@host, the same as for ssh. ssh-copy-id logs in once and appends the key to authorized_keys."
+    },
+    {
+      "prompt": "Copy the local file report.pdf into /srv/reports/ on web.example.org, logging in as deploy.",
+      "base": [
+        "scp",
+        "report.pdf",
+        "deploy@web.example.org:/srv/reports/"
+      ],
+      "flags": [],
+      "extras": [
+        "deploy@web.example.org/srv/reports/",
+        "web.example.org@deploy:/srv/reports/",
+        "ssh"
+      ],
+      "why": "scp takes the source first and the destination second, and a remote path is written user@host:path. The colon tells scp that the path is on the other machine."
+    },
+    {
+      "prompt": "web.example.org was rebuilt and you have checked its new fingerprint. Remove its old saved host key.",
+      "tiles": [
+        "ssh-keygen",
+        "-R",
+        "web.example.org"
+      ],
+      "extras": [
+        "-F",
+        "-r",
+        "-l"
+      ],
+      "why": "-R deletes the known_hosts lines for that one host and keeps every other saved key. -F only finds the line, -r prints DNS records and -l prints a fingerprint."
+    },
+    {
+      "prompt": "Reach deploy on the internal server 10.0.1.20 by going through the jump host bastion.example.org.",
+      "base": [
+        "ssh",
+        "deploy@10.0.1.20"
+      ],
+      "flags": [
+        "-J bastion.example.org"
+      ],
+      "extras": [
+        "-L bastion.example.org",
+        "-D bastion.example.org",
+        "-R bastion.example.org"
+      ],
+      "why": "-J opens the connection through the jump host, and the session stays encrypted all the way to 10.0.1.20. -L, -R and -D open tunnels and take ports, not a host to pass through."
+    },
+    {
+      "prompt": "Make port 5432 on your laptop reach the database that listens only on db-bastion's own port 5432.",
+      "base": [
+        "ssh",
+        "db-bastion"
+      ],
+      "flags": [
+        "-L 5432:localhost:5432"
+      ],
+      "extras": [
+        "-R 5432:localhost:5432",
+        "-D 5432",
+        "-J db-bastion"
+      ],
+      "why": "-L opens the port on your machine and carries it to the far side, where localhost means db-bastion itself. -R opens the port on the server instead, and -D makes a proxy."
+    },
+    {
+      "prompt": "Make ssh a proxy on local port 1080 that can reach many destinations through the host bastion.",
+      "base": [
+        "ssh",
+        "bastion"
+      ],
+      "flags": [
+        "-D 1080"
+      ],
+      "extras": [
+        "-L 1080",
+        "-R 1080",
+        "-J 1080"
+      ],
+      "why": "-D starts a dynamic forward: ssh listens on port 1080 on your machine, and each application that uses it picks its own destination. -R 1080 would open the proxy on the server instead."
+    },
+    {
+      "prompt": "Print the settings the client uses for prod-db after it applies every Host block, without connecting.",
+      "base": [
+        "ssh",
+        "prod-db"
+      ],
+      "flags": [
+        "-G"
+      ],
+      "extras": [
+        "-Q",
+        "-v",
+        "-T"
+      ],
+      "why": "-G prints the settings ssh uses for that host after it reads every Host and Match block, then exits without connecting.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Sync the local directory build into /srv/app on the host web, keeping permissions and timestamps, recursing into folders and listing each file sent.",
+      "base": [
+        "rsync",
+        "./build/",
+        "web:/srv/app/"
+      ],
+      "flags": [
+        "-av"
+      ],
+      "extras": [
+        "-e",
+        "--delete",
+        "-z"
+      ],
+      "why": "-a keeps permissions and timestamps and recurses, and -v lists each file sent. The trailing slash on ./build/ copies its contents, not the folder.",
+      "level": "advanced"
+    }
+  ]
+}

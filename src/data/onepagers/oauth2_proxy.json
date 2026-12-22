@@ -1,0 +1,103 @@
+{
+  "title": "oauth2-proxy",
+  "one_line": "oauth2-proxy puts a login in front of an application that has none, so only people who sign in and pass your rules ever reach it.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Visitor", "oauth2-proxy", "Your app"] },
+      "bullets": [
+        "oauth2-proxy adds a login in front of an app that has none.",
+        "It sends anyone without a valid session to sign in first.",
+        "The app then learns who the visitor is, never their password."
+      ]
+    },
+    {
+      "title": "The Parts",
+      "diagram": { "kind": "set", "nodes": ["Identity provider", "oauth2-proxy", "Session cookie", "Your app"] },
+      "bullets": [
+        "The identity provider, such as Keycloak, checks passwords and issues tokens.",
+        "The proxy runs the login and keeps the session in a cookie.",
+        "The app only sees requests that already passed the proxy's checks."
+      ]
+    },
+    {
+      "title": "One Login",
+      "diagram": { "kind": "flow", "nodes": ["No cookie", "Sign in at provider", "Back with code", "Cookie set"] },
+      "bullets": [
+        "The provider sends the browser back with a short-lived code.",
+        "The proxy trades that code for a signed token and checks it.",
+        "Later requests carry the cookie and pass without another login."
+      ]
+    },
+    {
+      "title": "Access Rules",
+      "diagram": { "kind": "set", "nodes": ["Email domain", "Allowed emails", "Allowed groups"] },
+      "bullets": [
+        "Example rule: admit only members of the operators group.",
+        "Allow rules check the email domain, an email list or groups.",
+        "Anyone failing the rules gets 403 before the app sees anything."
+      ]
+    },
+    {
+      "title": "Passing Identity On",
+      "diagram": { "kind": "flow", "nodes": ["Proxy checks", "Adds headers", "App reads user"] },
+      "bullets": [
+        "The app receives headers such as X-Forwarded-Email: alice@example.org.",
+        "It strips copies a client sends, so those headers cannot be forged.",
+        "List trusted gateways, or a client can fake its own address."
+      ]
+    },
+    {
+      "title": "Two Ways to Deploy",
+      "diagram": { "kind": "set", "nodes": ["Proxy in the path", "Gateway asks first"] },
+      "bullets": [
+        "Reverse proxy mode sends all traffic through oauth2-proxy to the app.",
+        "In auth-request mode, nginx or Traefik asks the proxy for a verdict.",
+        "Run one proxy per app so one stolen cookie opens one app."
+      ]
+    },
+    {
+      "title": "Signing Out",
+      "diagram": { "kind": "flow", "nodes": ["Clear proxy cookie", "Provider session", "Silent re-login"] },
+      "bullets": [
+        "Signing out of the proxy clears only the proxy's own cookie.",
+        "The provider still remembers you and signs you straight back in.",
+        "Send users on to the provider's logout page to end both."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Exits at start", "Redirect loop", "403 after login"] },
+      "bullets": [
+        "Proxy exits at start: cookie secret is not 16, 24 or 32 bytes.",
+        "Endless redirect to login: the browser refused or dropped the cookie.",
+        "Login works, then 403: the token often lacks a groups claim."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Setting It Up Right",
+    "items": [
+      "Register each proxy as its own client at the identity provider.",
+      "Generate the cookie secret with openssl rand -hex 16.",
+      "Scope the cookie to one host unless you want shared sign-on.",
+      "To allow by group, also set the email domain list to *.",
+      "List your gateway's addresses as the only trusted proxies.",
+      "Turn on PKCE with the S256 method for every client.",
+      "Check /ping for liveness and /ready for readiness.",
+      "Test as an anonymous visitor with curl before trusting the gate."
+    ],
+    "note": "Every path under /oauth2/ belongs to the proxy, not to your app."
+  },
+  "nuggets": [
+    "Gateway refused on 4180: the proxy listens on 127.0.0.1 by default.",
+    "openssl rand -base64 32 makes a secret that fails at random.",
+    "Session cookies last 168 hours by default.",
+    "The CSRF cookie for one login lives 15 minutes.",
+    "/oauth2/auth answers 202 with a session and 401 without.",
+    "EMAIL_DOMAINS=* plus an email file still admits every signed-in user.",
+    "Sessions kept in Redis allow large sessions and a real sign-out.",
+    "Apps with their own single sign-on login need no proxy."
+  ],
+  "remember": "Signing in proves who someone is; only your allow rules decide who gets in."
+}

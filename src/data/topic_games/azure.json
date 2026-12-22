@@ -1,0 +1,582 @@
+{
+  "order": [
+    {
+      "title": "The Resource Hierarchy, Broadest First",
+      "steps": [
+        "One Microsoft Entra ID tenant for the organization",
+        "Management groups for broad groupings",
+        "One subscription per application per environment",
+        "Resource groups inside each subscription"
+      ],
+      "why": "Role and policy assignments inherit downward through this exact order, so a setting at the tenant or a management group reaches every subscription and resource group beneath it without being repeated."
+    },
+    {
+      "title": "Register a Resource Provider and Retry a Create",
+      "steps": [
+        "A create fails with MissingSubscriptionRegistration, naming a namespace",
+        "List providers already registered, to confirm this one is missing",
+        "Register the named namespace",
+        "Wait a few minutes for registration to finish",
+        "Retry the original create"
+      ],
+      "why": "Registration takes a few minutes to complete, so retrying immediately after registering often fails the same way. The wait is part of the procedure, not an optional pause."
+    },
+    {
+      "title": "Diagnose and Fix a Locked Resource",
+      "steps": [
+        "A delete or update fails with ScopeLocked",
+        "List the locks on the resource group to find which lock applies",
+        "Confirm with the lock's owner that removing it is intended",
+        "Delete the lock",
+        "Retry the original change"
+      ],
+      "why": "A lock protects everyone, not only the person who tries the blocked action, so confirming with its owner before removing it keeps the removal from undoing a protection someone else relied on."
+    },
+    {
+      "title": "One Request to Create a Virtual Machine",
+      "steps": [
+        "The caller signs in to Microsoft Entra ID and gets a token",
+        "It sends the request with that token to Azure Resource Manager",
+        "Resource Manager checks Azure RBAC for a role that allows the action at this scope or above",
+        "It checks Azure Policy and resource locks, which can deny the request whatever the role",
+        "It passes the request to the Microsoft.Compute resource provider",
+        "The provider creates the VM in its resource group, subscription and region"
+      ],
+      "why": "A role only grants the action. Policy and locks are checked afterward and can still refuse it, which is why a correct role assignment does not guarantee that a create succeeds.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A New VM Cannot Reach the Internet",
+      "stages": [
+        {
+          "evidence": "A VM in a recently created VNet cannot reach the internet, while VMs in older VNets work fine.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Whether the new subnet has any outbound path",
+              true,
+              "The symptom contrasts a new VNet against older ones, which points at a default that changed. New subnets are private and get no internet access until you add a path."
+            ],
+            [
+              "The firewall inside the VM's operating system",
+              false,
+              "The symptom contrasts a new VNet against older ones, which points at the VNet's own default, not the guest firewall. Older VMs with the same image work."
+            ],
+            [
+              "The role assignments on the VM's resource group",
+              false,
+              "Roles decide who can manage the VM through Resource Manager. They do not touch the packets the VM sends to the internet."
+            ],
+            [
+              "The custom DNS servers the VNet hands out",
+              false,
+              "A DNS fault breaks name lookups but not traffic to a public IP address, and older VNets with the same DNS work. The contrast between new and old VNets points at a default that changed."
+            ]
+          ]
+        },
+        {
+          "evidence": "The subnet's defaultOutboundAccess setting is false, so the subnet is private.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Attach a NAT gateway to the private subnet",
+              true,
+              "A private subnet has no outbound path by default. A NAT gateway gives it one; a public IP address or a load balancer outbound rule also works."
+            ],
+            [
+              "Wait for Azure to add a default route",
+              false,
+              "A private subnet has no implicit outbound path by design. Nothing arrives on its own."
+            ],
+            [
+              "Recreate the VM in the same subnet",
+              false,
+              "The subnet, not the VM, is missing an outbound path, so a new VM in the same subnet has the same problem."
+            ],
+            [
+              "Move the VM to another resource group",
+              false,
+              "A resource group is not a network boundary, so moving the VM does not change the subnet's outbound access."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "AuthorizationFailed, Narrowing Down the Cause",
+      "stages": [
+        {
+          "evidence": "az vm create fails with AuthorizationFailed: the client does not have authorization to perform action Microsoft.Compute/virtualMachines/write over scope /subscriptions/<id>/resourceGroups/rg-web.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "az account show, to confirm the subscription",
+              true,
+              "The wrong account or subscription is the most common cause, and it is the fastest thing to rule out before anything about roles matters."
+            ],
+            [
+              "Assign Owner to the identity at the subscription",
+              false,
+              "Granting the broadest role skips finding the cause, and widens the blast radius for no reason."
+            ],
+            [
+              "Retry the create in a new resource group",
+              false,
+              "The error is about what the caller may do. A new resource group gives the caller no new role, and creating one needs write access too."
+            ],
+            [
+              "Open a Microsoft support ticket with the error",
+              false,
+              "The account's own role and policy tools answer this. Nothing points at a platform-wide issue."
+            ]
+          ]
+        },
+        {
+          "evidence": "The account and subscription are correct. Listing role assignments at the resource's scope, with inheritance included, shows nothing for this principal.",
+          "ask": "What do you do?",
+          "options": [
+            [
+              "Assign Contributor to the principal on rg-web",
+              true,
+              "You have now confirmed a missing role assignment, so granting a role that allows the write at this scope is the direct fix."
+            ],
+            [
+              "Wait an hour, then try the same create again",
+              false,
+              "A role assignment does not appear on its own. Nothing was assigned, so waiting changes nothing."
+            ],
+            [
+              "Sign out and sign in again to refresh roles",
+              false,
+              "The assignment list already shows the principal has no role here. A fresh sign-in does not grant one."
+            ],
+            [
+              "Grant Reader to the principal on the resource group",
+              false,
+              "Reader allows only reads. The error names a write action, so the create would fail the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "The listing now shows Contributor for the principal on rg-web, assigned four minutes ago. The same create still fails with AuthorizationFailed.",
+          "ask": "What do you do now?",
+          "options": [
+            [
+              "Wait up to ten minutes, or sign in again",
+              true,
+              "A new role assignment can take up to ten minutes to take effect. A fresh sign-in gets a token that carries it sooner."
+            ],
+            [
+              "Check Azure Policy with az policy state list",
+              false,
+              "A policy denial reports RequestDisallowedByPolicy, not AuthorizationFailed. This error still says the role is not in effect yet."
+            ],
+            [
+              "Replace Contributor with Owner on rg-web",
+              false,
+              "Contributor already allows creating a VM. The role is right; it has not taken effect yet."
+            ],
+            [
+              "Look for a lock on rg-web with az lock list",
+              false,
+              "A lock reports ScopeLocked. AuthorizationFailed is about the caller's role, not a lock on the resource."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "SSH Times Out Even Though One NSG Allows It",
+      "stages": [
+        {
+          "evidence": "A VM is running with a reachable address, but SSH still times out. The subnet's NSG allows TCP 22 from your address.",
+          "ask": "What do you check next?",
+          "options": [
+            [
+              "The NSG on the VM's network interface",
+              true,
+              "Azure evaluates the subnet NSG and the interface NSG separately, and both must allow the connection."
+            ],
+            [
+              "Rewrite the subnet NSG's rule for port 22",
+              false,
+              "The subnet NSG already allows the traffic. The symptom points at the other NSG, which is evaluated separately."
+            ],
+            [
+              "Restart the VM to reset its networking",
+              false,
+              "A restart changes no NSG rule. A timeout means packets are dropped before they reach the guest, so the cause is still in the network."
+            ],
+            [
+              "Change sshd to listen on another port",
+              false,
+              "The connection times out before reaching the guest at all, which points at the network, not the daemon. A new port would need its own NSG rules too."
+            ]
+          ]
+        },
+        {
+          "evidence": "The interface's own NSG has a deny rule for port 22 at a lower priority number than any allow rule.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Give the allow a lower priority number",
+              true,
+              "Rules run from the lowest priority number up, and the first match wins, so the allow needs a lower number than the deny to take effect first."
+            ],
+            [
+              "Delete the NSG on the subnet instead",
+              false,
+              "The subnet NSG already allows the traffic. Removing it does nothing about the interface NSG's deny."
+            ],
+            [
+              "Add an allow at the deny's priority",
+              false,
+              "Azure refuses two rules with the same priority and direction in one NSG. Priority must be unique, and the lower number has to belong to the allow."
+            ],
+            [
+              "Open port 22 to any source on the internet",
+              false,
+              "The deny still matches first at its lower number, and opening the rule wider removes the protection instead of allowing the one address that needs it."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Key Vault Returns Forbidden Although You Own the Vault",
+      "stages": [
+        {
+          "evidence": "Reading a secret returns Forbidden, although the caller is Owner on the vault.",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "Owner grants no data-plane access to secrets",
+              true,
+              "Owner and Contributor manage the vault itself; reading what is inside it is a separate, data-plane permission."
+            ],
+            [
+              "The vault was deleted and is in soft delete",
+              false,
+              "A deleted vault gives a not-found error, not Forbidden on a read."
+            ],
+            [
+              "The secret's value has passed its expiry date",
+              false,
+              "Forbidden is about permission, not the secret's own state. An expired secret is a different error."
+            ],
+            [
+              "Your token is stale and needs a new sign-in",
+              false,
+              "A fresh token carries the same roles. Owner still grants no data-plane access, so Azure refuses the read again."
+            ]
+          ]
+        },
+        {
+          "evidence": "az keyvault show confirms enableRbacAuthorization is true.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Grant Key Vault Secrets User at the vault scope",
+              true,
+              "With RBAC turned on, a data-plane role at the vault's scope is what grants the read."
+            ],
+            [
+              "Grant Contributor on the vault instead of Owner",
+              false,
+              "Contributor is also a control-plane role, so it has the identical gap."
+            ],
+            [
+              "Add an access policy granting get on secrets",
+              false,
+              "With enableRbacAuthorization true, the vault uses RBAC, not access policies. An access policy here does nothing."
+            ],
+            [
+              "Recreate the vault under the same name and group",
+              false,
+              "A fresh vault under the same access model has the identical missing data-role problem."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Nightly Job That Stops VMs but Not the Bill",
+      "context": "A job runs every night to stop the development VMs so they stop billing for compute. The portal shows them Stopped each morning, but the compute charge has not dropped.",
+      "lines": [
+        "#!/bin/sh",
+        "# nightly: stop the dev VMs so they stop billing for compute",
+        "for vm in vm-dev-01 vm-dev-02 vm-dev-03; do",
+        "  az vm stop \\",
+        "    --resource-group rg-dev \\",
+        "    --name \"$vm\" \\",
+        "    --no-wait",
+        "done"
+      ],
+      "bad": 3,
+      "why": "A plain stop leaves the VM Stopped but still holding its place on the host, so compute keeps billing. Only a deallocated VM releases the hardware and its compute charge; disks and public addresses bill either way.",
+      "fix": "  az vm deallocate \\"
+    },
+    {
+      "title": "A Lock That Blocks More Than Intended",
+      "context": "Nobody can update any resource in rg-prod anymore, including routine changes that were never meant to be blocked.",
+      "lines": [
+        "# intent: stop accidental deletion, but allow normal config changes",
+        "az lock create \\",
+        "  --name keep-rg-prod \\",
+        "  --resource-group rg-prod \\",
+        "  --lock-type ReadOnly \\",
+        "  --notes \"Protects production resources\""
+      ],
+      "bad": 4,
+      "why": "ReadOnly blocks changes as well as deletion. The stated intent is only to stop deletion, which is what CanNotDelete does without also freezing every other configuration change.",
+      "fix": "  --lock-type CanNotDelete \\"
+    },
+    {
+      "title": "A Tag That Leaks a Password",
+      "context": "A security review flags this lab storage account: a database credential is visible to anyone who can read the resource group, in the portal and in cost reports.",
+      "lines": [
+        "# lab storage for the web app, tagged for cost reports",
+        "az storage account create \\",
+        "  --resource-group rg-lab \\",
+        "  --name labwebdata001 \\",
+        "  --location westeurope \\",
+        "  --sku Standard_LRS \\",
+        "  --kind StorageV2 \\",
+        "  --tags env=lab team=web sql-password=Lab-2026-pass"
+      ],
+      "bad": 7,
+      "why": "Tags are stored as plain text and show up for anyone who can read the resource, in cost reports and in scripts that list tags. A password belongs in Key Vault, never in a tag.",
+      "fix": "  --tags env=lab team=web"
+    },
+    {
+      "title": "An Allow Rule That Never Gets Evaluated",
+      "context": "The new rule is supposed to let the administrator's address through, but SSH from that address still times out.",
+      "lines": [
+        "# existing rule already on the NSG",
+        "# DenyAll-Legacy priority 200, deny TCP 22 from any",
+        "az network nsg rule create \\",
+        "  --resource-group rg-lab \\",
+        "  --nsg-name nsg-web \\",
+        "  --name allow-ssh-admin \\",
+        "  --priority 300 \\",
+        "  --direction Inbound \\",
+        "  --access Allow \\",
+        "  --protocol Tcp \\",
+        "  --source-address-prefixes 203.0.113.10/32 \\",
+        "  --destination-port-ranges 22"
+      ],
+      "bad": 6,
+      "why": "Azure evaluates NSG rules from the lowest priority number up and stops at the first match. A priority of 300 runs after the existing deny at 200, so the deny still matches first and the new allow never gets evaluated.",
+      "fix": "  --priority 100 \\",
+      "level": "advanced"
+    },
+    {
+      "title": "A Storage Redundancy Setting That Cannot Survive the Stated Plan",
+      "context": "The recovery plan says this account's data must survive the loss of the whole East US region. A review flags the account as unable to meet that plan.",
+      "lines": [
+        "az storage account create \\",
+        "  --resource-group rg-prod \\",
+        "  --name proddata001 \\",
+        "  --location eastus \\",
+        "  --sku Standard_LRS \\",
+        "  --kind StorageV2"
+      ],
+      "bad": 4,
+      "why": "LRS keeps every copy in one data center in the primary region, so it survives a failed drive or rack but not the loss of the region. A geo-redundant SKU such as GRS also keeps copies in the paired region.",
+      "fix": "  --sku Standard_GRS \\",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Before you change anything, show which account and subscription your next az command targets.",
+      "base": [
+        "az",
+        "account",
+        "show"
+      ],
+      "flags": [],
+      "extras": [
+        "list",
+        "set",
+        "clear"
+      ],
+      "why": "A wrong account or subscription causes many first errors. One active subscription is in use at a time, and this prints it, so you check it before any change."
+    },
+    {
+      "prompt": "A delete failed with ScopeLocked. See which locks sit on the resource group before you remove one.",
+      "base": [
+        "az",
+        "lock",
+        "list"
+      ],
+      "flags": [
+        "--resource-group <resource-group>"
+      ],
+      "extras": [
+        "delete",
+        "create",
+        "--name <lock-name>"
+      ],
+      "why": "A lock on the resource group or a scope above it blocks the change whatever the caller's role, so finding which lock applies comes before removing anything."
+    },
+    {
+      "prompt": "A create failed with MissingSubscriptionRegistration for Microsoft.ContainerService. Register that resource provider.",
+      "base": [
+        "az",
+        "provider",
+        "register"
+      ],
+      "flags": [
+        "--namespace Microsoft.ContainerService"
+      ],
+      "extras": [
+        "list",
+        "show",
+        "unregister"
+      ],
+      "why": "A subscription must be registered for a provider's namespace before it can create that provider's resources, and registration takes a few minutes."
+    },
+    {
+      "prompt": "A dev VM sits idle overnight. Stop it so its compute charge stops too.",
+      "base": [
+        "az",
+        "vm",
+        "deallocate"
+      ],
+      "flags": [
+        "--resource-group <resource-group>",
+        "--name <vm-name>"
+      ],
+      "extras": [
+        "stop",
+        "delete",
+        "restart"
+      ],
+      "why": "A VM stopped with az vm stop, or from inside, keeps its place on the host and still bills for compute. Only a deallocated VM releases the hardware; its disks still bill."
+    },
+    {
+      "prompt": "Check vCPU usage against the quota for a region.",
+      "base": [
+        "az",
+        "vm",
+        "list-usage"
+      ],
+      "flags": [
+        "--location eastus"
+      ],
+      "extras": [
+        "list-skus",
+        "list",
+        "show"
+      ],
+      "why": "This shows the limit and the current usage together, which tells you whether a create failed because of quota rather than something else.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check whether Azure Policy, not a missing role, denied a request.",
+      "base": [
+        "az",
+        "policy",
+        "state",
+        "list"
+      ],
+      "flags": [
+        "--resource <resource-id>"
+      ],
+      "extras": [
+        "assignment",
+        "definition",
+        "trigger-scan"
+      ],
+      "why": "Policy can deny a configuration no matter what role was granted, so this is the next check once RBAC itself looks correct.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "List what is assigned to a principal at a resource's scope, including roles inherited from above.",
+      "base": [
+        "az",
+        "role",
+        "assignment",
+        "list"
+      ],
+      "flags": [
+        "--assignee <principal-id>",
+        "--scope <resource-id>",
+        "--include-inherited"
+      ],
+      "extras": [
+        "create",
+        "delete",
+        "--all"
+      ],
+      "why": "Role assignments inherit downward, so checking inherited assignments shows a grant made higher in the hierarchy, not only at the resource itself.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check whether a Key Vault uses RBAC or the older access policies.",
+      "base": [
+        "az",
+        "keyvault",
+        "show"
+      ],
+      "flags": [
+        "--name <vault-name>",
+        "--query properties.enableRbacAuthorization"
+      ],
+      "extras": [
+        "set-policy",
+        "list",
+        "update"
+      ],
+      "why": "The vault's access model decides whether the fix for a denied read is a role assignment or an access policy. Granting the wrong kind changes nothing.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check whether a VM size is offered in a region at all, as opposed to a quota problem.",
+      "base": [
+        "az",
+        "vm",
+        "list-skus"
+      ],
+      "flags": [
+        "--location eastus",
+        "--size Standard_D",
+        "--all"
+      ],
+      "extras": [
+        "list-usage",
+        "list-sizes",
+        "create"
+      ],
+      "why": "The Restrictions column tells you whether the size is unavailable to your subscription there, a different problem from a vCPU quota that needs a different fix.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check whether AKS nodes can authenticate to and reach a container registry.",
+      "base": [
+        "az",
+        "aks",
+        "check-acr"
+      ],
+      "flags": [
+        "--name <cluster-name>",
+        "--resource-group <resource-group>",
+        "--acr <registry-name>.azurecr.io"
+      ],
+      "extras": [
+        "get-credentials",
+        "update",
+        "--attach-acr"
+      ],
+      "why": "This tests authentication and network access from the cluster to the registry directly, instead of guessing which of the two is failing from pod events alone.",
+      "level": "advanced"
+    }
+  ]
+}

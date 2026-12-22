@@ -1,0 +1,257 @@
+{
+  "title": "Bash",
+  "cards": [
+    {
+      "name": "Assigning a Variable",
+      "group": "Variables and Quoting",
+      "answer": "write name=value with no space on either side of the equals sign",
+      "note": "Bash reads name = value as a command called name with two arguments, so it fails with command not found. Write greeting=hello and read it back later as $greeting."
+    },
+    {
+      "name": "$count",
+      "group": "Variables and Quoting",
+      "answer": "the value stored in the variable count, filled in before the command runs",
+      "note": "Bash swaps $count for its value before the command starts, so echo never sees the dollar sign. With count=3, the line echo $count prints 3."
+    },
+    {
+      "name": "Double Quotes",
+      "group": "Variables and Quoting",
+      "answer": "keep a value together as one argument while still filling in $variables",
+      "note": "With dir set to my files, rm -r \"$dir\" removes one folder called my files. Without them, rm receives two paths, my and files."
+    },
+    {
+      "name": "Single Quotes",
+      "group": "Variables and Quoting",
+      "answer": "keep every character exactly as typed, so $HOME stays as literal text",
+      "note": "Bash expands nothing inside them, not even a dollar sign. Use them for fixed text such as a grep pattern, and double ones when a variable must be filled in."
+    },
+    {
+      "name": "*.log",
+      "group": "Variables and Quoting",
+      "answer": "matches every file name in the current folder that ends in .log",
+      "note": "Bash replaces the wildcard with the matching file names before the command runs. So gzip *.log compresses each matching file, and the command never sees the star."
+    },
+    {
+      "name": "Command Substitution",
+      "group": "Variables and Quoting",
+      "answer": "runs the inner program and puts what it prints in that spot",
+      "note": "You write it as $(date) inside a line. The line today=$(date +%F) runs date and stores its output, such as 2026-01-15, in the variable today."
+    },
+    {
+      "name": "#!/usr/bin/env bash",
+      "group": "Running a Script",
+      "answer": "goes first in the file and names the program that runs everything after it",
+      "note": "This first line is called the shebang. Without it, the system may hand the file to sh, which can be a smaller shell such as dash that lacks Bash features."
+    },
+    {
+      "name": "chmod +x script.sh",
+      "group": "Running a Script",
+      "answer": "gives a file the execute bit so you can start it by its path",
+      "note": "Without that bit, running ./script.sh fails with Permission denied and exit status 126. You set it once per file, and Git can record it so every checkout keeps it."
+    },
+    {
+      "name": "$1",
+      "group": "Running a Script",
+      "answer": "the first argument typed after the script's name when you ran it",
+      "note": "Running ./greet.sh Alice Bob sets $1 to Alice and $2 to Bob. Quote it as \"$1\" so an argument that contains a space stays whole."
+    },
+    {
+      "name": "$#",
+      "group": "Running a Script",
+      "answer": "how many arguments the script was given on its command line",
+      "note": "Running ./greet.sh Alice Bob sets it to 2. A script can test it first and print a usage message when someone forgets an argument."
+    },
+    {
+      "name": "\"$@\"",
+      "group": "Running a Script",
+      "answer": "every argument the script received, each kept whole as its own word",
+      "note": "Use it to pass all your arguments on to another command unchanged. Quoted, an argument such as \"a b\" stays one word instead of splitting into a and b."
+    },
+    {
+      "name": "Exit Status",
+      "group": "Exit Status and Tests",
+      "answer": "a number from zero to 255 every command returns when it finishes",
+      "note": "Zero means success, and any other value means some kind of failure. Scripts, schedulers and if statements all decide what to do next by reading this number."
+    },
+    {
+      "name": "$?",
+      "group": "Exit Status and Tests",
+      "answer": "holds the number the most recent command returned, zero meaning success",
+      "note": "Print it with echo \"$?\" right after ./script.sh to see how the script ended. Read it on the next line, because each new command replaces it."
+    },
+    {
+      "name": "exit 1",
+      "group": "Exit Status and Tests",
+      "answer": "ends the script at once and reports failure to whatever started it",
+      "note": "Any nonzero number signals failure, and exit 0 signals success. A scheduler or a calling script reads that number to decide whether the job worked."
+    },
+    {
+      "name": "if Statement",
+      "group": "Exit Status and Tests",
+      "answer": "runs a block of commands only when a test command returns zero",
+      "note": "Any command can be the test, so if grep -q ERROR app.log; then needs no brackets. The block ends with fi, which is if spelled backwards."
+    },
+    {
+      "name": "[[ -f hosts.txt ]]",
+      "group": "Exit Status and Tests",
+      "answer": "succeeds only when that regular file exists, so a script can check first",
+      "note": "Write it as if [[ -f hosts.txt ]]; then to act only when the file is there. Use -d for a directory and -z to test for an empty string."
+    },
+    {
+      "name": "Status 127",
+      "group": "Exit Status and Tests",
+      "answer": "Bash could not find the command, usually a typo or a missing PATH entry",
+      "note": "PATH is the list of folders Bash searches for programs. A tool installed in a folder outside that list gives this status even though the file exists."
+    },
+    {
+      "name": "Pipe |",
+      "group": "Loops, Pipes and Redirects",
+      "answer": "feeds one command's output straight into the next command's input",
+      "note": "In ls | wc -l, the file list from ls goes into wc, which counts its lines. No temporary file is needed between the two commands."
+    },
+    {
+      "name": "echo hi > out.txt",
+      "group": "Loops, Pipes and Redirects",
+      "answer": "writes the text into a file, replacing anything that was there before",
+      "note": "The shell creates the file if it does not exist and empties it first if it does. One wrong character here can wipe a file, so check the name before you press Enter."
+    },
+    {
+      "name": "echo hi >> out.txt",
+      "group": "Loops, Pipes and Redirects",
+      "answer": "adds the text to the end of a file, keeping what it already holds",
+      "note": "Use it for logs, where each run adds lines to the same file. The shell creates the file if it does not exist yet."
+    },
+    {
+      "name": "cmd 2> log.txt",
+      "group": "Loops, Pipes and Redirects",
+      "answer": "sends only the error messages, not the normal output, to a file",
+      "note": "Every program has two output streams, standard output and standard error, numbered 1 and 2. The 2 picks the second one, so normal results still reach the screen."
+    },
+    {
+      "name": "for Loop",
+      "group": "Loops, Pipes and Redirects",
+      "answer": "repeats the same block once per item in a list, such as each file name",
+      "note": "Write for f in *.log; do gzip -- \"$f\"; done to compress every log. The variable f holds a different file name on each pass."
+    },
+    {
+      "name": "while read -r line",
+      "group": "Loops, Pipes and Redirects",
+      "answer": "runs its body once for each row of input until the input runs out",
+      "note": "Write while read -r line; do echo \"$line\"; done < hosts.txt to work through a file. The -r stops read from treating backslashes in the text as escapes."
+    },
+    {
+      "name": "set -e",
+      "group": "Strict Mode and Checks",
+      "answer": "stops the script at the first command that fails",
+      "note": "By default Bash keeps going after a failure, so later steps run on bad input. It does not fire for a command tested by if, which lets you handle expected failures yourself."
+    },
+    {
+      "name": "set -u",
+      "group": "Strict Mode and Checks",
+      "answer": "treats using a variable that was never given a value as an error",
+      "note": "A typo such as $hostnmae then stops the script instead of quietly expanding to nothing. That matters most in a line such as rm -rf \"$dir/\", where an empty value is dangerous."
+    },
+    {
+      "name": "set -o pipefail",
+      "group": "Strict Mode and Checks",
+      "answer": "makes a | b fail when any command in the chain fails, not only the last",
+      "note": "Without it, only the final command's status counts, so a failed first step goes unnoticed. You usually write the three settings together as set -euo pipefail on the second line."
+    },
+    {
+      "name": "trap cleanup EXIT",
+      "group": "Strict Mode and Checks",
+      "answer": "runs the named function however the script ends: success, failure or Ctrl-C",
+      "note": "Use it to remove temporary files so a failed run leaves nothing behind. Nothing runs on SIGKILL, which ends a process with no chance to react."
+    },
+    {
+      "name": "ShellCheck",
+      "group": "Strict Mode and Checks",
+      "answer": "reads a script without running it and reports likely bugs, each with a numbered code",
+      "note": "It flags an unquoted variable as SC2086 before that variable splits a file name. Run shellcheck script.sh before you run the script itself."
+    },
+    {
+      "name": "Indexed Array",
+      "group": "Arrays and Functions",
+      "answer": "a list of values numbered from zero, expanded whole with quotes and [@]",
+      "note": "Building a command line in an array keeps each argument whole, so \"db 1\" survives as one element. A string loses those boundaries when it expands and splits on spaces.",
+      "level": "advanced"
+    },
+    {
+      "name": "local",
+      "group": "Arrays and Functions",
+      "answer": "declares a variable scoped only to the function that creates it",
+      "note": "Every variable inside a function stays globally visible to the whole script unless you put local in front of it. A called function can still see every one of its own caller's local variables, so give each function its own local declarations.",
+      "level": "advanced"
+    },
+    {
+      "name": "Subshell",
+      "group": "Arrays and Functions",
+      "answer": "a separate copy of the shell whose changes vanish once it ends",
+      "note": "Every command running inside a pipeline except possibly the last one runs inside its own subshell. A variable updated inside a loop fed by a plain pipe loses that update the moment the pipeline finishes, since the loop ran in its own subshell.",
+      "level": "advanced"
+    },
+    {
+      "name": "Associative Array",
+      "group": "Arrays and Functions",
+      "answer": "maps string keys to values rather than numbering them by position",
+      "note": "Declare it with declare -A before assigning any key. Without that, Bash makes an indexed array and evaluates each key as arithmetic, so under set -u a key such as http stops the script as unbound.",
+      "level": "advanced"
+    },
+    {
+      "name": "Parameter Expansion ${var:-default}",
+      "group": "Quoting and Expansion",
+      "answer": "substitutes a fallback value when a variable is unset or empty",
+      "note": "Leaving out the colon in ${var:-default} changes the check so it only tests whether a variable was ever set at all. A closely related form written with an equals sign instead goes a step further and also assigns that same fallback back into the variable.",
+      "level": "advanced"
+    },
+    {
+      "name": "Process Substitution",
+      "group": "Quoting and Expansion",
+      "answer": "hands a command's own output to another command as a fake file name",
+      "note": "A loop fed by process substitution, rather than through an ordinary pipe, keeps every variable it sets alive once that loop finishes. Running in the same current shell is why process substitution avoids the usual subshell variable loss problem a pipe creates.",
+      "level": "advanced"
+    },
+    {
+      "name": "IFS",
+      "group": "Quoting and Expansion",
+      "answer": "the characters Bash splits an unquoted expansion's words on",
+      "note": "By default it holds space, tab and newline, which is why an unquoted my files becomes two words. Writing IFS=, in front of one read command changes it for that command only.",
+      "level": "advanced"
+    },
+    {
+      "name": "Expansion Order",
+      "group": "Quoting and Expansion",
+      "answer": "substitute, split on IFS, match wildcards, and only then run the command",
+      "note": "The command never sees your variable, only what expansion produced. That is why rm -r $dir with dir set to my files tries to remove two paths.",
+      "level": "advanced"
+    },
+    {
+      "name": "sh script.sh",
+      "group": "Script Gotchas",
+      "answer": "ignores the shebang, so dash or BusyBox runs Bash syntax and fails",
+      "note": "The shell named on the command line reads the file, and the first line is only a comment to it. Errors such as [[: not found or \"(\" unexpected mean a POSIX shell ran the script, so run it as ./script.sh or bash script.sh.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cron's Environment",
+      "group": "Script Gotchas",
+      "answer": "a minimal PATH, the home directory as working directory, and no shell profile",
+      "note": "A script that finds kubectl from your terminal reports command not found under cron because /usr/local/bin is not on that PATH. Set PATH near the top of the script and change to its own directory before using relative paths.",
+      "level": "advanced"
+    },
+    {
+      "name": "errexit Function Exception",
+      "group": "Script Gotchas",
+      "answer": "a function called inside a test runs with exit on failure off",
+      "note": "In deploy || echo \"deploy failed\", every line of deploy runs even after one fails, so the script carries on past a broken step. Call the function on its own line, or check each step inside it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Exit Status 141",
+      "group": "Script Gotchas",
+      "answer": "a writer killed by SIGPIPE after the reader stopped reading early",
+      "note": "It is 128 plus 13, the signal number of SIGPIPE, and it appears when grep -q or head closes the pipe. Under pipefail that fails the pipeline even though grep found the match.",
+      "level": "advanced"
+    }
+  ]
+}

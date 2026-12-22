@@ -1,0 +1,212 @@
+{
+  "title": "SSH",
+  "cards": [
+    {
+      "name": "Key pair",
+      "group": "Core concepts",
+      "answer": "A private half you keep secret and a public copy you share",
+      "note": "ssh-keygen writes both halves, such as ~/.ssh/id_ed25519 and id_ed25519.pub. Only the public copy ever goes to a server, and a passphrase protects the private half if the file is stolen."
+    },
+    {
+      "name": "User key",
+      "group": "Core concepts",
+      "answer": "Proves your identity to every server account that trusts it",
+      "note": "The private half stays on your machine while you add the public half to authorized_keys on each account you may reach. Automation and interactive logins both rely on this same key pair instead of a password."
+    },
+    {
+      "name": "Host key",
+      "group": "Core concepts",
+      "answer": "Proves a server is the machine you intended to reach",
+      "note": "The client stores the server's public half in known_hosts the first time it connects. A later mismatch blocks the connection until you check the new host key by hand."
+    },
+    {
+      "name": "known_hosts",
+      "group": "Core concepts",
+      "answer": "Records each server's public host key after the first successful check",
+      "note": "The client adds a new entry to known_hosts once you confirm the fingerprint through a trusted channel, such as a server console. A later connection refuses if the stored entry no longer matches the host key the server now presents."
+    },
+    {
+      "name": "authorized_keys",
+      "group": "Core concepts",
+      "answer": "Lists the public keys allowed to log in to one server account",
+      "note": "It sits at ~/.ssh/authorized_keys in the account you log in to, with one public key per line. ssh-copy-id appends to it, and sshd ignores it when the file or its folder is writable by group or others."
+    },
+    {
+      "name": "Fingerprint",
+      "group": "Core concepts",
+      "answer": "A short hash of a key that you can compare by eye",
+      "note": "On a first connection ssh shows the server's fingerprint, such as SHA256: followed by 43 characters, and asks you to confirm. Compare it with the one the server's console prints before you type yes."
+    },
+    {
+      "name": "Host block",
+      "group": "Core concepts",
+      "answer": "Saves a short name with its address, user, port and key",
+      "note": "A block in ~/.ssh/config that starts Host prod-db lets you type ssh prod-db instead of the full address, user and port. The client keeps the first value it finds, so put specific blocks at the top and Host * at the bottom."
+    },
+    {
+      "name": "ssh-agent",
+      "group": "Core concepts",
+      "answer": "Holds unlocked private keys in memory for reuse across connections",
+      "note": "You type a passphrase once per login session instead of once per connection, and ssh-agent listens on a Unix socket. Forwarding that socket to a remote host lets the remote ssh client use the loaded keys without the private half ever leaving your machine."
+    },
+    {
+      "name": "ssh-keygen",
+      "group": "Client commands",
+      "answer": "Creates new key pairs and prints the fingerprint of a key",
+      "note": "Run ssh-keygen -t ed25519 -C you@example.org and set a passphrase when it asks. The same program removes a stale known_hosts line with -R and prints a fingerprint with -lf."
+    },
+    {
+      "name": "ssh-copy-id",
+      "group": "Client commands",
+      "answer": "Logs in once and appends your public key to the right file",
+      "note": "ssh-copy-id creates ~/.ssh and appends to authorized_keys with the correct permissions along the way. This replaces copying a key by hand and fixing file modes on the server afterward."
+    },
+    {
+      "name": "ssh-add",
+      "group": "Client commands",
+      "answer": "Loads a private key into the running agent for later reuse",
+      "note": "ssh-add asks for the passphrase once, and the agent then signs for every later connection. ssh-add -l lists the keys the agent holds, and ssh-add -D removes them all."
+    },
+    {
+      "name": "scp",
+      "group": "Client commands",
+      "answer": "Copies files to or from another machine over the encrypted link",
+      "note": "scp report.pdf deploy@web:/srv/reports/ copies a local file up, and swapping the two arguments copies it down. Its port flag is a capital -P, because lowercase -p keeps file times."
+    },
+    {
+      "name": "ssh -i",
+      "group": "Client commands",
+      "answer": "Names the private key file to offer for this one connection",
+      "note": "Use it when a key has a name other than the default, such as ssh -i ~/.ssh/id_ed25519_work deploy@web. An IdentityFile line in a Host block saves typing it each time."
+    },
+    {
+      "name": "Permission denied: publickey",
+      "group": "Failure modes",
+      "answer": "Means the server rejected every key the client offered during login",
+      "note": "The usual causes are a key missing from authorized_keys or a group-writable ~/.ssh that sshd ignores. Running ssh -v shows which keys the client offered and what the server answered, which tells those causes apart."
+    },
+    {
+      "name": "Unprotected private key file",
+      "group": "Failure modes",
+      "answer": "Means other users can read your secret half, so ssh refuses to load it",
+      "note": "This happens most often after you copy a key from another machine or pull it out of an archive. The client refuses the file until only its owner can read it, with chmod 600."
+    },
+    {
+      "name": "Host identification changed",
+      "group": "Failure modes",
+      "answer": "The server presents a different key from the one saved in known_hosts",
+      "note": "A rebuilt or reinstalled machine explains most cases, but an unexplained change can mean someone is intercepting the path. Confirm the new fingerprint through a trusted channel, then remove only the stale line with ssh-keygen -R."
+    },
+    {
+      "name": "Connection refused",
+      "group": "Failure modes",
+      "answer": "The host answered, but no SSH server listens on that port",
+      "note": "The address and network work, because the host sent an answer back. Start sshd from the console, or connect with -p if the server listens on another port."
+    },
+    {
+      "name": "Connection timed out",
+      "group": "Failure modes",
+      "answer": "Nothing answered, because a firewall or a wrong address drops the packets",
+      "note": "ssh waits and prints no error until the timeout, since no reply ever comes back. Check the address first, then any firewall between you and the server."
+    },
+    {
+      "name": "ssh -J",
+      "group": "Tunnels and forwarding",
+      "answer": "Reaches an internal machine by passing through one exposed host",
+      "note": "ssh -J bastion deploy@10.0.1.20 logs in to the bastion and goes on to the internal server, encrypted all the way. The ProxyJump line in a Host block saves the same hop in your config."
+    },
+    {
+      "name": "Local forward",
+      "group": "Tunnels and forwarding",
+      "answer": "Opens a port on your machine that leads to a remote service",
+      "note": "ssh -L 5432:localhost:5432 db-bastion lets a program on your laptop use localhost:5432 to reach the database. The far side resolves the target name, so localhost there means db-bastion itself."
+    },
+    {
+      "name": "Remote forward",
+      "group": "Tunnels and forwarding",
+      "answer": "Opens a port on the server that leads back to your machine",
+      "note": "Use it when the server must reach a service that only your side can see, such as a web app on your laptop. By default the forwarded port listens only on the server's own loopback address."
+    },
+    {
+      "name": "Dynamic forward",
+      "group": "Tunnels and forwarding",
+      "answer": "Turns the client into a proxy that can reach many destinations",
+      "note": "One -D tunnel serves any host and port a pointed application requests, instead of the one fixed destination a local forward opens. Pointing a browser or a command line tool at the local SOCKS port sends its traffic through the encrypted connection."
+    },
+    {
+      "name": "Agent forwarding",
+      "group": "Tunnels and forwarding",
+      "answer": "Lets a remote host use your loaded keys for a further hop",
+      "note": "The private key itself never leaves your own machine, since -A forwards only the ssh-agent socket. Anyone with root on that remote host can ride the forwarded socket for as long as the session lasts, so agent forwarding needs a trusted target."
+    },
+    {
+      "name": "Address already in use",
+      "group": "Failure modes",
+      "answer": "Means another program already listens on the local port a forward wants",
+      "note": "An earlier ssh -L tunnel left running in the background is the usual cause of this bind error. Stop the old listener or pick a different local port to clear the conflict."
+    },
+    {
+      "name": "StrictHostKeyChecking",
+      "group": "Core concepts",
+      "answer": "Decides whether the client prompts, records or refuses a new or changed host key",
+      "note": "The default, ask, prompts you, and accept-new records new hosts without asking but still refuses a changed key. That makes accept-new safe for freshly built machines on a trusted network, while the setting no removes the protection and never belongs in a config.",
+      "level": "advanced"
+    },
+    {
+      "name": "ssh-keyscan",
+      "group": "Client commands",
+      "answer": "Fetches a server's public host keys without logging in at all",
+      "note": "Check the result's fingerprint against a trusted source before you append it to known_hosts. ssh-keyscan is the usual way to refresh a stale known_hosts entry after a server rebuild.",
+      "level": "advanced"
+    },
+    {
+      "name": "Too many authentication failures",
+      "group": "Failure modes",
+      "answer": "Means the client offered more keys than the server allows to try",
+      "note": "The server's MaxAuthTries limit closes the connection before the client reaches the key that would have worked, often because the agent offers every key it holds. Setting IdentitiesOnly yes for that host makes the client offer only the keys you name.",
+      "level": "advanced"
+    },
+    {
+      "name": "Certificate authority",
+      "group": "Core concepts",
+      "answer": "Signs a public key together with names and an expiry date",
+      "note": "Every server trusts a signature from a user CA, and every client trusts a signature from a host CA, so adding one person or machine needs no per-server edits. Unlike a plain key, anything the CA signs carries its own expiry date.",
+      "level": "advanced"
+    },
+    {
+      "name": "PermitRootLogin",
+      "group": "Server settings",
+      "answer": "Controls whether the root account can log in over the connection",
+      "note": "A hardened baseline sets PermitRootLogin no rather than leaving the looser upstream default, prohibit-password, in place. Turning it off forces administrative work through a named account instead of a shared superuser login.",
+      "level": "advanced"
+    },
+    {
+      "name": "AllowGroups",
+      "group": "Server settings",
+      "answer": "Limits login to accounts that belong to a named system group",
+      "note": "Only members of the group named in AllowGroups may authenticate once sshd reloads with that setting active. Forgetting to add your own account to that group before reloading is a common way to get locked out.",
+      "level": "advanced"
+    },
+    {
+      "name": "MaxAuthTries",
+      "group": "Server settings",
+      "answer": "Caps how many authentication attempts the server accepts before it disconnects",
+      "note": "Offering more keys than MaxAuthTries allows, 6 by default, closes the connection before the right key is even tried. Naming only the intended key, or setting IdentitiesOnly yes, avoids running into the limit.",
+      "level": "advanced"
+    },
+    {
+      "name": "GatewayPorts",
+      "group": "Server settings",
+      "answer": "Controls whether a remote forward listens beyond the server's own loopback address",
+      "note": "The default, no, keeps a remote forward reachable only from the server's own loopback address. GatewayPorts yes opens it to every address, and GatewayPorts clientspecified lets the client choose the bind address instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "DisableForwarding",
+      "group": "Server settings",
+      "answer": "Turns off every kind of forwarding for a host in one line",
+      "note": "DisableForwarding yes overrides every other forwarding setting on that host, even an exception written in a Match block for one group. A bastion that relies on ProxyJump connections passing through it must never carry this setting.",
+      "level": "advanced"
+    }
+  ]
+}

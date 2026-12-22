@@ -1,0 +1,368 @@
+{
+  "order": [
+    {
+      "title": "Write and Run Your First Program",
+      "steps": [
+        "Create a hello directory and move into it",
+        "Run go mod init example.org/hello to write go.mod",
+        "Write main.go with package main and a func main",
+        "Build it with go build -o bin/hello .",
+        "Run ./bin/hello and read what it prints"
+      ],
+      "why": "Code lives in a module, so go.mod comes first and needs the directory to exist. go build needs go.mod and the code it compiles, and the binary can only run once go build has written it."
+    },
+    {
+      "title": "Add a Library and Commit It",
+      "steps": [
+        "Add an import of the new library to a .go file",
+        "Run go mod tidy to record it in go.mod and go.sum",
+        "Run go build ./... to confirm everything compiles",
+        "Run go test ./... to confirm nothing broke",
+        "Commit the code, go.mod and go.sum together"
+      ],
+      "why": "go mod tidy adds only the requirements the code imports, so the import comes first. The build needs the hashes tidy writes. Committing all three files together keeps CI from failing with missing go.sum entry."
+    },
+    {
+      "title": "Track Down a Failing Test",
+      "steps": [
+        "go test ./... prints FAIL for internal/track",
+        "Read the failing test's name and its got and want values",
+        "Rerun only that test with go test -run TestValidate -v ./internal/track",
+        "Change the code until that one test passes",
+        "Run go test ./... again to check the other packages"
+      ],
+      "why": "The failure message names the test and shows what it got against what it wanted, which tells you which test to rerun alone. A narrow rerun is fast while you fix, and the full run at the end proves the fix broke nothing else."
+    },
+    {
+      "title": "From Source to a Ready Pod",
+      "steps": [
+        "go test -race -count=1 ./... passes on the workstation",
+        "docker build compiles a static binary with CGO_ENABLED=0 in the builder stage",
+        "The runtime stage copies only that binary into a small pinned base image",
+        "Push the image tag to the registry",
+        "Apply the Deployment that names that image tag",
+        "The readiness probe on /readyz passes and the pod joins the Service"
+      ],
+      "why": "The runtime stage can only copy a binary the builder produced, and the kubelet can only pull a tag that is already in the registry. Traffic arrives last, once the probe proves the process is listening.",
+      "level": "advanced"
+    },
+    {
+      "title": "Diagnosing a Pod Throttled Under a CPU Limit",
+      "steps": [
+        "See latency spikes under load while memory sits well below its limit",
+        "Read /sys/fs/cgroup/cpu.stat in the container and see nr_throttled rising",
+        "Run go version -m on the binary",
+        "Find that Go 1.24 built it, so GOMAXPROCS defaults to every node core",
+        "Rebuild with Go 1.25 or later and a go directive of 1.25 or later",
+        "Read nr_throttled again under the same load"
+      ],
+      "why": "First prove the kernel is throttling, then find why the runtime runs more threads than the quota covers. Only Go 1.25 and later, with a matching go directive, size GOMAXPROCS to the cgroup limit. The counter that proved the problem also proves the fix.",
+      "level": "advanced"
+    },
+    {
+      "title": "A Service Shutting Down Cleanly on SIGTERM",
+      "steps": [
+        "run creates ctx with signal.NotifyContext for SIGTERM and interrupt",
+        "Each server starts in its own goroutine that sends its error to errc",
+        "Kubernetes sends SIGTERM to the container",
+        "ctx.Done() closes and the select in run stops waiting",
+        "srv.Shutdown stops taking new connections and finishes in-flight requests",
+        "run returns once Shutdown finishes or its 10 second deadline passes"
+      ],
+      "why": "The signal can only cancel a context that already exists, and the select can only wake on ctx.Done() once the servers are running and run is waiting. Shutdown comes after the wake-up, and its deadline bounds how long a slow request can hold the exit.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "CI Fails With missing go.sum entry",
+      "stages": [
+        {
+          "evidence": "CI: go build fails with missing go.sum entry for module\nproviding package golang.org/x/text/cases.\nThe same commit builds fine on your laptop.",
+          "ask": "What do you check first?",
+          "options": [
+            ["Run go mod tidy -diff and read what it would change", true, "tidy -diff shows the lines go.mod and go.sum are missing, without changing any file. A line that shows up there is a hash your laptop has and the commit does not."],
+            ["Clear the CI module cache and run the job again", false, "The cache is not the problem. CI reads the committed go.sum, and the hash it needs is not in that file, so a fresh download fails the same way."],
+            ["Delete go.sum so CI writes a fresh one itself", false, "go.sum is what lets the build catch a changed or tampered module. Deleting it removes that check and does not add the missing line to the commit."],
+            ["Pin the CI job to the same Go version as your laptop", false, "The error names a missing hash for a module, not a toolchain problem. Every Go version needs that line in the committed go.sum."]
+          ]
+        },
+        {
+          "evidence": "tidy -diff adds go.sum lines for golang.org/x/text.\ngit status shows go.sum modified but never committed.",
+          "ask": "What is the fix?",
+          "options": [
+            ["Run go mod tidy, then commit go.mod and go.sum together", true, "tidy writes the exact hash lines the build needs. Committing both files gives CI the same go.sum your laptop already uses."],
+            ["Add go.sum to .gitignore so it stops causing trouble", false, "Without go.sum in the repository CI has no hashes at all, so every module fails the same check."],
+            ["Paste the missing hash lines into go.sum by hand", false, "Hand-copied hashes are easy to get wrong, and tidy already writes the exact lines. Let the tool produce them."],
+            ["Rerun the CI job a few times until the build passes", false, "Every run reads the same committed files, so it fails the same way each time."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Service Crashes With concurrent map writes",
+      "stages": [
+        {
+          "evidence": "fatal error: concurrent map writes\nThe crash happens under load, never when you send\none request at a time.",
+          "ask": "What do you do first?",
+          "options": [
+            ["Run go test -race ./... to find the two goroutines", true, "The race detector names both goroutines and the source lines that touched the map, which turns a random crash into a line number."],
+            ["Give the container more memory and a higher CPU limit", false, "This crash is the runtime stopping a program that wrote a map from two goroutines at once. More resources do not change that."],
+            ["Lower the request rate until the crashes stop", false, "Less load makes the race rarer, not gone, and you still do not know which line causes it."],
+            ["Wrap the handler in recover so it keeps going", false, "A fatal error is not a panic that recover can catch. The runtime ends the program on purpose, because the map may already be corrupt."]
+          ]
+        },
+        {
+          "evidence": "The race report shows two request handlers writing\nto s.tracks, a map shared by every request, with no\nlock around it.",
+          "ask": "What is the fix?",
+          "options": [
+            ["Guard the map with a sync.Mutex around every access", true, "A Mutex lets one goroutine at a time touch the map. A sync.RWMutex also lets many readers in at once while a writer waits its turn."],
+            ["Create the map with make and a much larger size", false, "Size only changes how often the map grows. Two goroutines writing at once still break it."],
+            ["Copy the map into each request before writing to it", false, "Writes then land in copies that no other request ever sees, so stored data goes missing."],
+            ["Limit the handler to one goroutine per CPU core", false, "Two goroutines are enough to race. Fewer of them only makes the crash rarer."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "All Goroutines Are Asleep",
+      "stages": [
+        {
+          "evidence": "fatal error: all goroutines are asleep - deadlock!\nThe runtime prints every goroutine's stack under it.",
+          "ask": "What do you do first?",
+          "options": [
+            ["Read each goroutine's header, such as [chan send], and its line", true, "The runtime already printed what every goroutine waits on. The headers name the kind of wait, such as [chan send] or [sync.WaitGroup.Wait], and the frames name the line, so you need no extra tool."],
+            ["Rerun the program several times to see whether it happens again", false, "The runtime reports this only when every goroutine is blocked, so the same code reaches the same state again."],
+            ["Add a one second time.Sleep before the call that blocks", false, "A delay does not give the blocked operation a partner, so it blocks the same way later."],
+            ["Raise GOMAXPROCS so more of the goroutines can run at once", false, "No goroutine has anything left to do. More processors do not change that."]
+          ]
+        },
+        {
+          "evidence": "goroutine 1 [sync.WaitGroup.Wait]:\nOne worker returns early on an error path and never\ncalls wg.Done().",
+          "ask": "What is the fix?",
+          "options": [
+            ["Start the workers with wg.Go(f) so Done runs on every return path", true, "wg.Go does the Add, the go statement and a deferred Done in one call, so an early return still counts the worker as finished."],
+            ["Keep wg.Done() as the last line of the worker's function body", false, "That is where it already is. The early return skips past it, which is the bug."],
+            ["Call wg.Wait() from a separate goroutine instead of main", false, "Wait still never returns, and the main goroutine moves on without the workers' results."],
+            ["Remove the WaitGroup and let the workers run on their own, detached", false, "That trades the deadlock for goroutines with no owner, which is how leaks start."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Memory and Goroutine Count Climb for Days",
+      "stages": [
+        {
+          "evidence": "Memory use and the goroutine count rise steadily\nover days instead of staying flat with load.",
+          "ask": "What do you do first?",
+          "options": [
+            ["Take two goroutine profiles minutes apart and compare them", true, "Two snapshots separate growth that follows load from a stack group that keeps growing after load falls, and that group's top frames show where the goroutines wait."],
+            ["Schedule a nightly restart so memory never climbs that high", false, "That hides the leak and leaves you no closer to the line that causes it."],
+            ["Raise GOMAXPROCS so the waiting goroutines finish sooner", false, "GOMAXPROCS sets how many goroutines run at once. It cannot make a blocked goroutine finish."],
+            ["Add more replicas so each process carries a smaller load", false, "Each replica leaks the same way, so you get more leaking processes."]
+          ]
+        },
+        {
+          "evidence": "One stack group keeps growing after load falls.\nIts top frames sit in a channel receive inside a\nworker loop that has no ctx.Done() case.",
+          "ask": "What is the cause, and the fix?",
+          "options": [
+            ["Nothing can stop the loop; add a ctx.Done() case to its select", true, "A goroutine needs an owner and a way to end. With a ctx.Done() case beside the receive, cancelling the context ends the loop instead of leaving it parked forever."],
+            ["The collector runs too seldom; set GOGC lower so it runs more", false, "A blocked goroutine still holds references to its stack, so the collector cannot free it no matter how often it runs."],
+            ["GOMEMLIMIT is too high; set it to 90 percent of the limit", false, "GOMEMLIMIT changes when the collector runs. It cannot unblock a goroutine."],
+            ["The service is short of CPU; raise the pod's CPU limit to two cores", false, "A goroutine parked on a channel uses no CPU. More CPU does not give it a sender."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Dockerfile That Copies go.mod but Not go.sum",
+      "context": "You committed go.sum to the repository, but docker build fails with missing go.sum entry for module.",
+      "lines": [
+        "FROM golang:1.27.5-alpine3.25 AS builder",
+        "WORKDIR /build",
+        "COPY go.mod ./",
+        "COPY cmd ./cmd",
+        "COPY internal ./internal",
+        "RUN CGO_ENABLED=0 go build -trimpath -o trackd ./cmd/trackd"
+      ],
+      "bad": 2,
+      "why": "The build checks every module against the hashes in go.sum. Only go.mod reaches the build stage, so inside the image there are no hashes to check against and the build stops.",
+      "fix": "COPY go.mod go.sum ./"
+    },
+    {
+      "title": "Loading a Name From a Config File",
+      "context": "When config.json is missing, loadName returns an empty name and no error, so the program starts with a blank name and no message.",
+      "lines": [
+        "func loadName(path string) (string, error) {",
+        "    data, err := os.ReadFile(path)",
+        "    if err != nil {",
+        "        return \"\", nil",
+        "    }",
+        "    var cfg Config",
+        "    if err := json.Unmarshal(data, &cfg); err != nil {",
+        "        return \"\", fmt.Errorf(\"parse %s: %w\", path, err)",
+        "    }",
+        "    return cfg.Name, nil",
+        "}"
+      ],
+      "bad": 3,
+      "why": "The code checks the read error and then throws it away: returning nil tells the caller everything worked. Returning the error with context lets the caller stop and report that the file is missing.",
+      "fix": "        return \"\", fmt.Errorf(\"read %s: %w\", path, err)"
+    },
+    {
+      "title": "Counting Words Into a Map",
+      "context": "go run . compiles, then stops with panic: assignment to entry in nil map.",
+      "lines": [
+        "package main",
+        "",
+        "import \"fmt\"",
+        "",
+        "func main() {",
+        "    var counts map[string]int",
+        "    words := []string{\"go\", \"run\", \"go\"}",
+        "    for _, w := range words {",
+        "        counts[w]++",
+        "    }",
+        "    fmt.Println(counts)",
+        "}"
+      ],
+      "bad": 5,
+      "why": "var declares the map but leaves it nil, and reading a nil map works while writing to one panics. make creates an empty map that is ready for writes.",
+      "fix": "    counts := make(map[string]int)"
+    },
+    {
+      "title": "Greeting a Name From the Command Line",
+      "context": "go run . alice prints using alice, then hello, world instead of hello, alice.",
+      "lines": [
+        "func main() {",
+        "    name := \"world\"",
+        "    if len(os.Args) > 1 {",
+        "        name := os.Args[1]",
+        "        fmt.Println(\"using\", name)",
+        "    }",
+        "    fmt.Println(\"hello,\", name)",
+        "}"
+      ],
+      "bad": 3,
+      "why": "The := inside the if block declares a second name that exists only in that block and hides the outer one. Plain = assigns to the outer name, so the last line sees alice.",
+      "fix": "        name = os.Args[1]"
+    },
+    {
+      "title": "An Outbound Client With No Timeout",
+      "context": "Callers pass context.Background(). When the upstream accepts the connection and never answers, the goroutine dump shows a request stuck for 15 minutes in the net/http client.",
+      "lines": [
+        "func fetch(ctx context.Context, url string) ([]byte, error) {",
+        "    client := &http.Client{}",
+        "    req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)",
+        "    if err != nil {",
+        "        return nil, err",
+        "    }",
+        "    resp, err := client.Do(req)",
+        "    if err != nil {",
+        "        return nil, fmt.Errorf(\"get %s: %w\", url, err)",
+        "    }",
+        "    defer resp.Body.Close()",
+        "    return io.ReadAll(io.LimitReader(resp.Body, 1<<20))",
+        "}"
+      ],
+      "bad": 1,
+      "why": "A zero-value http.Client has no timeout, and context.Background() has no deadline, so nothing ever ends a request to a server that never answers. A client Timeout bounds every call it makes.",
+      "fix": "    client := &http.Client{Timeout: 10 * time.Second}",
+      "level": "advanced"
+    },
+    {
+      "title": "A Validate Function That Returns a Typed Nil",
+      "context": "The caller rejects every Track, even ones with a valid ID. err != nil is true, but printing err shows <nil>.",
+      "lines": [
+        "func validate(t Track) error {",
+        "    var fe *FieldError",
+        "    if t.ID == \"\" {",
+        "        fe = &FieldError{Field: \"id\", Value: t.ID}",
+        "        return fe",
+        "    }",
+        "    return fe",
+        "}"
+      ],
+      "bad": 6,
+      "why": "An error interface value is nil only when both its type and its pointer are nil. Returning fe hands back a nil *FieldError wrapped in an interface that still carries the type, so the caller sees a non-nil error.",
+      "fix": "    return nil",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Start a new module named example.org/hello in the current directory.",
+      "base": ["go", "mod", "init", "example.org/hello"],
+      "flags": [],
+      "extras": ["tidy", "vendor", "why"],
+      "why": "go mod init writes go.mod with the module path, which becomes the import prefix for every package inside the module."
+    },
+    {
+      "prompt": "Compile the main package in the current directory and start it, in one step.",
+      "base": ["go", "run", "."],
+      "flags": [],
+      "extras": ["build", "vet", "fmt"],
+      "why": "go run compiles and starts the program in one step, and any arguments after the package go to your program. go build would only write a binary."
+    },
+    {
+      "prompt": "Compile the main package in the current directory into a program file named bin/hello.",
+      "tiles": ["go", "build", "-o bin/hello", "."],
+      "extras": ["run", "test", "-count=1"],
+      "why": "-o names the output file, so the binary lands at bin/hello, ready to copy and run. The flag goes before the package, because go build stops reading flags at the first package name."
+    },
+    {
+      "prompt": "Run every test in every package of the module.",
+      "base": ["go", "test", "./..."],
+      "flags": [],
+      "extras": ["vet", "build", "."],
+      "why": "./... means this directory and every package below it. go test compiles each package with its _test.go files and reports PASS or FAIL."
+    },
+    {
+      "prompt": "Rewrite every package in the module into Go's standard formatting before you commit.",
+      "base": ["go", "fmt", "./..."],
+      "flags": [],
+      "extras": ["vet", "tidy", "."],
+      "why": "go fmt runs gofmt on whole packages and rewrites the files in place. Review tools and CI treat unformatted code as a failure."
+    },
+    {
+      "prompt": "Report code in every package of the module that compiles but is probably wrong.",
+      "base": ["go", "vet", "./..."],
+      "flags": [],
+      "extras": ["fmt", "test", "."],
+      "why": "go vet catches what the compiler lets through, such as a Printf format that does not match its arguments, and exits non-zero when it finds something."
+    },
+    {
+      "prompt": "Before committing, add requirements the code imports and drop the ones it no longer uses.",
+      "base": ["go", "mod", "tidy"],
+      "flags": [],
+      "extras": ["vendor", "verify", "init"],
+      "why": "tidy makes go.mod and go.sum match what the code imports. Skipping it is the usual cause of missing go.sum entry in CI."
+    },
+    {
+      "prompt": "Run every test in the module with the race detector, and do not reuse cached results.",
+      "base": ["go", "test", "./..."],
+      "flags": ["-race", "-count=1"],
+      "extras": ["-v", "-bench .", "-cover"],
+      "why": "-count=1 is the documented way to turn off the test cache, and -race catches two goroutines touching the same memory during the run. Run this check in CI.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Find out which Go version built bin/trackd-linux-arm64 and whether cgo was on, without the build machine.",
+      "tiles": ["go", "version", "-m", "bin/trackd-linux-arm64"],
+      "extras": ["env", "list", "build"],
+      "why": "-m prints the build information embedded in the binary: the Go version, module versions and CGO_ENABLED. That settles both the Alpine loader question and the GOMAXPROCS default question.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Build a static binary for 64-bit ARM Linux, stripped and stamped with version v0.1.0, saved as bin/trackd-linux-arm64.",
+      "tiles": ["CGO_ENABLED=0", "GOOS=linux", "GOARCH=arm64", "go", "build", "-trimpath", "-ldflags \"-s -w -X main.version=v0.1.0\"", "-o bin/trackd-linux-arm64", "./cmd/trackd"],
+      "extras": ["GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=1"],
+      "why": "CGO_ENABLED=0 removes the C library dependency so the file runs on any Linux image. GOOS and GOARCH pick the target, -s -w drop debug data, and -X stamps the version.",
+      "level": "advanced"
+    }
+  ]
+}

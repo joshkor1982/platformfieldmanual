@@ -1,0 +1,102 @@
+{
+  "title": "How DNS Works",
+  "one_line": "DNS is the internet's phone book: it turns a name like www.example.org into the address a program needs, by asking a short chain of servers.",
+  "panels": [
+    {
+      "title": "Role of DNS",
+      "diagram": { "kind": "flow", "nodes": ["Name", "DNS lookup", "IP address", "Connect"] },
+      "bullets": [
+        "Computers connect by number, but people remember names.",
+        "DNS looks up the number behind a name before almost every connection.",
+        "So a DNS fault looks like a timeout or host not found."
+      ]
+    },
+    {
+      "title": "Resolvers and Servers",
+      "diagram": { "kind": "set", "container": "The Servers", "nodes": ["Resolver: asks", "Root: points", ".org: points", "Domain: answers"] },
+      "bullets": [
+        "A resolver, run by your office or provider, does the asking for you.",
+        "Root and .org servers only point to the next server down.",
+        "The domain's own authoritative servers hold the real answer."
+      ]
+    },
+    {
+      "title": "The Lookup Flow",
+      "diagram": { "kind": "flow", "nodes": ["hosts file", "Local cache", "Resolver", "Root to domain"] },
+      "bullets": [
+        "Your computer checks its hosts file and cache before asking anyone.",
+        "The resolver starts at the root and works right to left.",
+        "Each server refers the resolver to the next, until one answers."
+      ]
+    },
+    {
+      "title": "Caching and TTL",
+      "diagram": {
+        "kind": "stack",
+        "container": "Caches",
+        "nodes": ["Application", "Your computer", "Resolver"],
+        "note": "Example: www.example.org 300 IN A 192.0.2.10 lives 5 minutes."
+      },
+      "bullets": [
+        "Every answer carries a TTL, how many seconds caches may keep it.",
+        "Caches make lookups fast and make changes slow to appear.",
+        "Propagation means old cached copies expiring; DNS pushes nothing out."
+      ]
+    },
+    {
+      "title": "Record Types",
+      "diagram": { "kind": "set", "nodes": ["A: IPv4 address", "AAAA: IPv6 address", "CNAME: alias", "MX: mail server", "TXT: free text"] },
+      "bullets": [
+        "A record holds one fact about a name, such as its address.",
+        "A CNAME says this name is another name; ask about that one.",
+        "A CNAME cannot share a name with any other record."
+      ]
+    },
+    {
+      "title": "Zones and Owners",
+      "diagram": { "kind": "flow", "nodes": [".org zone", "NS records", "example.org zone"] },
+      "bullets": [
+        "A zone is the part of the name tree one owner manages.",
+        "A parent zone hands a child to its servers with NS records.",
+        "Changes must reach every authoritative server of the zone first."
+      ]
+    },
+    {
+      "title": "Changing a Record",
+      "diagram": { "kind": "flow", "nodes": ["Lower TTL", "Change record", "Keep old running", "Raise TTL"] },
+      "bullets": [
+        "Lower the TTL to 300 or 60, one old TTL before a move.",
+        "Keep the old address working, since some programs ignore TTLs.",
+        "A name looked up before it existed stays missing until that cache expires."
+      ]
+    },
+    {
+      "title": "Finding the Fault",
+      "diagram": { "kind": "set", "nodes": ["NXDOMAIN: no name", "SERVFAIL: no answer", "Timeout: no reply", "Stale cache"] },
+      "bullets": [
+        "NXDOMAIN means a server says the name does not exist.",
+        "If dig works but the app fails, check /etc/hosts and caches.",
+        "dig +trace shows which server in the chain broke."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "dig www.example.org", "does": "Ask your resolver" },
+    { "code": "dig @<server> <name>", "does": "Ask one server" },
+    { "code": "dig +trace <name>", "does": "Walk from root to answer" },
+    { "code": "dig +short NS <zone>", "does": "Find a zone's servers" },
+    { "code": "dig +noall +answer <name>", "does": "Show answers and TTLs" },
+    { "code": "dig -x <address>", "does": "Name behind an address" },
+    { "code": "getent hosts <name>", "does": "See what apps get" },
+    { "code": "sudo resolvectl flush-caches", "does": "Empty the local cache" }
+  ],
+  "nuggets": [
+    "SERVFAIL for a whole zone after a provider move: check DNSSEC.",
+    "Open connections keep using an old address until they close.",
+    "An /etc/hosts entry wins over DNS and never expires.",
+    "In Kubernetes, another namespace's Service is web.prod, not web.",
+    "A bare domain cannot be a CNAME; use your provider's ALIAS.",
+    "DNS uses port 53 over both UDP and TCP."
+  ],
+  "remember": "Most DNS surprises are caches holding an old answer until its TTL ends."
+}

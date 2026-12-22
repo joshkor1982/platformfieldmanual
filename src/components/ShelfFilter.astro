@@ -1,0 +1,45 @@
+---
+// A filter box for a long A to Z shelf. Typing hides the volumes whose title
+// does not match, and the letter groups left empty. `label` names the shelf.
+const { label = 'Filter by name' } = Astro.props;
+---
+<div class="shelf-filter">
+  <input type="search" id="shelfFilter" placeholder={label} aria-label={label} autocomplete="off" spellcheck="false" />
+  <p id="shelfNone" hidden>Nothing matches. Try a shorter word.</p>
+</div>
+<style is:global>
+  .pfm .shelf-filter { margin: 0 0 var(--space-4); }
+  .pfm .shelf-filter input {
+    width: min(26rem, 100%); height: 44px; padding: 0 14px; font: inherit; color: var(--fg-strong);
+    background: var(--bg-raised); border: 2px solid var(--fg-strong); border-radius: 12px 12px 12px 4px;
+  }
+  .pfm .shelf-filter input::placeholder { color: var(--fg-muted); }
+  .pfm .shelf-filter input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .pfm .shelf-filter p { margin: var(--space-3) 0 0; color: var(--fg-muted); }
+  .pfm :is(.vol, .az-group, .az-jump)[hidden] { display: none !important; }
+  @media print { .pfm .shelf-filter { display: none; } }
+</style>
+<script is:inline>
+  (function () {
+    var box = document.getElementById('shelfFilter');
+    if (!box) return;
+    // The shelf comes after this box in the page, so it is read when a key is pressed.
+    function run() {
+      var vols = [].slice.call(document.querySelectorAll('.az-group .vol'));
+      var groups = [].slice.call(document.querySelectorAll('.az-group'));
+      var jump = document.querySelector('.az-jump');
+      var q = box.value.trim().toLowerCase(), shown = 0;
+      vols.forEach(function (v) {
+        var title = v.querySelector('h3');
+        var hit = !q || (title ? title.textContent : v.textContent).toLowerCase().indexOf(q) !== -1;
+        v.hidden = !hit; if (hit) shown++;
+      });
+      groups.forEach(function (g) { g.hidden = !g.querySelector('.vol:not([hidden])'); });
+      if (jump) jump.hidden = !!q;
+      document.getElementById('shelfNone').hidden = shown > 0;
+    }
+    box.addEventListener('input', run);
+    // Back returns to the shelf as it was filtered.
+    addEventListener('pageshow', function () { if (box.value) run(); });
+  })();
+</script>

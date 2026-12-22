@@ -1,0 +1,165 @@
+{
+  "title": "Container Security",
+  "one_line": "Container security means building a packaged app from as little as possible, knowing what is inside it, and running only copies you can prove are yours.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Small base",
+          "Known contents",
+          "Signed image",
+          "Locked-down run"
+        ]
+      },
+      "bullets": [
+        "A container is an app packaged with its files, run in isolation.",
+        "The package is an image, and most of its layers are not yours.",
+        "Container security protects each stage from build to running process."
+      ]
+    },
+    {
+      "title": "The Attack Surface",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Shared kernel",
+          "Risky settings",
+          "Supply chain",
+          "Engine access"
+        ]
+      },
+      "bullets": [
+        "All containers on a host share one kernel, the core of the system.",
+        "A pulled image can carry a tampered base or a vulnerable library.",
+        "The engine socket starts containers; any container holding it owns the host."
+      ]
+    },
+    {
+      "title": "Start Small",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Build stage",
+          "Copy the app",
+          "Minimal runtime"
+        ]
+      },
+      "bullets": [
+        "A Go service on distroless lists nine packages; on full Debian, hundreds.",
+        "Every extra package is a future vulnerability report to triage.",
+        "Build with full tools, then copy only the finished app forward."
+      ]
+    },
+    {
+      "title": "Know What Is Inside",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Image",
+          "Package list",
+          "Scanner",
+          "Findings"
+        ]
+      },
+      "bullets": [
+        "An SBOM is the list of every package and version inside.",
+        "A scanner matches that list against published vulnerability records.",
+        "Start by failing builds only on fixable high and critical findings."
+      ]
+    },
+    {
+      "title": "Prove Who Built It",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Image digest",
+          "Signature",
+          "Check at deploy"
+        ]
+      },
+      "bullets": [
+        "A digest is a fingerprint that always names the same exact bytes.",
+        "Signing the digest proves a trusted key or identity approved it.",
+        "The cluster or pipeline refuses any image whose signature fails."
+      ]
+    },
+    {
+      "title": "Limit the Running App",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Non-root user",
+          "Few privileges",
+          "Read-only files",
+          "Syscall filter"
+        ]
+      },
+      "bullets": [
+        "Run as an ordinary user so a break-in starts with little power.",
+        "Drop every special privilege, then add back only what the app needs.",
+        "A read-only filesystem stops an attacker from changing the app."
+      ]
+    },
+    {
+      "title": "Rebuild on a Schedule",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Image ages",
+          "New advisories",
+          "Rebuild",
+          "Rescan"
+        ]
+      },
+      "bullets": [
+        "An image clean today collects findings as its packages age.",
+        "Weekly rebuilds on a fresh base keep findings from piling up.",
+        "Iron Bank's deadline: fix critical findings in 15 days, high in 35."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "sh not found",
+          "Read-only errors",
+          "Non-numeric user",
+          "Unsigned digest"
+        ]
+      },
+      "bullets": [
+        "exec says sh not found: by design; attach a debug container instead.",
+        "Read-only file system errors: mount a small scratch volume at that path.",
+        "CreateContainerConfigError, non-numeric user: set USER 65532 in the Dockerfile."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Before Any Image Ships",
+    "items": [
+      "Start from a hardened base pinned by digest, not tag.",
+      "Leave the shell and package manager out of the final image.",
+      "Run as a numeric user that is not root.",
+      "Drop all special privileges and justify any you add back.",
+      "Keep the default system call filter on everywhere.",
+      "Mount the root filesystem read-only and give writes a small scratch area.",
+      "Set memory and process limits on every container.",
+      "Pass secrets as mounted files, never as environment variables.",
+      "Keep the engine socket out of every container.",
+      "Sign the image and verify that signature before it runs."
+    ],
+    "note": "Apply every line to every service before it reaches production."
+  },
+  "nuggets": [
+    "The base image decides most of your scan results.",
+    "Untrusted code needs a sandboxed runtime or VM, not hardening alone.",
+    "Sign the digest; a tag can point elsewhere tomorrow.",
+    "A read-only socket mount still exposes the engine's full API.",
+    "An outdated vulnerability database hides real findings.",
+    "Patch the container runtime on hosts on a schedule too."
+  ],
+  "remember": "Hardening only lasts if you rebuild, rescan and re-sign on a schedule."
+}

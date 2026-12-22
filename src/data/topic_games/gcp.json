@@ -1,0 +1,652 @@
+{
+  "order": [
+    {
+      "title": "Create Your First VM From the CLI",
+      "steps": [
+        "Install gcloud, then sign in with gcloud auth login",
+        "Pick the project with gcloud config set project",
+        "Turn on the Compute Engine API in that project",
+        "Create the VM in one zone, such as europe-west4-a",
+        "List VMs to confirm the new one is running"
+      ],
+      "why": "gcloud acts in whichever project it points at, so the project comes before turning on an API in it. The create call fails with SERVICE_DISABLED until the API is on, and the list only shows the VM once it exists."
+    },
+    {
+      "title": "Clean Up a Test VM Without Leaving Charges",
+      "steps": [
+        "List VMs to find the test VM and its zone",
+        "Delete the test VM",
+        "List the disks that no VM uses with --filter=\"-users:*\"",
+        "Delete the leftover disks once nobody needs their data"
+      ],
+      "why": "You need the VM's name and zone before you can delete it, and a disk only shows as unused once its VM is gone. Deleting a VM removes only the disks marked for auto-delete, so any extra disk is left behind and keeps billing."
+    },
+    {
+      "title": "Build a Resource Hierarchy for a New Company",
+      "steps": [
+        "Create the organization, tied to the company's user directory",
+        "Create a folder for each team under the organization",
+        "Attach the grants and policies each team needs to its folder",
+        "Create one project per app per environment inside the right folder"
+      ],
+      "why": "A folder needs an organization to sit under, and grants and policies attached to a folder inherit down to every project inside it. Putting them on the folder before the projects exist means each new project is covered from its first moment."
+    },
+    {
+      "title": "Diagnose a PERMISSION_DENIED Call",
+      "steps": [
+        "Check the active account and project with gcloud config list",
+        "Read the project's allow policy for a role on your account or one of its groups",
+        "Look for the missing grant, or a deny policy, on the folders and organization above the project",
+        "List the organization policies set on the project itself",
+        "Show the effective policy for the constraint named in the error, after inheritance",
+        "Use the Policy Troubleshooter when the cause is still unclear"
+      ],
+      "why": "The wrong account or project is the most common cause and makes every later check meaningless, so it goes first. You check IAM before organization policy, and each check looks at the project before the layers it inherits from.",
+      "level": "advanced"
+    },
+    {
+      "title": "Let a GitHub Actions Job Deploy With No Stored Key",
+      "steps": [
+        "Create a workload identity pool in the project",
+        "Create a provider inside that pool that trusts GitHub's token issuer",
+        "Add an attribute condition that accepts only your organization's numeric ID",
+        "Grant roles on the target resources to the federated identities",
+        "Let the job exchange its GitHub token for a short-lived Google credential"
+      ],
+      "why": "A provider lives inside a pool, and a provider with no condition trusts every organization on GitHub's shared issuer, so the condition belongs on it before anything is granted. The exchange only yields useful access once roles exist for the identities it produces.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A VM Create Command Fails With SERVICE_DISABLED",
+      "stages": [
+        {
+          "evidence": "gcloud compute instances create fails. The error\nsays SERVICE_DISABLED and names a project.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read which API and project the error names",
+              true,
+              "SERVICE_DISABLED means the first of the three checks failed: an API is off in a project. The message names both, so reading it tells you where to look."
+            ],
+            [
+              "Ask an admin for the Owner role on the project",
+              false,
+              "SERVICE_DISABLED is not a missing permission, so no role fixes it, and the broad Owner role is one to avoid on new work."
+            ],
+            [
+              "Create a new project and try the command there",
+              false,
+              "A new project starts with its APIs off too, so the same error follows you, and you still do not know which project the first call used."
+            ],
+            [
+              "Run the create command again in a few minutes",
+              false,
+              "An API that is off stays off until someone turns it on, so waiting changes nothing."
+            ]
+          ]
+        },
+        {
+          "evidence": "The error names compute.googleapis.com in project\ncheckout-dev. You meant to work in checkout-prod.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "gcloud is pointed at the wrong project",
+              true,
+              "gcloud sent the call to checkout-dev, the project in its configuration, so the error is about that project and not the one you meant."
+            ],
+            [
+              "The Compute Engine API is off in checkout-prod",
+              false,
+              "The error names checkout-dev, the project gcloud used. It says nothing yet about checkout-prod."
+            ],
+            [
+              "Your account lacks a role in checkout-prod",
+              false,
+              "A missing role fails with PERMISSION_DENIED and names a permission, not SERVICE_DISABLED."
+            ],
+            [
+              "An organization policy blocks the new VM",
+              false,
+              "A policy refusal names a constraint. This error names an API, which is the first check, before IAM and policy."
+            ]
+          ]
+        },
+        {
+          "evidence": "gcloud config list shows project checkout-dev.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Run gcloud config set project checkout-prod",
+              true,
+              "Every later command now goes to checkout-prod. Rerun the create; if the API is off there too, the error names checkout-prod and gcloud services enable turns it on."
+            ],
+            [
+              "Enable the Compute Engine API in checkout-dev",
+              false,
+              "That turns on an API in the project you did not mean to use, and the create would then put the VM there."
+            ],
+            [
+              "Grant yourself Editor on checkout-prod",
+              false,
+              "A role does nothing for a wrong project setting, and the broad Editor role is one to avoid on new work."
+            ],
+            [
+              "Delete checkout-dev so gcloud cannot use it",
+              false,
+              "That destroys whatever runs in checkout-dev to fix one setting; pointing gcloud at the right project is enough."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Test Project Keeps Billing After Its VMs Are Gone",
+      "stages": [
+        {
+          "evidence": "You deleted every VM in a test project last week,\nbut its daily charges have not dropped to zero.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "List the disks that no VM is attached to",
+              true,
+              "Deleting a VM removes only the disks marked for auto-delete, so extra disks are the most common thing left billing. gcloud compute disks list --filter=\"-users:*\" shows them."
+            ],
+            [
+              "Set a billing budget on the test project",
+              false,
+              "A budget sends an alert when spend crosses a line. It neither stops the charges nor shows what is billing."
+            ],
+            [
+              "Open a support case about a billing error",
+              false,
+              "The bill is most likely right: something is still stored or running, and you can find it yourself in a few minutes."
+            ],
+            [
+              "Move the project to another billing account",
+              false,
+              "That sends the same charges to a different invoice without stopping whatever is billing."
+            ]
+          ]
+        },
+        {
+          "evidence": "gcloud compute disks list --filter=\"-users:*\"\nshows three disks from the deleted VMs.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "The disks outlived their VMs and still bill",
+              true,
+              "The disks were not marked for auto-delete, so they survived their VMs and bill at full price for the space they hold."
+            ],
+            [
+              "The VMs still run in another zone",
+              false,
+              "The filter shows disks that no VM uses, which means the VMs that held them are gone."
+            ],
+            [
+              "Deleted VMs bill until the end of the month",
+              false,
+              "A deleted VM stops billing. The charge comes from what it left behind."
+            ],
+            [
+              "An idle load balancer rule is billing",
+              false,
+              "That can surprise you too, but the evidence here is three unused disks, and they bill whether or not anything else does."
+            ]
+          ]
+        },
+        {
+          "evidence": "Nobody needs the data on the three disks.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Delete the three disks that have no users",
+              true,
+              "Removing the unused disks stops their charge. Next time, mark extra disks for auto-delete or delete them with the VM."
+            ],
+            [
+              "Attach each disk to a running VM",
+              false,
+              "An attached disk still bills, so this hides the disks from the filter without stopping the charge."
+            ],
+            [
+              "Take a snapshot of each disk first",
+              false,
+              "Nobody needs the data, so a snapshot only adds a new storage charge."
+            ],
+            [
+              "Set a budget alert to watch the spend",
+              false,
+              "An alert tells you about spend, while the disks keep billing until they are gone."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Quota Exceeded or Zone Out of Capacity",
+      "stages": [
+        {
+          "evidence": "A compute create command fails with an error\nnaming a limit.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read which error name the message gives",
+              true,
+              "RESOURCE_EXHAUSTED means a project quota is used up, and ZONE_RESOURCE_POOL_EXHAUSTED means the zone has no spare machines of that type. They need different fixes, so tell them apart before you act."
+            ],
+            [
+              "Request a higher quota for the region",
+              false,
+              "A quota increase does nothing for a zone that has no spare capacity for that machine type right now."
+            ],
+            [
+              "Run the same create command again",
+              false,
+              "Retrying without knowing which cause applies reproduces the same failure."
+            ],
+            [
+              "Run the create in a different project",
+              false,
+              "A different project has its own quotas and faces the same zone capacity limits; it does not tell you which cause applies here."
+            ]
+          ]
+        },
+        {
+          "evidence": "The error reads ZONE_RESOURCE_POOL_EXHAUSTED.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "The zone has no spare machines of that type",
+              true,
+              "This matches the error name: the zone's pool of that machine type is used up for now."
+            ],
+            [
+              "The project's CPU quota in the region is used up",
+              false,
+              "That is the cause behind RESOURCE_EXHAUSTED or QUOTA_EXCEEDED, a different error than this one."
+            ],
+            [
+              "The Compute Engine API is not enabled",
+              false,
+              "An API that is off fails with SERVICE_DISABLED, not with an error naming a zone resource pool."
+            ],
+            [
+              "A quota increase request is still pending",
+              false,
+              "A pending request has no bearing on whether a zone has spare machines of this type."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Try another zone or machine type",
+              true,
+              "Capacity is per zone and per machine type, so another zone or a different type can have room when this one has none."
+            ],
+            [
+              "Request a higher CPU quota",
+              false,
+              "That raises a project limit; it does not create capacity in a zone that has none."
+            ],
+            [
+              "Enable the Compute Engine API",
+              false,
+              "The API is already working, since the request reached the point of checking zone capacity."
+            ],
+            [
+              "Retry the same request in a loop",
+              false,
+              "Zone capacity does not free up on a timer, so the loop can run for hours; changing the zone or type is what finds capacity."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A VM Without an External IP Cannot Reach the Internet",
+      "stages": [
+        {
+          "evidence": "Package updates and a curl to an outside site both\ntime out, on a VM with only an internal address.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "List the Cloud Routers in the VM's own region",
+              true,
+              "A Cloud NAT gateway lives on a Cloud Router in one region, so gcloud compute routers list shows where a gateway would sit."
+            ],
+            [
+              "Give the VM an external IP address",
+              false,
+              "That is a bigger change than needed, puts the VM on the internet, and skips confirming whether a NAT gateway is the missing piece."
+            ],
+            [
+              "Reboot the VM and run the update again",
+              false,
+              "A reboot does not create a path to the internet that was never there."
+            ],
+            [
+              "Check Private Google Access on the subnet",
+              false,
+              "That setting only covers reaching Google APIs; general internet access, which is what fails here, depends on Cloud NAT."
+            ]
+          ]
+        },
+        {
+          "evidence": "The only router in the VM's region lists no NAT\ngateways.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "No Cloud NAT gateway serves the VM's subnet",
+              true,
+              "With no external address and no NAT gateway in the region, outbound traffic has nowhere to go, which matches both timeouts."
+            ],
+            [
+              "The subnet lacks Private Google Access",
+              false,
+              "That setting only affects reaching Google APIs; it would not explain a plain curl to an outside site timing out too."
+            ],
+            [
+              "A firewall rule blocks the VM's outbound traffic",
+              false,
+              "Nothing here points at a firewall rule; the empty NAT list points at a missing gateway."
+            ],
+            [
+              "The VM's internal IP address is wrong",
+              false,
+              "An internal address that works for internal traffic rules out a misconfigured address."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Add a Cloud NAT gateway in the VM's region",
+              true,
+              "This builds the missing piece the empty NAT list pointed at, and gives outbound access only. First confirm your network does not send egress through a central firewall instead."
+            ],
+            [
+              "Turn on Private Google Access for the subnet",
+              false,
+              "That only fixes reaching Google APIs, not general internet access like the curl and package update failures here."
+            ],
+            [
+              "Give the VM an external IP address",
+              false,
+              "That works, but it puts the VM on the public internet, which a private VM design avoids on purpose; a NAT gateway gives outbound access only."
+            ],
+            [
+              "Delete the router and create it again",
+              false,
+              "A router already exists; the gap is that no NAT gateway is configured on it."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Firewall Rule That Still Lets the Internet In",
+      "context": "IAP, Google's tunnel for SSH to private VMs, connects from Google's range 35.235.240.0/20. You wrote this rule to let SSH in only through IAP, but port 22 shows open to every address on the internet.",
+      "lines": [
+        "#!/bin/bash",
+        "gcloud compute firewall-rules create allow-ssh-from-iap \\",
+        "  --network=default \\",
+        "  --direction=INGRESS \\",
+        "  --action=allow \\",
+        "  --rules=tcp:22 \\",
+        "  --source-ranges=0.0.0.0/0"
+      ],
+      "bad": 6,
+      "why": "0.0.0.0/0 matches every address on the internet, so anyone can reach port 22. Limiting the source to IAP's range means the only way in is through the tunnel, where IAM decides who may connect.",
+      "fix": "  --source-ranges=35.235.240.0/20"
+    },
+    {
+      "title": "A Quota Request for the Wrong Region",
+      "context": "The quota preference for more CPUs is approved, but gcloud compute instances create in zone europe-west4-a still fails with RESOURCE_EXHAUSTED, a quota error.",
+      "lines": [
+        "gcloud quotas preferences create \\",
+        "  --service=compute.googleapis.com \\",
+        "  --project=example-project \\",
+        "  --quota-id=CPUS-per-project-region \\",
+        "  --preferred-value=64 \\",
+        "  --dimensions=region=us-central1"
+      ],
+      "bad": 5,
+      "why": "A regional quota is tracked per region. Raising the limit for us-central1 does nothing for a create command running in europe-west4-a, since each region has its own separate quota value.",
+      "fix": "  --dimensions=region=europe-west4"
+    },
+    {
+      "title": "An IAM Grant the API Refuses",
+      "context": "The command fails with INVALID_ARGUMENT about the role name, so dev@example.org still cannot SSH through IAP.",
+      "lines": [
+        "# Grant the Tunnel User role so dev@example.org can SSH through IAP.",
+        "gcloud projects add-iam-policy-binding example-project \\",
+        "  --member=\"user:dev@example.org\" \\",
+        "  --role=\"iap.tunnelResourceAccessor\"",
+        "",
+        "# Confirm the binding landed.",
+        "gcloud projects get-iam-policy example-project"
+      ],
+      "bad": 3,
+      "why": "IAM names every predefined role with a roles/ prefix, so iap.tunnelResourceAccessor on its own names no role and the API refuses the binding. With the prefix it grants the IAP-secured Tunnel User role that error 4033 asks for.",
+      "fix": "  --role=\"roles/iap.tunnelResourceAccessor\""
+    },
+    {
+      "title": "An Organization Policy Check That Misses an Inherited Restriction",
+      "context": "org-policies list on the project shows nothing, but a create command still fails for a constraint reason.",
+      "lines": [
+        "# Check whether an org policy blocks this configuration.",
+        "gcloud org-policies list --project=example-project",
+        "",
+        "# Nothing printed, so look at the policy for the named constraint.",
+        "gcloud org-policies describe constraints/gcp.resourceLocations \\",
+        "  --project=example-project"
+      ],
+      "bad": 5,
+      "why": "Without --effective, describe only reads the policy set directly on this project, which can be empty even though a folder or the organization sets a restriction that still applies. --effective shows the policy after inheritance, the one Google Cloud checks the create command against.",
+      "fix": "  --project=example-project --effective",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "See every VM in the project that gcloud points at.",
+      "base": [
+        "gcloud",
+        "compute",
+        "instances",
+        "list"
+      ],
+      "flags": [],
+      "extras": [
+        "disks",
+        "regions",
+        "create"
+      ],
+      "why": "gcloud commands read service, then resource, then verb: compute, instances, list. With no --project flag the command uses the project set with gcloud config set project."
+    },
+    {
+      "prompt": "Make checkout-prod the project that every later gcloud command uses.",
+      "base": [
+        "gcloud",
+        "config",
+        "set",
+        "project",
+        "checkout-prod"
+      ],
+      "flags": [],
+      "extras": [
+        "account",
+        "get-value",
+        "checkout-dev"
+      ],
+      "why": "The project setting lives in the active configuration, so every later command uses it until you change it. gcloud config list shows the current value."
+    },
+    {
+      "prompt": "Turn on the Compute Engine API in example-project before creating its first VM.",
+      "base": [
+        "gcloud",
+        "services",
+        "enable",
+        "compute.googleapis.com"
+      ],
+      "flags": [
+        "--project=example-project"
+      ],
+      "extras": [
+        "disable",
+        "storage.googleapis.com",
+        "--zone=europe-west4-a"
+      ],
+      "why": "You must enable every API in a project before anything can call it, even for the project owner. Enabling it fixes the SERVICE_DISABLED error, and it applies to the whole project, not one zone."
+    },
+    {
+      "prompt": "Find the disks that no VM uses, which keep billing after their VM is gone.",
+      "base": [
+        "gcloud",
+        "compute",
+        "disks",
+        "list"
+      ],
+      "flags": [
+        "--filter=\"-users:*\""
+      ],
+      "extras": [
+        "--filter=\"status:RUNNING\"",
+        "snapshots",
+        "instances"
+      ],
+      "why": "Deleting a VM removes only the disks marked for auto-delete, so a separately attached disk survives and bills at full price. -users:* matches records whose users field is absent."
+    },
+    {
+      "prompt": "Let docker push and pull images in europe-west4 Artifact Registry using your gcloud sign-in.",
+      "base": [
+        "gcloud",
+        "auth",
+        "configure-docker",
+        "europe-west4-docker.pkg.dev"
+      ],
+      "flags": [],
+      "extras": [
+        "gcr.io",
+        "application-default",
+        "login"
+      ],
+      "why": "Docker asks a credential helper per registry host, so you must register gcloud for the exact regional host the image addresses use; without it a push is denied.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Point kubectl at the GKE cluster web-cluster, which runs in europe-west4.",
+      "base": [
+        "gcloud",
+        "container",
+        "clusters",
+        "get-credentials",
+        "web-cluster"
+      ],
+      "flags": [
+        "--location=europe-west4"
+      ],
+      "extras": [
+        "describe",
+        "--zone=europe-west4-a",
+        "node-pools"
+      ],
+      "why": "This writes the cluster's address and an entry for gke-gcloud-auth-plugin into kubeconfig, so kubectl gets tokens from your gcloud sign-in. --location takes the cluster's own region or zone.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Let dev@example.org SSH through IAP to the VMs in example-project.",
+      "base": [
+        "gcloud",
+        "projects",
+        "add-iam-policy-binding",
+        "example-project"
+      ],
+      "flags": [
+        "--member=\"user:dev@example.org\"",
+        "--role=\"roles/iap.tunnelResourceAccessor\""
+      ],
+      "extras": [
+        "get-iam-policy",
+        "--role=\"iap.tunnelResourceAccessor\"",
+        "--member=\"dev@example.org\""
+      ],
+      "why": "The member prefix, such as user:, group: or serviceAccount:, says what kind of principal it is, and a grant on the project inherits to everything inside it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Find the quota ID for a Compute Engine limit in example-project before requesting a higher value.",
+      "base": [
+        "gcloud",
+        "quotas",
+        "info",
+        "list"
+      ],
+      "flags": [
+        "--service=compute.googleapis.com",
+        "--project=example-project"
+      ],
+      "extras": [
+        "preferences",
+        "describe",
+        "--region=us-central1"
+      ],
+      "why": "A quota preference request needs the exact quota ID this command lists; guessing at the name is not enough.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Show the resource locations policy that applies to example-project, after inheritance from folders and the organization.",
+      "base": [
+        "gcloud",
+        "org-policies",
+        "describe",
+        "constraints/gcp.resourceLocations"
+      ],
+      "flags": [
+        "--project=example-project",
+        "--effective"
+      ],
+      "extras": [
+        "list",
+        "set-policy",
+        "constraints/compute.vmExternalIpAccess"
+      ],
+      "why": "--effective is what accounts for a restriction set on a folder or the organization, instead of only what is attached to this one project.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Let the node service account pull from the images repository, which lives in registry-project.",
+      "base": [
+        "gcloud",
+        "artifacts",
+        "repositories",
+        "add-iam-policy-binding",
+        "images"
+      ],
+      "flags": [
+        "--project=registry-project",
+        "--location=europe-west4",
+        "--member=\"serviceAccount:nodes@app-project.iam.gserviceaccount.com\"",
+        "--role=\"roles/artifactregistry.reader\""
+      ],
+      "extras": [
+        "--project=app-project",
+        "--role=\"roles/artifactregistry.writer\"",
+        "projects"
+      ],
+      "why": "The binding belongs to the repository, so it needs the registry's project, not the cluster's, or the command looks in the active project. Reader is enough to pull; Writer grants push as well.",
+      "level": "advanced"
+    }
+  ]
+}

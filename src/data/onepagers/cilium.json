@@ -1,0 +1,67 @@
+{
+  "title": "Cilium",
+  "one_line": "Cilium is the networking layer for a Kubernetes cluster: it connects pods, decides which pod may talk to which, and shows every allowed and dropped connection.",
+  "panels": [
+    {
+      "title": "Role of Cilium",
+      "diagram": { "kind": "flow", "nodes": ["Pod gets address", "Packets forwarded", "Rules enforced"] },
+      "bullets": ["Every Kubernetes cluster needs a network plugin to connect its pods.", "Cilium gives each pod an address, carries its traffic and enforces rules.", "A small cluster needing only basic rules can run a simpler plugin."]
+    },
+    {
+      "title": "Programs In The Kernel",
+      "diagram": { "kind": "flow", "nodes": ["Agent loads eBPF", "Kernel checks packet", "Forward or drop"] },
+      "bullets": ["eBPF lets small programs run inside the Linux kernel itself.", "Kernel programs see every packet, so Cilium can report each one.", "Nodes need Linux kernel 5.10 or later."]
+    },
+    {
+      "title": "The Parts",
+      "diagram": { "kind": "set", "nodes": ["Agent per node", "Operator", "Hubble", "cilium CLI"] },
+      "bullets": ["The agent on every node loads and updates its kernel programs.", "The operator handles cluster-wide work such as handing out addresses.", "Hubble records flows; the CLI installs, checks and tests Cilium."]
+    },
+    {
+      "title": "Rules Follow Labels",
+      "diagram": { "kind": "flow", "nodes": ["Pod labels", "Security identity", "Allow or deny"] },
+      "bullets": ["Labels are name tags on pods, such as app=client.", "Cilium groups pods by labels and writes rules against that group.", "Changing a pod's labels can change what it may reach."]
+    },
+    {
+      "title": "Deny By Default",
+      "diagram": { "kind": "flow", "nodes": ["No policy: open", "Policy selects pod", "Only allowed passes"] },
+      "bullets": ["A pod accepts all traffic until some policy selects it.", "Once selected, only traffic a policy allows gets through.", "Incoming and outgoing directions switch to deny separately."]
+    },
+    {
+      "title": "Ports Or Requests",
+      "diagram": { "kind": "set", "nodes": ["Peer and port", "HTTP method, path"] },
+      "bullets": ["Example: allow pods labeled app=client to reach app=server on TCP 8080.", "HTTP rules can allow GET on one path and refuse others.", "A refused HTTP request returns 403, not a timeout."]
+    },
+    {
+      "title": "See Every Verdict",
+      "diagram": { "kind": "flow", "nodes": ["Request sent", "Verdict recorded", "hubble observe"] },
+      "bullets": ["Hubble records each flow's source, destination, port and verdict.", "A failed request says it failed; Hubble shows where and why.", "Prove each rule: a relabeled client must fail, the real one pass."]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["DNS blocked", "Tunnel port shut", "Packets too large"] },
+      "bullets": ["A first outbound policy also blocks DNS until you allow port 53.", "Same-node works but cross-node fails: check tunnel port UDP 8472.", "Large downloads hang when packets exceed the smallest link's limit."]
+    }
+  ],
+  "commands": [
+    { "code": "cilium install --version 1.20.5", "does": "Install Cilium" },
+    { "code": "cilium status --wait", "does": "Wait until healthy" },
+    { "code": "cilium connectivity test", "does": "Run end-to-end tests" },
+    { "code": "cilium config view", "does": "Show configuration" },
+    { "code": "cilium hubble port-forward", "does": "Connect to Hubble" },
+    { "code": "hubble status", "does": "Check Hubble relay" },
+    { "code": "hubble observe --pod <ns>/<pod> --follow", "does": "Watch one pod live" },
+    { "code": "cilium sysdump", "does": "Collect support archive" }
+  ],
+  "nuggets": [
+    "Replacing a cluster's network plugin interrupts all pod traffic.",
+    "Allow policies add up; one cannot subtract another's allow.",
+    "Cilium deny rules win over any allow.",
+    "Retest with a new connection; old ones may survive a policy.",
+    "Hubble needs TCP 4244 open between nodes to see flows.",
+    "Run connectivity tests in a lab only.",
+    "Enable advanced features one at a time, each with an owner.",
+    "A policy whose selector matches nothing changes nothing."
+  ],
+  "remember": "Cilium rules follow pod labels, and Hubble shows exactly where traffic stops."
+}

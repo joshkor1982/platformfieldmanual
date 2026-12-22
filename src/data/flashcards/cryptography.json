@@ -1,0 +1,200 @@
+{
+  "title": "Cryptography",
+  "cards": [
+    {
+      "name": "Hashing",
+      "group": "Core operations",
+      "answer": "Makes a fingerprint of data that changes if the data changes",
+      "note": "Anyone, including an attacker, can recompute a hash, so it proves integrity only over a channel the attacker cannot touch. It needs no key, unlike encryption, signing and HMAC."
+    },
+    {
+      "name": "Encryption",
+      "group": "Core operations",
+      "answer": "Scrambles data so only someone with the key can read it",
+      "note": "It says nothing about who sent the data, only who can read it back. A shared key or a key pair both work, and reading it back needs the matching key."
+    },
+    {
+      "name": "Signing",
+      "group": "Core operations",
+      "answer": "Proves who sent the data and that nobody changed it",
+      "note": "The sender uses a private key and anyone with the matching public key can check the result. Releases sign their checksum list for this reason, because a plain hash alone proves nothing against an attacker."
+    },
+    {
+      "name": "HMAC",
+      "group": "Core operations",
+      "answer": "A keyed hash proving the sender holds one shared secret",
+      "note": "It sits between a plain hash and a full signature, with no public and private split. Webhook checks, API request signing and session cookies usually use it."
+    },
+    {
+      "name": "Shared key",
+      "group": "Keys and certificates",
+      "answer": "One secret that both locks and unlocks data, which both sides must guard",
+      "note": "It is also called a symmetric key, and it is fast enough for bulk data. Its weak spot is getting it to the other side safely, which is the job key pairs solve."
+    },
+    {
+      "name": "Key pair",
+      "group": "Keys and certificates",
+      "answer": "A secret private half and a public half you can give to anyone",
+      "note": "What one half does, only the other half can check or undo. Key pairs are slow, so they mostly sign things or set up a fresh shared key for the real data."
+    },
+    {
+      "name": "Certificate",
+      "group": "Keys and certificates",
+      "answer": "A signed note that ties a public key to a name",
+      "note": "You trust it because an issuer you already trust signed it, through a chain of signatures up to a root. A valid one proves identity, never permission to do anything."
+    },
+    {
+      "name": "unable to get local issuer certificate",
+      "group": "Keys and certificates",
+      "answer": "The server sent its leaf but not the intermediate that links it to a trusted root",
+      "note": "The leaf is the server's own certificate, and the verifier cannot walk from it up to the root it trusts without the middle link. The fix is on the server, which must send its full chain."
+    },
+    {
+      "name": "AEAD cipher",
+      "group": "Concepts and properties",
+      "answer": "An encryption mode that also detects tampering when it decrypts",
+      "note": "AEAD stands for authenticated encryption with associated data. Older modes such as CBC hide content equally well but give no signal when someone changes the data, so new work avoids them."
+    },
+    {
+      "name": "Security level",
+      "group": "Concepts and properties",
+      "answer": "The work an attacker must do to break a key, counted in bits",
+      "note": "AES-128, an RSA 3072 bit key and a 256 bit curve key all give about 128 bits. Treat 128 bits as the minimum for anything you design now."
+    },
+    {
+      "name": "Hybrid encryption",
+      "group": "Concepts and properties",
+      "answer": "A slow key pair locks a fresh shared key, which then scrambles the data",
+      "note": "The bulk data travels under the fast shared key and never under the slow public key operation. Secure web connections, VPNs and file tools such as age all work this way."
+    },
+    {
+      "name": "Nonce",
+      "group": "Concepts and properties",
+      "answer": "A number used once that must never repeat under the same key",
+      "note": "Reusing one under AES-GCM leaks the authentication key and lets an attacker forge messages. The cipher raises no error when it happens, so let the library or protocol generate nonces."
+    },
+    {
+      "name": "Harvest now decrypt later",
+      "group": "Concepts and properties",
+      "answer": "Recording encrypted traffic today to break it once quantum computers exist",
+      "note": "Anything that must stay secret for years is already exposed to this risk, even though no such machine exists yet. This is why key exchange is moving to post-quantum methods first."
+    },
+    {
+      "name": "AES-256-GCM",
+      "group": "Algorithms and primitives",
+      "answer": "The default bulk cipher on most hardware, with tampering detection built in",
+      "note": "Most processors carry dedicated instructions that make it extremely fast. On devices without that hardware support, use ChaCha20-Poly1305 instead."
+    },
+    {
+      "name": "ChaCha20-Poly1305",
+      "group": "Algorithms and primitives",
+      "answer": "The bulk cipher to pick on devices without AES hardware",
+      "note": "It gives the same tampering detection as AES-256-GCM but runs well in plain software with no special instructions. WireGuard and age both build on it."
+    },
+    {
+      "name": "Ed25519",
+      "group": "Algorithms and primitives",
+      "answer": "The default choice for new digital signatures, with a fixed size",
+      "note": "Its signature and key sizes never vary, and its nonce comes from the key and message rather than an outside random source. That removes a class of signing mistakes that have leaked real private keys."
+    },
+    {
+      "name": "Argon2id",
+      "group": "Algorithms and primitives",
+      "answer": "The default for storing passwords: slow and memory hungry on purpose",
+      "note": "Use at least 19 MiB of memory and 2 iterations, because one graphics card can try billions of fast hashes each second. Each stored value also gets its own random salt, so equal passwords never give equal hashes."
+    },
+    {
+      "name": "sha256sum -c",
+      "group": "Commands and errors",
+      "answer": "Rehashes each listed file and compares it with a saved list",
+      "note": "It prints OK or FAILED per file and exits nonzero on any mismatch. The list proves nothing unless the publisher signs it, because an attacker can replace a file and its listed hash together."
+    },
+    {
+      "name": "openssl rand",
+      "group": "Commands and errors",
+      "answer": "Prints unpredictable bytes from the OS generator, for keys and tokens",
+      "note": "openssl rand -hex 32 prints 32 bytes as hex. Never use an ordinary function such as rand() in C or Math.random() in JavaScript for a key, token or nonce, because its output can be predicted."
+    },
+    {
+      "name": "openssl dgst",
+      "group": "Commands and errors",
+      "answer": "Hashes a file with a hash function you name, such as SHA-256",
+      "note": "openssl dgst -sha256 file prints the same digest as sha256sum file. It works anywhere OpenSSL is installed, even where sha256sum is missing."
+    },
+    {
+      "name": "openssl genpkey",
+      "group": "Commands and errors",
+      "answer": "Creates a new private key, such as Ed25519, and writes it to a file",
+      "note": "The same command makes an elliptic curve, RSA or post-quantum key depending only on the algorithm you name. It writes the file readable by its owner only."
+    },
+    {
+      "name": "bad decrypt with the right password",
+      "group": "Commands and errors",
+      "answer": "The -iter or -pbkdf2 options differ from the ones used to encrypt",
+      "note": "With -pbkdf2 and no -iter, OpenSSL uses 10,000 iterations, so a file encrypted with -iter 600000 fails without that flag. openssl enc cannot tell this apart from a wrong password."
+    },
+    {
+      "name": "Forward secrecy",
+      "group": "Concepts and properties",
+      "answer": "A later stolen signing key cannot decrypt sessions already recorded",
+      "note": "It comes from an ephemeral exchange: a fresh key pair per session, discarded after use, instead of one long-term key. Every TLS 1.3 handshake that uses certificates includes one, so a stolen server key cannot open recorded sessions.",
+      "level": "advanced"
+    },
+    {
+      "name": "Birthday bound",
+      "group": "Concepts and properties",
+      "answer": "Why a hash's real collision resistance is half its output size",
+      "note": "Two random values from the same set collide far sooner than any one value matches a target chosen ahead of time. This is why a 256 bit hash offers only 128 bits of collision resistance.",
+      "level": "advanced"
+    },
+    {
+      "name": "X25519",
+      "group": "Algorithms and primitives",
+      "answer": "The default elliptic curve used to agree on a shared secret",
+      "note": "Each side combines its own private key with the other side's public key and both land on the identical value. Without authentication, the exchange stays open to an attacker who relays messages unseen in the middle.",
+      "level": "advanced"
+    },
+    {
+      "name": "openssl pkeyutl -sign",
+      "group": "Commands and errors",
+      "answer": "Signs a file directly with a private key you already hold",
+      "note": "Given the matching flag for Ed25519, it signs the raw message itself rather than a separate digest of that message. A matching verify form of the same command checks the result against the signer's public key.",
+      "level": "advanced"
+    },
+    {
+      "name": "age -R",
+      "group": "Commands and errors",
+      "answer": "Encrypts a file to one or more named public recipients",
+      "note": "age wraps a fresh random key to each recipient and encrypts the file body with ChaCha20-Poly1305 underneath. A file modified after encryption fails to decrypt instead of silently producing readable garbage.",
+      "level": "advanced"
+    },
+    {
+      "name": "ML-KEM",
+      "group": "Post-quantum concepts",
+      "answer": "The new key encapsulation mechanism replacing Diffie-Hellman for keys",
+      "note": "A sender locks a freshly created shared secret with the receiver's public key, and only the matching private key can open it. Key exchange moved first, since an attacker can decrypt recorded traffic later once a capable machine exists.",
+      "level": "advanced"
+    },
+    {
+      "name": "Hybrid key exchange",
+      "group": "Post-quantum concepts",
+      "answer": "Running a classical and a post-quantum method together and combining their results",
+      "note": "An attacker must break both the classical and the newer method to read the resulting traffic. Current browsers, OpenSSL and OpenSSH already negotiate this combined approach as their default.",
+      "level": "advanced"
+    },
+    {
+      "name": "ML-DSA",
+      "group": "Post-quantum concepts",
+      "answer": "The primary new post-quantum signature scheme NIST standardized",
+      "note": "A signature only needs to resist forgery until the moment someone checks it, so signatures can move later than key exchange. Recorded traffic is the urgent risk, which is why ML-KEM hybrids shipped first.",
+      "level": "advanced"
+    },
+    {
+      "name": "SLH-DSA",
+      "group": "Post-quantum concepts",
+      "answer": "A conservative hash based signature scheme with large, slow signatures",
+      "note": "SLH-DSA signatures run from roughly eight to fifty kilobytes and take noticeably longer to produce than ML-DSA. That tradeoff suits a long-lived root or firmware signature rather than anything signed frequently.",
+      "level": "advanced"
+    }
+  ]
+}

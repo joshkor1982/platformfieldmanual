@@ -1,0 +1,225 @@
+{
+  "title": "Trivy",
+  "cards": [
+    {
+      "name": "Target",
+      "group": "Core vocabulary",
+      "answer": "Is the image, folder, repository, SBOM or cluster being scanned",
+      "note": "Each run picks one, such as trivy image for a container image or trivy fs for a source folder. Which scanners apply and which flags matter depend on that choice."
+    },
+    {
+      "name": "CVE",
+      "group": "Core vocabulary",
+      "answer": "The public ID given to one known security flaw",
+      "note": "Trivy reports each known flaw it finds under its ID, such as CVE-2024-12345. You use that ID to look the flaw up, to ignore it with a reason, or to check a fix."
+    },
+    {
+      "name": "Digest",
+      "group": "Core vocabulary",
+      "answer": "Fixed fingerprint of one image that cannot move the way a tag can",
+      "note": "You can push a tag such as app:1.4.2 again to point at a different image. Scanning by digest, written app@sha256:<digest>, means the verdict always belongs to one exact image."
+    },
+    {
+      "name": "Vulnerability DB",
+      "group": "Core vocabulary",
+      "answer": "Lists known flaws in operating system and language packages",
+      "note": "Trivy downloads it before scanning and checks the packages it found against it. Upstream rebuilds it every 6 hours, so an old copy misses new flaws."
+    },
+    {
+      "name": "SBOM",
+      "group": "Core vocabulary",
+      "answer": "Inventory of every package inside an artifact, saved so it can be scanned later",
+      "note": "Trivy can write one at build time and scan it again whenever a new flaw is published. Rescanning the saved inventory finds affected images without pulling any image again."
+    },
+    {
+      "name": "VEX",
+      "group": "Core vocabulary",
+      "answer": "Statement from a product's maker that a known flaw does not affect it",
+      "note": "A maker who has checked a CVE writes one to say their product cannot be attacked through it. Trivy applies it with --vex and hides the matching findings."
+    },
+    {
+      "name": "trivy image",
+      "group": "Scanners and commands",
+      "answer": "Checks a built container, local or in a registry, for flaws and secrets",
+      "note": "It looks in the local Docker, containerd and Podman stores first, then the registry. Pin the reference by digest so a moved tag cannot change the verdict later."
+    },
+    {
+      "name": "trivy fs",
+      "group": "Scanners and commands",
+      "answer": "Checks a local source folder's lock files and settings before any build",
+      "note": "It reads files such as package-lock.json or go.mod, not built artifacts. Running it before an image exists lets a merge request fail early."
+    },
+    {
+      "name": "trivy repo",
+      "group": "Scanners and commands",
+      "answer": "Checks a Git project, local or remote, and records its commit details",
+      "note": "It takes a local path or a remote URL, and --branch picks a branch to scan. Like fs it reads lock files and manifests, and its report adds Git metadata that a plain folder scan lacks."
+    },
+    {
+      "name": "trivy config",
+      "group": "Scanners and commands",
+      "answer": "Checks infrastructure files such as Terraform and Dockerfiles for risky settings",
+      "note": "It finds problems such as a container that runs as root or a storage bucket open to the internet. It runs only these setting checks and no other scanner."
+    },
+    {
+      "name": "trivy sbom",
+      "group": "Scanners and commands",
+      "answer": "Checks a saved package inventory for flaws without pulling the image again",
+      "note": "It reads a CycloneDX or SPDX file, such as app.cdx.json, and detects the format itself. When a new flaw is published, it shows which saved builds carry it."
+    },
+    {
+      "name": "trivy k8s",
+      "group": "Scanners and commands",
+      "answer": "Checks what a live cluster runs now, prints a report and exits",
+      "note": "It uses the current kubeconfig context and reads every namespace your credentials allow. Run kubectl config current-context first so you scan the cluster you meant to."
+    },
+    {
+      "name": "Severity",
+      "group": "Scan result fields",
+      "answer": "Ranks a finding from CRITICAL down to LOW, or UNKNOWN",
+      "note": "Filter on it with --severity HIGH,CRITICAL to see what matters first. Trivy takes the rating from the operating system vendor's own advisory when one exists."
+    },
+    {
+      "name": "Installed Version",
+      "group": "Scan result fields",
+      "answer": "Shows which release of the package sits inside the artifact now",
+      "note": "Trivy reads it from the artifact itself, not from any advisory. Compare it with the Fixed Version in the same row to see how far behind the package is."
+    },
+    {
+      "name": "Fixed Version",
+      "group": "Scan result fields",
+      "answer": "Shows the first release of the package without the flaw; empty if none",
+      "note": "A row with one is work you can do today: update to that release and rebuild. An empty value means no fix has shipped yet."
+    },
+    {
+      "name": "Status",
+      "group": "Scan result fields",
+      "answer": "Shows whether a patch has shipped, such as fixed or affected",
+      "note": "fixed means a patch exists and names the release that has it. affected means the distribution has not shipped one yet, which does not make the finding false."
+    },
+    {
+      "name": ".trivyignore",
+      "group": "Suppressing findings",
+      "answer": "File of finding IDs to hide, one per line, read from the working folder",
+      "note": "Each entry needs a comment with the reason and an expiry date. Keep the file in version control and review it like code."
+    },
+    {
+      "name": "--ignore-unfixed",
+      "group": "Suppressing findings",
+      "answer": "Hides findings whose package has no patch released yet",
+      "note": "It leaves only the findings you can act on today, which makes a good first gate. The hidden flaws still exist, so look at them again when patches ship."
+    },
+    {
+      "name": "Ignore expiry date",
+      "group": "Suppressing findings",
+      "answer": "Makes an accepted finding come back after a set day",
+      "note": "Written as exp:2027-01-31 after the ID, it stops the ignore from working once that date passes. Trivy then reports the finding again, which forces a fresh decision."
+    },
+    {
+      "name": "--show-suppressed",
+      "group": "Suppressing findings",
+      "answer": "Lists every finding an ignore file or VEX statement hid",
+      "note": "The hidden findings print in their own table beside the normal results. A reviewer runs it from time to time to check every accepted risk is still justified."
+    },
+    {
+      "name": "Pipeline Passes Despite Findings",
+      "group": "Failure modes",
+      "answer": "Means no exit code was set, or a filter or ignore hid the findings",
+      "note": "Trivy exits 0 even with findings until you set --exit-code, so that is the first cause to check. Run the gate command by hand and print its exit code with echo $?."
+    },
+    {
+      "name": "Database Download Fails",
+      "group": "Failure modes",
+      "answer": "Means Trivy could not fetch its flaw data, for example after an HTTP 429",
+      "note": "A 429 means the public registry is limiting how often you download. Cache the Trivy directory between CI jobs or point Trivy at a mirror you run."
+    },
+    {
+      "name": "Image Not Found",
+      "group": "Failure modes",
+      "answer": "Means no local engine and no registry had that reference",
+      "note": "Trivy prints one error per place it looked, and the last one, from the registry, usually names the cause. MANIFEST_UNKNOWN means a typo or a tag that does not exist."
+    },
+    {
+      "name": "OS Not Detected",
+      "group": "Failure modes",
+      "answer": "Means Trivy found no release file it recognizes in the target",
+      "note": "This is normal for trivy fs and trivy repo, which scan projects, not operating systems. For an image it means OS packages went unchecked, which a scratch-based image causes by design."
+    },
+    {
+      "name": "End-of-life base OS",
+      "group": "Failure modes",
+      "answer": "Means the distribution stopped publishing advisories, so a clean scan proves little",
+      "note": "No new advisories means no new findings, so the image looks clean when it is not. --exit-on-eol gives the gate its own exit code for this case."
+    },
+    {
+      "name": "Checks bundle",
+      "group": "Core vocabulary",
+      "answer": "Holds misconfiguration rules written in a policy language",
+      "note": "The checks bundle is written in Rego, the policy language of Open Policy Agent, and a copy ships embedded inside the binary. Setting --checks-bundle-repository to a registry you run replaces the default source rather than adding to it.",
+      "level": "advanced"
+    },
+    {
+      "name": "purl",
+      "group": "Core vocabulary",
+      "answer": "Names one specific package in a single standard string",
+      "note": "A purls entry in .trivyignore.yaml, such as pkg:deb/debian/libssl3, limits an ignore to that package. Without purls the ignore covers every package with that ID, so one decision can hide an affected package elsewhere.",
+      "level": "advanced"
+    },
+    {
+      "name": "trivy convert",
+      "group": "Scanners and commands",
+      "answer": "Derives another report format from a saved JSON report, without scanning again",
+      "note": "Running trivy convert against a saved report.json avoids scanning the same target again for every additional output format you need. trivy convert still accepts the same --severity and --exit-code flags a fresh scan would take.",
+      "level": "advanced"
+    },
+    {
+      "name": "--offline-scan",
+      "group": "Scanners and commands",
+      "answer": "Stops only the Java analyzer from calling Maven Central to resolve dependencies",
+      "note": "It does not stop the database or checks downloads, which need --skip-db-update, --skip-java-db-update and --skip-check-update. Without a populated local Maven cache, expect incomplete Java dependency trees offline.",
+      "level": "advanced"
+    },
+    {
+      "name": "will_not_fix status",
+      "group": "Scan result fields",
+      "answer": "Means the package is affected and the vendor plans no patch for it",
+      "note": "It is not evidence of a false positive, so treat it as a remediation or risk acceptance decision. --ignore-unfixed hides it along with affected and fix_deferred, which is a policy choice, not a judgement on one finding.",
+      "level": "advanced"
+    },
+    {
+      "name": ".trivyignore.yaml",
+      "group": "Suppressing findings",
+      "answer": "Scopes each suppression to specific paths or packages with a reason",
+      "note": ".trivyignore.yaml is still marked experimental, so a scan must name it with --ignorefile rather than Trivy finding it on its own. Limiting a suppression to one purls entry or one path keeps it from hiding an unrelated finding elsewhere.",
+      "level": "advanced"
+    },
+    {
+      "name": "Ignore policy",
+      "group": "Suppressing findings",
+      "answer": "Suppresses findings by writing a rule about a property",
+      "note": "An ignore policy is still experimental and its Rego package must be trivy with a rule named ignore. It can match on a finding's own fields, such as Severity or package name, rather than only an ID.",
+      "level": "advanced"
+    },
+    {
+      "name": "VEX Hub repository",
+      "group": "Suppressing findings",
+      "answer": "Supplies community VEX documents that Trivy fetches from GitHub",
+      "note": "Trivy reaches the VEX Hub repository through the GitHub API, which rate-limits callers with no GITHUB_TOKEN set. Setting GITHUB_TOKEN before a --vex repo scan avoids the failure that otherwise shows up as an exceeded rate limit.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cache Locked by Another Process",
+      "group": "Failure modes",
+      "answer": "Means two scans collided over one shared BoltDB file",
+      "note": "Running several image scans in parallel on one host against the same BoltDB cache-dir is the usual trigger. Switching to --cache-backend memory, or giving each process its own --cache-dir, lets them run side by side.",
+      "level": "advanced"
+    },
+    {
+      "name": "Air-Gap Database Stale",
+      "group": "Failure modes",
+      "answer": "Means the offline copy is far older than upstream",
+      "note": "Nobody notices because --skip-db-update sits in every command on that network by design, hiding how far behind the copy already is. Checking metadata.json's UpdatedAt and DownloadedAt timestamps against a freshness limit is what catches it.",
+      "level": "advanced"
+    }
+  ]
+}

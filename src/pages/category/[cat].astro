@@ -1,4 +1,8 @@
 ---
+import { book } from '../../lib/downloads.mjs';
+import PageSafety from '../../components/PageSafety.astro';
+import GamesLogo from '../../components/GamesLogo.astro';
+import HeadStars from '../../components/HeadStars.astro';
 // One shelf per category: the manuals that belong to it, each readable online or as a PDF.
 import '../../styles/fonts.css';
 import '../../styles/pro.css';
@@ -26,13 +30,14 @@ const shelf = category.slugs
       slug,
       url: m.url,
       short: m.title.replace(/\s*Field Manual$/, ''),
-      pdf: pdfs.includes(`${slug}.pdf`) ? `/field-manuals/${slug}.pdf` : null,
-      epub: epubs.includes(`${slug}.epub`) ? `/field-manuals/epub/${slug}.epub` : null,
+      pdf: book(`/field-manuals/${slug}.pdf`),
+      epub: book(`/field-manuals/epub/${slug}.epub`),
       cover: slug,
     };
   })
-  .filter(Boolean)
-  .sort((a, b) => a.short.toLowerCase().localeCompare(b.short.toLowerCase()));
+  .filter(Boolean);
+// Start Here keeps its reading order; every other shelf is A to Z.
+if (!category.featured) shelf.sort((a, b) => a.short.toLowerCase().localeCompare(b.short.toLowerCase()));
 
 const { lang, t: tr, link, description: blurb, count } = pageLanguage(Astro.url);
 ---
@@ -41,6 +46,7 @@ const { lang, t: tr, link, description: blurb, count } = pageLanguage(Astro.url)
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <PageSafety />
     <ThemeBoot />
     <title>{tr(category.title)} | Platform Field Manual</title>
     <meta name="description" content={blurb(category)} />
@@ -52,19 +58,21 @@ const { lang, t: tr, link, description: blurb, count } = pageLanguage(Astro.url)
     <SiteNav />
     <main id="main">
       <div class="page">
+        <GamesLogo word="MANUALS" />
         <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/library/')}>{tr('Library')}</a> <span>/</span> {tr(category.title)}</nav>
         <section class="band" aria-labelledby="catHeading" style="padding-top: 8px">
           <div class="band-head">
             <CategoryIcon name={category.key} />
-            <h2 id="catHeading">{tr(category.title)}</h2>
+            <h1 id="catHeading">{tr(category.title)}</h1>
             <span class="rule" aria-hidden="true"></span>
-            <span class="band-link">{count(shelf.length)}</span>
+            <HeadStars />
           </div>
           {lang !== 'en' && <p class="band-sub">{tr('Manuals and downloads are in English unless marked otherwise.')}</p>}
+          {category.featured && <p class="band-sub">{tr('New to platform work? Read these in order, left to right. Each one assumes only the ones before it.')}</p>}
           <div class="shelf-grid">
             {shelf.map((b, i) => (
               <article class="vol">
-                <a class="vol-cover" href={link(b.url)} aria-label={tr('Read the {name} Field Manual').replace('{name}', b.short)}>
+                <a class="vol-cover" href={link(b.url)} tabindex="-1" aria-hidden="true">
                   <Cover slug={b.cover} loading={i < 8 ? 'eager' : 'lazy'} />
                 </a>
                 <h3>{b.short.replace(/ Volume (\d+)$/, ' Vol $1')}</h3>

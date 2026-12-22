@@ -1,0 +1,259 @@
+{
+  "title": "Shell and Coreutils",
+  "cards": [
+    {
+      "name": "head",
+      "group": "Files and Logs",
+      "answer": "Prints the first lines of a file, ten unless you ask for more",
+      "note": "head -n 20 app.log shows the first 20 lines. Look at the start of a file before you filter it, so you know what its lines look like."
+    },
+    {
+      "name": "tail",
+      "group": "Files and Logs",
+      "answer": "Prints the last lines of a file, where the newest log entries sit",
+      "note": "Logs grow at the bottom, so the end of the file holds the latest events. tail -n 50 app.log shows the last 50 lines, and tail -n +2 data.csv skips a header line."
+    },
+    {
+      "name": "wc -l",
+      "group": "Files and Logs",
+      "answer": "Counts the lines in a file or in piped input",
+      "note": "wc -l app.log prints the count followed by the file name. Placed after grep in a pipeline, it answers how many lines matched, as in grep ERROR app.log | wc -l."
+    },
+    {
+      "name": "grep",
+      "group": "Search and Find",
+      "answer": "Prints the lines of a file that contain a pattern",
+      "note": "grep ERROR app.log shows every line with ERROR in it. Put a pattern with spaces or symbols in single quotes, as in grep 'disk full' app.log, so the shell passes it unchanged."
+    },
+    {
+      "name": "Pipe |",
+      "group": "Streams and Redirects",
+      "answer": "Feeds one command's output into the next command's input",
+      "note": "Every stage runs at the same time, each reading what the stage before it writes. grep ERROR app.log | wc -l counts the error lines in one short line."
+    },
+    {
+      "name": "> file",
+      "group": "Streams and Redirects",
+      "answer": "Writes a command's output into a file, replacing what was there",
+      "note": "ls -la > listing.txt saves the listing instead of printing it on screen. A single > empties the file first, so use the double form when you want to keep its old contents."
+    },
+    {
+      "name": ">> file",
+      "group": "Streams and Redirects",
+      "answer": "Adds a command's output to the end of a file, keeping its contents",
+      "note": "It suits logs, where each run should add a line rather than wipe the file. echo \"deploy at $(date)\" >> deploy.log adds one line every time it runs."
+    },
+    {
+      "name": "sort",
+      "group": "Sort and Count",
+      "answer": "Puts lines in order, alphabetical unless you add a flag",
+      "note": "sort -rn orders by number, largest first, which ranks the counts that uniq -c prints. sort -h understands sizes such as 4K and 2G, so it pairs with du -h."
+    },
+    {
+      "name": "cut",
+      "group": "Sort and Count",
+      "answer": "Prints chosen fields from each line, split on one delimiter character",
+      "note": "cut -d: -f7 /etc/passwd prints the seventh colon-separated field of each line, the login shell. -d picks the delimiter and -f picks the field numbers."
+    },
+    {
+      "name": "uniq -c",
+      "group": "Sort and Count",
+      "answer": "Collapses repeated neighbor lines into one, with a count in front",
+      "note": "It only merges lines that sit next to each other, so sort the input first or one value shows up on several lines. sort | uniq -c | sort -rn lists the most common values first."
+    },
+    {
+      "name": "Exit status",
+      "group": "Exit Status",
+      "answer": "A number every command returns, zero for success",
+      "note": "Scripts branch on it, not on what a command printed, so a command that prints an error but exits 0 looks like success. The shell keeps only the most recent status, and the next command overwrites it."
+    },
+    {
+      "name": "echo $?",
+      "group": "Exit Status",
+      "answer": "Prints the result number of the command that just finished",
+      "note": "Run it straight after the command you care about, because the next command replaces the value. 0 means success, 127 means command not found and 126 means found but not executable."
+    },
+    {
+      "name": "&&",
+      "group": "Exit Status",
+      "answer": "Runs the next command only when the one before it succeeded",
+      "note": "mkdir -p /srv/app && cd /srv/app enters the folder only if it exists after the first step. It stops later steps from running in the wrong place after a failure."
+    },
+    {
+      "name": "||",
+      "group": "Exit Status",
+      "answer": "Runs the next command only when the one before it failed",
+      "note": "ping -c 1 192.0.2.10 || echo \"host down\" prints the warning only when the ping fails. Mixing both operators on one line surprises people, so write an if when the logic grows."
+    },
+    {
+      "name": "Single quotes",
+      "group": "Quoting",
+      "answer": "Passes text through exactly as written, with nothing expanded at all",
+      "note": "Use them for regular expressions and literal strings, so the shell does not touch a dollar sign, star or backslash before the tool sees it. You cannot put a single quote inside single quotes."
+    },
+    {
+      "name": "Double quotes",
+      "group": "Quoting",
+      "answer": "Expands variables but keeps the result together as one argument",
+      "note": "A variable holding my file.txt stays one argument instead of becoming two. Use them by default around every variable, as in rm \"$file\"."
+    },
+    {
+      "name": "Unquoted variable",
+      "group": "Quoting",
+      "answer": "Splits on spaces and disappears from the command when it is empty",
+      "note": "An empty $dir turns rm -rf $dir/ into rm -rf /, and a value with a space becomes two arguments. Double quotes keep the value as exactly one argument, empty or not."
+    },
+    {
+      "name": "Backslash",
+      "group": "Quoting",
+      "answer": "Removes the special meaning of only the next character",
+      "note": "\\$ is a literal dollar sign, and a backslash before a space keeps that space inside one word. For more than one character, quotes are easier to read."
+    },
+    {
+      "name": "grep -v",
+      "group": "Search and Find",
+      "answer": "Prints only the lines that do not match the given pattern",
+      "note": "grep -v DEBUG app.log hides the noisy debug lines and keeps the rest. Inverting a match also strips comment lines from a configuration file so only the live settings remain."
+    },
+    {
+      "name": "grep -rl",
+      "group": "Search and Find",
+      "answer": "Lists the files under a folder whose text contains a pattern",
+      "note": "-r searches every file under the folder you name, and -l prints only file names instead of each matching line. grep -rl timeout /etc shows which files there mention timeout."
+    },
+    {
+      "name": "find -name",
+      "group": "Search and Find",
+      "answer": "Walks a folder tree and lists files that match a pattern like *.log",
+      "note": "Quote the pattern, as in find /var/log -name '*.log', so the shell does not expand the star itself. find looks at file names, sizes and ages, while grep looks inside files."
+    },
+    {
+      "name": "tail -F",
+      "group": "Files and Logs",
+      "answer": "Keeps printing new lines as a log grows, even across log rotation",
+      "note": "Plain -f follows the open file, so after rotation it watches the renamed old file and shows nothing new. The capital F reopens the file by its name, and Ctrl-C stops it."
+    },
+    {
+      "name": "chmod +x",
+      "group": "Files and Logs",
+      "answer": "Gives a file permission to run as a program",
+      "note": "A new script fails with Permission denied when you start it as ./deploy.sh until you set this bit. ls -l shows an x in the permission column once you do."
+    },
+    {
+      "name": "awk '{print $1, $3}'",
+      "group": "Sort and Count",
+      "answer": "Prints chosen whitespace-separated columns from each line",
+      "note": "awk splits each line on runs of spaces and tabs, so it reads lined-up columns that trip up cut. $1 is the first column and $NF is the last one."
+    },
+    {
+      "name": "Standard error",
+      "group": "Streams and Redirects",
+      "answer": "A second output channel, number 2, kept apart from normal output",
+      "note": "Because it is separate, error messages still reach your screen when normal output goes to a file or a pipe. 2> errors.log sends just this stream to a file."
+    },
+    {
+      "name": "2>&1",
+      "group": "Streams and Redirects",
+      "answer": "Sends error messages to the same place as normal output",
+      "note": "cmd > out.log 2>&1 saves output and errors in one file. It goes after the file redirect, because the shell applies redirects from left to right."
+    },
+    {
+      "name": "Error output in a pipeline",
+      "group": "Pipelines in Scripts",
+      "answer": "Bypasses the pipe and lands on the terminal from every stage",
+      "note": "Only stdout enters a pipe, so a grep later in the pipeline never sees error lines. Add 2>&1 before the pipe when you want errors filtered or saved with tee.",
+      "level": "advanced"
+    },
+    {
+      "name": "pipefail",
+      "group": "Pipelines in Scripts",
+      "answer": "Makes a pipeline's own status reflect its last failing stage",
+      "note": "Without it, a failing early stage hides behind a successful last one, as when curl fails and gzip compresses nothing. With it, grep matching zero lines also fails the pipeline, so handle that case deliberately.",
+      "level": "advanced"
+    },
+    {
+      "name": "PIPESTATUS",
+      "group": "Pipelines in Scripts",
+      "answer": "An array holding every stage's own exit status in a pipeline",
+      "note": "After a pipeline, the plain status reports only the last stage, so this array is how you find which stage failed. Read it on the same line as the pipeline, because the next command overwrites it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Process substitution",
+      "group": "Pipelines in Scripts",
+      "answer": "Lets a command's live output stand in for an ordinary file name",
+      "note": "It lets a tool that wants file names, such as diff, compare two commands' output. Process substitution does not pass the inner commands' exit status through, and pipefail does not cover it, so use it only where those commands cannot fail in a way that matters.",
+      "level": "advanced"
+    },
+    {
+      "name": "grep -q",
+      "group": "grep and find Details",
+      "answer": "Prints nothing at all and only sets the plain exit status",
+      "note": "Use it as the test in if grep -q ERROR app.log; then, so nothing prints. With several files it exits 0 at the first match even if another file was missing.",
+      "level": "advanced"
+    },
+    {
+      "name": "grep exit status 1",
+      "group": "grep and find Details",
+      "answer": "Reports that no line matched, which is not a failure to read",
+      "note": "A missing or unreadable file gives 2 instead. Under pipefail, treat 1 as success where zero matches is normal, and let 2 fail the job.",
+      "level": "advanced"
+    },
+    {
+      "name": "find -exec with +",
+      "group": "grep and find Details",
+      "answer": "Batches as many matched files as fit into one invocation",
+      "note": "Ending with an escaped semicolon starts one process per file, which takes minutes on a large tree. The plus form also avoids Argument list too long, because find sizes each batch to fit.",
+      "level": "advanced"
+    },
+    {
+      "name": "find -prune",
+      "group": "grep and find Details",
+      "answer": "Skips walking one directory at all, instead of only hiding its output",
+      "note": "A filter such as -not -path still walks every file under the directory and only hides the output. On a tree like node_modules, pruning saves the walk itself.",
+      "level": "advanced"
+    },
+    {
+      "name": "find -delete before -name",
+      "group": "grep and find Details",
+      "answer": "Removes everything under the start point, because tests run left to right",
+      "note": "find applies each part of the expression in order, so the delete happens before the name test can filter. Run the expression with -print first, read the list, then put -delete last.",
+      "level": "advanced"
+    },
+    {
+      "name": "sed line range",
+      "group": "sed and awk",
+      "answer": "Selects lines between two numbers or two matching patterns",
+      "note": "With -n, sed prints only the lines you ask for, so sed -n '10,20p' shows a slice of a file. Two patterns, such as /START/,/END/, select every line from one match through the next.",
+      "level": "advanced"
+    },
+    {
+      "name": "sed -i",
+      "group": "sed and awk",
+      "answer": "Edits a file in its own place instead of only printing output",
+      "note": "BSD sed on macOS requires a suffix argument after -i, and GNU sed does not, so -i.bak is the form both accept. Run the command without -i first to read the result before writing it.",
+      "level": "advanced"
+    },
+    {
+      "name": "awk field separator",
+      "group": "sed and awk",
+      "answer": "Sets which character splits each input line into numbered fields",
+      "note": "By default any run of spaces or tabs splits fields, which suits padded columns. A file such as /etc/passwd needs -F: to split on colons instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "awk END block",
+      "group": "sed and awk",
+      "answer": "Runs its action exactly once, after the last line",
+      "note": "It is where totals print, after every line has added to a sum or a count. BEGIN runs once before the first line, often to set a separator.",
+      "level": "advanced"
+    },
+    {
+      "name": "cut vs awk",
+      "group": "sed and awk",
+      "answer": "One splits on every single delimiter, the other on runs of whitespace",
+      "note": "cut treats every delimiter as a field boundary, so two spaces in a row make an empty field and shift the columns. awk treats a run of spaces as one separator, so it reads padded output correctly.",
+      "level": "advanced"
+    }
+  ]
+}

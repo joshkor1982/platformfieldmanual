@@ -45,6 +45,11 @@ jobs:
         run: |
           v="${GITHUB_REF_NAME#v}"
           mkdir -p release
+          # Each book by its own name: these are the files the site links to.
+          mkdir -p release/books
+          for f in public/field-manuals/*.pdf; do [ "$(basename "$f")" = complete-field-manual.pdf ] || cp "$f" release/books/; done
+          for f in public/field-manuals/epub/*.epub; do [ "$(basename "$f")" = complete.epub ] || cp "$f" release/books/; done
+          for f in onepagers-pdf/*.pdf; do cp "$f" "release/books/$(basename "$f" .pdf)-one-pager.pdf"; done
           cp public/field-manuals/complete-field-manual.pdf "release/platform-field-manual-complete-$v.pdf"
           cp public/field-manuals/epub/complete.epub "release/platform-field-manual-complete-$v.epub"
           (cd public/field-manuals && zip -q -r "../../release/platform-field-manuals-pdf-$v.zip" ./*.pdf -x complete-field-manual.pdf)
@@ -88,10 +93,11 @@ jobs:
           subject-path: |
             release/pfm-*
             release/platform-field-manual*
+            release/books/*
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release/pfm-* release/platform-field-manual* \
+          gh release create "$GITHUB_REF_NAME" release/pfm-* release/platform-field-manual* release/books/* \
             --title "Edition ${GITHUB_REF_NAME#v}" --notes-file release/notes.md --verify-tag

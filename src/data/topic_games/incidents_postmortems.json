@@ -1,0 +1,429 @@
+{
+  "order": [
+    {
+      "title": "The Stages of One Incident",
+      "steps": [
+        "Detect: an alert, a user report, or a person notices a problem",
+        "Declare: someone says this is an incident and sets a severity",
+        "Respond: roles, a channel, a timeline and status updates",
+        "Mitigate: the harm to users stops, even if the cause is unknown",
+        "Resolve: the system is stable and the team closes the incident",
+        "Review: the team writes and discusses the postmortem",
+        "Follow up: owners finish the action items and check them"
+      ],
+      "why": "Mitigation comes before anyone understands the cause. The work does not finish at resolve: the review and the follow-up happen after the system is stable."
+    },
+    {
+      "title": "The First Five Minutes of an Incident",
+      "steps": [
+        "Declare the incident and set a severity",
+        "Name one incident commander, who leads and does not type fixes",
+        "Open one chat channel and one timeline document, with times in UTC",
+        "Stabilize: roll back the last change, turn off the feature, or fail over",
+        "Send the first status update, naming when the next one comes"
+      ],
+      "why": "Declaring starts the process and the commander runs it, so both come before any hands-on work. The channel and the timeline catch every action from the start. The first update can then report what the team has done to protect users."
+    },
+    {
+      "title": "From the Incident Timeline to a Tested Fix",
+      "steps": [
+        "The scribe writes each event with its time in UTC during the incident",
+        "Write the postmortem from that timeline, not from memory",
+        "Find the conditions that lined up to allow the incident",
+        "Turn each condition into an action item with one owner and a due date",
+        "The owner makes the change",
+        "Close the item once a test shows its result"
+      ],
+      "why": "Each step works from what the one before it produced: the review reads the timeline, the conditions come from the review, and each action item targets one condition. An item closes only when a test proves its result, not when someone says the work is done."
+    },
+    {
+      "title": "Handing Off Command on a Long Incident",
+      "steps": [
+        "The outgoing commander writes a short handoff note in the timeline",
+        "The two commanders talk through the note, by voice if possible",
+        "The outgoing commander announces the handoff in the channel",
+        "The new commander confirms in the channel",
+        "The outgoing commander stays reachable for 30 minutes, then goes off duty"
+      ],
+      "why": "Command passes in a clear step, and the new commander confirms it before the outgoing one steps away, so there is never a moment when nobody is leading. The note comes first because the talk and the announcement both depend on it."
+    },
+    {
+      "title": "Closing an Incident",
+      "steps": [
+        "Confirm the failing operation works for affected users, over a window long enough to cover retries",
+        "List every temporary change in the timeline, with an owner to remove or keep it",
+        "Send the final status update, internally and to customers",
+        "Assign a postmortem owner and a due date",
+        "Freeze the timeline document and archive the channel"
+      ],
+      "why": "You close only once the system is stable, not when the first graph turns green. You assign the postmortem owner before anyone stops paying attention.",
+      "level": "advanced"
+    },
+    {
+      "title": "Ranking Fixes by How Much Risk They Remove",
+      "steps": [
+        "Remove the condition, so the failure is impossible",
+        "Add a guardrail, an automated check that stops the bad change",
+        "Detect it fast, with an alert that fires within minutes",
+        "Make recovery faster, so the repair is quick when it happens again",
+        "Change documentation or training, the weakest level"
+      ],
+      "why": "Each level depends less on a person remembering something under pressure than the one before it. The strongest available fix is therefore always nearer the top of this list.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Everyone Joins the Call and Nobody Leads",
+      "stages": [
+        {
+          "evidence": "Twelve people are on the call. Three of them are changing\nthe same service. Nobody can say who decides.",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "Ask: who is incident commander?",
+              true,
+              "A fast, single answer tells you whether anyone holds the role. No fast answer means nobody does, which is the fact you need before anything else."
+            ],
+            [
+              "Wait for a leader to emerge",
+              false,
+              "Waiting is what let the confusion start. Three people keep changing the same service while you wait."
+            ],
+            [
+              "Page the most senior manager on call",
+              false,
+              "Seniority alone does not make anyone the commander, and this skips the fast, cheap question that tells you whether someone already is."
+            ],
+            [
+              "Hand out roles to volunteers",
+              false,
+              "Roles come from the commander. Handing them out before anyone holds command adds a fourth voice to the confusion."
+            ]
+          ]
+        },
+        {
+          "evidence": "No fast, single answer comes back.\nThree different people each say they are leading.",
+          "ask": "What is the cause, and the fix?",
+          "options": [
+            [
+              "Nobody leads; name one commander now",
+              true,
+              "Three people claiming to lead is the same as nobody leading. The most senior person present names one commander, who stays out of debugging and assigns an operations lead to own every change."
+            ],
+            [
+              "Too few people; page more help",
+              false,
+              "Twelve people are already on the call. More people without one leader makes coordination harder, not easier."
+            ],
+            [
+              "Bad channel; move everyone elsewhere",
+              false,
+              "A new channel does not decide who leads. The same confusion moves with the people."
+            ],
+            [
+              "Too much noise; declare it resolved",
+              false,
+              "Nobody has fixed the problem. Calling it resolved only creates a second incident when it comes back."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Customer Reports the Outage First",
+      "stages": [
+        {
+          "evidence": "14:20 UTC. A customer posts that checkout fails.\nSupport confirms checkout errors for most users\nsince 14:05. No alert has paged anyone.",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "Declare a SEV-1 incident now",
+              true,
+              "Customers can see it and checkout fails for most users, the textbook SEV-1. Declaring starts the process: a commander, a channel, a timeline and updates. Anyone may declare, without permission."
+            ],
+            [
+              "Debug the checkout logs alone",
+              false,
+              "One person debugging alone leaves nobody leading and nobody telling customers. Declare first, so someone coordinates the work."
+            ],
+            [
+              "Wait for an alert to confirm it",
+              false,
+              "The customer and support already confirm it, and the missing alert is part of the problem. Waiting lets the harm grow."
+            ],
+            [
+              "Ask a manager if you may declare",
+              false,
+              "Anyone may declare an incident, and nobody needs permission. Asking first only adds delay while checkout stays broken."
+            ]
+          ]
+        },
+        {
+          "evidence": "You are commander. The deploy log shows checkout\n2.4.1 went out at 14:03, two minutes before the\nerrors began.",
+          "ask": "What is the first move?",
+          "options": [
+            [
+              "Have ops roll back to 2.4.0",
+              true,
+              "Most incidents follow a change, and this one began two minutes after a deploy. Undoing it stops the harm, and you can find the cause after users are safe. The commander has the operations lead make the change instead of typing it."
+            ],
+            [
+              "Read 2.4.1's diff for the bug",
+              false,
+              "That is finding the cause, which can take an hour while checkout stays broken. Stop the harm first, then read the diff."
+            ],
+            [
+              "Write the postmortem draft now",
+              false,
+              "The postmortem comes after the incident, from the timeline. Checkout is still failing for users now."
+            ],
+            [
+              "Scale checkout up to more pods",
+              false,
+              "Nothing points at load; the errors began with a deploy. More copies of a broken version fail the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "Errors stopped at 14:16 after the rollback.\nNobody was paged at any point.",
+          "ask": "Does this need a postmortem?",
+          "options": [
+            [
+              "Yes, a person noticed first",
+              true,
+              "A customer saw the outage before monitoring did, and a review exists to explain that missed alert. The rollback was a mitigation, not a cause, so the review still runs."
+            ],
+            [
+              "No, the rollback fixed it",
+              false,
+              "The rollback stopped the harm but left the cause in place, so the next deploy can bring it back. Finding why is the review's job."
+            ],
+            [
+              "No, it lasted only 11 minutes",
+              false,
+              "Most users could not check out, and no alert fired at all. A short outage that monitoring missed still teaches something."
+            ],
+            [
+              "Yes, to find who shipped 2.4.1",
+              false,
+              "A postmortem looks for conditions, not someone to punish. Asking who shipped it teaches people to hide facts next time."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Fix Was a New Runbook Step, and It Failed Again",
+      "stages": [
+        {
+          "evidence": "Last incident, the runbook gained a new step.\nThis incident, the same failure happened because the step was missed.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Can a program do or check the step?",
+              true,
+              "A written step depends on someone reading and remembering it under pressure, and that already failed once. The question that matters is whether a program can take over that job."
+            ],
+            [
+              "Who skipped the step during this one?",
+              false,
+              "Naming the person adds nothing the team can change. The next person under the same pressure misses the same written step."
+            ],
+            [
+              "Was the step written in bold text?",
+              false,
+              "Formatting changes how visible the step is, but it still depends on someone reading it at the right moment."
+            ],
+            [
+              "Did everyone sign the runbook?",
+              false,
+              "A signature proves someone read it once. It does not make anyone remember the step during a rebuild months later."
+            ]
+          ]
+        },
+        {
+          "evidence": "The missed step reads: \"Confirm the backup agent config\nexists before you continue.\" The rebuild already runs in a\npipeline with scripted checks.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Fail the pipeline when it is missed",
+              true,
+              "A file that must exist is something a pipeline can test. A check that fails the rebuild removes the dependence on someone remembering the step under pressure."
+            ],
+            [
+              "Put the step in bold at the top",
+              false,
+              "The same written rule, formatted more loudly, still depends on someone reading it under pressure."
+            ],
+            [
+              "Have on-call double-check it every time",
+              false,
+              "That is the same memory-dependent step, only relabeled as a double-check."
+            ],
+            [
+              "Hold a meeting about the runbook",
+              false,
+              "A meeting about the step does not change whether the next on-call engineer remembers it under pressure."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Postmortem Concludes Human Error",
+      "stages": [
+        {
+          "evidence": "Contributing factors: \"operator mistake.\"\nAction items: a training session and a reminder email.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Does it say why the action made sense?",
+              true,
+              "If the postmortem cannot say what made the action seem right at that moment, the review stopped at the obvious story and found nothing the team can change."
+            ],
+            [
+              "Has the operator apologized yet?",
+              false,
+              "That targets a person instead of a condition, and it teaches the next person to hide facts rather than explain them."
+            ],
+            [
+              "Is it noted in their performance review?",
+              false,
+              "Keeping postmortems out of performance reviews is what keeps people honest in the next one."
+            ],
+            [
+              "Can the postmortem close as written?",
+              false,
+              "Closing now means nobody finds or fixes the conditions behind the action, so the next person makes the same mistake."
+            ]
+          ]
+        },
+        {
+          "evidence": "The postmortem has no answer for what made the\naction reasonable at the time.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Interview with how questions",
+              true,
+              "Questions like what did you see and what did you expect find the conditions that made the action sensible. Those conditions point at system changes, which replace the training item."
+            ],
+            [
+              "Rename it operator carelessness",
+              false,
+              "That is still a judgment about the person, not a condition anyone can change."
+            ],
+            [
+              "Require a new training module",
+              false,
+              "Training is the weakest kind of fix, because it depends on someone remembering at the right moment. It is what this review needs to move past."
+            ],
+            [
+              "Remove the factors section",
+              false,
+              "Removing the section hides the problem instead of fixing how the team writes it."
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Commander Who Starts Debugging",
+      "context": "Fifteen minutes in, the operations lead's rollback proposal has no answer, and the communications lead is still waiting for the commander to approve an update.",
+      "lines": [
+        "14:05 IC:  Declaring SEV-2. I am incident commander.",
+        "14:06 IC:  Engineer B is operations lead.",
+        "14:06 IC:  Engineer C is scribe.",
+        "14:07 IC:  Engineer D is communications lead.",
+        "14:08 IC:  I am reading the checkout-api logs to find the error.",
+        "14:10 Ops: Proposing a rollback of checkout-api 2.4.1. IC, approve?"
+      ],
+      "bad": 4,
+      "why": "Debugging takes all of a person's attention, so a commander reading logs stops seeing the proposals and questions that only the commander can answer. The commander hands the hands-on work to someone else and keeps command.",
+      "fix": "14:08 IC:  Engineer E, read the checkout-api logs and report to Ops."
+    },
+    {
+      "title": "An Action Item Everyone Thought Someone Else Had",
+      "context": "Three months after the review, this action item is still open. Each person on the team says they thought another person was doing it.",
+      "lines": [
+        "Title: Alert when nightly backups stop",
+        "Postmortem: PM-0042",
+        "Owner: Platform team",
+        "Due: 2027-03-01",
+        "Priority: P1",
+        "Done when: a forced backup failure in staging pages on-call within 5 min",
+        "Tracking: issue in the platform team backlog"
+      ],
+      "bad": 2,
+      "why": "A team as owner means nobody in particular, so each member waits for another. Each action item names one person, who may hand the work to someone else but keeps their name on it.",
+      "fix": "Owner: Engineer B"
+    },
+    {
+      "title": "A Timeline Entry in the Wrong Time Zone",
+      "context": "The responders sit in Berlin and New York. In the review they argue whether the rollback came before or after the errors stopped, because one entry does not line up with the rest.",
+      "lines": [
+        "14:02 UTC  Alert: checkout error rate above 5 percent. Paged on-call.",
+        "14:04 UTC  On-call declares SEV-2 and takes incident commander.",
+        "14:06 UTC  Engineer B named operations lead.",
+        "14:08 UTC  Ops proposes a rollback of checkout 2.4.1; IC approves.",
+        "15:09 CET  Engineer B rolls back checkout to 2.4.0.",
+        "14:11 UTC  Error rate back under 0.1 percent."
+      ],
+      "bad": 4,
+      "why": "Every timeline entry uses one time zone, UTC, so entries from people and servers in different places line up. 15:09 in Berlin is 14:09 UTC, which puts the rollback two minutes before the errors stopped.",
+      "fix": "14:09 UTC  Engineer B rolls back checkout to 2.4.0."
+    },
+    {
+      "title": "A Customer Update That Makes a Promise",
+      "context": "This update went out at 14:10. At 15:05 the outage continues, and customers flood support, quoting the 15:00 time back.",
+      "lines": [
+        "Checkout: partial outage",
+        "14:10 UTC - We are investigating reports that payment fails",
+        "at the last step of checkout.",
+        "About 1 in 10 checkout attempts is affected.",
+        "Workaround: retrying the payment usually succeeds.",
+        "We expect the issue to be fixed by 15:00 UTC.",
+        "Status page: status.example.org"
+      ],
+      "bad": 5,
+      "why": "While the team is still investigating, nobody knows when the fix lands, so a promised time becomes a broken promise. A customer update commits only to when the next update arrives.",
+      "fix": "We will post the next update by 14:40 UTC."
+    },
+    {
+      "title": "An Action Item Nobody Can Prove Finished",
+      "context": "At two reviews in a row, the owner says this item is done because they added a dashboard panel, the reviewer disagrees, and nothing settles it.",
+      "lines": [
+        "Title: Alert when backup archiving stops",
+        "Postmortem: PM-0042",
+        "Owner: Engineer B",
+        "Due: 2027-03-01",
+        "Priority: P1",
+        "Kind: Detect",
+        "Done when: monitoring for the database is improved",
+        "Tracking: issue in the platform team backlog"
+      ],
+      "bad": 6,
+      "why": "\"Improved\" is not a result anyone can check, so people can argue the item closed or open forever. A done-when names a test a reviewer can run, such as a forced failure that pages within minutes.",
+      "fix": "Done when: a forced archive failure in staging pages on-call within 5 min",
+      "level": "advanced"
+    },
+    {
+      "title": "A 5 Whys Chain That Stops at a Person",
+      "context": "The 5 Whys asks why again about each answer until it reaches something the team can change. The only action item from this chain is \"Be more careful during rebuilds\", and the same failure happens on the next host rebuild.",
+      "lines": [
+        "Problem: the database log disk reached 80 percent",
+        "Why did the log disk fill?          Old logs were not archived.",
+        "Why were they not archived?        The backup agent had no config.",
+        "Why did it have no config?         The host rebuild did not restore it.",
+        "Why did the rebuild not restore it? The engineer skipped the step.",
+        "Why did the engineer skip the step? They were not careful."
+      ],
+      "bad": 5,
+      "why": "An answer that ends at a person leaves no fix except being more careful, which changes nothing. Asking what made skipping the step reasonable finds a condition the team can change, such as a runbook that named no files.",
+      "fix": "Why did the engineer skip the step? The runbook step listed no files.",
+      "level": "advanced"
+    }
+  ]
+}

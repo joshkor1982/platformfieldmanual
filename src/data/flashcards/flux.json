@@ -1,0 +1,240 @@
+{
+  "title": "Flux",
+  "cards": [
+    {
+      "name": "GitOps",
+      "group": "Core Concepts and Flags",
+      "answer": "Keeping desired state as files in Git that an in-cluster agent applies",
+      "note": "A change to production becomes a commit, and undoing it becomes a revert, so Git holds the full history of what changed. Flux is the agent inside the cluster that pulls those files and applies them."
+    },
+    {
+      "name": "Reconcile",
+      "group": "Core Concepts and Flags",
+      "answer": "One controller pass that fetches builds applies and checks health",
+      "note": "Every controller performs the same five steps on its own object: fetch, build, apply, check health, and record status. A Kustomization repeats this on its interval even with no new commit, which is how it corrects drift."
+    },
+    {
+      "name": "Drift",
+      "group": "Core Concepts and Flags",
+      "answer": "A difference between the live cluster and what Git declares",
+      "note": "Drift is any difference between the live cluster and what Git declares, for example after someone edits a Deployment by hand with kubectl. A Kustomization corrects drift on a timer, while a HelmRelease only does so when you turn drift detection on."
+    },
+    {
+      "name": "Artifact",
+      "group": "Core Concepts and Flags",
+      "answer": "A packed copy of fetched content stored inside the cluster",
+      "note": "A source produces one each time it fetches, a packed copy of the Git tree, chart, or bucket contents stored inside the cluster for other controllers to download. Nothing outside the cluster is touched again until the next fetch."
+    },
+    {
+      "name": "Kustomization",
+      "group": "Core Concepts and Flags",
+      "answer": "Applies one path from a source and prunes removals",
+      "note": "A Flux Kustomization is not the kustomization.yaml file the Kustomize tool uses, even though the controller runs Kustomize on the path it names. It corrects drift on its own interval even when nothing in Git changed."
+    },
+    {
+      "name": "HelmRelease",
+      "group": "Core Concepts and Flags",
+      "answer": "Installs and upgrades a chart with values you supply",
+      "note": "HelmRelease plays the role helm upgrade install plays by hand, composing values from files, ConfigMaps, and Secrets, but drift detection on its live resources stays off unless you enable it. Never run helm upgrade yourself against a release a HelmRelease owns."
+    },
+    {
+      "name": "--prune",
+      "group": "Core Concepts and Flags",
+      "answer": "Deletes cluster objects removed from the tracked Git path",
+      "note": "Without --prune, an object you remove from Git stays behind in the cluster forever, since nothing ever tells the controller to delete it. Most Kustomizations set --prune so Git stays the complete source of truth."
+    },
+    {
+      "name": "source-controller",
+      "group": "Controllers",
+      "answer": "Fetches artifacts and stores them for other controllers",
+      "note": "source-controller is the controller that runs every source kind, fetching an artifact and storing it inside the cluster for the other controllers to consume. Nothing else in Flux talks to Git, a registry, or a bucket directly."
+    },
+    {
+      "name": "kustomize-controller",
+      "group": "Controllers",
+      "answer": "Downloads an artifact and applies its path to the cluster",
+      "note": "kustomize-controller downloads the artifact a Kustomization points at, runs Kustomize on the named path, and applies the result through the Kubernetes API server. Server-side apply lets the controller take a field back from someone who edited it with kubectl."
+    },
+    {
+      "name": "helm-controller",
+      "group": "Controllers",
+      "answer": "Downloads chart artifacts and runs Helm installs and upgrades",
+      "note": "helm-controller downloads chart artifacts for each HelmRelease and runs the install or upgrade, composing values the way helm upgrade install does. By default a failed attempt is not retried and stays failed until the next change or a manual reset."
+    },
+    {
+      "name": "notification-controller",
+      "group": "Controllers",
+      "answer": "Sends Flux events to chat and incident tools",
+      "note": "notification-controller watches for matching events and sends them out through whichever Provider an Alert points at, such as a Slack channel. It also accepts webhooks through a Receiver object to trigger an early reconcile."
+    },
+    {
+      "name": "GitRepository",
+      "group": "Source Kinds",
+      "answer": "Tracks a branch tag or commit of a Git repository",
+      "note": "GitRepository is one of four source kinds, the others watching an OCI registry, a Helm chart index, or an S3 bucket, and the source-controller fetches it on an interval. Set only one ref flag, since commit wins over name, semver, tag, and branch."
+    },
+    {
+      "name": "HelmRepository",
+      "group": "Source Kinds",
+      "answer": "Tracks the chart index of a Helm repository",
+      "note": "HelmRepository points at a chart index over HTTPS, and a HelmRelease then names a chart and version range to pull from it. This source kind is the usual choice for a chart someone else publishes rather than one you keep in your own Git tree."
+    },
+    {
+      "name": "OCIRepository",
+      "group": "Source Kinds",
+      "answer": "Tracks an artifact stored in a container registry",
+      "note": "OCIRepository fetches whatever artifact a CI pipeline pushed to a registry, and can refuse anything not signed by the expected identity when you set a verify provider. Use it for plain manifests or charts packaged outside Git."
+    },
+    {
+      "name": "Bucket",
+      "group": "Source Kinds",
+      "answer": "Tracks contents of S3 compatible object storage",
+      "note": "Bucket reads from S3-compatible object storage on an interval, the way the other source kinds read from Git, an OCI registry, or a chart index. Keep the access and secret keys in a Secret instead of on the command line."
+    },
+    {
+      "name": "flux check --pre",
+      "group": "Everyday Commands",
+      "answer": "Confirms the cluster meets Flux's needs before you install anything",
+      "note": "It reads your kubeconfig context and the Kubernetes version and changes nothing, so it is safe to run first. After an install, the same command without --pre confirms the controllers are healthy."
+    },
+    {
+      "name": "flux reconcile",
+      "group": "Everyday Commands",
+      "answer": "Asks for an immediate pass instead of waiting for the timer",
+      "note": "Flux applies new commits on its own once the source fetches them, and the timer corrects drift in between. Use this after a merge you want live now, adding --with-source to refetch the source first."
+    },
+    {
+      "name": "flux trace",
+      "group": "Everyday Commands",
+      "answer": "Shows which source and Kustomization manage a cluster object",
+      "note": "Point it at a workload, as in flux trace -n apps deployment podinfo, to see the Flux object, source, and revision behind it. It tells you who manages a thing before you edit it by hand."
+    },
+    {
+      "name": "flux get all -A --status-selector ready=false",
+      "group": "Everyday Commands",
+      "answer": "Lists every Flux object in every namespace whose status shows a problem",
+      "note": "The -A flag covers all namespaces, and the MESSAGE column usually names the failure. Start with the first broken step in the chain: source, then Kustomization, then workload."
+    },
+    {
+      "name": "flux bootstrap",
+      "group": "Everyday Commands",
+      "answer": "Installs the controllers and commits their files to a Git repository",
+      "note": "From then on Flux manages its own installation from Git, and running the command again is safe and upgrades the controllers. Save the original command, because a rerun with fewer flags drops optional controllers."
+    },
+    {
+      "name": "Suspended Kustomization",
+      "group": "When Things Go Wrong",
+      "answer": "Flux skips it until resumed, so new commits never reach the cluster",
+      "note": "A pause left over from an incident is a common reason a cluster stops following Git, and the SUSPENDED column reads True. Each kind suspends on its own, and flux resume runs an immediate reconcile."
+    },
+    {
+      "name": "Change Outside the Path",
+      "group": "When Things Go Wrong",
+      "answer": "Never reaches the cluster, because the Kustomization applies only its own folder",
+      "note": "A Kustomization applies one folder from a source, named by its path. A commit to a file in another folder updates Git, but no Kustomization picks it up, so check the path first when a merge seems ignored."
+    },
+    {
+      "name": "Hand Edit Under a Kustomization",
+      "group": "When Things Go Wrong",
+      "answer": "Undone at the next timed reapply, because Git still holds the old value",
+      "note": "A Kustomization reapplies its folder on a timer even when nothing changed in Git, which is how it corrects drift. Make the change in Git, or suspend the Kustomization while you repair by hand."
+    },
+    {
+      "name": "HelmRelease Drift Detection",
+      "group": "When Things Go Wrong",
+      "answer": "Off by default, so hand edits to a release's live resources stay",
+      "note": "A Kustomization corrects drift on its timer, but a HelmRelease corrects it only when spec.driftDetection.mode is set to enabled. Without that setting, a kubectl edit to a Deployment the chart made stays in place."
+    },
+    {
+      "name": "--depends-on",
+      "group": "Core Concepts and Flags",
+      "answer": "Holds one Kustomization until another one reports ready",
+      "note": "--depends-on holds one Kustomization back until another one it names reports ready, which is how an apps Kustomization can wait for an infra Kustomization to finish first. Keep the chain short, or a stuck link blocks everything after it.",
+      "level": "advanced"
+    },
+    {
+      "name": "--health-check",
+      "group": "Core Concepts and Flags",
+      "answer": "Waits for only the named objects to become healthy",
+      "note": "Unlike waiting on every applied object, --health-check checks only the workloads you name, written as kind slash name dot namespace. Pair it with a timeout, or a slow-starting workload reports failure before it ever gets the chance to come up.",
+      "level": "advanced"
+    },
+    {
+      "name": "ImageRepository",
+      "group": "Image and Notification Objects",
+      "answer": "Scans a container registry for available image tags",
+      "note": "ImageRepository is the first of three image automation objects, scanning the configured registry for tags on its own interval. Nothing updates Git until an ImagePolicy picks one of the tags it finds.",
+      "level": "advanced"
+    },
+    {
+      "name": "ImagePolicy",
+      "group": "Image and Notification Objects",
+      "answer": "Picks the newest tag matching a versioning rule",
+      "note": "ImagePolicy applies a rule such as a semver range to the tags an ImageRepository found and settles on the one that wins. An ImageUpdateAutomation then reads its result and writes the chosen tag into Git.",
+      "level": "advanced"
+    },
+    {
+      "name": "ImageUpdateAutomation",
+      "group": "Image and Notification Objects",
+      "answer": "Commits a resolved image tag back to Git",
+      "note": "ImageUpdateAutomation commits a resolved tag wherever a marker comment in Git names the policy, and needs a deploy key with write access to push the change. The normal reconcile then deploys the new commit like any other.",
+      "level": "advanced"
+    },
+    {
+      "name": "Provider",
+      "group": "Image and Notification Objects",
+      "answer": "Names where Flux sends notification events and how",
+      "note": "A Provider names the chat or incident tool to send to, along with its address and credentials, separate from which events go there. Create the Secret holding its token first, then point the Provider at that Secret.",
+      "level": "advanced"
+    },
+    {
+      "name": "Alert",
+      "group": "Image and Notification Objects",
+      "answer": "Names which events and severity trigger a notification",
+      "note": "An Alert names the objects to watch and a severity, with error sending only errors and the info default sending every event. Point the Alert at a Provider so the notification-controller knows where those chosen events go.",
+      "level": "advanced"
+    },
+    {
+      "name": "Receiver",
+      "group": "Image and Notification Objects",
+      "answer": "Accepts a webhook that triggers an immediate reconcile",
+      "note": "A Receiver accepts an incoming webhook and triggers an immediate reconcile instead of waiting for the next interval, which suits a registry or Git host push notification. This shortens the delay between a change and the cluster noticing it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Event",
+      "group": "Image and Notification Objects",
+      "answer": "A record of one thing a controller did",
+      "note": "Controllers emit one when they fetch, apply or fail, and flux events --for Kind/name shows the stream for a single object. An Alert matches events by object and severity to decide which ones reach chat.",
+      "level": "advanced"
+    },
+    {
+      "name": "--reconcile-strategy",
+      "group": "Core Concepts and Flags",
+      "answer": "Decides whether a chart rebuilds on every Git revision",
+      "note": "--reconcile-strategy defaults to ChartVersion, rebuilding a chart in Git only when the version field in Chart.yaml changes, so an edit with no version bump deploys nothing. Set it to Revision instead, if you want every committed change to deploy.",
+      "level": "advanced"
+    },
+    {
+      "name": "Field Fighting an Autoscaler",
+      "group": "When Things Go Wrong",
+      "answer": "Remove the field from Git and let the other controller own it",
+      "note": "The kustomize-controller takes a field back on every reconcile and the autoscaler writes it again, so the value flips back and forth. Read the object's managed fields to see which manager owns it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Switching Install Methods",
+      "group": "When Things Go Wrong",
+      "answer": "Pick one installer per cluster, or the CRDs clash as already existing",
+      "note": "Layering the Helm chart over a manifest install fails because each tool claims the same CRDs. flux uninstall also deletes the flux-system namespace and its Git credential Secrets, so back them up first.",
+      "level": "advanced"
+    },
+    {
+      "name": "Order of a Minor Upgrade",
+      "group": "When Things Go Wrong",
+      "answer": "Migrate stored objects, then manifests in Git, then the controllers",
+      "note": "Flux removes old API versions on a schedule, so anything still using one breaks once the controllers move. Upgrade the CLI, run flux migrate against the cluster, then migrate and commit the manifests.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,203 @@
+{
+  "title": "Aster",
+  "cards": [
+    {
+      "name": "Node",
+      "group": "Core Vocabulary",
+      "answer": "the Aster program running beside an application, with its own store on disk",
+      "note": "A node can be embedded directly in an application or run beside it on the same machine, committing writes to its own disk. A node's identity is issued by a mission authority and is separate from the identity its network link happens to prove."
+    },
+    {
+      "name": "Item",
+      "group": "Core Vocabulary",
+      "answer": "one piece of application data, such as a message, plus signed details about it",
+      "note": "An item's protected metadata covers class, topic, scope, priority, time to live and publisher, not only the payload bytes. A receiving node verifies all of that metadata before it ever stores the item or shows it to an application."
+    },
+    {
+      "name": "Committed locally",
+      "group": "Core Vocabulary",
+      "answer": "the item is durable on this node's disk, and no peer has it yet",
+      "note": "A publish succeeds with no network at all, and delivery happens at a later contact. A receiver that shows nothing after this reply is a delivery question, such as a missing subscription, not a lost write."
+    },
+    {
+      "name": "Contact",
+      "group": "Core Vocabulary",
+      "answer": "one session in which two nodes that met prove identities and swap missing items",
+      "note": "A contact can end at any point and resume on the next meeting, since durable progress survives the gap between sessions. A pair of nodes that already hold the same items can still run a contact, and it moves nothing."
+    },
+    {
+      "name": "Mission",
+      "group": "Core Vocabulary",
+      "answer": "the group of nodes run under one authority, which issues each node's identity",
+      "note": "An authority inside a mission issues every node a provisioning bundle naming that node's identity and exactly what it may route and read. Two nodes that connect over the same carrier but belong to different missions refuse each other during the handshake."
+    },
+    {
+      "name": "Carrier",
+      "group": "Core Vocabulary",
+      "answer": "the network link, today Iroh over UDP, that moves bytes between two nodes",
+      "note": "Today that link is Iroh, a peer to peer library running over UDP, chosen for its ability to find a path with no central server. Proving who dialed through this link is a separate question from proving which mission the far side belongs to."
+    },
+    {
+      "name": "State class",
+      "group": "Data Classes",
+      "answer": "keeps one current value, such as a device's position or health",
+      "note": "Writers racing on the same value are resolved by a deterministic rule that picks the current one, rather than letting the last write stand unchallenged. Versions that lost that comparison are not discarded, so an application can still recover them later."
+    },
+    {
+      "name": "Event class",
+      "group": "Data Classes",
+      "answer": "an append only log, such as messages or observations, kept in each publisher's order",
+      "note": "A receiver can detect a gap in one publisher's own sequence even though nothing orders entries from different publishers against each other. The event class fits messages, observations and audit entries, where appending a new fact matters more than rewriting an old one."
+    },
+    {
+      "name": "Record class",
+      "group": "Data Classes",
+      "answer": "keeps conflicting edits until your application picks the one to keep",
+      "note": "Resolving a record against an older set of versions than the one currently held fails, so an application cannot resolve blindly. Aster itself never runs merge logic for records, leaving every actual resolution decision to the application that owns the data."
+    },
+    {
+      "name": "Blob class",
+      "group": "Data Classes",
+      "answer": "large files sent in chunks, whose transfers resume after a break",
+      "note": "Incomplete content stays hidden from readers until every chunk has arrived, so a partial transfer never looks like a finished file. The blob class suits imagery, maps and large attachments, where resuming a stalled transfer matters more than instant visibility."
+    },
+    {
+      "name": "Carrier Identity",
+      "group": "Identity and Trust",
+      "answer": "proves only that the far side is the endpoint a node dialed",
+      "note": "Carrier Identity comes from the underlying peer to peer link itself, before any higher layer has exchanged a single application message. A node that only passes the carrier identity check still discloses nothing, because the separate mission handshake has not yet succeeded."
+    },
+    {
+      "name": "Mission Identity",
+      "group": "Identity and Trust",
+      "answer": "proves the far node belongs to the same group of nodes as yours",
+      "note": "Neither side learns what the other holds until both have proven their mission identity through the four-flight mission handshake that follows a carrier connection. A carrier that connects but presents the wrong mission identity fails with a mission identity mismatch error."
+    },
+    {
+      "name": "Application Token",
+      "group": "Identity and Trust",
+      "answer": "a secret that lets a local program talk to its own node",
+      "note": "An application token only lets a local program talk to the node sitting beside it, and it carries no standing in the wider mission at all. A mission bundle granting broad network rights to a node does nothing to open its local application interface to a caller."
+    },
+    {
+      "name": "Content Grant",
+      "group": "Identity and Trust",
+      "answer": "lets a node decrypt and read the items of one topic",
+      "note": "Without a content grant, a node that forwards an item for a topic never sees inside it, even while holding the exact protected bytes. Pairing route and content grants differently across nodes is exactly what lets a relay carry data it cannot read."
+    },
+    {
+      "name": "Route Grant",
+      "group": "Identity and Trust",
+      "answer": "lets a relay store and pass on items it cannot read",
+      "note": "A node holding only a route grant can still usefully sit in the middle of a multi hop path, storing and forwarding bytes for others. A route grant proves nothing about the content itself, since reading what it forwards needs a separate grant."
+    },
+    {
+      "name": "asterctl",
+      "group": "Lab and Ops Tools",
+      "answer": "the command line client used to publish, query and check status",
+      "note": "asterctl's subcommands cover publishing, querying, subscribing and recovering a stuck journal, all talking to one running agent over its local API. asterctl refuses a token under thirty two characters and a non loopback host before it even attempts a call."
+    },
+    {
+      "name": "asterctl subscribe",
+      "group": "Lab and Ops Tools",
+      "answer": "creates the receive interest so a node starts getting a topic's items",
+      "note": "Without a subscription, contacts succeed and transfer nothing for that topic, so the receiver's query stays empty. Matching Events move on the next contact after you subscribe."
+    },
+    {
+      "name": "asterctl query",
+      "group": "Lab and Ops Tools",
+      "answer": "lists the Events the local node already holds for a topic and scope",
+      "note": "A query never contacts a peer, so an Event it returns has already arrived on this node. That makes a query on the receiver the proof of delivery, while a contact counter is not."
+    },
+    {
+      "name": "Peer Line",
+      "group": "Lab and Ops Tools",
+      "answer": "the --peer setting naming the other node's carrier ID, address and mission ID",
+      "note": "Each node's --peer line must point at the other node's mesh address, or failed contacts keep rising. A line holding an old mission ID fails with a mission identity mismatch error."
+    },
+    {
+      "name": "Scope",
+      "group": "Core Vocabulary",
+      "answer": "an authorization boundary naming where an item is allowed to propagate",
+      "note": "A node earns the right to route or read within a scope through a grant issued by the mission authority, not by reaching another node. Revoking a node from a scope creates a fresh set of keys that excludes it from future data in that scope.",
+      "level": "advanced"
+    },
+    {
+      "name": "Key Epoch",
+      "group": "Identity and Trust",
+      "answer": "a fresh set of keys issued after a revocation excludes a node",
+      "note": "Creating a fresh key epoch is how an authority enforces a revocation, since excluding a node from future data needs new keys that node never receives. A key epoch does nothing about data a captured device already held keys for before that point.",
+      "level": "advanced"
+    },
+    {
+      "name": "Mission Handshake",
+      "group": "Contact Sequence",
+      "answer": "a four flight exchange that proves each side's mission identity",
+      "note": "Each of the handshake's four turns is called a flight, and the whole exchange runs only after the underlying carrier link has already connected. Nothing about what either side stores is revealed until both have proven the expected mission identity through the handshake.",
+      "level": "advanced"
+    },
+    {
+      "name": "Receive Interest",
+      "group": "Contact Sequence",
+      "answer": "the topics and scopes a node states it wants to receive",
+      "note": "A node that never states a receive interest for a topic and scope still completes contacts normally, without ever receiving anything there. Creating a subscription on the receiving side is precisely what produces a receive interest for that topic going forward.",
+      "level": "advanced"
+    },
+    {
+      "name": "Negentropy",
+      "group": "Contact Sequence",
+      "answer": "a range based protocol that finds missing items without listing everything held",
+      "note": "Neither side has to list everything it holds for this comparison to work, which keeps it cheap even across a large store. Negentropy also never relies on timestamps, so a node with a wrong clock cannot confuse the comparison in either direction.",
+      "level": "advanced"
+    },
+    {
+      "name": "Tombstone",
+      "group": "Contact Sequence",
+      "answer": "a replicated marker that records a deletion so it travels like any update",
+      "note": "Applying to State and Record data, a tombstone carries a deletion forward to other nodes exactly the way any ordinary update would travel. Without a tombstone, a node that dropped an item locally would have no way to tell its peers it was gone.",
+      "level": "advanced"
+    },
+    {
+      "name": "Emission Policy",
+      "group": "Contact Sequence",
+      "answer": "a setting that restricts what a node is willing to send out",
+      "note": "An emission policy's default setting sends normally, while a stricter one can hold back lower priority events or stop a node from starting contacts at all. The project is explicit that even the quietest emission policy setting is not a guarantee of true radio silence.",
+      "level": "advanced"
+    },
+    {
+      "name": "aster playground-init",
+      "group": "Lab and Ops Tools",
+      "answer": "creates a disposable evaluation mission with unprotected reference bundles",
+      "note": "Writing separate directories per node, the command builds identities and a reference bundle in one step for a quick lab rather than a real deployment. Every bundle the command produces holds plaintext key material and is meant for evaluation only, never for production use.",
+      "level": "advanced"
+    },
+    {
+      "name": "Publication Journal",
+      "group": "Lab and Ops Tools",
+      "answer": "a client side record of numbered publish intents used to recover safely",
+      "note": "Recording each publish attempt by number before sending it lets a client recover if it crashes between the send and the reply. Losing or recreating the journal, instead of recovering it, throws away the proof of what the client already sent.",
+      "level": "advanced"
+    },
+    {
+      "name": "aster inspect",
+      "group": "Lab and Ops Tools",
+      "answer": "reads a stopped node's store counts without repairing anything live",
+      "note": "Run against a store that crashed without closing first, aster inspect still only reads, leaving the actual repair for the next time the agent opens that store writable. Data written before a crash survives, since the repair itself happens on a normal restart, not during this read.",
+      "level": "advanced"
+    },
+    {
+      "name": "mesh.redb",
+      "group": "Lab and Ops Tools",
+      "answer": "the node's own transactional store holding accepted items and policy",
+      "note": "Built on redb, an embedded key value database, mesh.redb holds accepted items, control history, active policy and every subscription's current position. Copying this file while the node's agent is still running risks the exact publisher counter rollback the project warns against.",
+      "level": "advanced"
+    },
+    {
+      "name": "aster zeroize",
+      "group": "Lab and Ops Tools",
+      "answer": "overwrites and truncates a node's bundle and key as bounded erasure",
+      "note": "The project describes what aster zeroize does as bounded software erasure, since it overwrites and truncates files rather than proving the underlying storage medium is clean. The command says nothing about swap space or any backup copy that might still hold the same secrets.",
+      "level": "advanced"
+    }
+  ]
+}

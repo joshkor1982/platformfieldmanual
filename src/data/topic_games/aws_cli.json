@@ -1,0 +1,536 @@
+{
+  "order": [
+    {
+      "title": "Sign In With IAM Identity Center for a Day of Work",
+      "steps": [
+        "Run aws configure sso once to set up the dev profile",
+        "Run aws sso login --profile dev at the start of the day",
+        "Approve the sign-in in the browser that opens",
+        "Run your commands with --profile dev",
+        "Sign in again when the session ends, after 8 hours by default"
+      ],
+      "why": "The profile must exist before a login knows where to sign you in, and the browser approval is what gives the CLI its temporary keys. Every later command uses those keys until the session runs out."
+    },
+    {
+      "title": "Check the Account Before a Change",
+      "steps": [
+        "Sign in with aws sso login --profile dev",
+        "Run aws configure list --profile dev to see where each setting comes from",
+        "Run aws sts get-caller-identity --profile dev to confirm the account number",
+        "Add --dry-run to the EC2 command to test the permission without acting",
+        "Run the EC2 command for real with --profile dev"
+      ],
+      "why": "Nothing on screen says which account a command touches, so you check the settings and then the account before you act. The dry run proves the permission last, because it only means something once you know the account is the right one."
+    },
+    {
+      "title": "Credential Precedence When Several Are Set",
+      "steps": [
+        "A --profile option typed on this command",
+        "AWS_PROFILE or access keys exported in this shell",
+        "The settings of the selected profile in the ~/.aws files",
+        "The role attached to the EC2 instance the command runs on"
+      ],
+      "why": "The CLI stops at the first source that answers, and the order runs from most deliberate to most ambient: what you typed now beats what the shell carries, which beats saved files, and the machine's role is the fallback when nothing else is set."
+    },
+    {
+      "title": "Rotate a Long-Term IAM Key Safely",
+      "steps": [
+        "Create the new access key",
+        "Update every system that used the old key to the new one",
+        "Deactivate the old key",
+        "Confirm nothing fails with the old key inactive",
+        "Delete the old key"
+      ],
+      "why": "Deactivating before deleting gives you a way back if something still used the old key. Deleting it first would remove the chance to find that out safely."
+    },
+    {
+      "title": "From Typed Command to API Call",
+      "steps": [
+        "The CLI parses the command against its built-in service model",
+        "It resolves the profile and Region from flags, environment variables and the config file",
+        "It finds credentials, taking the first source that answers",
+        "It signs the request with Signature Version 4",
+        "It sends the request over HTTPS to the regional service endpoint",
+        "The JSON response is filtered by --query and formatted by --output",
+        "The result goes to your terminal through the pager, or to a pipe"
+      ],
+      "why": "Settings and credentials are resolved before anything is sent, and shaping the output happens on your machine after AWS has already answered, so --query and --output can never change what AWS received.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Unable to Locate Credentials",
+      "stages": [
+        {
+          "evidence": "A command fails at once with: Unable to locate credentials. Exit code 253.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "aws configure list, to see what this shell resolves",
+              true,
+              "This names the exact source, or lack of one, for every setting this shell would use, before you guess at a fix."
+            ],
+            [
+              "Run aws sso login again and retry the command",
+              false,
+              "You do not know yet which profile this shell uses, if any. A sign-in for some profile does not help a shell that has no profile selected."
+            ],
+            [
+              "Create a new IAM user and access key for this shell",
+              false,
+              "This skips confirming what the shell is trying to use, and leaves you with one more long-term key to manage."
+            ],
+            [
+              "Rerun the same command with --debug added to it",
+              false,
+              "A debug log helps later, but it is long and it holds secrets. configure list answers this question in four lines."
+            ]
+          ]
+        },
+        {
+          "evidence": "aws configure list shows profile: <not set>, access_key: <not set>.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Pass --profile, export AWS_PROFILE, or attach a role",
+              true,
+              "Each of these gives the CLI a credential source to resolve, matching exactly what the list output shows is missing."
+            ],
+            [
+              "Edit ~/.aws/credentials to add a long-term key by hand",
+              false,
+              "A long-term key in a plain text file never expires, so it stays usable after a leak until someone deletes it. A profile or role gives credentials that expire on their own."
+            ],
+            [
+              "Set AWS_REGION to the Region your resources are in",
+              false,
+              "The error is about credentials, not Region. A Region alone does not give the CLI any keys to sign with."
+            ],
+            [
+              "Switch the output format to json and run it again",
+              false,
+              "Output format only changes how a reply is printed. It has nothing to do with which credentials the CLI finds."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Calls Fail With ExpiredToken",
+      "stages": [
+        {
+          "evidence": "A call fails with: An error occurred (ExpiredToken) when calling the operation.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "aws configure list, to see where the keys come from",
+              true,
+              "Keys exported in the shell cannot be refreshed by the CLI, while keys from a profile can. Knowing the source decides the fix."
+            ],
+            [
+              "Open the console to see if the account is suspended",
+              false,
+              "An expired token is about how old the keys are, not about the account. The console tells you nothing about this shell's keys."
+            ],
+            [
+              "Switch to a different Region and retry the call",
+              false,
+              "Nothing about Region explains a token that has expired. The same keys fail in every Region."
+            ],
+            [
+              "Run the same command again in case it was a blip",
+              false,
+              "A retry sends the same expired token and fails the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "aws configure list shows TYPE: env for both access_key and secret_key.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Unset the exported AWS_ keys, then sign in through a profile",
+              true,
+              "Exported variables shadow any profile, and the CLI cannot refresh keys it did not fetch itself, so clearing them lets a fresh sign-in take over."
+            ],
+            [
+              "Delete ~/.aws/config and run aws configure again from scratch",
+              false,
+              "The config file is not where the stale keys live. They are exported in this shell, and they still win after the file is rebuilt."
+            ],
+            [
+              "Wait a few minutes, then run the same command again",
+              false,
+              "Expired keys stay expired however long you wait, and the CLI cannot refresh keys it did not fetch."
+            ],
+            [
+              "Run aws sso login again and keep the exported keys",
+              false,
+              "The exported keys still beat the profile, so the CLI never uses the fresh sign-in and the call fails the same way."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Cleanup Command Ran in Production",
+      "stages": [
+        {
+          "evidence": "A teammate ran aws ec2 terminate-instances to clean up development, and production instances stopped. Their shell has no AWS_PROFILE set and they passed no --profile.",
+          "ask": "What do you check first to learn how the command reached production?",
+          "options": [
+            [
+              "aws configure list in that shell",
+              true,
+              "It names the profile and the file or variable each credential came from, which is the fact you need to stop a repeat."
+            ],
+            [
+              "aws sts get-caller-identity in that shell",
+              false,
+              "It confirms the account is production, which you already know. It does not say which source chose it."
+            ],
+            [
+              "CloudTrail, to find who ran the command",
+              false,
+              "You already know who ran it. The question is how their shell picked production with no profile named."
+            ],
+            [
+              "Revoke the teammate's access for now",
+              false,
+              "The teammate made an ordinary mistake. The setup let a command with no profile act somewhere, and that is still in place."
+            ]
+          ]
+        },
+        {
+          "evidence": "configure list shows profile <not set>, and the keys come from the shared credentials file: [default] holds a production admin key.",
+          "ask": "What change stops this happening again?",
+          "options": [
+            [
+              "Remove the credentials from the [default] profile",
+              true,
+              "With nothing in default, a forgotten profile is an error on screen instead of an action in some account."
+            ],
+            [
+              "Point [default] at the development account instead",
+              false,
+              "A command meant for production then acts in development without a word, which is the same mistake facing the other way."
+            ],
+            [
+              "Ask everyone to pass --profile on every command",
+              false,
+              "A good habit, but default still answers the first time someone forgets."
+            ],
+            [
+              "Swap the production key for a read-only one in [default]",
+              false,
+              "Reads still go to production unnoticed, and the next admin key someone pastes there brings the problem back."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Script Stops at (END)",
+      "stages": [
+        {
+          "evidence": "A script that calls the CLI from a cron job never finishes. The log shows (END) as its last line.",
+          "ask": "What is happening?",
+          "options": [
+            [
+              "The version 2 pager is waiting for a keypress",
+              true,
+              "(END) is the pager's own prompt, which only appears once output has already arrived and is waiting to be shown."
+            ],
+            [
+              "The command hung waiting on the network",
+              false,
+              "(END) is a sign output arrived, not a sign the call is still waiting on anything."
+            ],
+            [
+              "The AWS account has no permission for this call",
+              false,
+              "A permission failure gives an access-denied error, not the pager's own end-of-output marker."
+            ],
+            [
+              "The script has a syntax error on that line",
+              false,
+              "The command already produced output. A syntax error would fail before anything is printed."
+            ]
+          ]
+        },
+        {
+          "evidence": "The job runs unattended, with no terminal for anyone to press a key in.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Set AWS_PAGER=\"\" in the job, or add --no-cli-pager",
+              true,
+              "Either setting turns the pager off for good, so an unattended job never waits on a key nobody can press."
+            ],
+            [
+              "Add a sleep of a minute before the command runs",
+              false,
+              "Waiting longer does not make the pager release without a keypress."
+            ],
+            [
+              "Raise AWS_MAX_ATTEMPTS so the call retries more",
+              false,
+              "The call already succeeded and printed its output. More retries do nothing for a pager that waits for a key."
+            ],
+            [
+              "Run the script by hand each night instead of from cron",
+              false,
+              "This gives up the unattended job only to dismiss one pager prompt."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Profile Set to the Wrong Region",
+      "context": "aws ec2 describe-instances --profile dev prints an empty list. The console shows this account's instances running in us-east-1.",
+      "lines": [
+        "[profile dev]",
+        "sso_session = example-sso",
+        "sso_account_id = 111122223333",
+        "sso_role_name = ReadOnly",
+        "region = eu-west-1",
+        "output = json"
+      ],
+      "bad": 4,
+      "why": "Each Region holds its own separate resources, and the profile sends every call to eu-west-1, where this account has no instances. The account and role are right; only the location is wrong.",
+      "fix": "region = us-east-1"
+    },
+    {
+      "title": "A Profile Section Missing Its Prefix",
+      "context": "aws sso login --profile dev fails with: The config profile (dev) could not be found.",
+      "lines": [
+        "[dev]",
+        "sso_session = example-sso",
+        "sso_account_id = 111122223333",
+        "sso_role_name = ReadOnly",
+        "region = eu-west-1",
+        "output = json",
+        "",
+        "[sso-session example-sso]",
+        "sso_start_url = https://example.awsapps.com/start",
+        "sso_region = us-east-1",
+        "sso_registration_scopes = sso:account:access"
+      ],
+      "bad": 0,
+      "why": "A named profile section in ~/.aws/config needs the profile prefix, the same way the session section below starts with sso-session. Without it, the CLI finds no profile named dev, even though the file plainly has one.",
+      "fix": "[profile dev]"
+    },
+    {
+      "title": "A Safety Check That Warns but Does Not Stop",
+      "context": "The script prints its refusal message when run in the wrong account, but the terminate-instances command runs anyway right after it.",
+      "lines": [
+        "expected=111122223333",
+        "actual=$(aws sts get-caller-identity --query Account --output text)",
+        "if [ \"$actual\" != \"$expected\" ]; then",
+        "  echo \"refusing to run: this is account $actual, expected $expected\" >&2",
+        "  exit 0",
+        "fi",
+        "aws ec2 terminate-instances --instance-ids i-0123456789abcdef0"
+      ],
+      "bad": 4,
+      "why": "exit 0 reports success and lets the script continue to the next line. The guard only works if exiting on a mismatch stops the script, which needs a nonzero exit code such as exit 1.",
+      "fix": "  exit 1"
+    },
+    {
+      "title": "An Input File the CLI Cannot Parse",
+      "context": "aws ec2 run-instances --cli-input-yaml file://run.yaml fails to parse the file.",
+      "lines": [
+        "ImageId: ami-0123456789abcdef0",
+        "--instance-type: t3.micro",
+        "MinCount: 1",
+        "MaxCount: 1",
+        "KeyName: deploy-key",
+        "SubnetId: subnet-0123456789abcdef0"
+      ],
+      "bad": 1,
+      "why": "A generated input file uses the API's own field names, such as InstanceType, not the CLI flag spelling with dashes. The flag form --instance-type is not a key this file format recognizes.",
+      "fix": "InstanceType: t3.micro",
+      "level": "advanced"
+    },
+    {
+      "title": "A Role Profile That Points at a Profile Which Does Not Exist",
+      "context": "On an EC2 instance with an attached role and no stored keys, every command with --profile deployer fails with: The source_profile \"Ec2InstanceMetadata\" referenced in the profile \"deployer\" does not exist.",
+      "lines": [
+        "# role assumed from an EC2 instance, no stored keys available",
+        "[profile deployer]",
+        "role_arn = arn:aws:iam::444455556666:role/Deployer",
+        "source_profile = Ec2InstanceMetadata",
+        "region = eu-west-1",
+        "role_session_name = deployer-session"
+      ],
+      "bad": 3,
+      "why": "source_profile names another profile in the same file to borrow credentials from. A machine's own instance role is not a profile; the setting for that case is credential_source, which names the source directly instead of pointing at a profile that does not exist.",
+      "fix": "credential_source = Ec2InstanceMetadata",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "List the S3 buckets in the account your credentials belong to.",
+      "base": [
+        "aws",
+        "s3",
+        "ls"
+      ],
+      "flags": [],
+      "extras": [
+        "cp",
+        "sync",
+        "rm"
+      ],
+      "why": "aws s3 ls with no path lists your buckets, and with a bucket path it lists the objects inside. cp, sync and rm move or delete files instead."
+    },
+    {
+      "prompt": "Confirm which account and identity the current credentials resolve to.",
+      "base": [
+        "aws",
+        "sts",
+        "get-caller-identity"
+      ],
+      "flags": [],
+      "extras": [
+        "configure list",
+        "iam get-user",
+        "sso login"
+      ],
+      "why": "This call needs no IAM permission of its own, which makes it a safe baseline check of identity before you trust any other result."
+    },
+    {
+      "prompt": "Show where each setting and credential the CLI would use for a command comes from.",
+      "base": [
+        "aws",
+        "configure",
+        "list"
+      ],
+      "flags": [],
+      "extras": [
+        "list-profiles",
+        "get",
+        "export-credentials"
+      ],
+      "why": "list shows the source of each value by type and location, the fastest way to confirm which profile and credentials a command would use."
+    },
+    {
+      "prompt": "Sign in through IAM Identity Center for the profile dev at the start of the day.",
+      "base": [
+        "aws",
+        "sso",
+        "login"
+      ],
+      "flags": [
+        "--profile dev"
+      ],
+      "extras": [
+        "--name dev",
+        "logout",
+        "configure sso"
+      ],
+      "why": "aws sso login opens a browser to approve the sign-in, and --profile picks which profile's session to start. aws configure sso is the one-time setup, not the daily sign-in."
+    },
+    {
+      "prompt": "Preview an EC2 call that terminates an instance, checking permissions without acting.",
+      "base": [
+        "aws",
+        "ec2",
+        "terminate-instances"
+      ],
+      "flags": [
+        "--instance-ids i-0123456789abcdef0",
+        "--dry-run"
+      ],
+      "extras": [
+        "--dryrun",
+        "stop-instances",
+        "describe-instances"
+      ],
+      "why": "--dry-run reports DryRunOperation when the call would have worked and UnauthorizedOperation when it would be denied, without changing anything."
+    },
+    {
+      "prompt": "Wait until an instance reaches the running state before the next step in a script.",
+      "base": [
+        "aws",
+        "ec2",
+        "wait",
+        "instance-running"
+      ],
+      "flags": [
+        "--instance-ids i-0123456789abcdef0"
+      ],
+      "extras": [
+        "describe-instances",
+        "start-instances",
+        "get-console-output"
+      ],
+      "why": "A waiter polls on a fixed interval until the named state is reached, instead of a script guessing how long to sleep.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Print profile dev's credentials as shell export lines, for a tool that only reads environment variables.",
+      "base": [
+        "aws",
+        "configure",
+        "export-credentials"
+      ],
+      "flags": [
+        "--profile dev",
+        "--format env"
+      ],
+      "extras": [
+        "--format process",
+        "sso login",
+        "configure list"
+      ],
+      "why": "export-credentials lets an older tool that understands only environment variables use an Identity Center or console sign-in session.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Generate a filled-in template of the inputs an operation needs, in YAML.",
+      "base": [
+        "aws",
+        "ec2",
+        "run-instances"
+      ],
+      "flags": [
+        "--generate-cli-skeleton yaml-input"
+      ],
+      "extras": [
+        "--cli-input-yaml",
+        "--cli-input-json",
+        "help"
+      ],
+      "why": "A generated skeleton uses the operation's own API field names, which is what a nested, complex input file must match.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Preview what syncing ./site to the bucket's site prefix would upload and delete, without changing anything.",
+      "base": [
+        "aws",
+        "s3",
+        "sync",
+        "./site",
+        "s3://amzn-s3-demo-bucket/site"
+      ],
+      "flags": [
+        "--delete",
+        "--dryrun"
+      ],
+      "extras": [
+        "--dry-run",
+        "--recursive",
+        "cp"
+      ],
+      "why": "--delete removes every object under the prefix that is missing from ./site, so read the delete: lines of a --dryrun first. aws s3 spells the preview as one word, unlike EC2's --dry-run.",
+      "level": "advanced"
+    }
+  ]
+}

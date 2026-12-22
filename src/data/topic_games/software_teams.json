@@ -1,0 +1,174 @@
+{
+  "order": [
+    {
+      "title": "Get One Small Change Reviewed and Merged",
+      "steps": [
+        "Keep the change small enough that a reviewer can read every line",
+        "Open a review request for a teammate",
+        "The teammate reads the change within one business day and comments",
+        "The author answers the comments and updates the change",
+        "The change merges into trunk and the automatic build tests it"
+      ],
+      "why": "A reviewer can only read what exists, and a small change is what makes reading every line possible. The author can only answer comments once they arrive, and the change joins the trunk last, after review, so the build tests what the team agreed on."
+    },
+    {
+      "title": "Fix a Broken Build on Trunk",
+      "steps": [
+        "The automatic build on trunk fails after a merge",
+        "Find the merge that broke it",
+        "The author of that merge reverts it within minutes",
+        "Confirm the trunk build is green again",
+        "The author fixes the change on a short branch and merges it again"
+      ],
+      "why": "You can only revert a merge you have found, and reverting first puts trunk back in a state everyone can build on within minutes. The fix then happens off trunk, so working it out does not block the rest of the team."
+    },
+    {
+      "title": "One Small Change, From the Board to a Release",
+      "steps": [
+        "A developer pulls an item from Ready into In progress, within the work in progress limit",
+        "The work becomes a small commit on a branch that lives for hours, not weeks",
+        "A teammate reviews the change",
+        "The change merges into trunk and the ten-minute build runs",
+        "A green build deploys to production with the feature flag off",
+        "Switching the flag on releases the feature, with no new deploy"
+      ],
+      "why": "Each step needs the one before: review needs a change, the build runs on what merged, and only a green build deploys. Deploying and releasing stay separate on purpose, so the code can reach production behind a flag well before anyone decides the feature is ready for users."
+    },
+    {
+      "title": "The Four Events Inside a Scrum Sprint",
+      "steps": [
+        "Sprint Planning sets the Sprint Goal and selects the work for it",
+        "The Daily Scrum checks progress toward the Sprint Goal and adjusts the plan, repeated through the Sprint",
+        "The Sprint Review shows the Increment to stakeholders, who help decide what to change next",
+        "The Sprint Retrospective ends the Sprint by choosing improvements for the next one"
+      ],
+      "why": "Planning has to set the goal before the daily check can measure progress against it, and the Sprint has to produce an Increment before a review can show one.",
+      "level": "advanced"
+    },
+    {
+      "title": "A Retrospective That Leads to a Change",
+      "steps": [
+        "Set the stage: agree on the purpose and make it safe to speak",
+        "Gather data: lay out what happened during the Sprint",
+        "Generate insights: find the patterns and causes behind that data",
+        "Decide what to do: pick one experiment and give it an owner",
+        "Close: confirm the owner and that the next retrospective starts by checking the experiment"
+      ],
+      "why": "Each stage uses the output of the one before it. Insights need the data on the table, a decision needs insights that name what to act on, and a retrospective that skips straight to deciding produces complaints instead of a change.",
+      "level": "advanced"
+    },
+    {
+      "title": "A New Internal API Moves From Collaboration to a Service",
+      "steps": [
+        "The two teams agree on an end date for their collaboration before it starts",
+        "They work closely together to discover what the interface needs",
+        "The providing team makes the interface stable and documents it",
+        "The consuming team uses it as a service, with little ongoing communication"
+      ],
+      "why": "Collaboration is costly, so its end date is set before it starts. An interface can only be offered as a service once discovery has shown what it needs and it has stopped changing.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The Trunk Build Fails Most of the Time",
+      "stages": [
+        {
+          "evidence": "The CI build on trunk has been red for six of the last ten working days. People wait to merge until it turns green.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Count how many hours a week the trunk build stays red", true, "A build that is red more often than green means nobody treats fixing it as the top priority. The count shows the size of the gap, and asking who fixes each break shows whether anyone owns it."],
+            ["Raise the test timeout so slow tests stop failing", false, "A longer timeout hides a slow or flaky test. It does not explain why the build stays red for days at a time."],
+            ["Work on long-lived branches until trunk is stable", false, "Leaving trunk removes the daily merging that catches problems early, and builds a large, risky merge for later."],
+            ["Turn off the failing tests so people can merge again", false, "That removes the signal instead of fixing what it reports, and the next real break goes through unseen."]
+          ]
+        },
+        {
+          "evidence": "Nobody owns a broken build. People have started avoiding integrating until someone else fixes it.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Make fix-or-revert within minutes the team's rule", true, "Whoever broke the build fixes or reverts it at once, so a red build is a short interruption instead of a reason to stop merging. Keep the build near ten minutes so the feedback arrives while the change is fresh."],
+            ["Require a senior engineer to approve each revert", false, "An approval step slows the exact response that needs to be fast, and adds the queue the rule is meant to avoid."],
+            ["Turn off CI until the team catches up on features", false, "Turning off the one signal that catches merge problems hides the next failure too, and the pile of breaks grows."],
+            ["Keep merging and fix the build at sprint end", false, "Merging into a build nobody trusts lets each new failure hide behind the last one, so the end-of-sprint fix keeps growing."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Everyone Is Busy but Little Gets Finished",
+      "stages": [
+        {
+          "evidence": "Every engineer has three or four items open at once. The board looks full. Almost nothing reaches done this week.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Count items in progress and items finished each week", true, "Items in progress divided by items finished per week gives the average weeks each item takes, a rule called Little's law. Twelve open and three finished a week means four weeks each, which shows whether too much is open at once."],
+            ["Add two engineers so the open items clear faster", false, "More people in a team that already has too much open start more items, not finish more. Measure the flow before changing headcount."],
+            ["Ask each engineer how long their items still need", false, "An estimate says how long the work should take, not how long items sit waiting. Counting what is open and what finishes shows where the time goes."],
+            ["Compare this sprint's velocity with the last few", false, "Velocity counts points finished, so it can look normal while items sit blocked. It cannot show how long work waits."]
+          ]
+        },
+        {
+          "evidence": "Twelve items are in progress and three finish each week, so each takes about four weeks. Most of that time is spent waiting in blocked or review columns, not being worked on.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Cap work in progress below today's count", true, "Fewer items open at once means each one waits behind fewer others. Cap it at six with the same three finished a week, and the average drops from four weeks to two with nobody working harder."],
+            ["Hire more people so the backlog clears sooner", false, "The queue is long because of how much is open at once, not because of headcount. More people with no cap add more unfinished work."],
+            ["Remove the board, since it did not prevent this", false, "The board did not cause the problem. Without it, the team loses the one place that shows how much is open at once."],
+            ["Ask people to multitask less from now on", false, "A request with no limit behind it lapses the first time a new request arrives, because nothing stops anyone from starting it."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Velocity Keeps Rising but Nothing Ships Faster",
+      "stages": [
+        {
+          "evidence": "Velocity, the story points a team finishes per sprint, has climbed for three quarters straight. Leadership points to the chart as proof the team is speeding up.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Compare velocity with items finished per quarter", true, "Velocity counts points, not finished work. If items finished and the time each takes stayed flat while velocity rose, the chart is not showing more delivery."],
+            ["Report the upward trend to leadership as a win", false, "Reporting the number without checking what produced it repeats the same mistake one level up, and makes the trend harder to question later."],
+            ["Compare this team's velocity with other teams'", false, "Story points are not comparable across teams. A difference between two teams' velocity says nothing about either team's delivery."],
+            ["Raise next quarter's velocity target to keep going", false, "A target on a measure that may already be inflated only pushes the inflation further."]
+          ]
+        },
+        {
+          "evidence": "Items finished per week and the time each item takes stayed flat over the same three quarters, and the mix of work did not change.",
+          "ask": "Choose the cause.",
+          "options": [
+            ["Velocity became a target, so estimates grew", true, "Once a measure becomes a target, people move the number without moving the work it was meant to show. Forecast from items finished and the time each takes instead."],
+            ["The work got harder, so items earn more points", false, "Harder items would take longer, so the time per item would rise. Flat numbers with the same mix of work rule this out."],
+            ["Some people inflate estimates on purpose", false, "Points drift upward without anyone cheating once the number is rewarded. Watching people more closely leaves the target in place, so the drift comes back."],
+            ["Items finished is the misleading number here", false, "Items finished counts delivered work directly. Dropping it keeps the inflated number and loses the one that shows delivery."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A New Engineer Finds Forty Feature Flags With No Owner",
+      "stages": [
+        {
+          "evidence": "A new engineer counts forty feature flags in the codebase while ramping up. Half have no listed owner, and some reference features that shipped a year ago.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["List every flag with its age, kind and owner", true, "Release and experiment flags are meant to be short-lived, while ops flags, such as kill switches, and permission flags live long on purpose. Age, kind and owner show which flags outlived their purpose and who can remove them."],
+            ["Delete every flag at once to simplify the code", false, "Some flags are kill switches or product settings, which are long-lived on purpose. Deleting all of them removes working switches along with the dead ones."],
+            ["Leave them alone, since the code still runs", false, "Running code is not code anyone can safely read or change. Each dead flag still costs every future reader the time to work out which path matters."],
+            ["File one backlog task to clean up flags later", false, "A task with nothing concrete in it does not say which flags are safe to remove or who should do it, so it waits forever."]
+          ]
+        },
+        {
+          "evidence": "Most of the old release and experiment flags trace back to full rollouts or finished experiments months ago, with no removal task ever filed.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Delete rolled-out flags; give new ones an owner", true, "Removing the finished flags clears the pile now, and an owner plus a removal task created with each new release or experiment flag stops the next pile from forming."],
+            ["Rename the old flags so they are easier to find", false, "A clearer name does not remove the dead code path the flag still guards, so the code is no easier to follow."],
+            ["Write a policy banning new feature flags", false, "Flags are how the team separates deploying from releasing. Banning them removes a practice the team still needs instead of fixing how flags are tracked."],
+            ["Have one person review every flag once a year", false, "A yearly review leaves months in which new flags appear with no owner or removal condition, so the same pile forms again between reviews."]
+          ]
+        }
+      ]
+    }
+  ]
+}

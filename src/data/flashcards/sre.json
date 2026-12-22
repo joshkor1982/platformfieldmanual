@@ -1,0 +1,213 @@
+{
+  "title": "Site Reliability Engineering",
+  "cards": [
+    {
+      "name": "SLI",
+      "group": "Core vocabulary",
+      "answer": "Measures the share of requests that worked, counted close to users",
+      "note": "A team picks the SLI together with product owners, often at the edge closest to users. The SLI is only a measurement, not a target, so a bad reading triggers no automatic consequence."
+    },
+    {
+      "name": "SLO",
+      "group": "Core vocabulary",
+      "answer": "Sets your own target for a measurement, such as 99.9 percent over 30 days",
+      "note": "The team that runs the service sets the SLO, often starting from current performance. Missing the SLO changes the team's priorities under the error budget policy."
+    },
+    {
+      "name": "SLA",
+      "group": "Core vocabulary",
+      "answer": "Promises customers a penalty, such as service credits, when a target is missed",
+      "note": "The business sets the SLA with legal and sales, usually looser than the internal SLO so the team reacts first. Comparing the SLA against the SLO only works when both use the same window and event definition."
+    },
+    {
+      "name": "Error budget",
+      "group": "Core vocabulary",
+      "answer": "Allows a set share of failures: one minus the target",
+      "note": "The error budget equals one minus the SLO, spent in either unavailable minutes or failed requests. A written error budget policy says what happens once the budget runs out."
+    },
+    {
+      "name": "A 100 percent target",
+      "group": "Core vocabulary",
+      "answer": "Wastes effort, because users cannot tell and each extra step costs more",
+      "note": "Past some level of reliability users cannot feel the difference, while every extra step costs more and slows every change. Site reliability engineering picks a target below 100 percent and spends the gap on shipping changes."
+    },
+    {
+      "name": "Error budget policy",
+      "group": "Release and operating practices",
+      "answer": "Says in advance that feature releases stop once the allowed failure is used up",
+      "note": "A typical error budget policy halts feature work while security and reliability fixes continue. Signing the policy with product owners and showing the budget on a shared dashboard keeps a spent budget from becoming a blame fight."
+    },
+    {
+      "name": "Toil",
+      "group": "Release and operating practices",
+      "answer": "Covers manual, repetitive work a script could do, growing with the service",
+      "note": "Toil is automatable and tactical, with no lasting value once the task is done. Logging toil for two weeks and automating the biggest items keeps it under the team's 50 percent time limit."
+    },
+    {
+      "name": "A page on high CPU",
+      "group": "Release and operating practices",
+      "answer": "Wakes someone for a cause that users may never feel",
+      "note": "CPU alerts fire on normal startup spikes while the SLI stays green, so they page people for nothing users notice. Page on symptoms users feel, such as a fast burn of the error budget, and keep causes on a dashboard."
+    },
+    {
+      "name": "On-call load target",
+      "group": "Release and operating practices",
+      "answer": "Allows at most two incidents per 12-hour shift, each with hours of follow-up",
+      "note": "Each incident takes about six hours once the follow-up work is counted, so two fill a shift. Set a page budget, such as two per shift, and review any week that goes over it."
+    },
+    {
+      "name": "Three nines over 30 days",
+      "group": "Reliability math",
+      "answer": "Allows about 43 minutes of outage in the window",
+      "note": "Allowed downtime is 1 minus the SLO times the minutes in the period: 0.001 times 43,200 minutes is 43.2 minutes. At 99 percent the same window allows 7.2 hours, so each nine cuts the downtime tenfold."
+    },
+    {
+      "name": "Burn rate",
+      "group": "Reliability math",
+      "answer": "Says how fast current errors spend the budget, compared with an even pace",
+      "note": "A burn rate of one empties the error budget exactly at the end of the SLO window, and a burn rate of two empties it at the halfway point. You set paging thresholds as multiples of burn rate over short and long windows together."
+    },
+    {
+      "name": "Time-based availability",
+      "group": "Core vocabulary",
+      "answer": "Counts minutes up or down, blind to how many requests failed",
+      "note": "A health check can stay green while 2 percent of requests fail for hours, and time-based availability records 100 percent. Use time-based availability only where counting individual requests is not possible."
+    },
+    {
+      "name": "Request-based availability",
+      "group": "Core vocabulary",
+      "answer": "Weighs each failure by how many users it hurt, not by minutes",
+      "note": "A short high-traffic outage spends more of the error budget under request-based availability than an identical outage overnight. Request-based availability is usually the better choice over time-based availability's simple minute count."
+    },
+    {
+      "name": "Four nines over 30 days",
+      "group": "Reliability math",
+      "answer": "Allows about 4 minutes of outage, so one manual rollback can miss it",
+      "note": "Allowed downtime is 1 minus the SLO times the minutes in the period, here 0.0001 times 43,200. Each extra nine cuts the budget tenfold, and at five nines only automation reacts fast enough."
+    },
+    {
+      "name": "Series availability",
+      "group": "Reliability math",
+      "answer": "Gives only about 99.5 percent when five parts at 99.9 percent sit in a row",
+      "note": "A request that needs every part fails when any one of them fails, so their availabilities multiply. The formula assumes independent failures; parts that go down in the same minutes do better than it predicts."
+    },
+    {
+      "name": "Hard dependency",
+      "group": "Reliability math",
+      "answer": "Caps the best target you can reach, because its failures become yours",
+      "note": "Ten hard dependencies at a solid individual rate can already sit below a demanding SLO before any of a service's own code fails. Caching, graceful degradation or an asynchronous call can remove that ceiling instead of lowering the SLO."
+    },
+    {
+      "name": "Valid event",
+      "group": "Core vocabulary",
+      "answer": "Counts only requests the team is responsible for serving correctly",
+      "note": "Teams usually exclude health checks and synthetic test traffic from the valid event count. Getting that count wrong understates or overstates how often users felt a failure.",
+      "level": "advanced"
+    },
+    {
+      "name": "Parallel availability",
+      "group": "Reliability math",
+      "answer": "Combines redundant copies so the request fails only when every copy fails",
+      "note": "One minus the product of each copy's failure rate gives the combined parallel availability figure. Copies sharing one host or one bad release are not redundant in practice, so count them as one failure domain.",
+      "level": "advanced"
+    },
+    {
+      "name": "Canary",
+      "group": "Release and operating practices",
+      "answer": "Sends a change to a small slice of traffic before a full rollout",
+      "note": "A canary release surfaces problems against a limited audience instead of everyone at once. A canary release is the first step that progressive delivery widens further as metrics stay healthy.",
+      "level": "advanced"
+    },
+    {
+      "name": "Feature flag",
+      "group": "Release and operating practices",
+      "answer": "Turns a feature off for users without requiring a new deployment",
+      "note": "A feature flag separates the act of deploying code from the act of releasing a feature to users. That separation makes a bad feature fast to disable compared with rolling back an entire deployment.",
+      "level": "advanced"
+    },
+    {
+      "name": "Progressive delivery",
+      "group": "Release and operating practices",
+      "answer": "Widens a rollout step by step while metrics stay within range",
+      "note": "Progressive delivery rolls a change back automatically once the metrics it watches turn unhealthy. Most outages trace back to changes, which is why staged rollout matters.",
+      "level": "advanced"
+    },
+    {
+      "name": "Production readiness review",
+      "group": "Release and operating practices",
+      "answer": "Checks that a service can be safely operated before anyone owns its pages",
+      "note": "A production readiness review covers dashboards, paging tied to burn rate, tested runbooks, capacity and dependency failure behavior. No on-call rotation takes pages for a service that fails the checklist until the gaps close.",
+      "level": "advanced"
+    },
+    {
+      "name": "MTBF",
+      "group": "Failure and repair metrics",
+      "answer": "Averages the operating time between failures of something the team repairs",
+      "note": "Some datasheets define MTBF as the whole cycle including repair time, so check which definition a number uses. With operating time as MTBF, availability is MTBF divided by MTBF plus MTTR.",
+      "level": "advanced"
+    },
+    {
+      "name": "MTTR",
+      "group": "Failure and repair metrics",
+      "answer": "Averages the time from the start of user impact until users are served normally",
+      "note": "That is the restore meaning software teams usually use, but repair, recover and respond are also called MTTR. A rollback stops the restore clock in minutes while the bug repair takes a week, so write the definition beside the number.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cutting restore time",
+      "group": "Failure and repair metrics",
+      "answer": "Raises availability without preventing a single failure from happening",
+      "note": "Availability is MTBF divided by MTBF plus MTTR, so a failure every 720 hours with a 2 hour restore gives 99.72 percent. A 30 minute restore lifts that to 99.93 percent with the same failures.",
+      "level": "advanced"
+    },
+    {
+      "name": "A long MTTD",
+      "group": "Failure and repair metrics",
+      "answer": "Points at missing or badly tuned alerts rather than the on-call rotation",
+      "note": "MTTD runs from the start of a failure until someone notices it, so it measures how well alerting catches real problems. Alerts on symptoms users feel shorten it more than more people on call.",
+      "level": "advanced"
+    },
+    {
+      "name": "A long MTTA",
+      "group": "Failure and repair metrics",
+      "answer": "Points at paging routes or on-call staffing rather than the alert rule",
+      "note": "MTTA runs from an alert firing until a person accepts it, so it measures the rotation, not the monitoring. Check routing, escalation and how many pages each shift already carries.",
+      "level": "advanced"
+    },
+    {
+      "name": "Editing generated Sloth rules",
+      "group": "Tools",
+      "answer": "Loses the change at the next regenerate, so edit the specification instead",
+      "note": "Sloth turns a short YAML specification into multiwindow burn-rate recording and alerting rules for Prometheus. The specification is the source, so hand edits to the output vanish the next time CI regenerates it.",
+      "level": "advanced"
+    },
+    {
+      "name": "promtool",
+      "group": "Tools",
+      "answer": "Checks a generated rule file and can run unit tests against it",
+      "note": "promtool check rules catches a file that does not parse, and promtool test rules proves the alerts fire on the cases you expect. Both run before Prometheus loads the rules, so a broken specification never reaches production.",
+      "level": "advanced"
+    },
+    {
+      "name": "OpenSLO",
+      "group": "Tools",
+      "answer": "Defines a vendor-neutral way to write a reliability target as a file",
+      "note": "A portable format keeps a reliability target from being locked to one rule generator. Sloth reads only the older v1alpha form of OpenSLO and ignores its alerting section.",
+      "level": "advanced"
+    },
+    {
+      "name": "k6",
+      "group": "Tools",
+      "answer": "Drives traffic against a service to find where it breaks under load",
+      "note": "A load test finds the request rate where latency or errors break the SLO before real users find it. The result feeds the capacity plan a production readiness review asks for.",
+      "level": "advanced"
+    },
+    {
+      "name": "Chaos Mesh",
+      "group": "Tools",
+      "answer": "Breaks part of a running system on purpose to test its resilience",
+      "note": "An experiment defines the steady state as the SLI above the SLO, states a hypothesis such as losing one replica does not move it, and limits the blast area. Start in staging with abort conditions set.",
+      "level": "advanced"
+    }
+  ]
+}

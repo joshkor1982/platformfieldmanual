@@ -1,0 +1,631 @@
+{
+  "order": [
+    {
+      "title": "One Request's Path Through Traefik",
+      "steps": [
+        "The entry point accepts the connection and completes TLS",
+        "Traefik compares the request against every router on that entry point",
+        "The matching router's middlewares run in order",
+        "The router's service picks a healthy server and forwards the request",
+        "The response returns, and Traefik writes an access log record naming the router and service"
+      ],
+      "why": "Each step needs the one before it: there is no router to match before the connection is accepted, and no service to pick before a router has already matched and run its middlewares."
+    },
+    {
+      "title": "Publishing a Routing File Change Safely",
+      "steps": [
+        "Write the complete new file outside the watched directory, on the same file system",
+        "Move the new file into the watched directory in one step",
+        "The file provider sees the change and reloads the routes",
+        "Read the log for a provider error and send a fresh request to the route"
+      ],
+      "why": "Traefik applies a watched file the moment it changes, so a half-written file goes live. A move on the same file system swaps in the whole file at once, and only after the reload can the log and a request show whether the new route works."
+    },
+    {
+      "title": "Issuing an HTTP-01 Certificate",
+      "steps": [
+        "A router for app.example.com names the ACME resolver",
+        "Traefik asks the CA for a certificate and gets a challenge back",
+        "Traefik serves the answer to the challenge on port 80",
+        "The CA looks up app.example.com in DNS and fetches the answer over port 80",
+        "The CA issues the certificate",
+        "Traefik saves the certificate in acme.json and serves it for that name"
+      ],
+      "why": "The CA issues only after it proves you control the name, and it proves that by reaching port 80 at whatever address DNS gives. So wrong DNS or a closed port 80 stops issuance, and an acme.json that is lost or unusable loses the result."
+    },
+    {
+      "title": "Traefik Picks a Certificate Before It Sees the Request",
+      "steps": [
+        "The client opens a connection to the websecure entry point",
+        "The client sends SNI, the host name it wants, in the first handshake message",
+        "Traefik picks the certificate in its store whose names match that SNI",
+        "The TLS options for that host apply, such as requiring a client certificate",
+        "The handshake completes and Traefik reads the HTTP request",
+        "Traefik matches a router rule against the Host and path"
+      ],
+      "why": "Everything during the handshake happens before Traefik can read the path, so certificates and TLS options can only follow the SNI host name. That is why TLS options attach to a host, and why a wrong SNI shows TRAEFIK DEFAULT CERT before any router is involved.",
+      "level": "advanced"
+    },
+    {
+      "title": "Diagnosing a Kubernetes Route That Returns a Gateway Error",
+      "steps": [
+        "Confirm the request reaches Traefik and returns 502 or 503 for the route",
+        "Read the backend Service's EndpointSlices for an endpoint marked ready",
+        "If no endpoint is ready, find which pods the Service's selector matches",
+        "Check those pods' readiness and that targetPort is a port they listen on",
+        "Only once ready endpoints exist, look at Traefik's own health check for the service"
+      ],
+      "why": "Traefik can only send traffic to endpoints Kubernetes marks ready, so the endpoints come first and the pods behind them next. Traefik's health check only matters once ready endpoints exist, so checking it earlier spends time on something that cannot yet be the cause.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "404 Page Not Found From Traefik",
+      "stages": [
+        {
+          "evidence": "$ curl -v --resolve app.example.internal:8080:127.0.0.1 http://app.example.internal:8080/\n< HTTP/1.1 404 Not Found",
+          "ask": "Where do you start.",
+          "options": [
+            [
+              "Compare the Host header curl sent with the router rule",
+              true,
+              "A 404 from Traefik itself means no router matched. The Host header curl sent is the first fact to confirm before you touch the router or the provider."
+            ],
+            [
+              "Open port 8080 in the host firewall for this app",
+              false,
+              "The request already reached Traefik, because Traefik answered it with a 404. The port is open; no router matched the request."
+            ],
+            [
+              "Confirm that the backend container is up and running",
+              false,
+              "A 404 answered by Traefik means the request never reached a service at all. The backend is not involved yet."
+            ],
+            [
+              "Add a second entry point on another port for this app",
+              false,
+              "The request already reached Traefik on its entry point and got an answer. A new entry point does not change which router matches."
+            ]
+          ]
+        },
+        {
+          "evidence": "-v output shows: > Host: app.example.internal:8080\n(matches the rule's expected host exactly)",
+          "ask": "The Host header is right. What do you look at next.",
+          "options": [
+            [
+              "The Traefik log, for the router's name and an error",
+              true,
+              "A correct Host header rules out a header mismatch, so the router is missing or was rejected. Only the provider's log says which, and why."
+            ],
+            [
+              "The rule, rewritten to match a wildcard host instead",
+              false,
+              "The Host header already matches the rule as written. A new rule does not explain why the router is not in use."
+            ],
+            [
+              "The backend's health check settings for this service",
+              false,
+              "A health check matters only for a service that a router has already picked, and no router has matched yet."
+            ],
+            [
+              "The router's priority, lowered below the other routers",
+              false,
+              "Priority only decides between routers that already match. Nothing here shows two routers competing."
+            ]
+          ]
+        },
+        {
+          "evidence": "Log: 'middleware \"field-strip\" does not exist'\nnext to router field-app@file.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Fix or remove the router's missing middleware reference",
+              true,
+              "Traefik drops a router that names a middleware the provider cannot find, so fixing the reference lets it load again. Confirm in the log that it loads with no error."
+            ],
+            [
+              "Add a second router with the same rule as a fallback",
+              false,
+              "A second router does not repair the first one's broken reference, and two routers with one rule compete for the same requests."
+            ],
+            [
+              "Turn off TLS on the router so it loads without checks",
+              false,
+              "TLS has nothing to do with a middleware name that does not exist. The router fails to load either way."
+            ],
+            [
+              "Raise the entry point's timeout so the router can load",
+              false,
+              "The router is not loading at all, so no timeout changes whether it exists."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "502 Bad Gateway",
+      "stages": [
+        {
+          "evidence": "$ curl https://app.example.internal/\n< HTTP/1.1 502 Bad Gateway",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Request the backend from inside the Traefik container",
+              true,
+              "A 502 means Traefik could not reach the backend or its TLS failed. A request from Traefik's own container shows whether the address and port answer at all, before you look at TLS."
+            ],
+            [
+              "Replace the backend's TLS certificate with a new one",
+              false,
+              "Nothing yet shows the handshake is the problem. If the connection itself fails, a new certificate changes nothing."
+            ],
+            [
+              "Test whether the client's certificate is still valid",
+              false,
+              "A 502 is about Traefik's own connection to the backend. The client's side already worked, because Traefik answered it."
+            ],
+            [
+              "Slow the service health check down to every minute",
+              false,
+              "A slower health check does not change whether the backend address and port are reachable now."
+            ]
+          ]
+        },
+        {
+          "evidence": "wget inside the container: connection refused\nto 192.0.2.20:8443",
+          "ask": "What does this confirm.",
+          "options": [
+            [
+              "Traefik cannot reach the backend's address and port",
+              true,
+              "A refused connection happens before any certificate is exchanged, so the service URL, port or network path is the problem, not TLS."
+            ],
+            [
+              "The backend's certificate has expired and is refused",
+              false,
+              "A certificate problem shows as a failed TLS handshake. Here the connection was refused before any handshake began."
+            ],
+            [
+              "The CA file Traefik uses to trust the backend is missing",
+              false,
+              "A CA file matters only once a TLS handshake starts, and this connection never got that far."
+            ],
+            [
+              "Traefik's own entry point is set up on the wrong port",
+              false,
+              "The entry point already accepted the client's request. This failure is on the side from Traefik to the backend."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: the backend address or port is unreachable from the container.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Fix the service URL, port or shared network, then retest",
+              true,
+              "Correcting the address, port or shared network gives the connection somewhere to land. Repeat the request from inside the container to prove it."
+            ],
+            [
+              "Turn off certificate checks on the backend connection",
+              false,
+              "That only skips a TLS trust check, and this failure happens before TLS starts. It would also accept any backend from then on."
+            ],
+            [
+              "Raise the entry point's timeout so the backend can answer",
+              false,
+              "A longer timeout does not fix a connection that is refused. It only waits longer for an answer that never comes."
+            ],
+            [
+              "Give the backend a new certificate from a trusted CA",
+              false,
+              "The backend refuses the connection before any certificate exchange, so nothing ever sees a new certificate."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "ACME Certificate Never Arrives",
+      "stages": [
+        {
+          "evidence": "Browser still shows TRAEFIK DEFAULT CERT.\nLog: ACME errors present for field-acme.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Search the Traefik log for the ACME resolver's messages",
+              true,
+              "The resolver logs the reason issuance failed. That narrows several possible causes to one, faster than testing each in turn."
+            ],
+            [
+              "Switch from the HTTP challenge to the DNS challenge",
+              false,
+              "Changing the challenge without reading the log may swap one blocked path for another, instead of acting on the reported cause."
+            ],
+            [
+              "Delete acme.json so Traefik asks for a fresh certificate",
+              false,
+              "Deleting the storage file can force every certificate to be issued again and hit the CA's rate limit, for a cause you have not found yet."
+            ],
+            [
+              "Open port 80 on the firewall in case it is closed",
+              false,
+              "Wrong DNS or an unusable storage file fail the same way, so guessing one cause skips the others. The log names which one happened."
+            ]
+          ]
+        },
+        {
+          "evidence": "Log line: 'permissions 644 for /data/acme.json\nare too open, please use 600'",
+          "ask": "What does this confirm.",
+          "options": [
+            [
+              "Traefik refuses acme.json because other users can read it",
+              true,
+              "Mode 644 lets every user on the host read the file, which holds the account key and private keys. Traefik refuses a storage file that grants its group or other users any access."
+            ],
+            [
+              "The CA cannot reach Traefik's challenge answer on port 80",
+              false,
+              "That shows as a timeout or connection error naming the challenge, not a permissions message about the storage file."
+            ],
+            [
+              "DNS for the name still points at some other server",
+              false,
+              "Nothing about DNS appears in this message. Traefik is refusing the file's own permissions."
+            ],
+            [
+              "The CA's rate limit for this domain has been reached",
+              false,
+              "A rate limit shows as an error from the CA, not a local message about a file Traefik refuses to open."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: the storage file's permissions are too open.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Run chmod 600 on acme.json, then restart Traefik",
+              true,
+              "Mode 600 makes the file readable and writable by its owner only. The restart lets the resolver open it and try issuance again."
+            ],
+            [
+              "Switch the resolver to the production CA server",
+              false,
+              "Changing the CA does not change the file's permissions, so the resolver still refuses its storage."
+            ],
+            [
+              "Rewrite the resolver settings in the install config",
+              false,
+              "The resolver settings are fine. Only the storage file's mode is wrong."
+            ],
+            [
+              "Add a second ACME resolver to use as a fallback",
+              false,
+              "A second resolver needs its own storage file and leaves the refused one as it is. Fixing the mode is one command."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Client Certificate No Longer Required",
+      "stages": [
+        {
+          "evidence": "The host traefik.example.internal should require a client certificate.\nA client with no certificate now gets through.\nNobody changed the field-client-auth TLS option.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Look for a router error on that host in the log",
+              true,
+              "The TLS option itself is unchanged, so something changed in how routers use it. Traefik records TLS option problems against the affected router."
+            ],
+            [
+              "Issue a new client CA and send it to every client",
+              false,
+              "A new CA does not explain why a client with no certificate at all gets in. Traefik is not applying the requirement."
+            ],
+            [
+              "Lower minVersion on the field-client-auth option",
+              false,
+              "The TLS version has nothing to do with whether a client certificate is required."
+            ],
+            [
+              "Rotate every client certificate that uses the host",
+              false,
+              "The failing client presents no certificate, so the client certificates are not involved."
+            ]
+          ]
+        },
+        {
+          "evidence": "Router error: \"router's TLSOptions configuration is conflicting\nwith other routers on the same entrypoint and host\". A new router\nfor the same host references no tls.options.",
+          "ask": "What does this confirm.",
+          "options": [
+            [
+              "Two routers disagree on TLS options, so defaults apply",
+              true,
+              "When routers for one host on one entry point name different TLS options, Traefik falls back to the default options, which require no client certificate."
+            ],
+            [
+              "The second router has a typo somewhere in its Host rule",
+              false,
+              "Nothing here points at a rule typo. Both routers match the host, and only their TLS options differ."
+            ],
+            [
+              "field-client-auth was deleted from routing config",
+              false,
+              "The first router still references it, so it exists. The conflict is between two routers' choices, not a missing option."
+            ],
+            [
+              "core.strictTLSOptions is already turned on for Traefik",
+              false,
+              "With strictTLSOptions on, a conflict disables the routers instead of falling back, so the host would refuse traffic rather than let clients in."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: a TLS options conflict between two routers for the same host.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Align the routers' TLS options and set strictTLSOptions",
+              true,
+              "Aligning the options removes this conflict, and strictTLSOptions turns any future conflict into a visible failure instead of a silent fallback."
+            ],
+            [
+              "Delete the newer router that names no TLS options",
+              false,
+              "That clears today's conflict, but the next router added for the host without the option brings it back silently."
+            ],
+            [
+              "Turn off mutual TLS for the host until it is fixed",
+              false,
+              "That gives up the client certificate requirement instead of fixing the conflict that is defeating it."
+            ],
+            [
+              "Set the TLS option on the entry point for all hosts",
+              false,
+              "TLS options attach to a host name during the handshake. The fix is to make every router for that host agree."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Router Attached to an Entry Point That Does Not Exist",
+      "context": "The install configuration defines one entry point, web, on port 8000. Every request to app.example.internal gets Traefik's own 404 page.",
+      "lines": [
+        "labels:",
+        "  - traefik.enable=true",
+        "  - traefik.http.routers.field-app.rule=Host(`app.example.internal`)",
+        "  - traefik.http.routers.field-app.entrypoints=websecure",
+        "  - traefik.http.services.field-app.loadbalancer.server.port=9000",
+        "  - traefik.docker.network=field-proxy"
+      ],
+      "bad": 3,
+      "why": "A router only sees requests on the entry points it lists. This router waits on websecure, which does not exist, so requests on web match no router and Traefik answers 404 itself.",
+      "fix": "  - traefik.http.routers.field-app.entrypoints=web"
+    },
+    {
+      "title": "ACME Storage That Does Not Survive a Recreate",
+      "context": "Compose mounts a persistent named volume at /data. Each time Compose recreates the Traefik container, Traefik requests every certificate again, and the CA starts refusing with a rate limit.",
+      "lines": [
+        "certificatesResolvers:",
+        "  field-acme:",
+        "    acme:",
+        "      email: admin@example.com",
+        "      storage: /tmp/acme.json",
+        "      httpChallenge:",
+        "        entryPoint: web"
+      ],
+      "bad": 4,
+      "why": "acme.json holds the account key and every certificate. /tmp lives inside the container and is lost on each recreate, so Traefik starts empty and asks for everything again. The file belongs on the persistent volume at /data.",
+      "fix": "      storage: /data/acme.json"
+    },
+    {
+      "title": "A Label That Points at the Published Port",
+      "context": "The application listens on port 9000 inside its container, and Compose publishes it on the host as 8080:9000. Traefik and the app share field-proxy. Every request returns 502 Bad Gateway.",
+      "lines": [
+        "labels:",
+        "  - traefik.enable=true",
+        "  - traefik.http.routers.field-app.rule=Host(`app.example.internal`)",
+        "  - traefik.http.routers.field-app.entrypoints=web",
+        "  - traefik.http.services.field-app.loadbalancer.server.port=8080",
+        "  - traefik.docker.network=field-proxy"
+      ],
+      "bad": 4,
+      "why": "Traefik connects to the container over the shared network, so it needs the port the process listens on inside the container. 8080 is only published on the host, so nothing answers there on the container's address.",
+      "fix": "  - traefik.http.services.field-app.loadbalancer.server.port=9000"
+    },
+    {
+      "title": "A Servers Transport That Skips Its Own Verification",
+      "context": "A backend TLS test still shows the service healthy after you replace its certificate with one from an unrelated CA.",
+      "lines": [
+        "serversTransports:",
+        "  field-backend:",
+        "    serverName: backend.example.internal",
+        "    insecureSkipVerify: true",
+        "    rootCAs:",
+        "      - /certs/backend-ca.pem"
+      ],
+      "bad": 3,
+      "why": "insecureSkipVerify set to true turns off certificate verification for this backend, so a certificate from any CA, or none at all, still looks healthy. rootCAs is never consulted while this stays true.",
+      "fix": "    insecureSkipVerify: false",
+      "level": "advanced"
+    },
+    {
+      "title": "A Health Check That Follows a Redirect to Success",
+      "context": "A server stuck on a login redirect still passes its health check and keeps receiving traffic.",
+      "lines": [
+        "healthCheck:",
+        "  path: /healthz",
+        "  interval: 10s",
+        "  timeout: 3s",
+        "  followRedirects: true",
+        "  status: 200"
+      ],
+      "bad": 4,
+      "why": "With followRedirects true, a login redirect that ends on a page answering 200 still counts as healthy. Setting it to false makes the redirect itself fail the check instead of being followed to an unrelated success.",
+      "fix": "  followRedirects: false",
+      "level": "advanced"
+    },
+    {
+      "title": "A TLS Option That Only Asks for a Client Certificate",
+      "context": "A router that is supposed to require mutual TLS still accepts clients with no certificate at all.",
+      "lines": [
+        "tls:",
+        "  options:",
+        "    field-client-auth:",
+        "      minVersion: VersionTLS12",
+        "      clientAuth:",
+        "        caFiles:",
+        "          - /certs/client-ca.pem",
+        "        clientAuthType: RequestClientCert"
+      ],
+      "bad": 7,
+      "why": "RequestClientCert asks the client for a certificate but still accepts the connection when none is sent. RequireAndVerifyClientCert refuses a connection with no certificate or one that does not chain to the trusted CA.",
+      "fix": "        clientAuthType: RequireAndVerifyClientCert",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Start Traefik with the install configuration file /tmp/traefik-field/traefik.yaml.",
+      "base": [
+        "traefik"
+      ],
+      "flags": [
+        "--configFile=/tmp/traefik-field/traefik.yaml"
+      ],
+      "extras": [
+        "--providers.file.filename=/tmp/traefik-field/traefik.yaml",
+        "version",
+        "healthcheck"
+      ],
+      "why": "--configFile names the one install configuration file to read at startup. --providers.file.filename would load the same file as routing configuration instead, where entry points and providers mean nothing."
+    },
+    {
+      "prompt": "In a lab where the Traefik API runs with no login on port 8080, list every router Traefik loaded, with its status and any error.",
+      "base": [
+        "curl",
+        "http://127.0.0.1:8080/api/http/routers"
+      ],
+      "flags": [],
+      "extras": [
+        "-X POST",
+        "--data",
+        "-I"
+      ],
+      "why": "The API's routers endpoint lists every router Traefik loaded with its status, which confirms a router exists before you chase the request itself. A plain GET is all it needs."
+    },
+    {
+      "prompt": "Traefik returns 502 for a container. Show which containers are attached to the Docker network field-proxy.",
+      "base": [
+        "docker",
+        "network",
+        "inspect",
+        "field-proxy"
+      ],
+      "flags": [],
+      "extras": [
+        "ls",
+        "connect",
+        "field-app"
+      ],
+      "why": "Traefik reaches a container only over a network they share. docker network inspect lists every container attached to field-proxy, so a missing one stands out."
+    },
+    {
+      "prompt": "Show the last 100 log lines of the Compose service named traefik.",
+      "base": [
+        "docker",
+        "compose",
+        "logs",
+        "traefik"
+      ],
+      "flags": [
+        "--tail 100"
+      ],
+      "extras": [
+        "--tail 10",
+        "exec",
+        "ps"
+      ],
+      "why": "docker compose logs prints a service's output, and --tail 100 limits it to the most recent 100 lines, where a provider or ACME error usually sits."
+    },
+    {
+      "prompt": "A request to app.example.internal on port 8080 gets a 404. Send it to loopback without changing DNS, and show the Host header curl sends.",
+      "base": [
+        "curl",
+        "http://app.example.internal:8080/"
+      ],
+      "flags": [
+        "-v",
+        "--resolve app.example.internal:8080:127.0.0.1"
+      ],
+      "extras": [
+        "-k",
+        "--resolve app.example.internal:443:127.0.0.1",
+        "-I"
+      ],
+      "why": "--resolve points the name at loopback for this one request without touching DNS, and keeps the Host header the rule expects. -v prints the request headers, so you see the Host header Traefik matched against."
+    },
+    {
+      "prompt": "The Traefik container shows unhealthy with no errors in the log. From a shell inside it, check whether the ping endpoint answers.",
+      "base": [
+        "traefik",
+        "healthcheck"
+      ],
+      "flags": [
+        "--ping"
+      ],
+      "extras": [
+        "version",
+        "--configFile",
+        "wget"
+      ],
+      "why": "Ping is off by default in install configuration, so the healthcheck fails with a connection error until you add ping: {} and restart Traefik.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Create a basic-auth line for the user admin with a bcrypt hash, without writing it to a file yet.",
+      "base": [
+        "htpasswd",
+        "admin"
+      ],
+      "flags": [
+        "-n",
+        "-B"
+      ],
+      "extras": [
+        "-c",
+        "-m",
+        "-D"
+      ],
+      "why": "-n prints the result instead of writing a file, and -B picks the bcrypt hash Traefik's basicAuth middleware expects.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A route returns 502. From inside the Traefik container, request the backend api on port 9000 directly.",
+      "tiles": [
+        "docker",
+        "compose",
+        "exec",
+        "traefik",
+        "wget",
+        "-qO-",
+        "http://api:9000/"
+      ],
+      "extras": [
+        "run",
+        "curl",
+        "--rm"
+      ],
+      "why": "The request takes the same network path Traefik uses. A connection error points at the network or port; a response means the address works and the problem is TLS or the servers transport.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "title": "Platform Engineering",
+  "one_line": "Platform engineering is building the shared tools and services other engineering teams use to ship software, run as a product those teams choose.",
+  "panels": [
+    {
+      "title": "Platforms Defined",
+      "diagram": { "kind": "flow", "nodes": ["App team asks", "Platform does it", "Service runs"] },
+      "bullets": [
+        "A platform lets engineers ship software without managing the machines underneath.",
+        "It offers capabilities, like a backed-up database, not raw tools.",
+        "Without one, every team rebuilds the same pipelines and servers."
+      ]
+    },
+    {
+      "title": "Run as a Product",
+      "diagram": { "kind": "flow", "nodes": ["Learn user pain", "Build the fix", "Measure adoption"] },
+      "bullets": [
+        "Teams can choose other routes, so the platform must earn use.",
+        "Measure what teams adopt, not what the platform team built.",
+        "Support and documentation count as features, not extras."
+      ]
+    },
+    {
+      "title": "Two Kinds of User",
+      "diagram": { "kind": "set", "nodes": ["App teams: speed", "Auditors: evidence"] },
+      "bullets": [
+        "Application engineers want speed; auditors and operators want control.",
+        "Good design serves both with one mechanism.",
+        "Example: the standard route signs and records every deploy automatically."
+      ]
+    },
+    {
+      "title": "Paths, Not Mandates",
+      "diagram": { "kind": "set", "nodes": ["Golden path: chosen", "Mandate: forced"] },
+      "bullets": [
+        "A golden path is the supported, ready-made route for a common job.",
+        "Teams pick it because it is the easiest way to ship.",
+        "Teams work around forced routes in secret, hiding real problems."
+      ]
+    },
+    {
+      "title": "Layers With Owners",
+      "diagram": { "kind": "stack", "nodes": ["Golden paths", "Cluster", "Infrastructure", "Cloud or hardware"], "note": "Each layer is the platform for the one above." },
+      "bullets": [
+        "Every layer and interface has exactly one owning team.",
+        "Dependencies point down the stack, never back up it.",
+        "The smallest useful platform can be a wiki page and pipeline template."
+      ]
+    },
+    {
+      "title": "Keeping It Running",
+      "diagram": { "kind": "set", "nodes": ["One owner", "Toil into code", "Honest health checks"] },
+      "bullets": [
+        "One owner carries each capability from design through retirement.",
+        "Repeated manual fixes, called toil, belong in code instead.",
+        "A restart check that tests the database can restart every copy."
+      ]
+    },
+    {
+      "title": "Build, Buy or Adopt",
+      "diagram": { "kind": "flow", "nodes": ["Differentiation test", "Operating cost", "Exit cost"] },
+      "bullets": [
+        "Build only what makes your platform different from everyone else's.",
+        "Count the cost of running, upgrading and backing it up.",
+        "Know what leaving a tool would cost before you adopt it."
+      ]
+    },
+    {
+      "title": "Signs It Went Wrong",
+      "diagram": { "kind": "set", "nodes": ["Ticket per change", "Pipeline per team", "Path bypassed"] },
+      "bullets": [
+        "Every change waits on a ticket, so the central team keeps growing.",
+        "Thirty teams run thirty pipelines, so a new security check rarely lands.",
+        "Teams route around the path: find the step where it loses."
+      ]
+    }
+  ],
+  "nuggets": [
+    "Twelve well-run tools with no shared identity are twelve products.",
+    "A capability nobody uses is cost with no return.",
+    "Declare the wanted state; a loop compares it and fixes gaps.",
+    "Time a newcomer taking a new service to production alone.",
+    "Build one path end to end before building it wide.",
+    "Every capability must remove more cost than it adds."
+  ],
+  "remember": "A platform earns its users by being the easiest way to ship."
+}

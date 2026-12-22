@@ -1,0 +1,97 @@
+{
+  "title": "Podman",
+  "one_line": "Podman runs containers, packaged programs with everything they need, using Docker's commands but without a central background service, and usually as your own user.",
+  "panels": [
+    {
+      "title": "Podman Defined",
+      "diagram": { "kind": "flow", "nodes": ["podman run", "Container starts", "podman exits"] },
+      "bullets": [
+        "A container is a program packaged with its files, isolated from others.",
+        "Docker sends each command to a root-owned background service, a daemon.",
+        "Podman has none: each command does its work and exits."
+      ]
+    },
+    {
+      "title": "Rootless by Default",
+      "diagram": { "kind": "set", "nodes": ["Root inside", "Your user outside"] },
+      "bullets": [
+        "Rootless means containers run as your ordinary user, not as root.",
+        "Root inside the container maps to your own account on the host.",
+        "Your containers belong to you alone; other users cannot touch them."
+      ]
+    },
+    {
+      "title": "Two Separate Stores",
+      "diagram": { "kind": "set", "nodes": ["Your images", "sudo images"] },
+      "bullets": [
+        "Running podman with sudo uses a separate, root-owned set of images.",
+        "An image pulled as yourself does not appear under sudo.",
+        "Check which mode you are in before hunting a missing image."
+      ]
+    },
+    {
+      "title": "Docker Habits Carry Over",
+      "diagram": { "kind": "flow", "nodes": ["docker run ...", "alias docker=podman", "Same result"] },
+      "bullets": [
+        "Most docker commands work unchanged when you type podman instead.",
+        "Podman never assumes Docker Hub, so write docker.io/library/nginx in full.",
+        "A compatibility package adds a docker command that runs Podman."
+      ]
+    },
+    {
+      "title": "Pods Group Containers",
+      "diagram": { "kind": "set", "container": "Pod", "nodes": ["Shared network", "Containers"] },
+      "bullets": [
+        "A pod is a group of containers that share one network.",
+        "Containers in one pod reach each other on localhost.",
+        "The idea matches Kubernetes pods, so Podman reads Kubernetes files."
+      ]
+    },
+    {
+      "title": "Start at Boot",
+      "diagram": { "kind": "flow", "nodes": ["Short unit file", "Quadlet converts", "systemd runs it"] },
+      "bullets": [
+        "systemd is the Linux service manager that starts programs at boot.",
+        "Quadlet turns a short file you write into a systemd service.",
+        "systemd then starts, orders and restarts the container for you."
+      ]
+    },
+    {
+      "title": "Mac and Windows",
+      "diagram": { "kind": "flow", "nodes": ["podman on laptop", "Linux VM", "Containers"] },
+      "bullets": [
+        "Containers need a Linux kernel, so Podman runs a small Linux VM.",
+        "A VM, or virtual machine, is a computer simulated in software.",
+        "Start it with podman machine start before other commands."
+      ]
+    },
+    {
+      "title": "Common Snags",
+      "diagram": { "kind": "set", "nodes": ["Port 80 refused", "Stops at logout", "Mount denied"] },
+      "bullets": [
+        "Rootless users cannot open ports below 1024 by default.",
+        "Rootless containers stop at logout unless lingering is turned on.",
+        "On Fedora hosts, add :Z to a mount that says permission denied."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "podman machine start", "does": "Start the Mac/Windows VM" },
+    { "code": "podman pull docker.io/library/nginx:latest", "does": "Pull by full name" },
+    { "code": "podman run -d -p 8080:80 <image>", "does": "Run, publish port 8080" },
+    { "code": "podman ps -a", "does": "List all containers" },
+    { "code": "podman logs -f <name>", "does": "Follow a container's log" },
+    { "code": "podman build -t <name>:<tag> .", "does": "Build an image" },
+    { "code": "podman kube play app.yaml", "does": "Run Kubernetes YAML" },
+    { "code": "sudo loginctl enable-linger <user>", "does": "Keep services after logout" }
+  ],
+  "nuggets": [
+    "Intel Macs and Windows 10 need the 5.8 line, not 6.",
+    "podman system reset wipes every container, image and volume.",
+    "Never relabel system folders like /etc with :z or :Z.",
+    "On a Mac, systemctl and Quadlet run inside the VM.",
+    "Create a network so containers can find each other by name.",
+    "Port 80 rootless: lower net.ipv4.ip_unprivileged_port_start to 80."
+  ],
+  "remember": "An image built with sudo never shows up in your own podman images."
+}

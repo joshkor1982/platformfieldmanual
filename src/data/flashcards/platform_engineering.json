@@ -1,0 +1,231 @@
+{
+  "title": "Platform Engineering",
+  "cards": [
+    {
+      "name": "Golden path",
+      "group": "Platform Concepts",
+      "answer": "The supported, ready-made route for a common job",
+      "note": "Teams choose the golden path because it is the easiest way to do something, such as creating a new service and shipping it to production. A gap in the golden path shows up as a real exit worth investigating."
+    },
+    {
+      "name": "Mandate",
+      "group": "Platform Concepts",
+      "answer": "A route teams may not bypass",
+      "note": "Forbidding every other route stops the honest feedback a voluntary golden path would give about where it struggles. People still work around a mandate in secret, so you cannot tell who is struggling or why."
+    },
+    {
+      "name": "Capability",
+      "group": "Platform Concepts",
+      "answer": "What a platform offers, described by the outcome it gives",
+      "note": "A capability describes an outcome users want, such as a database with backups, rather than naming the component that provides it. Platform teams tend to describe the component instead, which is the opposite of what a user needs to hear."
+    },
+    {
+      "name": "Thinnest viable platform",
+      "group": "Platform Concepts",
+      "answer": "The smallest set of capabilities that measurably helps users",
+      "note": "Build the thinnest viable platform first, then grow it by problem instead of by feature, since most early platforms try to do too much at once. A wiki page and one shared pipeline template are sometimes already enough to start with."
+    },
+    {
+      "name": "Shared responsibility boundary",
+      "group": "Platform Concepts",
+      "answer": "A written line between what the platform owns and what the user owns",
+      "note": "A shared responsibility boundary states what the platform guarantees, such as a patched node or a renewing certificate, and what stays with the team that owns the application. Leaving the boundary unwritten means each side quietly assumes the other side is handling the gap between them."
+    },
+    {
+      "name": "Build",
+      "group": "Build, Buy and Adopt",
+      "answer": "Writing exactly what you need and carrying all its upkeep",
+      "note": "You get exactly the capability you wanted, but you also carry every bug and all of its maintenance for as long as the code exists. At least two people must be able to maintain the code from the start, or nobody can once the one author leaves."
+    },
+    {
+      "name": "Buy",
+      "group": "Build, Buy and Adopt",
+      "answer": "Paying a vendor for its roadmap and its support",
+      "note": "You get a vendor's roadmap and support, but you also take on dependence on that vendor's survival, pricing and own abstractions. Every extension of theirs you adopt on top of the standard interface raises the cost of leaving later."
+    },
+    {
+      "name": "Adopt",
+      "group": "Build, Buy and Adopt",
+      "answer": "Running an open source project yourself with full control",
+      "note": "Adopting carries no license fee and keeps full operational control, but you also take on the project's complexity, patches and governance risk. Adopting is buying with engineer hours instead of money."
+    },
+    {
+      "name": "Differentiation test",
+      "group": "Build, Buy and Adopt",
+      "answer": "Asks whether a capability sets your organization apart from others",
+      "note": "If ten other organizations could use the exact same component unchanged, the component is a commodity, and building it yourself needs a real justification. Naming the specific constraint that makes your situation different is the honest version of the differentiation test."
+    },
+    {
+      "name": "Adoption, not existence",
+      "group": "Measuring the Platform",
+      "answer": "Count what teams choose to use, not what the platform team built",
+      "note": "A capability nobody uses is a cost with no return, however well it was built. Counting what you shipped instead of what people chose hides that cost."
+    },
+    {
+      "name": "What a platform is worth",
+      "group": "Measuring the Platform",
+      "answer": "The cost it removes from other teams' delivery work",
+      "note": "An internal platform earns no revenue, so its value is the hours other teams do not spend building pipelines or waiting on reviews. Every capability must remove more cost than it adds."
+    },
+    {
+      "name": "The one measure to start with",
+      "group": "Measuring the Platform",
+      "answer": "Time for a newcomer to ship a new service to production using only the docs",
+      "note": "That single journey tests scaffolding, pipeline, identity, secrets, observability and error messages at once. Run it quarterly with someone new and write down every place they stopped, because that list is your roadmap."
+    },
+    {
+      "name": "Adoption under a mandate",
+      "group": "Measuring the Platform",
+      "answer": "Tells you nothing, because teams had no choice but to use it",
+      "note": "Adoption shows whether users find the platform worth choosing only when they could choose otherwise. Under a mandate, unhappy teams work around the platform in secret instead of leaving it in the open."
+    },
+    {
+      "name": "Toil",
+      "group": "Operational Practices",
+      "answer": "Manual, repetitive work with no lasting value that code can take over",
+      "note": "Google's SRE book caps this kind of work at half of a person's time, because above that the team is only operating, not engineering. A recovery you perform by hand every week belongs in code, not in a runbook."
+    },
+    {
+      "name": "Runbook",
+      "group": "Operational Practices",
+      "answer": "A written procedure for handling one operational task by hand",
+      "note": "Write every runbook for someone tired, interrupted and unfamiliar with the system. Every error message inside a runbook must name the next command to run, not merely describe what already failed."
+    },
+    {
+      "name": "Staged rollout",
+      "group": "Operational Practices",
+      "answer": "Sends a change to a small group before everyone gets it",
+      "note": "One host, one cell or one region sees a change first, so a bad change reaches a small, known group before it reaches the rest. Watching that small group catches a regression before it spreads to every user at once."
+    },
+    {
+      "name": "Change freeze",
+      "group": "Operational Practices",
+      "answer": "A stated period when updates are blocked, with a reason and an end",
+      "note": "A change freeze blocks changes for a specific, stated reason, such as a seasonal peak, and it always has a stated end. A freeze that never ends teaches people to quietly route around it instead of respecting it."
+    },
+    {
+      "name": "Expand and contract",
+      "group": "Operational Practices",
+      "answer": "Take over old tools first, then migrate teams and retire them",
+      "note": "The platform team takes over the cost of the existing tools first, then builds what is missing and moves teams across one at a time. The team retires each old tool only once nobody depends on it for work."
+    },
+    {
+      "name": "Reconcile loop",
+      "group": "Convergence Concepts",
+      "answer": "Repeatedly compares actual state with desired state and acts",
+      "note": "A reconcile loop observes the real system, compares that observation with the declared state, and then acts to close any difference it finds. The loop never trusts its own memory of a past run, so it stays correct even after an unrelated failure."
+    },
+    {
+      "name": "Dry run",
+      "group": "Convergence Concepts",
+      "answer": "Reports what a tool would change without changing anything",
+      "note": "Run one on a schedule and it becomes a drift detector, such as terraform plan -detailed-exitcode, which exits with code 2 when changes are present. Alert on that result."
+    },
+    {
+      "name": "Drift",
+      "group": "Convergence Concepts",
+      "answer": "Any gap between desired and actual state that convergence did not cause",
+      "note": "Someone editing a file by hand during an incident, or a package quietly updating itself, are common causes of drift. Counting drift by environment, beside the time since each was last rebuilt, turns a vague worry into a number."
+    },
+    {
+      "name": "Idempotence",
+      "group": "Convergence Concepts",
+      "answer": "Doing an action twice has the same effect as once",
+      "note": "Idempotence makes a retry after a crash safe, because you can run the whole thing again from the top. A task that always reports a change hides real drift, because nobody can tell a clean run from a dirty one."
+    },
+    {
+      "name": "Failure domain",
+      "group": "Reliability Concepts",
+      "answer": "A set of parts that go down together because they share something",
+      "note": "Power, a rack, a kernel or a certificate authority are each something several components can share and lose at once. Redundancy only helps once the copies sit in domains that do not share that same thing."
+    },
+    {
+      "name": "Liveness check",
+      "group": "Reliability Concepts",
+      "answer": "Asks only whether the process itself is stuck, never its dependencies",
+      "note": "Kubernetes restarts the process when this check fails. A version that tests the database restarts every replica at once during a short database outage, so dependency checks belong in readiness."
+    },
+    {
+      "name": "Error budget",
+      "group": "Reliability Concepts",
+      "answer": "The gap between a reliability target and 100 percent, spent on change",
+      "note": "An error budget is the gap between the chosen target and complete reliability, and the team is free to spend the budget on change. A target of 99.9 percent successful requests leaves the other 0.1 percent of requests as budget to spend."
+    },
+    {
+      "name": "Circuit breaker",
+      "group": "Reliability Concepts",
+      "answer": "Stops sending requests to a dependency that keeps failing",
+      "note": "A circuit breaker opens once failures pass a set threshold, so the caller stops sending requests to a dependency that is down. The caller then fails fast instead of waiting on requests that would fail anyway."
+    },
+    {
+      "name": "Escape hatch",
+      "group": "Platform Concepts",
+      "answer": "A documented way for a team to bypass a template's options",
+      "note": "A team adds its own scripts through an escape hatch for a need the standard options do not cover, such as an older application's custom build step. An escape hatch may skip the convenience around an enforced control, never the control itself.",
+      "level": "advanced"
+    },
+    {
+      "name": "Innovation tokens",
+      "group": "Build, Buy and Adopt",
+      "answer": "A fixed allowance an organization spends on new unproven technology",
+      "note": "Every organization has only a few of them to spend, so keep most technology choices boring and well understood. Spend them only on the problem that makes your platform different, never on basic infrastructure everyone else has already solved.",
+      "level": "advanced"
+    },
+    {
+      "name": "Bus factor",
+      "group": "Build, Buy and Adopt",
+      "answer": "How many people could leave before nobody understands a project",
+      "note": "Asking this question about an open source project's maintainers is one honest way to judge how much governance risk you are taking on. A project with few maintainers from only one organization carries far more of this risk than one with many.",
+      "level": "advanced"
+    },
+    {
+      "name": "Pairing delivery metrics",
+      "group": "Measuring the Platform",
+      "answer": "Report every throughput number beside the stability number that catches its errors",
+      "note": "Deployment frequency can double because config-only redeploys started to count, with no real gain. Showing change fail rate beside it reveals when speed comes from breaking things faster.",
+      "level": "advanced"
+    },
+    {
+      "name": "Leading signals",
+      "group": "Measuring the Platform",
+      "answer": "Counts that predict trouble before the lagging delivery numbers move",
+      "note": "Open exceptions to the golden path, the age of the oldest unpatched base image and the share of deploys that bypassed the pipeline are examples. Delivery metrics only report what already happened, so watch these beside them.",
+      "level": "advanced"
+    },
+    {
+      "name": "Declaration drift",
+      "group": "Convergence Concepts",
+      "answer": "The desired state itself moved since it was last applied",
+      "note": "Someone edited the declaration or committed a new version, so what should be true has changed. A person must review and approve this kind of change before it ever reaches the source the loop applies from.",
+      "level": "advanced"
+    },
+    {
+      "name": "Orphan resource",
+      "group": "Convergence Concepts",
+      "answer": "Something a convergence tool created that nothing declares anymore",
+      "note": "Removing an entry from a declaration does not always remove what that entry had created earlier, so the leftover resource keeps running unseen. A credential left behind this way still works even though every run reports a clean success.",
+      "level": "advanced"
+    },
+    {
+      "name": "Static stability",
+      "group": "Convergence Concepts",
+      "answer": "A layer keeps working on its last known state alone",
+      "note": "Static stability keeps a layer serving correctly from its last known good state even while the layer that configures it is unavailable. Static stability is the goal that breaks a dependency cycle on a system's own recovery path.",
+      "level": "advanced"
+    },
+    {
+      "name": "Bulkhead",
+      "group": "Reliability Concepts",
+      "answer": "Gives each dependency its own separate pool of workers",
+      "note": "One dependency that becomes slow cannot use up every worker thread the whole service has, because a bulkhead gives each dependency its own pool. Without a bulkhead, a single stuck dependency can starve requests that have nothing to do with it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cell-based architecture",
+      "group": "Reliability Concepts",
+      "answer": "Splits a service into complete copies that serve separate tenants",
+      "note": "Each tenant is routed to one complete, independent copy of the service, so a fault inside one copy affects only the tenants routed there. Cell-based architecture limits how far one bad fault can spread across every user at once.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,173 @@
+{
+  "title": "Coding Agent Teams",
+  "cards": [
+    {
+      "name": "Specify stage",
+      "group": "Pipeline stages",
+      "answer": "Writes the goal and acceptance criteria for a human to approve",
+      "note": "A human approves the spec before any code exists, because a wrong direction costs least to fix on paper. Skip it and the mistake surfaces later in the plan, the code or production, where every fix costs more."
+    },
+    {
+      "name": "Plan stage",
+      "group": "Pipeline stages",
+      "answer": "Slices the work into small pieces, each with its tests written first",
+      "note": "Each slice carries its own executable scenarios, and the whole plan is reviewable on its own before a single commit locks it in. This catches a wrong decomposition while changing it still costs almost nothing."
+    },
+    {
+      "name": "Build stage",
+      "group": "Pipeline stages",
+      "answer": "Writes a failing test, then the code that makes it pass",
+      "note": "Review checkpoints happen inline as each slice lands, rather than waiting for one pass at the end. This keeps a reviewer looking at small pieces of work instead of a sprawling finished diff."
+    },
+    {
+      "name": "Ship stage",
+      "group": "Pipeline stages",
+      "answer": "Runs the quality gates and opens a pull request with evidence",
+      "note": "The evidence attached to the pull request lets a human merge on proof rather than on the agent's word. By this point each slice has already passed its inline review checkpoints."
+    },
+    {
+      "name": "Same rules for agents",
+      "group": "Team discipline",
+      "answer": "A gate a person may not bypass binds the AI teammate too",
+      "note": "An agent that bypasses its own review gate to fix one small thing starts the rot in the whole team's discipline. That rot spreads fastest because skipping the gate looks productive at the moment it happens."
+    },
+    {
+      "name": "Least privilege for agents",
+      "group": "Team discipline",
+      "answer": "Keeps production credentials and secrets out of the AI's reach",
+      "note": "Production credentials stay outside what the agent can touch, narrowing the blast radius of any mistake it makes. This treats the agent's access the way a team already treats any other automated identity."
+    },
+    {
+      "name": "Secret scan",
+      "group": "Failure modes",
+      "answer": "Checks the staged diff for credentials before a commit lands",
+      "note": "Scoping the agent's tools and running its automation from its own working directory narrows what it could ever touch by accident. Ignore rules alone are not a real boundary, since a forced add still pulls an ignored file back in."
+    },
+    {
+      "name": "Logged bypass reason",
+      "group": "Failure modes",
+      "answer": "Records who skipped a gate, when, and why they did it",
+      "note": "A frequent override is a sign the gate itself is wrong or the pipeline is too slow, not a reason to delete the gate. The recorded reasons show whether to fix the check or the slow build behind it."
+    },
+    {
+      "name": "Effort band",
+      "group": "Gates",
+      "answer": "Labels a task low, medium or high instead of naming a model",
+      "note": "Each agent gets a label such as low, medium or high, and one small table per environment maps that label onto whatever models exist there. Changing vendors or endpoints then means editing one table instead of every agent file."
+    },
+    {
+      "name": "Review gate",
+      "group": "Gates",
+      "answer": "Lets a commit land only after a pass on that exact code",
+      "note": "The approval must bind to the base commit, the complete candidate tree, the review policy and the check versions all at once, not only a list of file names. The gate logs any override with who approved it, when and why, so skipping review becomes a visible exception."
+    },
+    {
+      "name": "Recorded approval",
+      "group": "Gates",
+      "answer": "Written scope and accepted risks, not a bare yes or a click",
+      "note": "A reviewer must state what is out of scope and which risks they accept, rather than only signaling agreement. This kind of record survives a busy week, while a bare yes rots into a rubber stamp as volume rises."
+    },
+    {
+      "name": "Tool versus judgment split",
+      "group": "Gates",
+      "answer": "Tests and types settle rules; people or models judge scope and risk",
+      "note": "Deterministic tools settle anything a test, a schema or a type already answers, while model or human review handles scope and risk with cited evidence. Treating a judgment call as mechanically proven is the mistake this split exists to prevent."
+    },
+    {
+      "name": "Model regression test",
+      "group": "Failure modes",
+      "answer": "Re-runs the eval suite before routing work to a new model",
+      "note": "Treat a model upgrade as a regression event and compare it against the recorded baseline before it carries real work. Gate and measure every model swap and keep it reversible, the same as any other dependency bump."
+    },
+    {
+      "name": "Escaped defect seeding",
+      "group": "Failure modes",
+      "answer": "Plants your past real bugs into the evals to measure the catch rate",
+      "note": "A reviewer that scores well on a public dataset but misses these planted bugs is tuned for the wrong corpus. This check shows a team whether its reviewer catches the failures it cares about."
+    },
+    {
+      "name": "False-positive rate",
+      "group": "Measuring the reviewer",
+      "answer": "Measures how often a reviewer flags something that is not wrong",
+      "note": "A high rate trains humans to click through findings without reading them, so real problems die buried in the noise. Tracking this number alongside the catch rate tells a team whether a finding still means anything."
+    },
+    {
+      "name": "Unit tier",
+      "group": "Measuring the reviewer",
+      "answer": "Checks one component's output by itself, in isolation",
+      "note": "Example: the reviewer flags the right line in this fixture. A green unit run says nothing about whether a plan becomes working code or whether the hand-offs work."
+    },
+    {
+      "name": "Integration tier",
+      "group": "Measuring the reviewer",
+      "answer": "Checks whether a whole plan becomes code that builds and passes",
+      "note": "Example: the plan turns into code that builds and passes the project's tests. It still does not show that the stages handed work to each other in the right order."
+    },
+    {
+      "name": "Acceptance tier",
+      "group": "Measuring the reviewer",
+      "answer": "Checks that every stage hands its work to the next in order",
+      "note": "Example: the specify, plan, build and ship hand-offs happen in the right order with the right artifacts. Report which tier a suite exercises, so a green run on a lower tier never answers this question."
+    },
+    {
+      "name": "Orchestrator",
+      "group": "Team discipline",
+      "answer": "Routes each stage to a specialist instead of one agent doing it all",
+      "note": "When one agent writes the code and also reviews it, it grades its own work. Separate specialists, each leaving a readable artifact at the hand-off, put an independent check at every stage."
+    },
+    {
+      "name": "Persona critic",
+      "group": "Team discipline",
+      "answer": "Reviews a plan from one named angle such as security or design",
+      "note": "Each one needs a single falsifiable question and the duty to block with evidence, or otherwise stay silent. A critic that always agrees with every other critic adds cost without adding safety."
+    },
+    {
+      "name": "Binding a review pass to a diff hash",
+      "group": "Gates",
+      "answer": "Too weak, because two different file trees can share one diff",
+      "note": "A diff covers only the changed lines, so an untouched file that differs in both base and candidate leaves the hash the same. Bind the pass to the base commit and the complete candidate tree instead."
+    },
+    {
+      "name": "Fallback mapping",
+      "group": "Gates",
+      "answer": "Names an already evaluated substitute for an unavailable model",
+      "note": "The fallback mapping lives in the same environment table as the effort bands, so a missing model has a tested replacement ready for that task and its tools. When nothing qualifies, the stage pauses and reports the missing dependency instead of guessing.",
+      "level": "advanced"
+    },
+    {
+      "name": "A critic that rarely blocks in production",
+      "group": "Critics and refuters",
+      "answer": "Not a reason to retire it until tests show it adds nothing",
+      "note": "A low block count may mean the critic guards against something rare. Test it with known violations and acceptable changes, and retire it only when those tests and outcome measures show no useful contribution.",
+      "level": "advanced"
+    },
+    {
+      "name": "Falsifiable question",
+      "group": "Critics and refuters",
+      "answer": "A question a critic can answer no to, backed by evidence",
+      "note": "Giving each persona critic exactly one falsifiable question keeps its judgment testable against known violations and acceptable changes. Retire a critic only on measured outcomes that show no contribution, never on a low block count.",
+      "level": "advanced"
+    },
+    {
+      "name": "False positive filter",
+      "group": "Critics and refuters",
+      "answer": "Removes findings a reviewer flagged that turn out to be wrong",
+      "note": "The false positive filter is useful because a noisy reviewer trains people to stop reading its findings, but dangerous because a wrong removal hides a real defect behind a passing gate. An unmeasured filter is a second, unaudited reviewer with the power to overrule the first.",
+      "level": "advanced"
+    },
+    {
+      "name": "Refutation step",
+      "group": "Critics and refuters",
+      "answer": "Tries to disprove a flagged finding with evidence from the code",
+      "note": "The refutation must cite existing code and survive a check against a reproduction, a test or the control flow; a quotation alone proves nothing. A refutation that fails leaves the finding in place, marked unverified.",
+      "level": "advanced"
+    },
+    {
+      "name": "Steering text found in a change",
+      "group": "Critics and refuters",
+      "answer": "A finding the refuter may never drop automatically",
+      "note": "Text in a change that tries to steer the reviewer steers the refuter too, since both read the same code. Such a finding stays for a human to settle.",
+      "level": "advanced"
+    }
+  ]
+}

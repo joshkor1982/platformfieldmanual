@@ -1,0 +1,123 @@
+{
+  "title": "Moving Data",
+  "one_line": "Moving data reliably means copying it so a dropped connection can resume, not restart, and then proving with a checksum that every byte arrived unchanged.",
+  "panels": [
+    {
+      "title": "Copying Is Not Enough",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Copy", "Resume if it drops", "Verify the bytes"]
+      },
+      "bullets": [
+        "Big copies over poor links break partway through.",
+        "Failing disks or memory can change bytes with no error.",
+        "A transfer that ends without an error proves nothing alone."
+      ]
+    },
+    {
+      "title": "Checksums Prove Content",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Hash at source", "Manifest travels", "Check at the end"]
+      },
+      "bullets": [
+        "A checksum is a short fingerprint that changes if one bit does.",
+        "A manifest is a file listing the checksum of every file.",
+        "One command checks the whole set and names any bad file."
+      ]
+    },
+    {
+      "title": "rsync Sends Only Changes",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Receiver's blocks", "Sender matches", "Only new data sent"]
+      },
+      "bullets": [
+        "rsync is the standard tool for copying folders between machines.",
+        "Over a network it sends only the parts that changed.",
+        "Changing one line of a huge log sends kilobytes, not gigabytes."
+      ]
+    },
+    {
+      "title": "Resuming a Broken Copy",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Link drops", "Partial file kept", "Same command again"]
+      },
+      "bullets": [
+        "The -P option keeps the partial file when a transfer fails.",
+        "Running the same command again sends only what is missing.",
+        "A tar stream piped over SSH cannot resume; it starts over."
+      ]
+    },
+    {
+      "title": "Watch the Trailing Slash",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["src/ = its contents", "src = folder itself"]
+      },
+      "bullets": [
+        "With a trailing slash, rsync copies the folder's contents.",
+        "Without one, it copies the folder itself, one level deeper.",
+        "A dry run with -n shows what would change first."
+      ]
+    },
+    {
+      "title": "Slow or Shared Links",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Attempt fails", "Wait longer", "Retry"]
+      },
+      "bullets": [
+        "--bwlimit=2000 caps rsync near 2 MB/s, leaving room for others.",
+        "--timeout=60 ends a silent, hung transfer with exit code 30.",
+        "Retry after 30, 60, then 120 seconds, not at once."
+      ]
+    },
+    {
+      "title": "Object Storage Copies",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["copy: adds only", "sync: also deletes", "check: compares"]
+      },
+      "bullets": [
+        "rclone moves data to and from S3-style cloud storage.",
+        "sync deletes destination files that are missing from the source.",
+        "Run check after copying to compare both sides."
+      ]
+    },
+    {
+      "title": "Crossing an Air Gap",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Hash before", "Carry media", "Hash after"]
+      },
+      "bullets": [
+        "An air gap means no network, so data travels on media.",
+        "Verify after every copy step, so you learn where damage happened.",
+        "Sign the manifest so nobody can swap both data and list."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "rsync -avP src/ user@host:/path/", "does": "Copy a folder tree" },
+    { "code": "rsync -avni src/ user@host:/path/", "does": "Preview without copying" },
+    { "code": "rsync -avP --checksum src/ user@host:/path/", "does": "Compare by content" },
+    { "code": "rsync -avP --delete src/ user@host:/path/", "does": "Mirror, deleting extras" },
+    { "code": "sha256sum *.tar.gz > SHA256SUMS", "does": "Write a manifest" },
+    { "code": "sha256sum -c SHA256SUMS", "does": "Verify a manifest" },
+    { "code": "rclone check ./data remote:bucket/data", "does": "Verify an object copy" },
+    { "code": "split -b 4G file file.part_", "does": "Split a big file" }
+  ],
+  "nuggets": [
+    "rsync compares size and time by default, not content.",
+    "--delete removes destination files missing from the source.",
+    "A file that fails at the source was damaged before sending.",
+    "Run rsync 3.5.0 or later on both ends.",
+    "macOS ships openrsync, which lacks several rsync options.",
+    "Exit code 23 means some files failed while the rest copied.",
+    "A read-only mount does not make a drive unchangeable.",
+    "Keep the previous bundle to roll back without another trip."
+  ],
+  "remember": "A transfer that ends without an error is not proof; only a checksum is."
+}

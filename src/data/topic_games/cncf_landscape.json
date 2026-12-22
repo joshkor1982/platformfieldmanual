@@ -1,0 +1,196 @@
+{
+  "order": [
+    {
+      "title": "Climbing the CNCF Maturity Ladder",
+      "steps": [
+        "The TOC accepts the project at Sandbox as an idea worth developing",
+        "The project gains three verified adopters and a security self-assessment",
+        "A TOC vote moves it to Incubating",
+        "It gains maintainers from two organizations and an outside security review",
+        "A second TOC vote graduates it",
+        "The CNCF announces the graduation, sometimes weeks after the vote"
+      ],
+      "why": "Each level's evidence must exist before the TOC vote that grants it, and the public announcement trails the vote, sometimes by weeks, so a project's level on the roster can change before the news says so."
+    },
+    {
+      "title": "Taking an Operator-Run Database to Production",
+      "steps": [
+        "Install the stateful system with its operator in a test environment",
+        "Find the recovery procedure the operator or the database supports",
+        "Rehearse a restore, a failover and a major upgrade in test",
+        "Record the evidence of the successful rehearsal",
+        "Let production traffic depend on the system"
+      ],
+      "why": "An operator makes Day 1 fast but proves nothing about Day 2. Only a rehearsal that worked, with evidence, shows the team can recover before real data depends on the system."
+    },
+    {
+      "title": "Fixing a Tutorial That Fails on Your Version",
+      "steps": [
+        "Read the unknown-field or unknown-flag error the command returns",
+        "Check the version of the tool or the image you run",
+        "Compare that version with the tutorial's date",
+        "Read the release notes for the versions between the tutorial and yours",
+        "Work from the versioned documentation for your release"
+      ],
+      "why": "An unknown field or flag usually means the tutorial targets an older major version. You need your own version and the tutorial's date before release notes can tell you what changed between them."
+    },
+    {
+      "title": "Responding When a Vendor Changes Its Terms",
+      "steps": [
+        "Notice that the stable builds you relied on now need a paid subscription",
+        "Read the vendor's announcement and check what the open source repository still publishes",
+        "Decide what changed: the code, the build artifacts, or only support",
+        "Choose a path: pay for the vendor's builds, build and patch releases yourself, or migrate",
+        "Record the decision with a date to review it"
+      ],
+      "why": "The right path depends on what changed, and you can only tell that after comparing the announcement with what the repository still ships. A review date matters because the vendor's terms and your needs both keep moving.",
+      "level": "advanced"
+    },
+    {
+      "title": "Moving Off a Project That Stopped Releasing",
+      "steps": [
+        "Notice months without a release while a known CVE stays unfixed",
+        "Confirm through the GitHub API that the repository is archived or long idle",
+        "Pick a replacement that covers the same job",
+        "Run the replacement side by side with the old project",
+        "Move traffic to the replacement",
+        "Remove the old project before the next CVE lands in it"
+      ],
+      "why": "Confirm the cause before you choose a fix, then run both side by side so traffic can move without an outage. Doing this while the old version still runs avoids an emergency move when the next unfixed CVE appears.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Choosing Storage for a Small Self-Hosted Cluster",
+      "stages": [
+        {
+          "evidence": "A six-node cluster on your own servers needs resilient PersistentVolumes for a few databases. The team can spare a few hours a month for storage, and nobody has run Ceph.",
+          "ask": "Which storage project fits?",
+          "options": [
+            ["Longhorn, replicated block volumes", true, "Longhorn gives replicated block volumes with snapshots and backups through a clear UI, and it is sized for small clusters with light operations. It is the default pick for storage on your own servers."],
+            ["Rook, which runs a Ceph cluster", false, "Rook runs Ceph, which pays off when a platform team offers block, file and object storage on substantial hardware. When Ceph breaks you debug Ceph, and nobody here can."],
+            ["A cloud provider's storage driver", false, "A cloud driver is the default only inside that cloud. These servers are your own, so there is no cloud storage service for a driver to call."],
+            ["etcd, the cluster's key-value store", false, "etcd is a coordination store with a practical limit below 10 GB. It holds cluster state and does not provide volumes for applications."]
+          ]
+        },
+        {
+          "evidence": "Before production, a reviewer runs:\n$ kubectl get crds -o name | grep -i -E 'backup|restore|snapshot'\ncustomresourcedefinition.apiextensions.k8s.io/backups.longhorn.io\ncustomresourcedefinition.apiextensions.k8s.io/snapshots.longhorn.io\nNobody has restored a volume yet.",
+          "ask": "Is the system ready for production data?",
+          "options": [
+            ["No: nobody has proven a restore yet", true, "Backup resource types prove only that the operator offers the feature. Rehearse a restore, a failover and an upgrade in test first, because until then nobody knows the backups can be used."],
+            ["Yes: backup CRDs mean backups run", false, "A resource type existing says nothing about whether anyone ever created or tested a backup object."],
+            ["Yes, once a nightly backup is scheduled", false, "A schedule produces backups. Only a restore shows they can bring data back, and how long that takes."],
+            ["No: switch to a managed database now", false, "A managed service is the fallback when nobody can rehearse recovery. Try the rehearsal first; the team may well manage it."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "An Encryption Request Turns Into a Mesh Decision",
+      "stages": [
+        {
+          "evidence": "A security review requires encryption for all pod-to-pod traffic. The cluster already uses Cilium as its CNI plugin. No team has asked for retries, traffic shifting or service-to-service authorization.",
+          "ask": "What do you recommend?",
+          "options": [
+            ["Cilium's WireGuard encryption, no mesh", true, "A mesh pays for itself only when you need several of its features at once. Encryption alone is covered by the network plugin you already run, with no proxy beside every workload."],
+            ["Adopt Istio, the fullest mesh", false, "Istio would encrypt the traffic, but you would run and upgrade a full mesh to use one of its features. That is a broad platform adopted for a narrow need."],
+            ["Adopt Linkerd, the lightest mesh", false, "Linkerd is the lighter mesh, but it still puts a proxy beside every pod and adds a control plane to upgrade, for a need the network plugin already covers."],
+            ["Add TLS to each service's own code", false, "That works, but every team must change and maintain code. The network plugin can encrypt all pod traffic with no code change at all."]
+          ]
+        },
+        {
+          "evidence": "A year later, twelve teams call each other's services. They now need mTLS identity between services, uniform retries, and request volume, success rate and latency for every service. The platform team is two people. The shortlist: Linkerd, small and easy to run, and Istio, with the most features and the most parts to run.",
+          "ask": "Which option fits now?",
+          "options": [
+            ["Adopt Linkerd for every team's services", true, "Several mesh features are now needed at once, so a mesh pays for itself. Linkerd covers mTLS, retries and those metrics, and it is the easiest mesh to run, which matters most to a two-person team."],
+            ["Keep Cilium's encryption and add no mesh", false, "Encryption covers only one of the three needs. Retries and per-service metrics are mesh features the network plugin does not give you."],
+            ["Adopt Istio for its larger feature set", false, "Istio covers all of it and much more, but the extra features cost operating time this two-person team does not have."],
+            ["Have each team code its own retries", false, "Twelve teams would each build and maintain the same logic in different ways. A mesh gives every service the same retries and metrics with no code change."]
+          ]
+        },
+        {
+          "evidence": "Linkerd runs in production. The security lead wants versioned stable builds with security fixes backported. The open source project now publishes only edge releases, frequent builds with no backported fixes, and your company is too large for the vendor's free tier.",
+          "ask": "What do you do?",
+          "options": [
+            ["Weigh paying, self-building and migrating", true, "The code is still open source; what changed is who ships stable builds. Each path has a real cost, so compare them, choose one on purpose and record a date to revisit it."],
+            ["Pin today's edge release and stop upgrading", false, "A pinned edge release gets no backported fixes, so the next CVE stays open on every node."],
+            ["Migrate the whole cluster to Istio now", false, "Migration is one valid path, but choosing it before weighing paid or self-built releases may trade a license cost for a much larger engineering cost."],
+            ["Treat Linkerd as abandoned and drop it", false, "The project still ships edge releases with active maintainers. The vendor changed how it delivers stable builds, not whether anyone maintains the code."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Two Policy Engines Reject the Same Object",
+      "stages": [
+        {
+          "evidence": "The API server rejects a Deployment twice in a row with two different policy messages: one names a missing label, the other names an unsigned image. The platform team believes it runs one policy engine. Every admission policy engine registers a webhook, an HTTP service the API server calls before it stores an object.",
+          "ask": "What is your first step?",
+          "options": [
+            ["List the cluster's admission webhooks", true, "Run kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations. Every policy engine registers a webhook, so this list shows how many engines check objects before you chase any one rule."],
+            ["Delete one policy engine's CRDs", false, "Deleting before you know which engine owns which rules can remove policies a team still depends on."],
+            ["Raise both engines' log verbosity", false, "More logs do not show whether a second engine exists. The webhook list answers that in one line."],
+            ["Ask each team which policies it wrote", false, "Memory is the out-of-date summary you are trying to get past. The cluster's own webhook list is the record."]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get validatingwebhookconfigurations\nNAME\ngatekeeper-validating-webhook-configuration\nkyverno-resource-validating-webhook-cfg",
+          "ask": "What does this show?",
+          "options": [
+            ["One job, admission policy, has two owners", true, "Gatekeeper runs Open Policy Agent, and Kyverno does the same job. When two teams each adopt one, every object meets both rule sets and fails on either."],
+            ["The engines are built to work as a pair", false, "Each engine can enforce labels and image rules alone. Nothing makes one depend on the other; they are alternatives."],
+            ["One of the two webhooks is misconfigured", false, "Both webhooks are doing their job. The job has two owners, and neither webhook is broken."],
+            ["The cluster's RBAC rules are too permissive", false, "RBAC decides who may create objects. It does not decide how many engines validate them."]
+          ]
+        },
+        {
+          "evidence": "Every rule is about Kubernetes objects. Nobody on the team knows Rego, the policy language Gatekeeper uses. You also want admission to verify image signatures.",
+          "ask": "Which engine do you keep?",
+          "options": [
+            ["Keep Kyverno and remove Gatekeeper's rules", true, "Kyverno writes policy as Kubernetes resources and verifies image signatures, which fits a Kubernetes-only scope and a team without Rego. Move any rule you still need, then remove Gatekeeper's webhook and policies."],
+            ["Keep Gatekeeper, since it was there first", false, "Install order does not decide the owner; fit does. Gatekeeper would mean learning Rego for rules that never leave Kubernetes."],
+            ["Keep both engines and split the rules", false, "Splitting the rules still leaves two webhooks checking every object, so the job keeps two owners and two places to debug."],
+            ["Keep Gatekeeper for Rego's flexibility", false, "Rego earns its learning cost when policy spans CI, APIs and Terraform or depends on outside data. Here it only adds a language nobody knows."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Replacing a Retired Ingress Controller",
+      "stages": [
+        {
+          "evidence": "Production ingress runs ingress-nginx and serves traffic normally.\n$ curl -s https://api.github.com/repos/kubernetes/ingress-nginx | jq '{archived, pushed_at}'\n{ \"archived\": true, \"pushed_at\": \"...\" }",
+          "ask": "What does the archived flag mean for this cluster?",
+          "options": [
+            ["Traffic flows, but no more patches come", true, "Archiving freezes the code; it does not switch anything off. The risk is the next vulnerability, which nobody fixes, so plan the move while the old controller still works."],
+            ["The controller stops at its next restart", false, "Existing installs keep running after a retirement. Nothing in the cluster checks whether the upstream repository is archived."],
+            ["Security fixes still ship; only features stop", false, "An archived repository is read-only, so no fix can land in it at all."],
+            ["It moved back to an earlier, supported level", false, "Retirement is the end of the road, not a step back. Nobody is accountable for the code any more."]
+          ]
+        },
+        {
+          "evidence": "This cluster uses Cilium as its CNI plugin. One platform team writes every route, and you want the fewest components to run.",
+          "ask": "Which replacement fits?",
+          "options": [
+            ["Cilium's Gateway API support", true, "Cilium already runs on every node with Envoy built in, so the edge adds no new component, and Gateway API is the successor to Ingress that SIG Network recommends."],
+            ["Contour, with route delegation", false, "Contour works, but its main strength is delegating routes between many teams, which one team does not need, and it adds a component."],
+            ["Emissary-Ingress, an Envoy gateway", false, "Emissary has had few maintainers since its founding company stepped back. Its own users should plan a migration off it, so do not migrate onto it."],
+            ["Plain Envoy, configured by hand", false, "Envoy expects to take its configuration from a control plane at runtime. Writing its configuration by hand at scale is the hard path."]
+          ]
+        },
+        {
+          "evidence": "A second cluster uses flannel as its CNI plugin. Eight teams share it, and each team wants to own and review its own routes without editing anyone else's.",
+          "ask": "Which replacement fits this cluster?",
+          "options": [
+            ["Contour, with HTTPProxy delegation", true, "Contour's include-and-delegate model suits shared clusters: the platform team owns the root route and hands each team the part it owns."],
+            ["Cilium's Gateway API, after a CNI swap", false, "That path saves a component only where Cilium is already the CNI. Here it would mean replacing the cluster's network first."],
+            ["k8gb, DNS failover between clusters", false, "k8gb moves traffic between clusters through DNS. It does not route requests to services inside one cluster."],
+            ["Keep ingress-nginx, since it still runs", false, "It runs today, but it gets no security patches, and a shared edge facing eight teams' users is the worst place for an unfixed CVE."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ]
+}

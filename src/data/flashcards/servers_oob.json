@@ -1,0 +1,261 @@
+{
+  "title": "Servers and Out-of-Band",
+  "cards": [
+    {
+      "name": "BMC",
+      "group": "BMC Concepts",
+      "answer": "A separate computer on the motherboard that runs even when the host is off",
+      "note": "When a host hangs and SSH is gone, the BMC still answers, because it runs on standby power with its own network port. Power, console, virtual media and sensors all reach the host through it."
+    },
+    {
+      "name": "Out-of-band management",
+      "group": "BMC Concepts",
+      "answer": "Reaching a server through its BMC rather than through the host",
+      "note": "It works when the host is off, crashed or has no operating system. Whoever reaches the BMC controls the server below its operating system, so the management network carries nothing else."
+    },
+    {
+      "name": "IPMI",
+      "group": "BMC Concepts",
+      "answer": "The older binary protocol over UDP port 623 that most BMCs speak",
+      "note": "Its specification receives no further updates, and Intel points people to Redfish. It also leaks a password hash during login, so it belongs only on an isolated network with a low-privilege account."
+    },
+    {
+      "name": "Redfish",
+      "group": "BMC Concepts",
+      "answer": "The modern REST API returning JSON over HTTPS on port 443",
+      "note": "The service root needs no credentials, which makes it the first thing to ask an unknown address. Systems covers the host, Chassis the enclosure and Managers the BMC itself."
+    },
+    {
+      "name": "chassis power status",
+      "group": "ipmitool Commands",
+      "answer": "Shows whether the host is on or off right now",
+      "note": "It only reads, so it is the safest first command against a host that stopped answering. Run it on the host with sudo and no options, or from elsewhere with -I lanplus, -H and -U."
+    },
+    {
+      "name": "chassis power reset",
+      "group": "ipmitool Commands",
+      "answer": "Forces a hung host to restart at once, losing unsaved data",
+      "note": "It works like pressing the server's hardware button, so anything not yet written to disk is lost. Try chassis power soft first when the host still responds, and keep this for a host that is hung."
+    },
+    {
+      "name": "sdr elist",
+      "group": "ipmitool Commands",
+      "answer": "Lists every sensor on the board with its reading and status",
+      "note": "It is the first look at fans, temperatures and voltages without logging in to the host. When the list is long, sdr type Temperature narrows it to one kind."
+    },
+    {
+      "name": "sel elist",
+      "group": "ipmitool Commands",
+      "answer": "Reads the stored log of hardware fault events on the board",
+      "note": "Faults that came and went, such as a memory module logging correctable errors all week, show up here and nowhere else. Read it when a host misbehaves before you blame the software."
+    },
+    {
+      "name": "fru print",
+      "group": "ipmitool Commands",
+      "answer": "Shows the board, chassis and product serial numbers for support",
+      "note": "Support cases ask for these serial numbers, and they also match an address on the management network to the physical box in the rack. Redfish Systems reports the same data."
+    },
+    {
+      "name": "lan print 1",
+      "group": "ipmitool Commands",
+      "answer": "Shows the BMC's own IP address, MAC address and VLAN",
+      "note": "Run it on the host with sudo when the BMC's web page times out, because it needs no network path and no BMC password. An address that DHCP changed is a common reason a BMC seems gone."
+    },
+    {
+      "name": "chassis identify",
+      "group": "ipmitool Commands",
+      "answer": "Lights the server's locate LED for a set number of seconds",
+      "note": "With many identical servers in a rack, the LED makes sure the person on site pulls the one you mean. Light it before anyone touches hardware, not after."
+    },
+    {
+      "name": "chassis bootdev pxe",
+      "group": "ipmitool Commands",
+      "answer": "Sets only the next boot to come from the network",
+      "note": "Because it applies only to the next boot, the host returns to its disk after installing. Add options=efiboot so the override boots in UEFI mode, matching UEFI firmware."
+    },
+    {
+      "name": "Default BMC password",
+      "group": "Security and Provisioning Terms",
+      "answer": "The factory login a BMC ships with, to change before it joins a network",
+      "note": "Older and refurbished servers still ship a well-known default, while many current ones print a unique one on a pull-out tag. Change it before the BMC joins the network, and keep each BMC's password unique."
+    },
+    {
+      "name": "PXE",
+      "group": "Security and Provisioning Terms",
+      "answer": "The network boot built into every server NIC's firmware",
+      "note": "The firmware sends a DHCP request, gets an address and a file name, and fetches the file over slow, unauthenticated TFTP. The usual pattern chainloads iPXE that way, which then fetches everything else over HTTP."
+    },
+    {
+      "name": "Staged firmware rollout",
+      "group": "Security and Provisioning Terms",
+      "answer": "Updates one lab server, then a few canaries, then the rest in waves",
+      "note": "Each stage catches a problem before it reaches more servers: the lab before production, the canary before the fleet. Each wave stays no larger than the failure the platform survives, with every host drained first."
+    },
+    {
+      "name": "IPMI 2.0 login flaw",
+      "group": "Security and Provisioning Terms",
+      "answer": "Hands a salted password hash to anyone who names a user",
+      "note": "The flaw sits in the RAKP handshake, so no firmware update can fix it, and an attacker can guess the password offline. Unique strong passwords limit the damage, and turning IPMI over LAN off removes it."
+    },
+    {
+      "name": "Host reinstalls at every reboot",
+      "group": "Failures and Choices",
+      "answer": "The boot override was left on Continuous instead of Once",
+      "note": "Continuous repeats the override at every boot until someone clears it, so the host keeps starting the installer. Clear the override, and use Once for every install after that."
+    },
+    {
+      "name": "Installer loses its source after a reboot",
+      "group": "Failures and Choices",
+      "answer": "The BMC dropped the virtual media when the host reset",
+      "note": "Many BMCs eject virtual media across a host reboot, so the installer's second stage finds no drive. Read the slot's state, and prefer a network install or an installer that runs in one stage."
+    },
+    {
+      "name": "Running netplan apply over SSH",
+      "group": "Failures and Choices",
+      "answer": "One mistake in the file cuts off the session you are using",
+      "note": "netplan apply loads a new network configuration at once, so make such changes from the BMC console, which stays reachable when the host network goes down. That is one of the everyday reasons out-of-band access exists."
+    },
+    {
+      "name": "Building new hardware tooling today",
+      "group": "Failures and Choices",
+      "answer": "Use Redfish, and keep IPMI only on an isolated network",
+      "note": "Redfish brings HTTPS with real certificates, role-based accounts and one schema still being extended, while IPMI receives no updates. Where IPMI stays, give it a low-privilege account on the management network."
+    },
+    {
+      "name": "Systems collection",
+      "group": "Redfish Resources and Actions",
+      "answer": "Covers the host itself: power, boot settings and BIOS attributes",
+      "note": "Member IDs differ by vendor, such as 1 or System.Embedded.1, so read the collection instead of guessing. Resets and boot overrides act on one member here."
+    },
+    {
+      "name": "ComputerSystem.Reset",
+      "group": "Redfish Resources and Actions",
+      "answer": "A POST action that changes the host's power state",
+      "note": "It takes a ResetType such as GracefulRestart, ForceRestart or PowerCycle. Each BMC lists the values it accepts in ResetType@Redfish.AllowableValues, so read that before scripting one."
+    },
+    {
+      "name": "VirtualMedia.InsertMedia",
+      "group": "Redfish Resources and Actions",
+      "answer": "Attaches a remote ISO image to the host as a drive",
+      "note": "The BMC fetches the ISO over HTTP or HTTPS, so no DHCP or provisioning VLAN is needed. The cost is that the BMC must keep the mount through every reboot of the install."
+    },
+    {
+      "name": "BootSourceOverrideEnabled",
+      "group": "Redfish Resources and Actions",
+      "answer": "Decides whether a chosen start device applies Once or Continuous",
+      "note": "Continuous boots the same target every time until cleared, so a host left on Cd or Pxe reinstalls itself at its next reboot. Once is the safe choice for an install."
+    },
+    {
+      "name": "SOL",
+      "group": "BMC Concepts",
+      "answer": "Shows the host's serial console as text over the network",
+      "note": "It shows output only when firmware and kernel send their console to serial, for example console=ttyS0. A BMC allows one session at a time, so a stale session blocks the next until you deactivate it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cipher suite",
+      "group": "BMC Concepts",
+      "answer": "A numbered set of algorithms for login, integrity and encryption",
+      "note": "Since ipmitool 1.8.19 the default is suite 17, and older BMC firmware may offer only the weaker suite 3. A session error right after an upgrade often means that mismatch, not a bad password.",
+      "level": "advanced"
+    },
+    {
+      "name": "Chassis collection",
+      "group": "Redfish Resources and Actions",
+      "answer": "Covers the physical enclosure: sensors, fans and power supplies",
+      "note": "Sensors and the locate LED live here, not under the system. Older BMCs offer only the deprecated Thermal and Power resources, so check which links yours returns.",
+      "level": "advanced"
+    },
+    {
+      "name": "Managers collection",
+      "group": "Redfish Resources and Actions",
+      "answer": "Covers the BMC itself: its network settings, certificates and logs",
+      "note": "You switch network protocols such as IPMI over LAN on or off here, under NetworkProtocol. Older BMCs keep their virtual media slots here rather than under the system.",
+      "level": "advanced"
+    },
+    {
+      "name": "ipmi_exporter",
+      "group": "Security and Provisioning Terms",
+      "answer": "Scrapes BMC sensor and power data for Prometheus to collect",
+      "note": "One exporter serves many BMCs, and Prometheus names each BMC in a target parameter on every scrape. It needs UDP 623 to every BMC, so turning IPMI off means switching to a Redfish exporter.",
+      "level": "advanced"
+    },
+    {
+      "name": "Power restore policy",
+      "group": "Firmware and Storage Terms",
+      "answer": "Decides whether the host comes back on after the electricity returns",
+      "note": "Redfish names the choices AlwaysOn, AlwaysOff and LastState, and a server meant to recover by itself needs LastState or AlwaysOn. Set it once per hardware model so every server behaves the same.",
+      "level": "advanced"
+    },
+    {
+      "name": "Secure Boot",
+      "group": "Firmware and Storage Terms",
+      "answer": "Firmware refuses to start a bootloader or kernel without a signature",
+      "note": "Turn it on only once your whole boot chain is signed, or the host stops at the first unsigned piece. That includes iPXE, which needs its Secure Boot build.",
+      "level": "advanced"
+    },
+    {
+      "name": "SMART",
+      "group": "Firmware and Storage Terms",
+      "answer": "The health data each drive keeps about itself for failure prediction",
+      "note": "The overall verdict often reads PASSED until late, so trend reallocated and pending sectors instead. Behind a RAID controller, plain smartctl reads the virtual drive, not the physical disk.",
+      "level": "advanced"
+    },
+    {
+      "name": "TPM",
+      "group": "Firmware and Storage Terms",
+      "answer": "A security chip that stores keys for measured boot and disk encryption",
+      "note": "It records each boot stage, so a disk key sealed to that record unlocks only when the boot looks the same. A UEFI update changes the record, so keep a recovery key before you patch.",
+      "level": "advanced"
+    },
+    {
+      "name": "HBA mode",
+      "group": "Firmware and Storage Terms",
+      "answer": "Presents each physical disk to the operating system as it is",
+      "note": "Ceph and Longhorn replicate across hosts and need each disk's errors and SMART data directly. A RAID virtual drive under them hides a failing disk from the system meant to react to it.",
+      "level": "advanced"
+    },
+    {
+      "name": "SR-IOV",
+      "group": "Firmware and Storage Terms",
+      "answer": "Lets one network port present many lightweight virtual devices",
+      "note": "Each virtual function bypasses the host's software switch, which is why VMs and pods get near-native network speed. It needs the IOMMU and SR-IOV enabled in firmware, and the count resets at reboot.",
+      "level": "advanced"
+    },
+    {
+      "name": "Bonding",
+      "group": "Network and Provisioning Terms",
+      "answer": "Joins several NIC ports into one logical interface for redundancy",
+      "note": "Active-backup needs no switch setup and works across two independent switches, while 802.3ad needs matching LACP on the switch side. Either way, one TCP connection uses one port, so a single flow never exceeds one port's speed.",
+      "level": "advanced"
+    },
+    {
+      "name": "Jumbo frames",
+      "group": "Network and Provisioning Terms",
+      "answer": "A larger packet size that cuts per-packet overhead on fast links",
+      "note": "Every hop must agree on the larger size, or large transfers stall while ping and SSH still work. Keep 1500 unless a ping that forbids fragmentation proves the whole path.",
+      "level": "advanced"
+    },
+    {
+      "name": "iPXE",
+      "group": "Network and Provisioning Terms",
+      "answer": "A small open-source bootloader fetched over the network by firmware",
+      "note": "It fetches the kernel, initrd and boot script over HTTP, which is faster and more flexible than TFTP. DHCP sees it arrive with the iPXE user class, so it can answer with a script instead of a binary.",
+      "level": "advanced"
+    },
+    {
+      "name": "DHCP option 93",
+      "group": "Network and Provisioning Terms",
+      "answer": "Tells the server handing out addresses which client architecture is asking",
+      "note": "A UEFI host offered the BIOS binary, or the reverse, refuses to boot it. Matching codes 0, 7 and 9 to the right iPXE build is what lets BIOS and UEFI hosts share one network.",
+      "level": "advanced"
+    },
+    {
+      "name": "Rising UDMA CRC errors on a clean disk",
+      "group": "Failures and Choices",
+      "answer": "Point to a cable or backplane rather than the drive itself",
+      "note": "This count records failed transfers between drive and controller, so reallocated and pending sectors stay flat. Reseat or replace the cable or slot before you swap a healthy disk.",
+      "level": "advanced"
+    }
+  ]
+}

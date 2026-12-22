@@ -1,0 +1,157 @@
+{
+  "title": "Software Factory",
+  "one_line": "A software factory is the shared, automated line that takes every code change from a developer to running software the same way each time, with proof of how it was built.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Code change",
+          "Factory line",
+          "Running software"
+        ]
+      },
+      "bullets": [
+        "Every team's change passes through the same steps to production.",
+        "The result is software you can prove was built the right way.",
+        "One team with one app needs a pipeline, not a whole factory."
+      ]
+    },
+    {
+      "title": "The Problem Solved",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Every team differs",
+          "Nothing provable",
+          "Hard to secure"
+        ]
+      },
+      "bullets": [
+        "Without one, each team builds and deploys its own way.",
+        "Nobody can then prove what is running or how it was built.",
+        "One standard path is easier to secure, audit and improve."
+      ]
+    },
+    {
+      "title": "Two Halves",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Build half",
+          "Signed package",
+          "Run half"
+        ]
+      },
+      "bullets": [
+        "The build half turns source code into one finished package.",
+        "The run half takes that exact package and keeps it running.",
+        "The run half never builds anything itself."
+      ]
+    },
+    {
+      "title": "The Build Half",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Commit",
+          "Build and test",
+          "Scan",
+          "Sign"
+        ]
+      },
+      "bullets": [
+        "Each change is built once and tested automatically, called CI.",
+        "A scanner checks for known flaws and lists every part inside.",
+        "A digital signature proves who built the package and that it is unchanged."
+      ]
+    },
+    {
+      "title": "The Run Half",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Registry",
+          "Git says deploy",
+          "Cluster runs it",
+          "Watch it"
+        ]
+      },
+      "bullets": [
+        "A registry stores each package under a fingerprint, such as api@sha256:9f86d081...",
+        "A controller makes servers match what Git says to deploy, called GitOps.",
+        "Monitoring then watches the running software for problems users feel."
+      ]
+    },
+    {
+      "title": "The Gate",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Package arrives",
+          "Signature checked",
+          "Run or refuse"
+        ]
+      },
+      "bullets": [
+        "An admission gate checks each package before the cluster runs it.",
+        "The gate refuses, not flags, anything unsigned or from an unknown builder.",
+        "The gate also enforces rules like no root containers and set limits."
+      ]
+    },
+    {
+      "title": "People Make It Work",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Platform team",
+          "Product teams",
+          "Helper teams"
+        ]
+      },
+      "bullets": [
+        "A platform team runs the factory as a product for other teams.",
+        "Product teams use it to ship and act as its customers.",
+        "Teams choose the standard path only when it is the easiest."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Unsigned image runs",
+          "Edge pull fails",
+          "Teams route around"
+        ]
+      },
+      "bullets": [
+        "An unsigned image runs anyway: no admission gate enforces the signatures.",
+        "Edge deploys fail pulling images: add a packaging step that carries everything.",
+        "Teams route around the factory: it runs as a ticket queue, not self-service."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Build It in This Order",
+    "items": [
+      "First, source control and a pipeline that builds and tests every change.",
+      "Second, a registry and automatic deployment from Git.",
+      "Third, scanning, a parts list and a signature on every package.",
+      "Fourth, a gate that refuses anything unsigned.",
+      "Fifth, monitoring of everything the factory ships.",
+      "Last, offline packaging, identity and compliance as they become needed."
+    ],
+    "note": "Each step works on its own and makes the next one worth more."
+  },
+  "nuggets": [
+    "A factory that stops after step two still delivers, without proof.",
+    "Name packages by digest; a tag can be moved.",
+    "Each workaround shows where the standard path costs too much.",
+    "Build once, then deploy the same bytes everywhere.",
+    "Security checks live inside the line, not at the end.",
+    "Teams ship software shaped like their own communication."
+  ],
+  "remember": "The run half deploys only what the build half signed, checked at the gate."
+}

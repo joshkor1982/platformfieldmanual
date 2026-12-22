@@ -1,0 +1,240 @@
+{
+  "title": "Do You Need Kubernetes?",
+  "cards": [
+    {
+      "name": "One host with Compose or Podman",
+      "group": "when each alternative wins",
+      "answer": "A few containers on a single machine, where hours of downtime are survivable.",
+      "note": "It also fits a site that is disconnected for long periods, because one host has no quorum to lose. Keep its files in Git and test a rebuild, since the host is a single point of failure."
+    },
+    {
+      "name": "A few hosts with Ansible",
+      "group": "when each alternative wins",
+      "answer": "Sets up two to about ten servers, where each service has a fixed home.",
+      "note": "Playbooks set each host's state over SSH, and a load balancer skips a host that fails its health check. Once playbooks start deciding which host runs what, you are writing a scheduler."
+    },
+    {
+      "name": "Nomad",
+      "group": "when each alternative wins",
+      "answer": "One scheduler that places work across many machines, with fewer parts than Kubernetes.",
+      "note": "Its servers need quorum in a region the way etcd does, and its Business Source License limits offering it as a competing hosted product. Rule it out when you need Helm charts or operators."
+    },
+    {
+      "name": "K3s",
+      "group": "when each alternative wins",
+      "answer": "Small certified Kubernetes in one binary, for small hardware or one cluster per site.",
+      "note": "A single K3s server keeps its state in SQLite, so a one-node site has no quorum to manage. It is still Kubernetes, with the same release cadence and upgrade arithmetic as a full cluster."
+    },
+    {
+      "name": "A managed or serverless platform",
+      "group": "when each alternative wins",
+      "answer": "A cloud provider runs the machines for you, as long as you keep a link to it.",
+      "note": "Services such as Cloud Run and Lambda scale to zero when idle, so you pay for use rather than standing capacity. Steady high load, disconnected sites or provider limits are the signs it no longer fits."
+    },
+    {
+      "name": "0 to 3 yes answers",
+      "group": "reading the checklist",
+      "answer": "Look first at one host with Compose or Podman, or hosts with Ansible.",
+      "note": "At this size the upkeep of a cluster outweighs what a scheduler gives back. The counts are a rough starting point for discussion, not a scoring method, so still check the overrides."
+    },
+    {
+      "name": "4 to 6 yes answers",
+      "group": "reading the checklist",
+      "answer": "Look at K3s, a managed Kubernetes service, or Nomad as the middle ground.",
+      "note": "These give scheduling across machines with less to run yourself than a self-managed cluster. Which one fits depends on whether you need the Kubernetes API, have a cloud link, or run work that is not in containers."
+    },
+    {
+      "name": "7 to 10 yes answers",
+      "group": "reading the checklist",
+      "answer": "Kubernetes is worth evaluating, after you name the problem it must solve.",
+      "note": "Many services, teams and machines are where a shared deploy API and a scheduler pay back the upkeep. Evaluating still means comparing it with the simpler options and recording the cost and recovery needs."
+    },
+    {
+      "name": "A customer requires Kubernetes",
+      "group": "reading the checklist",
+      "answer": "The answer is yes whatever the count, so focus on running it cheaply.",
+      "note": "Use a managed control plane where you have a link, only the add-ons you need, and upgrades on a fixed schedule. The rest of the checklist still shows where the cost lands."
+    },
+    {
+      "name": "No to question 10, a problem it solves this year",
+      "group": "reading the checklist",
+      "answer": "It outweighs any count, since no named need justifies what a cluster costs to run.",
+      "note": "Kubernetes costs about the same to run for three services as for three hundred. If you cannot name a problem it solves for you this year, that cost buys nothing."
+    },
+    {
+      "name": "No to question 4, two people with time",
+      "group": "reading the checklist",
+      "answer": "Do not run the cluster's core yourself; use a managed service or something simpler.",
+      "note": "Upgrades, etcd restores and certificate care need people with time set aside, ideally two so nothing depends on one person. A managed service or a simpler option takes that work off the team."
+    },
+    {
+      "name": "No to question 5, each cluster inside one site",
+      "group": "reading the checklist",
+      "answer": "A site that must run through a link outage gets its own separate setup.",
+      "note": "A stretched cluster puts every site's vote in one quorum, so the cut-off side cannot change anything. One host or one small cluster at each site keeps working with no link at all."
+    },
+    {
+      "name": "Add-ons",
+      "group": "what a cluster costs to own",
+      "answer": "Extra parts a real cluster needs, each with releases you must also track.",
+      "note": "A fresh cluster runs pods and little else, so networking, ingress, certificates, storage and monitoring come from separate projects. Add-ons also end, as Ingress NGINX did in March 2026, which forces a planned migration."
+    },
+    {
+      "name": "How often a cluster needs upgrading",
+      "group": "what a cluster costs to own",
+      "answer": "About three minor versions a year, taken one step at a time, none skipped.",
+      "note": "Only the three newest versions get fixes, so a cluster that falls behind loses support. Each step can remove a feature your files still use, so each one needs its own check."
+    },
+    {
+      "name": "Two people per cluster",
+      "group": "what a cluster costs to own",
+      "answer": "Upgrades and restores must not depend on one person being available.",
+      "note": "Someone has to upgrade the cluster, restore etcd and debug the network plugin while users wait. If nobody has these skills yet, count training time or a managed service as part of the cost."
+    },
+    {
+      "name": "Managed Kubernetes service",
+      "group": "what a cluster costs to own",
+      "answer": "The provider runs the cluster's core for you, but worker machines and add-ons stay your job.",
+      "note": "Services such as EKS, GKE and AKS take the core cluster work off your team. Each provider also retires old versions on its own calendar, so upgrades still arrive on a schedule you do not set."
+    },
+    {
+      "name": "A cluster nobody upgrades for a year",
+      "group": "what a cluster costs to own",
+      "answer": "Its administrators can lose access when their certificates expire.",
+      "note": "Clusters built with kubeadm, the standard install tool, issue client certificates that last one year and renew them during each control plane upgrade. Skip the upgrades and nobody notices the expiry until access fails."
+    },
+    {
+      "name": "Scripts that pick a host for each service",
+      "group": "signs you have outgrown the simple option",
+      "answer": "You are hand-writing the placement work that Nomad or Kubernetes already does.",
+      "note": "Placement logic grows with every host and every service you add. Two or more signs like this mean it is time to run the checklist again, not to adopt Kubernetes automatically."
+    },
+    {
+      "name": "Deploys that need a maintenance window",
+      "group": "signs you have outgrown the simple option",
+      "answer": "The setup cannot replace containers one at a time, so each release means an outage.",
+      "note": "A rolling deploy moves traffic to new containers before the old ones stop. When users can no longer accept the window, that is a requirement a scheduler meets."
+    },
+    {
+      "name": "Hours of manual recovery after a host fails",
+      "group": "signs you have outgrown the simple option",
+      "answer": "Every server failure means an outage until someone rebuilds things by hand.",
+      "note": "First check whether a rehearsed rebuild from Git and backup is fast enough. If it is still slower than users accept, add a second host behind a load balancer, or move to a scheduler."
+    },
+    {
+      "name": "Hosts drifting apart",
+      "group": "signs you have outgrown the simple option",
+      "answer": "Machines meant to be identical slowly differ, because changes reach some and not others.",
+      "note": "Hand edits and partial runs build up until no two hosts match, and a fix that works on one fails on another. Declared state that a tool applies to every host stops the drift."
+    },
+    {
+      "name": "Load larger than the largest machine",
+      "group": "signs you have outgrown the simple option",
+      "answer": "No single server you can buy holds the work, so it must spread across several.",
+      "note": "A bigger machine fixes load only until you reach the largest one available. Past that, work has to be split across machines, which is the job a scheduler does."
+    },
+    {
+      "name": "Teams queued on one Compose file",
+      "group": "signs you have outgrown the simple option",
+      "answer": "Every deploy waits in one line to edit a single shared file or playbook.",
+      "note": "A shared file puts every team's deploys in a single queue. A shared deploy API, where each team owns its own workloads, is one of the reasons Kubernetes pays off for many teams."
+    },
+    {
+      "name": "Quorum",
+      "group": "sites and quorum",
+      "answer": "More than half of a cluster's members must agree before anything can change.",
+      "note": "That means 2 of 3 members or 3 of 5. A side of a split that falls below half keeps running its containers but cannot deploy, reschedule or change anything."
+    },
+    {
+      "name": "Stretched cluster",
+      "group": "sites and quorum",
+      "answer": "Voting members spread across sites joined by a long-distance link.",
+      "note": "Every site's member votes in the same quorum, so a dropped link freezes the cut-off site. Put two members at a main site and one remote, and a power cut at the main site stops changes everywhere."
+    },
+    {
+      "name": "A cut-off minority site",
+      "group": "sites and quorum",
+      "answer": "Its running containers keep going, but nothing there can deploy or change.",
+      "note": "The site holds too few votes to change the cluster. Site C cut off from sites A and B keeps its pods but cannot deploy until the link returns."
+    },
+    {
+      "name": "One cluster on a reliable local network",
+      "group": "sites and quorum",
+      "answer": "The safe shape: every member at one site, with no fragile link between them.",
+      "note": "Members on one fast network rarely lose sight of each other, so quorum holds. One cluster can also span well-connected zones in one region, with members in at least three zones."
+    },
+    {
+      "name": "A single host took everything down",
+      "group": "failure modes",
+      "answer": "Nobody ever tested its restore, so one dead machine stopped all service.",
+      "note": "Ask whether every file is in Git and when someone last restored the data to another machine. A no or a never is the cause, and a rehearsed, timed rebuild is the fix."
+    },
+    {
+      "name": "All time spent on the platform",
+      "group": "failure modes",
+      "answer": "Running the cluster's core yourself plus too many add-ons; move to a managed service.",
+      "note": "Track platform hours against product hours for a month, and list every add-on against its newest version. Move the control plane to a managed service, cut add-ons, and upgrade on a schedule."
+    },
+    {
+      "name": "Nobody can be hired for the setup",
+      "group": "failure modes",
+      "answer": "Homegrown scripts with no public documentation, so no candidate already knows them.",
+      "note": "Give a new engineer a week and the docs to tell this apart from a training gap. Replace custom parts with standard tools, which is a real reason to choose Kubernetes."
+    },
+    {
+      "name": "A network split took down every site",
+      "group": "failure modes",
+      "answer": "A cluster stretched across the link lost quorum, or a central service failed.",
+      "note": "Check where the control plane members run, then list what each site pulls from the main site, such as images, DNS and sign-in. Keep those at each site so a link outage stops nothing."
+    },
+    {
+      "name": "Ship containers from the first day",
+      "group": "habits that keep a later move cheap",
+      "answer": "Every option from one host to Kubernetes runs images, so a move changes packaging only.",
+      "note": "The same image runs on one host, on hosts under Ansible, on Nomad and on Kubernetes. Only the files that describe how to run it change when you move.",
+      "level": "advanced"
+    },
+    {
+      "name": "Configuration in environment variables",
+      "group": "habits that keep a later move cheap",
+      "answer": "Every runner can pass settings this way, so the same image moves unchanged.",
+      "note": "Keep secrets in files or a secret store instead, which every option can also supply. An image with settings baked in needs a rebuild for each place it runs.",
+      "level": "advanced"
+    },
+    {
+      "name": "Stateless services",
+      "group": "habits that keep a later move cheap",
+      "answer": "Data lives in a database or object store, so a service can run on any machine.",
+      "note": "A scheduler can move or replace an instance freely only when the instance holds nothing it needs to keep. State on local disk pins a service to one host.",
+      "level": "advanced"
+    },
+    {
+      "name": "A health endpoint",
+      "group": "habits that keep a later move cheap",
+      "answer": "Compose checks, Quadlet HealthCmd and Kubernetes probes can all call the same URL.",
+      "note": "One endpoint such as /health serves every runner you might move to. In Kubernetes, map it by purpose: a readiness probe takes a pod out of traffic, and a liveness probe restarts the container.",
+      "level": "advanced"
+    },
+    {
+      "name": "Retry connections at startup",
+      "group": "habits that keep a later move cheap",
+      "answer": "Kubernetes has no setting to order services, so a dependency may not be up yet.",
+      "note": "Compose's depends_on can hold one service until another starts, and that habit does not carry over. A service that retries survives any start order, on one host or on a cluster.",
+      "level": "advanced"
+    },
+    {
+      "name": "Exit cleanly on SIGTERM",
+      "group": "habits that keep a later move cheap",
+      "answer": "Every runner asks a process to stop before it forces the process to end.",
+      "note": "Docker, systemd and Kubernetes send SIGTERM first, then SIGKILL after a grace period. A process that finishes its work and exits on SIGTERM loses nothing when any of them replaces it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Kubernetes control plane",
+      "group": "what a cluster costs to own",
+      "answer": "The API server, scheduler, controllers and etcd that hold and act on desired state.",
+      "note": "The software is free; the cost is the work to keep this part current, secure and recoverable. That work is about the same for three services as for three hundred.",
+      "level": "advanced"
+    }
+  ]
+}

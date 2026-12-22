@@ -1,0 +1,213 @@
+{
+  "title": "Edge Hardware",
+  "cards": [
+    {
+      "name": "Single-board computer",
+      "group": "Choosing hardware",
+      "answer": "Pick it for a sensor gateway or protocol bridge with light, steady work",
+      "note": "Its memory is soldered, so buy the size it needs for its whole working life. Remote management is a serial console only, with no BMC to power cycle it."
+    },
+    {
+      "name": "GPU edge board",
+      "group": "Choosing hardware",
+      "answer": "Pick it for video analytics or inference that must run beside the sensor",
+      "note": "A Jetson-class board shares one memory pool between CPU and GPU, so a model that needs 6 GB of GPU memory takes 6 GB from everything else. Its integrated GPU does not appear on the PCI bus the way a discrete card does."
+    },
+    {
+      "name": "Mini PC",
+      "group": "Choosing hardware",
+      "answer": "Pick it for site services and small clusters that outgrow a single board",
+      "note": "Most run x86-64 with NVMe or SATA storage, and some business models carry Intel AMT for power and console while the OS is down. A fanless model uses its chassis as the heatsink, so a sealed cabinet in sun can throttle it."
+    },
+    {
+      "name": "Rugged short-depth server",
+      "group": "Choosing hardware",
+      "answer": "Pick it for the cluster's main node, site storage and the heaviest workloads",
+      "note": "Its BMC controls power and console while the OS is down, and its enterprise SSDs often have power-loss protection. K3s documentation says SD cards and eMMC cannot handle the load of etcd, so the server role belongs here."
+    },
+    {
+      "name": "Golden image",
+      "group": "Core edge ideas",
+      "answer": "One tested, versioned disk copy per hardware model, holding nothing unique to one unit",
+      "note": "Strip the machine ID, SSH host keys and tokens right before capture, or clones confuse DHCP, journald and cluster tools. cloud-init user data then gives each unit its name, network and credentials at first boot."
+    },
+    {
+      "name": "cloud-init user data",
+      "group": "Core edge ideas",
+      "answer": "A first-boot file that gives each unit its own name, account and keys",
+      "note": "cloud-init applies it only when the first line is #cloud-config, and with any other first line it finishes without applying anything. Fix the file on the card and reimage rather than patching one board by hand."
+    },
+    {
+      "name": "Out-of-band path",
+      "group": "Core edge ideas",
+      "answer": "A second way in that still works when the OS or main link fails",
+      "note": "A BMC, an IP KVM or a separately powered console gateway still answers when the OS is down. A cellular modem inside the target host does not count, because it fails with that host's OS and power."
+    },
+    {
+      "name": "A/B update",
+      "group": "Core edge ideas",
+      "answer": "Writes the new image to the idle slot and boots it once as a trial",
+      "note": "The device marks the slot good only after its health check passes, and a crash before that sends it back to the old slot unattended. Check the network, the K3s agent, Ready status and the service, not only that the kernel booted."
+    },
+    {
+      "name": "UPS",
+      "group": "Storage and power",
+      "answer": "Bridges brief power dips and gives the host time to shut down cleanly",
+      "note": "Network UPS Tools reads the unit over USB or the network, and its upsmon service shuts the host down on low battery. Test the chain once by pulling the UPS plug and watching the device shut down cleanly."
+    },
+    {
+      "name": "Watchdog",
+      "group": "Storage and power",
+      "answer": "Reboots the machine when its software hangs and stops responding",
+      "note": "systemd drives it with RuntimeWatchdogSec=, which defaults to 0, meaning off. The Raspberry Pi bootloader watchdog stops at the handover to the kernel, so use it beside the systemd one."
+    },
+    {
+      "name": "Power restore policy",
+      "group": "Storage and power",
+      "answer": "Decides whether a box switches itself back on after an outage ends",
+      "note": "Set it to always-on in firmware or the BMC before the box ships, or one outage leaves it off until someone visits. On a Raspberry Pi 5, keep WAIT_FOR_POWER_BUTTON at its default of 0."
+    },
+    {
+      "name": "Drive wear check",
+      "group": "Storage and power",
+      "answer": "Read flash life-used figures on a schedule so you replace storage before it fails",
+      "note": "mmc extcsd read gives eMMC life-time estimates and nvme smart-log gives percentage_used. A drive at 80 percent used is then a planned replacement instead of an outage."
+    },
+    {
+      "name": "exec format error",
+      "group": "Diagnosing in the field",
+      "answer": "You started an x86-only image on an ARM board, such as a Pi",
+      "note": "The tag pointed at a single-architecture image instead of an index with a linux/arm64 entry. docker buildx imagetools inspect lists a Platform line per architecture, so check it before you depend on an image."
+    },
+    {
+      "name": "vcgencmd get_throttled",
+      "group": "Diagnosing in the field",
+      "answer": "Shows whether a Pi saw undervoltage or throttling now or since boot",
+      "note": "Low bits describe now and high bits record since boot, so 0x50000 means trouble earlier even on a board that looks healthy. Any undervoltage bit points at the supply or cable before any software cause."
+    },
+    {
+      "name": "Thermal throttling",
+      "group": "Diagnosing in the field",
+      "answer": "A hot chip slows itself down, so throughput sags after minutes under load",
+      "note": "A fanless box in a sealed cabinet in direct sun can throttle well inside its datasheet range. Read vcgencmd measure_temp on a Pi, and on a Jetson watch tegrastats and check nvpmodel -q for a low power mode."
+    },
+    {
+      "name": "Unsynchronized clock",
+      "group": "Diagnosing in the field",
+      "answer": "Makes valid certificates look expired, so secure connections and the K3s join fail",
+      "note": "A Raspberry Pi 4 has no real-time clock, so it boots with the wrong time until NTP reaches it. Make NTP reachable on the first network path and check timedatectl before anything joins a cluster."
+    },
+    {
+      "name": "Published checksum",
+      "group": "Updates and trust",
+      "answer": "Catches a corrupt or tampered download before you write it to any card",
+      "note": "sha256sum -c compares the downloaded file with the hash the publisher listed. It says nothing about the write itself, so compare the device against the image afterward to catch a failing card.",
+      "level": "advanced"
+    },
+    {
+      "name": "cmp reports differ",
+      "group": "Updates and trust",
+      "answer": "Points at a counterfeit or failing card, not at the image you wrote",
+      "note": "Rewrite once in a different reader and compare again. A second failure in a known-good reader condemns the card, so replace it with an endurance-rated card from a trusted supplier.",
+      "level": "advanced"
+    },
+    {
+      "name": "Read-only root with an overlay",
+      "group": "Core edge ideas",
+      "answer": "Keeps the system partition unwritten so a power cut cannot corrupt it mid-write",
+      "note": "A RAM layer on top lets programs write normally, and every change vanishes at reboot. Keep application state and the K3s agent directory on a separate writable partition, and update by writing a new image.",
+      "level": "advanced"
+    },
+    {
+      "name": "Power-loss protection",
+      "group": "Storage and power",
+      "answer": "Capacitors that let a drive flush its cache to flash when the supply drops",
+      "note": "Without it, a write the drive has already acknowledged can vanish in an outage. Choose it for K3s servers, databases and anything that must survive a power cut.",
+      "level": "advanced"
+    },
+    {
+      "name": "Journal kept in RAM",
+      "group": "Storage and power",
+      "answer": "Cuts flash wear on devices that already ship their logs off the box",
+      "note": "Storage=volatile with RuntimeMaxUse=64M keeps the systemd journal in memory, so local logs vanish at reboot. If logs must survive a reboot, keep Storage=persistent and cap it with SystemMaxUse= instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "Gigabit port at 100 Mb/s",
+      "group": "Diagnosing in the field",
+      "answer": "Points at a damaged cable or connector, so swap the cable first",
+      "note": "With auto-negotiation on, a speed below what the port supports means the link could not hold gigabit. Do not force 1000 Mb/s to hide it, because gigabit over copper requires auto-negotiation.",
+      "level": "advanced"
+    },
+    {
+      "name": "Wi-Fi power saving",
+      "group": "Diagnosing in the field",
+      "answer": "Delays or drops traffic arriving at a sleeping radio, so inbound pings time out",
+      "note": "Outbound connections from the device often keep working while inbound SSH and ping stop for seconds or minutes. Check it with iw dev wlan0 get power_save and turn it off permanently on devices you must reach.",
+      "level": "advanced"
+    },
+    {
+      "name": "Path MTU mismatch",
+      "group": "Diagnosing in the field",
+      "answer": "Lets ping and SSH work while image pulls and TLS handshakes hang",
+      "note": "One hop left at 1500 bytes drops jumbo frames, and a firewall that filters the ICMP report hides the cause. Test with ping -M do -s 1472, and keep edge devices at 1500 unless you set every hop higher.",
+      "level": "advanced"
+    },
+    {
+      "name": "K3s agent",
+      "group": "K3s at the edge",
+      "answer": "Runs the kubelet and container runtime and needs only 1 core and 512 MB",
+      "note": "Agents dial the server on TCP 6443, so a small board joins without carrying the control plane. Keep the server, which needs 2 cores, 2 GB and fast storage for its database, on sturdier hardware.",
+      "level": "advanced"
+    },
+    {
+      "name": "Node taint",
+      "group": "K3s at the edge",
+      "answer": "Keeps general pods off a small board unless they carry a matching toleration",
+      "note": "A toleration only permits a pod onto the node, so add a node selector to send it there. Every logging or monitoring DaemonSet meant for edge nodes needs the toleration too, matched on key, value and effect.",
+      "level": "advanced"
+    },
+    {
+      "name": "Node password Secret",
+      "group": "K3s at the edge",
+      "answer": "Makes the server reject a new unit that joins under a failed unit's name",
+      "note": "Each agent picks a random password at first join, and the server keeps its hash in kube-system under the node's name. Deleting the old node object removes this Secret so the replacement can register.",
+      "level": "advanced"
+    },
+    {
+      "name": "K3s node-taint setting",
+      "group": "K3s at the edge",
+      "answer": "Sets a scheduling restriction from the agent config file, but only at first registration",
+      "note": "K3s reapplies node-label every time it starts, while a taint added to the file later never reaches a node that already joined. Taint such a node with kubectl taint nodes instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "Node Feature Discovery",
+      "group": "K3s at the edge",
+      "answer": "Labels each machine with the hardware it has, such as PCI devices and kernel features",
+      "note": "Workloads can then select on what a node can do instead of labels typed by hand. Its worker must tolerate the edge taint, or it never runs on the tainted nodes it is meant to label.",
+      "level": "advanced"
+    },
+    {
+      "name": "node-restriction.kubernetes.io/ prefix",
+      "group": "K3s at the edge",
+      "answer": "Marks labels that only an administrator can set, never the machine's own kubelet",
+      "note": "The NodeRestriction admission plugin blocks kubelets from setting these, so a compromised node cannot claim to be something it is not. Use the prefix for labels that decide where sensitive workloads run.",
+      "level": "advanced"
+    },
+    {
+      "name": "Secure Boot",
+      "group": "Updates and trust",
+      "answer": "Checks the signature of each startup stage before letting it run",
+      "note": "On a Raspberry Pi or Jetson, turning it on writes OTP memory or burns fuses, which you cannot undo. Practice on a unit you can lose and keep signing keys in an HSM, because a lost key means fused devices never take a new image.",
+      "level": "advanced"
+    },
+    {
+      "name": "TPM",
+      "group": "Updates and trust",
+      "answer": "Releases a sealed secret only while the measured boot stages still match",
+      "note": "With Secure Boot, it lets a device unlock its encrypted disk without a passphrase and refuse if the boot chain changed. A firmware update far away can break that binding, so keep each device's recovery key by serial number.",
+      "level": "advanced"
+    }
+  ]
+}

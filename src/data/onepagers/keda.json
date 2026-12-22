@@ -1,0 +1,180 @@
+{
+  "title": "KEDA",
+  "one_line": "KEDA scales Kubernetes workloads on real backlog, such as messages waiting in a queue, and can shrink them to zero pods when no work exists.",
+  "panels": [
+    {
+      "title": "The Problem KEDA Solves",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Work piles up",
+          "KEDA sees backlog",
+          "More pods start"
+        ]
+      },
+      "bullets": [
+        "Kubernetes normally adds pods only when CPU or memory runs high.",
+        "A queue can fill with work while CPU still looks idle.",
+        "KEDA scales on the backlog itself, such as orders not yet processed."
+      ]
+    },
+    {
+      "title": "Trigger Sources",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Scale on any signal",
+          "Scale to zero",
+          "One Job per task"
+        ]
+      },
+      "bullets": [
+        "It reads dozens of sources: queues, streams, databases and Prometheus.",
+        "It stops every pod when no work exists, freeing CPU and memory.",
+        "If CPU tracks your load, the built-in Kubernetes autoscaler is enough."
+      ]
+    },
+    {
+      "title": "Describe What to Watch",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Trigger: queue lag",
+          "ScaledObject",
+          "Your Deployment"
+        ]
+      },
+      "bullets": [
+        "A trigger names one source and the level that counts as busy.",
+        "A ScaledObject links triggers to a Deployment, the object running your pods.",
+        "Example: lagThreshold 50 with 200 orders waiting asks for four pods."
+      ]
+    },
+    {
+      "title": "KEDA Architecture",
+      "diagram": {
+        "kind": "set",
+        "container": "keda namespace",
+        "nodes": [
+          "Operator",
+          "Metrics server",
+          "Admission webhook"
+        ]
+      },
+      "bullets": [
+        "The operator watches your ScaledObjects and checks each trigger.",
+        "The metrics server hands those numbers to the Kubernetes autoscaler.",
+        "The webhook rejects a broken ScaledObject the moment you apply it."
+      ]
+    },
+    {
+      "title": "Replica Count Ownership",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Zero pods",
+          "KEDA starts one",
+          "HPA adds more"
+        ]
+      },
+      "bullets": [
+        "KEDA alone decides when to go from zero pods to one.",
+        "From one upward, the standard autoscaler, the HPA, picks the count.",
+        "With several triggers, any one wakes the workload; the busiest sets size."
+      ]
+    },
+    {
+      "title": "Jobs for Single Tasks",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Task waiting",
+          "KEDA starts a Job",
+          "Job finishes"
+        ]
+      },
+      "bullets": [
+        "A ScaledJob starts one Kubernetes Job for each unit of work.",
+        "Each Job runs to completion instead of staying up as a server.",
+        "maxReplicaCount caps how many Jobs run at once during a backlog."
+      ]
+    },
+    {
+      "title": "Tune the Quiet Times",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Cooldown",
+          "Fallback count",
+          "Pause annotation"
+        ]
+      },
+      "bullets": [
+        "Cooldown sets how long work must stop before pods go to zero.",
+        "Fallback holds a fixed pod count while a trigger source is unreachable.",
+        "A pause annotation freezes the pod count during maintenance."
+      ]
+    },
+    {
+      "title": "Scaling Failures",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Check READY",
+          "Check ACTIVE",
+          "Read operator log"
+        ]
+      },
+      "bullets": [
+        "READY false means KEDA cannot read the trigger or find the target.",
+        "READY true with ACTIVE false means load never crossed the threshold.",
+        "Kafka consumers beyond the partition count sit idle, so KEDA stops there."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "kubectl get pods -n keda",
+      "does": "Confirm KEDA is running"
+    },
+    {
+      "code": "kubectl get scaledobject -n <ns> <name>",
+      "does": "Read READY and ACTIVE"
+    },
+    {
+      "code": "kubectl describe scaledobject -n <ns> <name>",
+      "does": "Read the reason"
+    },
+    {
+      "code": "kubectl get hpa -n <ns> keda-hpa-<name>",
+      "does": "See the HPA KEDA made"
+    },
+    {
+      "code": "kubectl logs -n keda deployment/keda-operator",
+      "does": "Read trigger errors"
+    },
+    {
+      "code": "kubectl get jobs -n <ns> -l <selector>",
+      "does": "List a ScaledJob's Jobs"
+    },
+    {
+      "code": "kubectl get scaledobject,scaledjob -A",
+      "does": "List every scaler"
+    },
+    {
+      "code": "kubectl get apiservice <metrics-api>",
+      "does": "Confirm metrics registered"
+    }
+  ],
+  "nuggets": [
+    "KEDA scales pods, never nodes; a cluster autoscaler adds nodes.",
+    "An API scaled on its own metrics never wakes from zero.",
+    "One workload can have only one HPA, so merge triggers.",
+    "Remove replicas from the manifest, or GitOps fights the autoscaler.",
+    "The HPA waits 300 seconds of low load before scaling down.",
+    "Set cooldown from your startup time, not the default.",
+    "Delete ScaledObjects before uninstalling KEDA, or they hang deleting.",
+    "A pause nobody removed leaves scaling frozen; alert on it."
+  ],
+  "remember": "KEDA decides zero to one pod; the HPA decides every count above that."
+}

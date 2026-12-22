@@ -900,7 +900,7 @@ Every matching admission request waits for Kyverno. Latency you add here is late
 
 This section uses p99, the 99th percentile latency: 99 of every 100 requests finish faster than this value.
 
-Match narrowly. A policy on `'*'` resources, or on every operation, makes the API server send every write in the cluster through the webhook; the documentation warns that one such policy in a large cluster has significant impact. Including `UPDATE` can mean an order of magnitude more requests than `CREATE` alone, because status updates are updates. Match the kinds you govern, on the operations where the field can change.
+Match narrowly. A policy on `'*'` resources, or on every operation, makes the API server send every write in the cluster through the webhook; the documentation warns that one such policy in a large cluster has significant impact. Including `UPDATE` can mean several times the requests of `CREATE` alone, because status updates are updates. Match the kinds you govern, on the operations where the field can change.
 
 Set each policy's timeout to match what it does. The webhook's registered timeout is the longest any matching policy asked for. A policy that calls a registry or `http.Get` needs 15 to 30 seconds and `failurePolicy: Ignore` until the dependency is stable; a pure CEL policy should finish in milliseconds.
 

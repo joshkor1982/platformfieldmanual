@@ -1,0 +1,659 @@
+{
+  "order": [
+    {
+      "title": "Trying a Risky Change on a VM Safely",
+      "steps": [
+        "Launch the new VM",
+        "Wait for cloud-init, the first-boot setup, to finish",
+        "Install the packages the VM needs",
+        "Take a snapshot of the VM",
+        "Make the risky change",
+        "Restore the snapshot if the change breaks the VM"
+      ],
+      "why": "cloud-init must finish before you install over it, and the snapshot comes after the packages so a restore keeps them. A snapshot protects only what changes after you take it, so it must come before the risky change."
+    },
+    {
+      "title": "Giving a LoadBalancer Service an Address on Bare Metal",
+      "steps": [
+        "See the Service's external address stuck at pending",
+        "Install MetalLB, which hands out load balancer addresses",
+        "Give MetalLB an address pool outside the DHCP range",
+        "Check that the Service now shows an external address",
+        "Open that address from another machine on the network"
+      ],
+      "why": "Pending means nothing assigns load balancer addresses on owned servers, so MetalLB goes in first and needs a pool before it can hand out anything. You test from another machine last, because an assigned address is not yet proof that traffic reaches it."
+    },
+    {
+      "title": "Upgrading Hypervisor Hosts One at a Time",
+      "steps": [
+        "Drain the Kubernetes nodes on one host, then move its VMs away",
+        "Upgrade the host's packages and reboot it",
+        "Check the host is back and uncordon its nodes",
+        "Wait until Ceph reports HEALTH_OK",
+        "Start the same steps on the next host"
+      ],
+      "why": "Emptying the host first means its reboot takes no running work with it. Waiting for healthy storage before the next host keeps two hosts' worth of copies from being missing at the same time."
+    },
+    {
+      "title": "Forming a MicroCloud Cluster",
+      "steps": [
+        "Install the lxd, microceph, microovn and microcloud snaps on every machine",
+        "Hold automatic snap refreshes on every machine",
+        "Start microcloud init on one machine",
+        "Start microcloud join on each other machine while init waits",
+        "Pick the joining machines from the list init shows",
+        "Confirm every member reads ONLINE in lxc cluster list"
+      ],
+      "why": "The hold goes on right after install so no snap updates itself in the middle of setup, init must be waiting before a joining machine can find it, and init can only list machines that have already reached out.",
+      "level": "advanced"
+    },
+    {
+      "title": "Building a Workload Cluster With Cluster API",
+      "steps": [
+        "Install Cluster API and the Proxmox provider into the management cluster",
+        "Generate cluster.yaml with clusterctl generate cluster",
+        "Validate the file with kubectl apply --dry-run=server",
+        "Apply the file to create the Cluster objects",
+        "Watch the machines provision with clusterctl describe cluster",
+        "Install a network plugin so the nodes go Ready"
+      ],
+      "why": "Each step needs what the step before it made: generate needs the installed providers' templates, the dry run catches an invalid object before anything exists, and the nodes stay NotReady until a network plugin runs on the new cluster.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A LoadBalancer Service Stays Pending",
+      "stages": [
+        {
+          "evidence": "$ kubectl get svc web\nNAME  TYPE          CLUSTER-IP   EXTERNAL-IP  PORT(S)\nweb   LoadBalancer  10.96.40.12  <pending>    80:31380/TCP\n\nThe cluster runs on three owned servers. The address has been\npending for an hour.",
+          "ask": "Which check comes first?",
+          "options": [
+            [
+              "Look for whatever assigns load balancer addresses",
+              true,
+              "On owned servers there is no cloud load balancer, so a LoadBalancer Service waits until something such as MetalLB gives it an address."
+            ],
+            [
+              "Read the logs of the pods behind the web Service",
+              false,
+              "The pods can be healthy while the Service still waits. Pending is about the address, which no pod log explains."
+            ],
+            [
+              "Delete the web Service and apply it again from its file",
+              false,
+              "The new Service waits in the same way, because nothing in the cluster assigns the address."
+            ],
+            [
+              "Switch the Service type to NodePort and use the node port",
+              false,
+              "That reaches the app on a high port of each node but dodges the problem. The LoadBalancer address still has nobody to assign it."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get pods -n metallb-system\nNo resources found in metallb-system namespace.\n\nThe office router hands out 192.168.10.100 to 192.168.10.200 by DHCP.",
+          "ask": "You install MetalLB. Which address pool do you give it?",
+          "options": [
+            [
+              "192.168.10.240 to 192.168.10.250",
+              true,
+              "These sit outside the DHCP range, so no laptop or printer is ever handed the same address as a Service."
+            ],
+            [
+              "192.168.10.150 to 192.168.10.160",
+              false,
+              "DHCP already hands out these. A laptop could get the same address as a Service, and traffic would go to whichever machine answers."
+            ],
+            [
+              "10.96.0.100 to 10.96.0.120",
+              false,
+              "That is the cluster's internal Service range, the same one as the CLUSTER-IP above. Machines on the office network cannot reach it."
+            ],
+            [
+              "Every address in 192.168.10.0/24",
+              false,
+              "That pool includes the DHCP range and the router's own address, so clashes are certain."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Certificates Look Expired After a VM Restore",
+      "stages": [
+        {
+          "evidence": "A worker node VM was restored from a snapshot taken last week.\nIts kubelet now logs:\nx509: certificate has expired or is not yet valid\n\nThe other nodes work normally.",
+          "ask": "Which check comes first?",
+          "options": [
+            [
+              "Run timedatectl inside the restored worker",
+              true,
+              "A restored or paused VM often wakes with an old clock. If the guest's time is wrong, valid certificates look expired."
+            ],
+            [
+              "Renew every certificate in the cluster",
+              false,
+              "The other nodes accept the same certificates today, so they are fine. Renewing them leaves the wrong clock in place."
+            ],
+            [
+              "Restore the VM from an older snapshot",
+              false,
+              "An older snapshot carries an even older clock, so the same error returns."
+            ],
+            [
+              "Check the API server's certificate dates",
+              false,
+              "The other nodes trust the API server, so its dates are fine. The odd one out is this VM."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ timedatectl\n               Local time: Mon 2026-12-14 09:02:11 UTC\nSystem clock synchronized: no\n              NTP service: inactive\n\nToday is 2026-12-21.",
+          "ask": "What fixes this and keeps it from coming back?",
+          "options": [
+            [
+              "Run chrony in the VM against the site's time servers",
+              true,
+              "With time sync running, the clock catches up now and after every later restore or pause, so the certificates read as valid again."
+            ],
+            [
+              "Set the clock once by hand with the date command",
+              false,
+              "That fixes today, but nothing keeps the clock right, so the next restore or pause brings the same error."
+            ],
+            [
+              "Restart the kubelet so it loads its certificates again",
+              false,
+              "The certificates are fine; the clock is wrong. The kubelet reads the same files and compares them with the same wrong time."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "VMs Go Read-Only After Two of Three Servers Fail",
+      "stages": [
+        {
+          "evidence": "Three Proxmox VE servers run Ceph, three copies of every VM disk.\npve2 and pve3 share a power strip that failed. VMs on pve1 log:\n\nEXT4-fs error (device vda1): remounting filesystem read-only",
+          "ask": "Which check comes first?",
+          "options": [
+            [
+              "Run sudo ceph -s on the surviving server",
+              true,
+              "Every VM failed at once, which points below the guests. ceph -s shows what the storage layer itself thinks is wrong."
+            ],
+            [
+              "Run fsck on the guest's root file system",
+              false,
+              "The file system went read-only to protect itself. Repairing it while the storage under it refuses writes changes nothing."
+            ],
+            [
+              "Reboot each VM that went read-only to clear it",
+              false,
+              "The disk still refuses writes, so each guest goes read-only again on its first write."
+            ],
+            [
+              "Check free disk space inside the guests",
+              false,
+              "A full disk reports no space left, not a read-only remount. Every VM failing at once points below the guests."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo ceph -s\n(no answer after five minutes)\n\nTwo of the three Ceph monitors run on pve2 and pve3.\nThe power strip is now replaced.",
+          "ask": "What brings writes back?",
+          "options": [
+            [
+              "Power pve2 and pve3 back on",
+              true,
+              "With the hosts back, the monitors hold a majority again and every disk has enough copies. Ceph resumes writes with no further command."
+            ],
+            [
+              "Tell Ceph one copy is enough",
+              false,
+              "Writes on a single copy are lost if pve1 fails too, and with the monitors short of a majority Ceph cannot even take that change. The hosts can come back now."
+            ],
+            [
+              "Copy the VM disks to pve1's own disk",
+              false,
+              "The copy needs reads that Ceph cannot serve without a majority, and a local disk loses the protection of copies."
+            ]
+          ]
+        },
+        {
+          "evidence": "pve2 and pve3 are back.\n\n$ sudo ceph -s\n  health: HEALTH_OK\n\nThe VMs on pve1 still have read-only file systems.",
+          "ask": "What is the next step?",
+          "options": [
+            [
+              "Reboot or remount the read-only guests",
+              true,
+              "Linux keeps a file system read-only after an I/O error until you remount it. The storage under it is healthy now."
+            ],
+            [
+              "Wait for the guests to switch back alone",
+              false,
+              "A file system remounted read-only stays that way until you remount or reboot it, however long you wait."
+            ],
+            [
+              "Restore the guests from last night's backup",
+              false,
+              "Their data is intact on Ceph. A restore would throw away everything written today."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Two-Node Proxmox VE Cluster Freezes When a Host Fails",
+      "stages": [
+        {
+          "evidence": "Two hosts, pve1 and pve2. pve2 lost power.\nOn pve1, starting or editing any VM fails, and /etc/pve is read-only.\n\n$ sudo pvecm status\nQuorate:        No\nExpected votes: 2\nTotal votes:    1",
+          "ask": "What explains the refusal?",
+          "options": [
+            [
+              "The cluster has lost quorum",
+              true,
+              "One vote of two is not a majority. Proxmox VE refuses configuration writes without quorum so two halves cannot change the same VM."
+            ],
+            [
+              "The Proxmox web interface crashed",
+              false,
+              "pvecm status answered normally. The interface runs; the configuration store refuses writes."
+            ],
+            [
+              "The VM disks have gone corrupt",
+              false,
+              "Proxmox VE refuses every VM, including ones whose disks were never touched. The block is cluster-wide."
+            ],
+            [
+              "Ceph has lost its monitors",
+              false,
+              "pvecm reads Corosync votes, not Ceph. A Ceph problem shows in ceph -s."
+            ]
+          ]
+        },
+        {
+          "evidence": "pve2 has a failed power supply. It sits unplugged in the rack until\nthe part arrives tomorrow. A VM must start on pve1 today.",
+          "ask": "What do you do?",
+          "options": [
+            [
+              "Run pvecm expected 1 on pve1",
+              true,
+              "This lowers the votes pve1 needs to one. It is safe here because pve2 is unplugged and cannot change the same VMs at the same time."
+            ],
+            [
+              "Restart the Corosync service on pve1",
+              false,
+              "Corosync is working; it counts one vote of two correctly. A restart cannot create the missing vote."
+            ],
+            [
+              "Edit the VM file in /etc/pve by hand",
+              false,
+              "/etc/pve is the read-only configuration store. The edit fails for the same reason the web interface does."
+            ],
+            [
+              "Wait for pve2 before starting the VM",
+              false,
+              "The VM must start today and the part arrives tomorrow. With pve2 unplugged, lowering the votes pve1 needs is safe."
+            ]
+          ]
+        },
+        {
+          "evidence": "pve2 is back.\n\n$ sudo pvecm status\nQuorate:        Yes\nExpected votes: 2\nTotal votes:    2",
+          "ask": "How do you stop one host failure from freezing this cluster again?",
+          "options": [
+            [
+              "Add a QDevice on a small third machine",
+              true,
+              "A QDevice is an external vote. Either host alone plus the QDevice still holds two of three votes, a majority."
+            ],
+            [
+              "Set expected votes to 1 at every boot",
+              false,
+              "That removes the protection quorum gives: both hosts could change the same VM after a network split."
+            ],
+            [
+              "Turn off HA on both Proxmox VE hosts",
+              false,
+              "HA moves VMs automatically. Quorum still governs whether the configuration store accepts writes."
+            ],
+            [
+              "Move Corosync onto the Ceph storage network",
+              false,
+              "Corosync needs steady low latency and its own network. Sharing a busy storage link makes vote loss more likely."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Load Balancer Pool Inside the DHCP Range",
+      "context": "The office router hands out 192.168.10.100 to 192.168.10.200 by DHCP. Since MetalLB went in, a Service's address sometimes answers from a laptop instead of the cluster.",
+      "lines": [
+        "apiVersion: metallb.io/v1beta1",
+        "kind: IPAddressPool",
+        "metadata:",
+        "  name: office-services",
+        "  namespace: metallb-system",
+        "spec:",
+        "  addresses:",
+        "  - 192.168.10.150-192.168.10.160",
+        "---",
+        "apiVersion: metallb.io/v1beta1",
+        "kind: L2Advertisement",
+        "metadata:",
+        "  name: office-services",
+        "  namespace: metallb-system"
+      ],
+      "bad": 7,
+      "why": "The pool overlaps the DHCP range, so the router can hand a laptop the same address MetalLB gave a Service, and traffic goes to whichever machine answers. A pool outside the DHCP range never clashes.",
+      "fix": "  - 192.168.10.240-192.168.10.250"
+    },
+    {
+      "title": "Longhorn Copies on Top of Ceph Copies",
+      "context": "The cluster's VMs keep their disks on Ceph, which already stores three copies on three servers. Every write to a Longhorn volume inside the VMs ends up stored nine times, and the disks fill far faster than planned.",
+      "lines": [
+        "apiVersion: storage.k8s.io/v1",
+        "kind: StorageClass",
+        "metadata:",
+        "  name: longhorn-data",
+        "provisioner: driver.longhorn.io",
+        "allowVolumeExpansion: true",
+        "reclaimPolicy: Delete",
+        "parameters:",
+        "  numberOfReplicas: \"3\"",
+        "  staleReplicaTimeout: \"30\""
+      ],
+      "bad": 8,
+      "why": "Three Longhorn replicas on disks that Ceph already copies three times store every byte nine times. Replicate at one layer only: one Longhorn replica leaves the copying to Ceph, or give pods Ceph volumes directly through its CSI driver.",
+      "fix": "  numberOfReplicas: \"1\""
+    },
+    {
+      "title": "Two Workers That Never Get an Address",
+      "context": "cluster.yaml asks for 3 control-plane and 2 worker machines, five in all. Three machines come up; the last two stay in Provisioning, and the address manager reports no free address in the pool.",
+      "lines": [
+        "PROXMOX_SOURCENODE: \"pve1\"",
+        "TEMPLATE_VMID: \"9000\"",
+        "ALLOWED_NODES: \"[pve1,pve2,pve3]\"",
+        "CONTROL_PLANE_ENDPOINT_IP: \"10.20.0.10\"",
+        "NODE_IP_RANGES: \"[10.20.0.20-10.20.0.22]\"",
+        "GATEWAY: \"10.20.0.1\"",
+        "IP_PREFIX: \"24\"",
+        "DNS_SERVERS: \"[10.20.0.2]\"",
+        "BRIDGE: \"vmbr0\"",
+        "NUM_CORES: \"4\"",
+        "MEMORY_MIB: \"8192\""
+      ],
+      "bad": 4,
+      "why": "Each machine takes one static address from NODE_IP_RANGES, and this range holds three. The fourth and fifth machines wait for an address that never comes, so they never finish provisioning.",
+      "fix": "NODE_IP_RANGES: \"[10.20.0.20-10.20.0.60]\""
+    },
+    {
+      "title": "A Bridge That Does Not Pass a Tagged VLAN",
+      "context": "VM 201 on vmbr0 has tag=20 and VLAN 20 is trunked on the switch port. The VM boots but never reaches its VLAN 20 gateway.",
+      "lines": [
+        "auto lo",
+        "iface lo inet loopback",
+        "",
+        "iface eno1 inet manual",
+        "",
+        "auto vmbr0",
+        "iface vmbr0 inet manual",
+        "        bridge-ports eno1",
+        "        bridge-stp off",
+        "        bridge-fd 0",
+        "        bridge-vlan-aware no",
+        "        bridge-vids 2-4094",
+        "",
+        "auto vmbr0.10",
+        "iface vmbr0.10 inet static",
+        "        address 10.10.0.11/24"
+      ],
+      "bad": 10,
+      "why": "Without bridge-vlan-aware yes, the bridge does not carry VLAN tags per port, so the bridge-vids list has no effect and the VM's VLAN 20 frames never reach the uplink.",
+      "fix": "        bridge-vlan-aware yes",
+      "level": "advanced"
+    },
+    {
+      "title": "Three Control-Plane VMs on One Host",
+      "context": "var.nodes maps k8s-cp-1, k8s-cp-2 and k8s-cp-3 to hosts pve1, pve2 and pve3. tofu apply succeeds, but all three VMs run on pve1, so rebooting pve1 takes the whole control plane down.",
+      "lines": [
+        "resource \"proxmox_virtual_environment_vm\" \"node\" {",
+        "  for_each  = var.nodes",
+        "  name      = each.key",
+        "  node_name = \"pve1\"",
+        "  vm_id     = each.value.vm_id",
+        "",
+        "  clone {",
+        "    vm_id     = 9000",
+        "    node_name = \"pve1\"",
+        "    full      = true",
+        "  }",
+        "",
+        "  network_device {",
+        "    bridge  = \"vmbr0\"",
+        "    vlan_id = 20",
+        "  }",
+        "}"
+      ],
+      "bad": 3,
+      "why": "The top-level node_name picks the host that runs each VM, and a fixed value puts every VM on pve1, one failure scope for all three etcd members. The node_name inside clone is the template's host and is correct.",
+      "fix": "  node_name = each.value.host",
+      "level": "advanced"
+    },
+    {
+      "title": "A Kairos Worker That Starts a Server Instead",
+      "context": "A node meant to join an existing k3s cluster as a worker installs and boots, but starts a k3s server of its own instead of registering with 10.20.0.10.",
+      "lines": [
+        "#cloud-config",
+        "hostname: k8s-worker-{{ trunc 4 .MachineID }}",
+        "users:",
+        "  - name: kairos",
+        "    groups:",
+        "      - admin",
+        "    ssh_authorized_keys:",
+        "      - ssh-ed25519 AAAA... admin@example.test",
+        "install:",
+        "  device: auto",
+        "  reboot: true",
+        "k3s:",
+        "  enabled: true",
+        "  args:",
+        "    - --server https://10.20.0.10:6443"
+      ],
+      "bad": 11,
+      "why": "In a Kairos cloud-config the k3s key runs a server and the k3s-agent key runs a worker. A worker under k3s starts its own control plane, so it never joins the existing one.",
+      "fix": "k3s-agent:",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "VM web-1 on a libvirt host has finished its job. Ask the guest to shut itself down cleanly, so it can write its data first.",
+      "base": [
+        "sudo",
+        "virsh",
+        "shutdown",
+        "web-1"
+      ],
+      "flags": [],
+      "extras": [
+        "destroy",
+        "reboot",
+        "suspend"
+      ],
+      "why": "shutdown asks the guest operating system to stop cleanly. destroy cuts the power at once, like pulling the plug, and loses unwritten data."
+    },
+    {
+      "prompt": "Before upgrading packages inside LXD instance web-1, save its current state as before-upgrade so you can roll back to it later.",
+      "base": [
+        "lxc",
+        "snapshot",
+        "web-1",
+        "before-upgrade"
+      ],
+      "flags": [],
+      "extras": [
+        "restore",
+        "export",
+        "publish"
+      ],
+      "why": "A snapshot records the instance as it is now, and lxc restore rolls back to it. Restoring discards every change made since the snapshot."
+    },
+    {
+      "prompt": "pve2 has gone quiet. On pve1, show whether the Proxmox VE cluster still has quorum and how many votes it counts.",
+      "base": [
+        "sudo",
+        "pvecm",
+        "status"
+      ],
+      "flags": [],
+      "extras": [
+        "nodes",
+        "expected",
+        "qdevice"
+      ],
+      "why": "pvecm status prints Quorate: Yes or No with the expected and total votes. Without quorum, Proxmox VE makes its configuration read-only."
+    },
+    {
+      "prompt": "VM 201 on Proxmox VE boots but cannot reach its gateway. Show its settings, including the bridge and VLAN tag on its network device.",
+      "base": [
+        "sudo",
+        "qm",
+        "config",
+        "201"
+      ],
+      "flags": [],
+      "extras": [
+        "status",
+        "start",
+        "list"
+      ],
+      "why": "qm config prints the VM's CPU, disks and network devices. The net0 line names the bridge and VLAN tag, the first link in the VM's network path."
+    },
+    {
+      "prompt": "VMs went read-only and ceph -s shows HEALTH_WARN. List each warning in full, naming the placement groups and disks it affects.",
+      "base": [
+        "sudo",
+        "ceph",
+        "health",
+        "detail"
+      ],
+      "flags": [],
+      "extras": [
+        "status",
+        "osd",
+        "pool"
+      ],
+      "why": "ceph -s gives the summary; ceph health detail names the inactive placement groups and the down disks, which tells you what has to come back."
+    },
+    {
+      "prompt": "Launch an Ubuntu 24.04 VM named web-1 with 4 vCPUs, 8 GiB of memory and a 100 GiB root disk.",
+      "base": [
+        "lxc",
+        "launch",
+        "ubuntu:24.04",
+        "web-1"
+      ],
+      "flags": [
+        "--vm",
+        "-c limits.cpu=4",
+        "-c limits.memory=8GiB",
+        "-d root,size=100GiB"
+      ],
+      "extras": [
+        "--container",
+        "init",
+        "exec"
+      ],
+      "why": "--vm asks for a KVM virtual machine instead of a container, and the -c and -d flags set its CPU, memory and root disk size.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Convert a raw disk image to QCOW2 so it stores only the blocks that are written, showing progress.",
+      "tiles": [
+        "qemu-img",
+        "convert",
+        "-p",
+        "-f raw",
+        "-O qcow2",
+        "disk.raw",
+        "disk.qcow2"
+      ],
+      "extras": [
+        "resize",
+        "info",
+        "-O raw"
+      ],
+      "why": "-f and -O name the source and destination formats, and QCOW2 stores only the blocks that are written, unlike a raw image of the same virtual size.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Validate the Talos control-plane configuration for an install on physical servers, turning every warning into an error.",
+      "base": [
+        "talosctl",
+        "validate"
+      ],
+      "flags": [
+        "--config controlplane.yaml",
+        "--mode metal",
+        "--strict"
+      ],
+      "extras": [
+        "--mode cloud",
+        "gen config",
+        "apply"
+      ],
+      "why": "--mode metal checks the file against an install on physical hardware rather than a cloud or container, and --strict fails on warnings so a doubtful file never reaches a node.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Render a Proxmox workload cluster named lab for Kubernetes v1.37.4, with 3 control-plane machines and 2 workers, filled from cluster-vars.yaml.",
+      "base": [
+        "clusterctl",
+        "generate",
+        "cluster",
+        "lab"
+      ],
+      "flags": [
+        "--config cluster-vars.yaml",
+        "--infrastructure proxmox:v0.9.2",
+        "--kubernetes-version v1.37.4",
+        "--control-plane-machine-count 3",
+        "--worker-machine-count 2"
+      ],
+      "extras": [
+        "init",
+        "--kubernetes-version v1.38.0",
+        "apply"
+      ],
+      "why": "generate cluster fills the provider's templates from the variables file and these counts, and writes plain Kubernetes objects you can review before applying them.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "On Proxmox VE, keep the three HA-managed control-plane VMs 201, 202 and 203 on separate hosts with a rule named spread-lab-control-plane.",
+      "base": [
+        "ha-manager",
+        "rules",
+        "add",
+        "resource-affinity",
+        "spread-lab-control-plane"
+      ],
+      "flags": [
+        "--affinity negative",
+        "--resources vm:201,vm:202,vm:203"
+      ],
+      "extras": [
+        "--affinity positive",
+        "crm-command",
+        "node-maintenance"
+      ],
+      "why": "Negative affinity keeps the listed VMs apart, so one host failure or reboot costs the cluster one etcd member, not its quorum. Positive affinity would pull them together.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "title": "Compliance",
+  "one_line": "Compliance is the work of proving, with evidence, that a US government system meets its required security rules so an official approves it to run.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Security rules", "Build and test", "Evidence", "Signed approval"] },
+      "bullets": [
+        "A government system cannot go live until one official accepts its risk.",
+        "That signed approval is an Authority to Operate, or ATO.",
+        "Compliance work produces the evidence the official reads before signing."
+      ]
+    },
+    {
+      "title": "The People Involved",
+      "diagram": { "kind": "set", "nodes": ["Signing official", "Independent assessor", "Security staff", "System team"] },
+      "bullets": [
+        "The signing official approves the system and owns the remaining risk.",
+        "An independent assessor tests each security measure and reports the results.",
+        "The system team builds the measures and collects the proof."
+      ]
+    },
+    {
+      "title": "Three Kinds of Proof",
+      "diagram": { "kind": "set", "nodes": ["Controls", "STIG rules", "Evidence"] },
+      "bullets": [
+        "A control states what must be true, like encrypting network traffic.",
+        "A STIG is one product's rulebook of exact secure settings.",
+        "Evidence, such as a scan result, shows it is true today."
+      ]
+    },
+    {
+      "title": "A Finding's Path",
+      "diagram": { "kind": "flow", "nodes": ["Rule V-242376", "CCI-000068", "Control AC-17(2)", "Fix plan line"] },
+      "bullets": [
+        "A Kubernetes STIG rule fails: no minimum TLS version is set.",
+        "The rule cites CCI-000068, which links it to control AC-17(2).",
+        "Unless fixed now, it becomes a fix plan line with a date."
+      ]
+    },
+    {
+      "title": "The Approval Package",
+      "diagram": { "kind": "set", "nodes": ["Security plan", "Assessment report", "Fix plan"] },
+      "bullets": [
+        "The security plan explains how the system meets every control.",
+        "The assessment report records what the independent assessor found.",
+        "The fix plan lists open problems with dates to close them."
+      ]
+    },
+    {
+      "title": "After Approval",
+      "diagram": { "kind": "flow", "nodes": ["Approved", "Rescan", "Track findings", "Update fix plan"] },
+      "bullets": [
+        "Rescan on a schedule and whenever a new STIG release appears.",
+        "Review the fix plan monthly and update every missed date.",
+        "No-expiry continuous approval also needs active defense and a secure supply chain."
+      ]
+    },
+    {
+      "title": "Clouds and Contractors",
+      "diagram": { "kind": "set", "nodes": ["Certified cloud", "Inherited controls", "Contractor checks"] },
+      "bullets": [
+        "A cloud certified under FedRAMP, the government program, proves many controls.",
+        "You inherit those only for services inside the provider's certified boundary.",
+        "Defense contractors prove similar rules through CMMC, a separate contractor assessment."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["N/A batch rejected", "Crypto rejected", "Package stalls", "Findings grow"] },
+      "bullets": [
+        "Not applicable batch rejected: the condition exists, so show equivalent evidence.",
+        "Package stalls for months: redraw the boundary to fit one page.",
+        "Findings grow after approval: check when the last scan ran."
+      ]
+    }
+  ],
+  "core": {
+    "title": "The Seven Approval Steps",
+    "items": [
+      "Prepare: set roles, risk tolerance and the system's boundary.",
+      "Categorize: rate breach harm LOW, MODERATE or HIGH.",
+      "Select: take that level's control set, 149, 287 or 370 controls.",
+      "Implement: build each control and describe it in the security plan.",
+      "Assess: an independent assessor tests every control.",
+      "Authorize: the official reads the package and accepts or rejects the risk.",
+      "Monitor: rerun checks on a schedule and fix new findings."
+    ],
+    "note": "Each step produces evidence the next one uses, and monitoring never stops."
+  },
+  "nuggets": [
+    "No signed approval means the system does not go live.",
+    "Open highest-severity (CAT I) STIG findings generally block approval.",
+    "Mark not applicable only when the checked condition cannot exist.",
+    "Cite the validated encryption module's certificate, not an algorithm name.",
+    "Inherited cloud controls count only inside the certified boundary.",
+    "A cloud covers its own layer; your servers still need checks.",
+    "Map where sensitive contract data flows before a CMMC assessment.",
+    "Record the STIG release you scanned against; rules change between releases."
+  ],
+  "remember": "Compliance is continuous proof, not a one-time signature."
+}

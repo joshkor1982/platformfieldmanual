@@ -1,0 +1,265 @@
+{
+  "title": "UDS Core",
+  "section": "UDS Stack Games",
+  "blurb": "Functional layers, flavors, the custom resources, Package fields, policies and gateways.",
+  "prompt": "What does this do?",
+  "order": 130,
+  "cards": [
+    {
+      "name": "core (standard)",
+      "group": "layer",
+      "answer": "Self-contained package that combines every layer in one deployment",
+      "note": "Default to it unless you have an explicit reason to deploy layers one by one. Removing layers can weaken security and compliance posture, so treat a partial deployment as the exception."
+    },
+    {
+      "name": "core-base",
+      "group": "layer",
+      "answer": "Provides the mesh, the operator and the policy engine every other layer needs",
+      "note": "It carries Istio, the UDS Operator and the Pepr policy engine. Every layer except the CRD layer depends on it, so it is the one layer no UDS deployment can skip."
+    },
+    {
+      "name": "Package CR",
+      "group": "crd",
+      "answer": "Declares what one app needs from the platform: network, SSO and monitoring",
+      "note": "Only one may exist per namespace, which keeps policy generation simple. App teams fill it in instead of hand-writing Istio, NetworkPolicy or Keycloak objects."
+    },
+    {
+      "name": "UDS Operator",
+      "group": "crd",
+      "answer": "Reads app declarations and generates the matching mesh, network, SSO and monitoring objects",
+      "note": "It runs as the pepr-uds-core-watcher controller in the pepr-system namespace. uds monitor pepr operator streams its logs when a Package fails to reconcile."
+    },
+    {
+      "name": "core-identity-authorization",
+      "group": "layer",
+      "answer": "Adds the single sign-on provider and the login proxy for apps",
+      "note": "It carries Keycloak for identity and Authservice for app login. The monitoring and portal layers depend on it, because Grafana and the portal both require users to sign in first."
+    },
+    {
+      "name": "core-monitoring",
+      "group": "layer",
+      "answer": "Adds scraping, dashboards, alert routing and endpoint probes",
+      "note": "It ships Prometheus, Grafana, Alertmanager and Blackbox Exporter. Grafana login is the reason it depends on the identity layer as well as base."
+    },
+    {
+      "name": "core-logging",
+      "group": "layer",
+      "answer": "Collects container and node output and stores it for querying",
+      "note": "It ships Vector and Loki and needs object storage in production. Add the monitoring layer if you want Grafana as the query screen."
+    },
+    {
+      "name": "core-runtime-security",
+      "group": "layer",
+      "answer": "Adds syscall-level threat detection with an alert forwarder",
+      "note": "It ships Falco and Falcosidekick and depends only on the base layer. Earlier releases used NeuVector here, and UDS Core documents a migration path away from it."
+    },
+    {
+      "name": "core-backup-restore",
+      "group": "layer",
+      "answer": "Schedules copies of cluster objects and volumes for disaster recovery",
+      "note": "It ships Velero and depends only on the base layer. Include it whenever the deployment manages critical data or must keep state across failures, because recovery depends on backups taken beforehand."
+    },
+    {
+      "name": "Tenant gateway",
+      "group": "gateway",
+      "answer": "Carries end-user app traffic and terminates TLS for the main domain",
+      "note": "Expose it publicly or broadly as the main ingress. It is the default for HTTP expose entries when no gateway is named."
+    },
+    {
+      "name": "Admin gateway",
+      "group": "gateway",
+      "answer": "Carries operator screens such as Grafana and the Keycloak console",
+      "note": "It has its own load balancer and TLS so you can restrict it to a VPN, bastion or private subnet. Its apps live under the admin domain set in ClusterConfig."
+    },
+    {
+      "name": "network.expose",
+      "group": "package-cr",
+      "answer": "Publishes a service on a gateway host; the operator writes the routing",
+      "note": "The operator turns each entry into a VirtualService and an AuthorizationPolicy that admits the gateway. HTTP entries default to the tenant gateway when you omit the gateway field."
+    },
+    {
+      "name": "network.allow",
+      "group": "package-cr",
+      "answer": "Opens one ingress or egress path that the default deny would block",
+      "note": "Each rule names a direction, a selector and a remote such as a namespace, a CIDR or a host. The operator generates both network policy and mesh policy from it."
+    },
+    {
+      "name": "sso",
+      "group": "package-cr",
+      "answer": "Asks the operator to register a Keycloak client and store its secret in the namespace",
+      "note": "Each entry sets a clientId, redirect URIs and the protocol, openid-connect or saml. The app reads the generated secret and never handles Keycloak admin credentials."
+    },
+    {
+      "name": "monitor",
+      "group": "package-cr",
+      "answer": "Asks the operator for scrape targets so Prometheus collects the app's metrics",
+      "note": "Each entry names the selector, port and path to scrape, and ServiceMonitor is the default kind. The operator also opens the network path from the monitoring namespace."
+    },
+    {
+      "name": "Exemption CR",
+      "group": "crd",
+      "answer": "Lets named workloads bypass named policies, with a title and a reason",
+      "note": "It is a deliberate exception to a security control, so fix the workload first when you can. Because it is a Kubernetes object, it shows up in audit logs and code review."
+    },
+    {
+      "name": "RequireNonRootUser",
+      "group": "policy",
+      "answer": "Rejects containers that would run as user ID 0",
+      "note": "A mutation first sets runAsNonRoot to true and defaults the user and group when they are unset. UDS Core enforces it as both a mutation and a validation, mirroring Big Bang's require-non-root-user policy."
+    },
+    {
+      "name": "DisallowPrivileged",
+      "group": "policy",
+      "answer": "Rejects containers that request full host access or escalation rights",
+      "note": "It combines the privileged container and privilege escalation checks from Pod Security Standards. A mutation first sets allowPrivilegeEscalation to false where the field is unset."
+    },
+    {
+      "name": "DropAllCapabilities",
+      "group": "policy",
+      "answer": "Ensures each container strips every kernel capability",
+      "note": "A mutation sets capabilities.drop to ALL, then a validation checks it. Because the mutation runs first, most pods pass without any change from the app team."
+    },
+    {
+      "name": "DisallowNodePortServices",
+      "group": "policy",
+      "answer": "Rejects Services that open the same port on every node",
+      "note": "A NetworkPolicy cannot control traffic to host ports, so NodePorts escape the usual network controls. Publish apps through a Package expose entry and a gateway instead."
+    },
+    {
+      "name": "RestrictVolumeTypes",
+      "group": "policy",
+      "answer": "Rejects volume kinds outside a short allowed list",
+      "note": "Allowed kinds include configMap, secret, emptyDir, projected, csi and persistentVolumeClaim. hostPath is not on the list, which limits exposure to node files and driver flaws."
+    },
+    {
+      "name": "ClusterConfig",
+      "group": "crd",
+      "answer": "The one cluster-wide settings object for domains, CA certificates and node address ranges",
+      "note": "Platform operators manage it, never app teams. It also carries the cluster name and tags and the switch that lets exemptions live outside their default namespace."
+    },
+    {
+      "name": "Passthrough gateway",
+      "group": "gateway",
+      "answer": "Optional entry that hands encrypted traffic to the app to terminate",
+      "note": "You enable it explicitly in the bundle. Use it when the app must hold its own certificate, accepting that the gateway cannot inspect the HTTP layer."
+    },
+    {
+      "name": "Envoy Gateway",
+      "group": "gateway",
+      "answer": "Optional second ingress controller that carries UDP traffic",
+      "note": "Istio does not support UDP ingress, so UDS routes expose entries with protocol UDP here. That traffic gets no Istio AuthorizationPolicy or mTLS, so rely on the app's own authentication."
+    },
+    {
+      "name": "core-crds",
+      "group": "layer",
+      "answer": "Installs only the custom resource definitions, with no controllers",
+      "note": "Deploy it first when pre-core infrastructure such as MetalLB or a storage operator needs policy exemptions. Exemption objects can then exist before the policy engine starts enforcing.",
+      "level": "advanced"
+    },
+    {
+      "name": "core-portal",
+      "group": "layer",
+      "answer": "Gives signed-in users a landing page of the apps they can reach",
+      "note": "It depends on base and the identity layer. Its tiles come from Package resources that declare both an expose entry and an sso block.",
+      "level": "advanced"
+    },
+    {
+      "name": "core-metrics-server",
+      "group": "layer",
+      "answer": "Supplies the resource usage API unless the cloud already provides one",
+      "note": "Skip it on EKS, AKS or GKE where a managed one exists. Running two of these causes conflicts, so check the cluster before adding it.",
+      "level": "advanced"
+    },
+    {
+      "name": "upstream flavor",
+      "group": "layer",
+      "answer": "Public packages built on the open source projects' own images",
+      "note": "The public demo bundles such as k3d-core-demo use it. Since UDS Core 1.19 the project publishes no registry1 packages, so older bundles must move to this or unicorn before upgrading.",
+      "level": "advanced"
+    },
+    {
+      "name": "unicorn flavor",
+      "group": "layer",
+      "answer": "Curated, patched near-zero-CVE images with FIPS modules, under a support agreement",
+      "note": "These packages come from a private registry rather than a public one. Use one flavor for every Core package in a bundle so the image sources stay consistent.",
+      "level": "advanced"
+    },
+    {
+      "name": "uds-policy-exemptions",
+      "group": "crd",
+      "answer": "The one namespace where rule waivers may live by default",
+      "note": "Keeping them in one place makes them easy to audit and to guard with RBAC. ClusterConfig can relax this with allowAllNsExemptions when a team needs it.",
+      "level": "advanced"
+    },
+    {
+      "name": "remoteGenerated",
+      "group": "package-cr",
+      "answer": "Picks a built-in remote such as KubeAPI, KubeNodes, CloudMetadata or Anywhere",
+      "note": "These values cover peers that are hard to express with selectors, like the API server. Anywhere opens a rule to every address, so reserve it for real needs.",
+      "level": "advanced"
+    },
+    {
+      "name": "remoteHost",
+      "group": "package-cr",
+      "answer": "Names one exact external DNS host for egress through the mesh",
+      "note": "It takes no wildcards, and the protocol is TLS by default or HTTP. Declaring each outside host keeps the cluster's external dependencies auditable.",
+      "level": "advanced"
+    },
+    {
+      "name": "groups.anyOf",
+      "group": "package-cr",
+      "answer": "Limits browser sign-in for a client to users who hold one of the listed memberships",
+      "note": "For example, anyOf with /UDS Core/Admin rejects anyone outside that group. It does not restrict client-credentials callers, so machine access needs its own controls.",
+      "level": "advanced"
+    },
+    {
+      "name": "enableAuthserviceSelector",
+      "group": "package-cr",
+      "answer": "Puts a login proxy in front of selected pods with no app code changes",
+      "note": "The operator builds the Authservice chain plus RequestAuthentication and AuthorizationPolicy objects. In ambient mode it also deploys a waypoint to enforce the login at layer 7.",
+      "level": "advanced"
+    },
+    {
+      "name": "serviceMesh.mode",
+      "group": "package-cr",
+      "answer": "Switches a namespace between ambient and sidecar data planes",
+      "note": "Ambient is the default for app packages. Choose sidecar only when an app needs per-pod proxy isolation or has a compatibility problem with ambient.",
+      "level": "advanced"
+    },
+    {
+      "name": "caBundle",
+      "group": "package-cr",
+      "answer": "Publishes cluster CA certificates into the namespace as a ConfigMap",
+      "note": "The defaults are a ConfigMap named uds-trust-bundle with the key ca-bundle.pem. Apps that call private-PKI endpoints mount it so TLS works without baking certificates into images.",
+      "level": "advanced"
+    },
+    {
+      "name": "RestrictCapabilities",
+      "group": "policy",
+      "answer": "Rejects added kernel capabilities beyond a small approved set",
+      "note": "Capabilities grant slices of root power without full root. Adding one outside the approved set needs an Exemption that names this policy.",
+      "level": "advanced"
+    },
+    {
+      "name": "DisallowHostNamespaces",
+      "group": "policy",
+      "answer": "Blocks sharing the node process, IPC or network namespaces",
+      "note": "Host namespaces let a pod see or reach node-level processes and traffic. Node agents that need this access run under an Exemption.",
+      "level": "advanced"
+    },
+    {
+      "name": "RestrictExternalNames",
+      "group": "policy",
+      "answer": "Rejects Services that resolve to an outside DNS CNAME record",
+      "note": "A CNAME can redirect traffic to malicious endpoints, and an attacker can point it back at localhost or internal addresses. Only names on a configured allow list pass, so declare outside hosts in the Package instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "RestrictIstioUser",
+      "group": "policy",
+      "answer": "Reserves user and group 1337 for trusted mesh proxies",
+      "note": "Only waypoints, gateways and sidecar proxies may run with that identity. Letting any other pod use it could give it the standing to bypass mesh security controls.",
+      "level": "advanced"
+    }
+  ]
+}

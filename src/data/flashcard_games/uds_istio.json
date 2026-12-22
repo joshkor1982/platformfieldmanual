@@ -1,0 +1,183 @@
+{
+  "title": "Istio in UDS",
+  "section": "UDS Stack Games",
+  "blurb": "Ambient and sidecar pieces, mesh resources, mTLS and what UDS generates.",
+  "prompt": "What does this do?",
+  "order": 170,
+  "cards": [
+    {
+      "name": "istiod",
+      "group": "architecture",
+      "answer": "Control plane that compiles config, signs workload certificates and wires pods in",
+      "note": "It pushes routing and policy to proxies and runs the admission webhook for the mesh. In UDS Core it scales with an HPA of one to five replicas."
+    },
+    {
+      "name": "Envoy",
+      "group": "architecture",
+      "answer": "The layer 7 proxy used in sidecars, gateways and waypoints",
+      "note": "Because it terminates and originates connections, it sees requests rather than packets. That lets the mesh retry, time out or refuse a specific call."
+    },
+    {
+      "name": "Sidecar mode",
+      "group": "architecture",
+      "answer": "Injects a proxy container into every pod of a labeled namespace",
+      "note": "Inbound traffic flows through port 15006 and outbound through 15001 inside the pod. Upgrading the proxy means restarting app pods, one reason UDS defaults to the other mode."
+    },
+    {
+      "name": "Ambient mode",
+      "group": "architecture",
+      "answer": "Mesh without per-pod proxies, and the UDS Core default",
+      "note": "Core services moved to it in UDS Core 0.43 and app packages default to it since 0.60. The data plane upgrades without restarting application pods."
+    },
+    {
+      "name": "mTLS",
+      "group": "security",
+      "answer": "Both sides present certificates and encrypt the connection",
+      "note": "UDS applies it to all in-cluster mesh traffic, even when the app itself speaks plaintext. Identity comes from the workload's service account."
+    },
+    {
+      "name": "STRICT",
+      "group": "security",
+      "answer": "Refuses any plaintext connection to the workload",
+      "note": "Production platforms run this mode and make each exception visible and reviewable. A non-mesh client that calls a strict workload fails the TLS handshake, so check mesh membership first when such calls break."
+    },
+    {
+      "name": "PERMISSIVE",
+      "group": "security",
+      "answer": "Accepts both plaintext and encrypted connections during migration",
+      "note": "It is the Istio default and exists as a migration ramp. Auditors treat it as a finding, so do not leave it in place."
+    },
+    {
+      "name": "ztunnel",
+      "group": "architecture",
+      "answer": "Per-node Rust proxy handling layer 4 mTLS, identity and telemetry",
+      "note": "It runs as a DaemonSet in istio-system beside the CNI node agent. Inspect it with istioctl ztunnel-config workloads when there is no sidecar to ask."
+    },
+    {
+      "name": "Gateway",
+      "group": "resource",
+      "answer": "Binds ports and TLS certificates at the mesh edge",
+      "note": "UDS Core deploys tenant and admin ones plus an optional passthrough one. Each runs in its own namespace with its own load balancer."
+    },
+    {
+      "name": "VirtualService",
+      "group": "resource",
+      "answer": "Routes requests by host, path or header, with retries, timeouts and splits",
+      "note": "The UDS operator writes one for every expose entry in a Package, routing the host to the service. Advanced HTTP options on the expose block, such as redirects, retries and rewrites, pass through to it."
+    },
+    {
+      "name": "AuthorizationPolicy",
+      "group": "resource",
+      "answer": "Allows or denies traffic by caller identity, path and method",
+      "note": "UDS Core defaults to deny all, and the operator writes ALLOW policies named protect-<package>-<rule>. In ambient mode, layer 7 rules need a waypoint to enforce them."
+    },
+    {
+      "name": "PeerAuthentication",
+      "group": "resource",
+      "answer": "Decides whether workloads require mutual TLS from callers",
+      "note": "Its mode is STRICT or PERMISSIVE, and PERMISSIVE is the Istio default. The receiving side of the connection enforces it, so a strict workload refuses any plaintext caller."
+    },
+    {
+      "name": "Waypoint proxy",
+      "group": "architecture",
+      "answer": "Optional per-namespace or per-account Envoy added when a workload needs layer 7 features",
+      "note": "HTTP routing, JWT checks and layer 7 authorization all need one in ambient mode. UDS creates one automatically for apps protected by Authservice."
+    },
+    {
+      "name": "Default deny (UDS)",
+      "group": "security",
+      "answer": "Blocks mesh ingress until an explicit ALLOW policy exists",
+      "note": "A service not declared in any Package receives no mesh traffic. Platform paths such as Prometheus scraping come with pre-made allow policies."
+    },
+    {
+      "name": "Default egress (UDS)",
+      "group": "security",
+      "answer": "Stops workloads reaching outside hosts until a Package declares each one",
+      "note": "Unknown outbound traffic is a common exfiltration path. Declare hosts with remoteHost, a CIDR with remoteCidr, or Anywhere as a last resort."
+    },
+    {
+      "name": "tenant-ingressgateway",
+      "group": "uds",
+      "answer": "Gateway pods that receive end-user app traffic",
+      "note": "Its service account is the source principal the operator allows for tenant expose entries. It scales with an HPA of one to five replicas.",
+      "level": "advanced"
+    },
+    {
+      "name": "admin-ingressgateway",
+      "group": "uds",
+      "answer": "Gateway pods that receive traffic for operator screens",
+      "note": "Restrict its load balancer to trusted networks such as a VPN or bastion. Its service account appears as the allowed source in the policies the operator writes for admin expose entries.",
+      "level": "advanced"
+    },
+    {
+      "name": "DestinationRule",
+      "group": "resource",
+      "answer": "Sets load balancing, connection pools and TLS toward a destination",
+      "note": "It also defines named subsets of a service, such as version one and version two, for canary splits. Routing rules then send a share of traffic to each subset by weight.",
+      "level": "advanced"
+    },
+    {
+      "name": "ServiceEntry",
+      "group": "resource",
+      "answer": "Adds an outside service to the mesh registry so it becomes routable",
+      "note": "An external host stays invisible to mesh routing and policy until one of these exists. The UDS operator creates them for remoteHost egress rules, so app teams never write them by hand.",
+      "level": "advanced"
+    },
+    {
+      "name": "RequestAuthentication",
+      "group": "resource",
+      "answer": "Defines which JWTs a workload accepts and how to validate them",
+      "note": "The operator creates it with an AuthorizationPolicy for Authservice-protected apps. A missing or wrong token then shows up as a 403 or 401 at the proxy.",
+      "level": "advanced"
+    },
+    {
+      "name": "SPIFFE identity",
+      "group": "security",
+      "answer": "Workload name derived from the service account and carried in certificates",
+      "note": "istiod signs these certificates with a 24 hour default lifetime and they rotate automatically. Policies match callers by this name, not by IP.",
+      "level": "advanced"
+    },
+    {
+      "name": "istio.io/dataplane-mode=ambient",
+      "group": "architecture",
+      "answer": "Namespace label that opts workloads into the node-proxy mesh",
+      "note": "Sidecar mode uses the istio-injection=enabled label instead. The UDS operator applies the right label from the Package serviceMesh setting, so app teams do not label namespaces by hand.",
+      "level": "advanced"
+    },
+    {
+      "name": "Egress waypoint",
+      "group": "uds",
+      "answer": "Shared proxy that carries ambient traffic to declared outside hosts",
+      "note": "UDS Core includes it for ambient mode, so you enable no extra component. Sidecar packages need the optional egress gateway instead, which is one practical difference between the two data planes.",
+      "level": "advanced"
+    },
+    {
+      "name": "Authservice waypoint",
+      "group": "uds",
+      "answer": "Proxy the operator adds in ambient mode to enforce login at layer 7",
+      "note": "Ztunnel alone cannot read HTTP, so login checks need this hop. A waypoint that lacks its association with the Service is a common reason protection fails.",
+      "level": "advanced"
+    },
+    {
+      "name": "istio-cni-node",
+      "group": "uds",
+      "answer": "Per-machine agent that installs the mesh plugin into the host CNI directories",
+      "note": "It runs in istio-system beside ztunnel and needs a UDS policy exemption because it works at node level. On k3s, the package detects the distribution and fills in the directory paths for you.",
+      "level": "advanced"
+    },
+    {
+      "name": "xDS",
+      "group": "architecture",
+      "answer": "Protocol the control plane uses to push routes and policy to proxies",
+      "note": "Every proxy, whether sidecar, gateway or waypoint, keeps a stream open to istiod over it. A proxy stuck on stale routes or policy is usually out of sync on this stream, which istioctl can show.",
+      "level": "advanced"
+    },
+    {
+      "name": "HBONE",
+      "group": "architecture",
+      "answer": "HTTP/2 CONNECT tunnel on port 15008 carrying pod-to-pod traffic",
+      "note": "ztunnel wraps pod-to-pod mesh traffic in this tunnel so identity and encryption travel with every connection. Waypoints listen on the same port and protocol, which is why the Keycloak waypoint declares an HBONE listener.",
+      "level": "advanced"
+    }
+  ]
+}

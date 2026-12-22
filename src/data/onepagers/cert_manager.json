@@ -1,0 +1,67 @@
+{
+  "title": "cert-manager",
+  "one_line": "cert-manager runs inside Kubernetes, gets TLS certificates signed for the names you list, stores them where your apps read them, and renews them before they expire.",
+  "panels": [
+    {
+      "title": "The Problem Solved",
+      "diagram": { "kind": "flow", "nodes": ["You ask for a cert", "It gets it signed", "It renews it"] },
+      "bullets": ["HTTPS needs a certificate for each name, and certificates expire.", "cert-manager is a cluster program that gets them and keeps them renewed.", "It needs Kubernetes; for one server outside a cluster, Caddy does this alone."]
+    },
+    {
+      "title": "The Signing Authority",
+      "diagram": { "kind": "set", "nodes": ["Your private CA", "Let's Encrypt", "Vault"] },
+      "bullets": ["A certificate authority, or CA, signs certificates that clients trust.", "An Issuer object tells cert-manager which CA to use.", "A ClusterIssuer does the same for the whole cluster."]
+    },
+    {
+      "title": "From Request To Secret",
+      "diagram": { "kind": "flow", "nodes": ["Certificate", "Request signed", "Stored in Secret"] },
+      "bullets": ["Example Certificate: portal.example.com, signed by Let's Encrypt, stored in portal-tls.", "portal-tls is a Secret, the Kubernetes object that holds keys.", "Or annotate an Ingress with cert-manager.io/cluster-issuer to skip writing one."]
+    },
+    {
+      "title": "Proving You Own It",
+      "diagram": { "kind": "set", "nodes": ["HTTP-01: web token", "DNS-01: TXT record"] },
+      "bullets": ["Public CAs like Let's Encrypt first check that you control the name.", "HTTP-01 needs the name reachable from the internet on port 80.", "DNS-01 needs write access to your DNS and allows wildcard names."]
+    },
+    {
+      "title": "Renewal Happens Early",
+      "diagram": { "kind": "flow", "nodes": ["Issued", "Two-thirds of life", "New cert, new key"] },
+      "bullets": ["By default certificates last 90 days and renew at two-thirds.", "Each renewal generates a fresh private key by default."]
+    },
+    {
+      "title": "Apps Must Reload",
+      "diagram": { "kind": "flow", "nodes": ["Secret renewed", "App reloads", "New cert served"] },
+      "bullets": ["A renewed Secret helps only if the application rereads it.", "Secrets mounted with subPath or as environment variables never update.", "Force one renewal to prove each app picks it up."]
+    },
+    {
+      "title": "Run Your Own CA",
+      "diagram": { "kind": "flow", "nodes": ["Self-signed root", "CA issuer", "Internal certs"] },
+      "bullets": ["A self-signed root CA signs certificates for internal-only names.", "Clients must trust that root; trust-manager copies it where needed.", "A CA issuer never rotates its own CA, so track its expiry too."]
+    },
+    {
+      "title": "Spot The Usual Failures",
+      "diagram": { "kind": "flow", "nodes": ["Certificate", "Request", "Order", "Challenge"] },
+      "bullets": ["READY False: walk these objects in order; stop at the first error.", "HTTP-01 stuck pending: check ingress class, firewall, then DNS for the name.", "Browser says untrusted: the issuer starts (STAGING); switch to production."]
+    }
+  ],
+  "commands": [
+    { "code": "kubectl get pods -n cert-manager", "does": "Check its pods" },
+    { "code": "cmctl check api --wait=2m", "does": "Check it is running" },
+    { "code": "kubectl get certificate -A", "does": "List all certificates" },
+    { "code": "cmctl status certificate <name>", "does": "Explain one certificate" },
+    { "code": "kubectl get certificaterequest", "does": "See signing requests" },
+    { "code": "kubectl get order,challenge", "does": "See ownership proofs" },
+    { "code": "cmctl renew <name>", "does": "Force a renewal" },
+    { "code": "openssl x509 -in <file>.pem -noout -issuer", "does": "Show who signed it" }
+  ],
+  "nuggets": [
+    "Test on Let's Encrypt staging; a looping solver hits rate limits.",
+    "Production allows five certificates for the same names weekly.",
+    "Two Certificates writing one Secret reissue until rate limited.",
+    "A CA issuer can sign a leaf that outlives its CA.",
+    "Never delete the Secret to force renewal; use cmctl renew.",
+    "Let's Encrypt lifetimes shrink to 45 days by 2028.",
+    "Use a renewal percentage, not a fixed time, for ACME.",
+    "Alert on expiry by a path that avoids the failing issuer."
+  ],
+  "remember": "cert-manager renews certificates on its own, but your apps must reload them."
+}

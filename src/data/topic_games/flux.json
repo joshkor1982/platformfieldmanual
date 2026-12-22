@@ -1,0 +1,712 @@
+{
+  "order": [
+    {
+      "title": "One Change Reaches the Cluster",
+      "steps": [
+        "You merge a change to main",
+        "Within its interval, the GitRepository fetches the new commit and stores it as an artifact",
+        "The new artifact revision triggers the Kustomization at once, without waiting for its own timer",
+        "The kustomize-controller downloads the artifact and applies the folder to the cluster",
+        "The Kustomization sets its Ready status for the new revision"
+      ],
+      "why": "Each step only fires once the one before it finishes. The Kustomization cannot see a revision the source has not fetched yet, and it can apply nothing before the source downloads that revision as an artifact. Ready can only describe what Flux applied."
+    },
+    {
+      "title": "Pause Flux for a Hand Repair, Then Hand It Back",
+      "steps": [
+        "Run flux suspend kustomization apps",
+        "Make the repair by hand with kubectl",
+        "Commit the same change to Git",
+        "Run flux resume kustomization apps",
+        "Confirm the Kustomization reports Ready at your commit"
+      ],
+      "why": "Suspending first stops Flux from undoing the hand repair while you work. Resume applies Git at once, so the fix has to be in Git before you resume, or Flux puts the old state back."
+    },
+    {
+      "title": "Bootstrap a Cluster From an Empty GitHub Repository",
+      "steps": [
+        "Export GITHUB_TOKEN for bootstrap to use",
+        "Run flux bootstrap github with the owner, repository, branch and path",
+        "Bootstrap installs the controllers and commits their files to the repository",
+        "Flux starts managing its own installation from those files in Git",
+        "Confirm the result with flux check"
+      ],
+      "why": "Bootstrap needs the token before it can reach the repository at all, and Flux can only manage itself from files that bootstrap has already committed. flux check only means something once the controllers exist."
+    },
+    {
+      "title": "Diagnose Why an Object Is Not Ready",
+      "steps": [
+        "List every object that is not ready across all namespaces",
+        "Check whether the source fetched the revision you expect",
+        "Check whether the Kustomization or HelmRelease applied that revision",
+        "Check whether the applied workload is healthy",
+        "Fix the first broken step, then force the chain with a reconcile that refreshes the source"
+      ],
+      "why": "Each step consumes the one before it: a Kustomization cannot apply a revision its source never fetched, and a workload cannot be healthy if it was never applied. Fixing a later step first wastes effort when the cause sits earlier in the chain."
+    },
+    {
+      "title": "Add Image Automation to an Already-Bootstrapped Cluster",
+      "steps": [
+        "Rerun your bootstrap command with --components-extra for the image controllers and --read-write-key, so the deploy key can push commits",
+        "Create an ImageRepository that scans the registry for tags",
+        "Create an ImagePolicy that picks the newest tag matching a rule",
+        "Mark the image field in Git with a comment naming that policy, and create the ImageUpdateAutomation",
+        "Force a registry rescan and confirm the automation commits the new tag"
+      ],
+      "why": "The image controllers and a writable key must exist before any of these objects can work. A policy can only pick from tags a repository has scanned, and the automation can only rewrite a field whose marker names a policy that has resolved a tag.",
+      "level": "advanced"
+    },
+    {
+      "title": "Upgrade Flux Across a Minor Version Safely",
+      "steps": [
+        "Upgrade the CLI first, since flux migrate targets the CLI's own minor version",
+        "Run flux migrate to move every Flux object stored in the cluster to the latest API versions",
+        "Preview the manifest migration with a dry run",
+        "Migrate the manifests, then review and commit the diff",
+        "Upgrade the controllers, by rerunning your bootstrap command or running a Helm upgrade",
+        "Confirm the result with flux check"
+      ],
+      "why": "Flux removes old API versions on a schedule, so stored objects have to move first, then the manifests in Git, then the controllers; doing it out of order leaves something in the chain pointing at an API version that no longer exists.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Change Merged to Git but the Cluster Did Not Change",
+      "stages": [
+        {
+          "evidence": "You pushed a commit, waited, and the cluster still\nruns the old version. No error appears.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Run flux get sources git -A to read REVISION",
+              true,
+              "Comparing REVISION with your commit, and reading SUSPENDED, narrows the cause before you guess: whether the source has your commit yet, and whether anything is paused."
+            ],
+            [
+              "Run flux reconcile kustomization apps now",
+              false,
+              "Forcing a reconcile before checking skips finding out which cause applies, and a suspended object or a wrong path ignores it anyway."
+            ],
+            [
+              "Recreate the apps Kustomization from scratch",
+              false,
+              "Recreating it does not tell you why the old one was stuck."
+            ],
+            [
+              "Delete the kustomize-controller pod",
+              false,
+              "A new controller pod reads the same source and the same objects, so it does not explain a stale revision or a suspended object."
+            ]
+          ]
+        },
+        {
+          "evidence": "SUSPENDED reads False, REVISION on the GitRepository\nalready shows your new commit, and the apps\nKustomization depends on nothing else.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "The change sits outside the Kustomization's path",
+              true,
+              "With the source current, nothing suspended and no dependency to wait on, the remaining cause is a file the Kustomization never reads, because it applies only the folder its path names."
+            ],
+            [
+              "The source still tracks a different branch than main",
+              false,
+              "The source already shows your new commit SHA, so it is tracking the right branch."
+            ],
+            [
+              "The source's fetch interval has not passed yet",
+              false,
+              "The source already fetched and shows the new revision, so its interval already elapsed."
+            ],
+            [
+              "Someone suspended the apps Kustomization",
+              false,
+              "SUSPENDED already reads False."
+            ]
+          ]
+        },
+        {
+          "evidence": "You meant the change for production. Your file\nsits in apps/prod-new/, while the Kustomization's\npath is ./apps/production.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Move the file under ./apps/production and commit",
+              true,
+              "The Kustomization applies only ./apps/production, so the file has to live there. The next revision then carries it into the cluster."
+            ],
+            [
+              "Run flux reconcile kustomization apps --with-source",
+              false,
+              "The source already has your commit, so refetching it changes nothing. The file is still outside the path."
+            ],
+            [
+              "Run kubectl apply on the changed file by hand",
+              false,
+              "That puts the change in the cluster without fixing why Flux skipped it, so the next change hits the same wall."
+            ],
+            [
+              "Suspend and then resume the apps Kustomization",
+              false,
+              "Resuming applies the same path again, which still does not contain your file."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Hand Fix Keeps Reverting",
+      "stages": [
+        {
+          "evidence": "You ran kubectl scale to give the podinfo\nDeployment 5 replicas. A few minutes later it\nruns 2 again.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Run flux trace on the podinfo Deployment",
+              true,
+              "flux trace shows which Kustomization and source manage the Deployment, so you learn whether Flux is putting Git's value back on its timer."
+            ],
+            [
+              "Scale the Deployment to 5 replicas again",
+              false,
+              "Whatever changed it back the first time changes it back again, and you still have not learned what that is."
+            ],
+            [
+              "Delete the pods so new ones start at 5",
+              false,
+              "The replica count lives on the Deployment, not on its pods. New pods follow whatever count the Deployment holds."
+            ],
+            [
+              "Set replicas to 5 with kubectl edit instead",
+              false,
+              "kubectl edit changes the same field kubectl scale did, so whatever undid the first change undoes this one too."
+            ]
+          ]
+        },
+        {
+          "evidence": "flux trace shows Kustomization apps manages the\nDeployment, from GitRepository fleet. No autoscaler\nexists for it.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "The apps Kustomization reapplies Git's value",
+              true,
+              "A Kustomization reapplies on a timer and undoes hand edits made with kubectl, so it puts the 2 replicas from Git back."
+            ],
+            [
+              "kubectl scale failed without an error",
+              false,
+              "The Deployment did run 5 replicas for a few minutes, so the scale worked; something changed it back."
+            ],
+            [
+              "An autoscaler set the count back to 2",
+              false,
+              "No autoscaler exists for this Deployment, so no other controller is writing the field."
+            ],
+            [
+              "The nodes ran short of room for 5 pods",
+              false,
+              "Pods that cannot fit wait as Pending, while the Deployment's replica count still reads 5."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team agrees the app needs 5 replicas from now\non.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Commit replicas: 5 to Git and let Flux apply it",
+              true,
+              "Git is the desired state. Once the commit says 5, every reapply keeps 5 instead of undoing it."
+            ],
+            [
+              "Suspend the apps Kustomization for good",
+              false,
+              "A suspended object ignores every commit until you resume it, so every later change to the app quietly stops reaching the cluster."
+            ],
+            [
+              "Scale it back by hand after every reapply",
+              false,
+              "That fights the controller forever and leaves Git saying 2, which misleads the next person who reads it."
+            ],
+            [
+              "Delete the apps Kustomization from the cluster",
+              false,
+              "That stops Flux from managing the app at all, so Git no longer describes what runs."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Git Source Shows Authentication or Host Key Errors",
+      "stages": [
+        {
+          "evidence": "A GitRepository shows READY False, right after a\nGit server move or a key rotation.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the GitRepository's status message",
+              true,
+              "The message tells authentication required apart from a host key mismatch, and each needs a different response."
+            ],
+            [
+              "Recreate the Git Secret with a fresh key scan",
+              false,
+              "Recreating before reading the message risks trusting a new host key you have not verified yet."
+            ],
+            [
+              "Delete the source and recreate it renamed",
+              false,
+              "A fresh name does not address whichever of the two causes applies, and it loses the status history."
+            ],
+            [
+              "Rerun flux bootstrap with the same flags",
+              false,
+              "Bootstrap does not fix an expired token or a rotated host key on a source that already exists."
+            ]
+          ]
+        },
+        {
+          "evidence": "The message reads: ssh: handshake failed:\nknownhosts: key mismatch.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "The server's host key no longer matches",
+              true,
+              "That matches the message directly, from either a server key rotation or the connection reaching a different host."
+            ],
+            [
+              "The deploy key in the Secret has expired",
+              false,
+              "That is the cause behind authentication required, a different message than a host key mismatch."
+            ],
+            [
+              "The bootstrap token lacks a permission",
+              false,
+              "That is a bootstrap-time permission cause, not a host key mismatch on a source that already exists."
+            ],
+            [
+              "The source's branch no longer exists",
+              false,
+              "A missing branch produces a different error than a host key mismatch, and nothing here names the branch."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Verify the new fingerprint, then recreate the Secret",
+              true,
+              "Verify the fingerprint through the Git service's published keys or its administrator first: a key scan collects whatever key the server offers, but it does not prove that key is the right one. Recreating the Secret then stores the current host key."
+            ],
+            [
+              "Recreate the Secret without checking the fingerprint",
+              false,
+              "A key scan accepts whatever key the server offers, so it cannot tell a legitimate rotation from a connection that reached a different host."
+            ],
+            [
+              "Add the new key to known_hosts on your laptop",
+              false,
+              "Flux reads the host key from its own Secret in the cluster, so your workstation's file changes nothing for the source-controller."
+            ],
+            [
+              "Switch the source from SSH to HTTPS instead",
+              false,
+              "Switching protocols does not supply the credentials either protocol needs, and sidesteps the key mismatch instead of resolving it."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Helm Release Stops With Retries Exhausted",
+      "stages": [
+        {
+          "evidence": "The HelmRelease status reads install retries\nexhausted. The controller has stopped attempting.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Run flux debug hr podinfo --show-status",
+              true,
+              "Reading the last failure is what tells you whether the cause is a bad value, a failing hook, or a workload that never became ready."
+            ],
+            [
+              "Run flux reconcile hr podinfo --force",
+              false,
+              "Forcing a one-off upgrade before reading the failure risks repeating the same broken install or upgrade."
+            ],
+            [
+              "Run helm upgrade on the release by hand",
+              false,
+              "The next reconcile undoes a Helm upgrade run by hand against a release Flux owns, and it skips reading the failure you need."
+            ],
+            [
+              "Delete the HelmRelease and recreate it",
+              false,
+              "Recreating it loses the failure detail without telling you what caused it."
+            ]
+          ]
+        },
+        {
+          "evidence": "--show-status names a failing Helm hook that waits\non a ConfigMap key the chart's values no longer set.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "A failing hook in the chart stops the install",
+              true,
+              "That matches the named failing hook directly."
+            ],
+            [
+              "Someone suspended the release by hand",
+              false,
+              "Nothing here shows a suspend; the controller tried and exhausted its retries, a different state than suspended."
+            ],
+            [
+              "The HelmRepository source cannot be reached",
+              false,
+              "The chart and its hooks were already read far enough to fail inside a hook; an unreachable source would fail earlier, before any hook runs."
+            ],
+            [
+              "install.remediation.retries is set too high",
+              false,
+              "The default is 0 retries, and a high retry count would not change what a failing hook does."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Correct the Git value, then reconcile with --reset",
+              true,
+              "Fixing the value in Git removes the cause, and flux reconcile hr podinfo --reset clears the failure counter so the controller tries again on its own."
+            ],
+            [
+              "Run flux reconcile hr podinfo --force as is",
+              false,
+              "Forcing a one-off upgrade on the same broken values reproduces the same failing hook."
+            ],
+            [
+              "Set install.remediation.retries to -1 and leave it",
+              false,
+              "That only changes future retry behavior; it does nothing for a release that has already exhausted its retries and stopped."
+            ],
+            [
+              "Run helm rollback on the release by hand",
+              false,
+              "From Flux's perspective nothing changed, so the next reconcile still reapplies the same broken values."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Kustomization That Ignores Every Commit",
+      "context": "Commits under apps/production never reach the cluster. flux get kustomizations shows SUSPENDED True for apps, though nobody ran flux suspend this week.",
+      "lines": [
+        "apiVersion: kustomize.toolkit.fluxcd.io/v1",
+        "kind: Kustomization",
+        "metadata:",
+        "  name: apps",
+        "  namespace: flux-system",
+        "spec:",
+        "  interval: 10m",
+        "  path: ./apps/production",
+        "  prune: true",
+        "  suspend: true",
+        "  sourceRef:",
+        "    kind: GitRepository",
+        "    name: fleet"
+      ],
+      "bad": 9,
+      "why": "A suspended object ignores every commit until you resume it. Here someone committed the pause to Git, so Flux keeps it paused; set it back to false in Git and the next revision applies again.",
+      "fix": "  suspend: false"
+    },
+    {
+      "title": "A Kustomization Pointed at the Wrong Folder",
+      "context": "Production manifests live in apps/production. The apps Kustomization on the production cluster is Ready at your newest commit, but edits under apps/production never show up in the cluster.",
+      "lines": [
+        "apiVersion: kustomize.toolkit.fluxcd.io/v1",
+        "kind: Kustomization",
+        "metadata:",
+        "  name: apps",
+        "  namespace: flux-system",
+        "spec:",
+        "  interval: 10m",
+        "  path: ./apps/staging",
+        "  prune: true",
+        "  sourceRef:",
+        "    kind: GitRepository",
+        "    name: fleet"
+      ],
+      "bad": 7,
+      "why": "A Kustomization applies only the folder its path names. This one reads apps/staging, so a change under apps/production never reaches the cluster it was meant for.",
+      "fix": "  path: ./apps/production"
+    },
+    {
+      "title": "A Kustomization That Leaves Deleted Workloads Running",
+      "context": "You deleted apps/production/old-worker.yaml in Git. The apps Kustomization is Ready at the new revision, but the old-worker Deployment still runs.",
+      "lines": [
+        "apiVersion: kustomize.toolkit.fluxcd.io/v1",
+        "kind: Kustomization",
+        "metadata:",
+        "  name: apps",
+        "  namespace: flux-system",
+        "spec:",
+        "  interval: 10m",
+        "  path: ./apps/production",
+        "  prune: false",
+        "  sourceRef:",
+        "    kind: GitRepository",
+        "    name: fleet"
+      ],
+      "bad": 8,
+      "why": "Applying a new revision only creates and updates objects. Without pruning, nothing tells the controller to delete an object whose manifest left Git, so it stays in the cluster and Git stops being the full record.",
+      "fix": "  prune: true"
+    },
+    {
+      "title": "A HelmRelease That Ignores Every Chart Edit",
+      "context": "Commits that change templates in charts/podinfo never reach the cluster unless someone remembers to bump the version in Chart.yaml.",
+      "lines": [
+        "apiVersion: helm.toolkit.fluxcd.io/v2",
+        "kind: HelmRelease",
+        "metadata:",
+        "  name: podinfo",
+        "  namespace: flux-system",
+        "spec:",
+        "  interval: 10m",
+        "  chart:",
+        "    spec:",
+        "      chart: ./charts/podinfo",
+        "      reconcileStrategy: ChartVersion",
+        "      sourceRef:",
+        "        kind: GitRepository",
+        "        name: fleet"
+      ],
+      "bad": 10,
+      "why": "ChartVersion only builds a new chart artifact when Chart.yaml's version field changes, so a template edit with no version bump deploys nothing. Revision rebuilds the chart on every new Git commit instead.",
+      "fix": "      reconcileStrategy: Revision",
+      "level": "advanced"
+    },
+    {
+      "title": "A values.yaml That Enables Image Automation Halfway",
+      "context": "ImageUpdateAutomation objects apply fine, but every ImageRepository and ImagePolicy stays unready forever; nothing ever resolves a tag.",
+      "lines": [
+        "watchAllNamespaces: true",
+        "installCRDs: true",
+        "sourceController:",
+        "  create: true",
+        "kustomizeController:",
+        "  create: true",
+        "helmController:",
+        "  create: true",
+        "notificationController:",
+        "  create: true",
+        "imageAutomationController:",
+        "  create: true",
+        "imageReflectionController:",
+        "  create: false"
+      ],
+      "bad": 13,
+      "why": "imageReflectionController runs the controller that watches ImageRepository and ImagePolicy objects. Leaving it false means no controller reconciles either kind, even though imageAutomationController is enabled and the CRDs exist.",
+      "fix": "  create: true",
+      "level": "advanced"
+    },
+    {
+      "title": "An Image Marker the Automation Never Finds",
+      "context": "The ImagePolicy resolves a new tag every scan, but ImageUpdateAutomation never rewrites this field, and events show a clean run with no changes.",
+      "lines": [
+        "apiVersion: apps/v1",
+        "kind: Deployment",
+        "metadata:",
+        "  name: app",
+        "spec:",
+        "  template:",
+        "    spec:",
+        "      containers:",
+        "        - name: app",
+        "          image: test/app:1.0 # {\"$imagepolicy\": \"flux-system.app\"}"
+      ],
+      "bad": 9,
+      "why": "The marker names the policy as namespace.policy, with a dot. The automation reads it as namespace:policy, with a colon, so this marker never matches and the field is never rewritten.",
+      "fix": "          image: test/app:1.0 # {\"$imagepolicy\": \"flux-system:app\"}",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check that the cluster meets Flux's prerequisites, without installing anything.",
+      "base": [
+        "flux",
+        "check"
+      ],
+      "flags": [
+        "--pre"
+      ],
+      "extras": [
+        "install",
+        "bootstrap",
+        "migrate",
+        "--force"
+      ],
+      "why": "--pre only reads your kubeconfig context and the Kubernetes version; it installs nothing, which is why it is safe to run before you decide how to install."
+    },
+    {
+      "prompt": "Pause a Kustomization so Flux stops reverting changes while you repair something by hand.",
+      "base": [
+        "flux",
+        "suspend",
+        "kustomization",
+        "apps"
+      ],
+      "flags": [],
+      "extras": [
+        "resume",
+        "reconcile",
+        "get",
+        "delete"
+      ],
+      "why": "Suspending stops the next reconcile from overwriting a manual fix in progress; resume triggers an immediate reconcile once you are done."
+    },
+    {
+      "prompt": "The hand repair is done and the fix is committed to Git. Let Flux manage the paused apps Kustomization again.",
+      "base": [
+        "flux",
+        "resume",
+        "kustomization",
+        "apps"
+      ],
+      "flags": [],
+      "extras": [
+        "suspend",
+        "reconcile",
+        "get",
+        "delete"
+      ],
+      "why": "resume ends the pause and triggers an immediate reconcile, so Flux applies Git at once. A reconcile alone does nothing for an object that is still suspended."
+    },
+    {
+      "prompt": "List every Flux object across every namespace that is not ready.",
+      "base": [
+        "flux",
+        "get",
+        "all"
+      ],
+      "flags": [
+        "-A",
+        "--status-selector ready=false"
+      ],
+      "extras": [
+        "sources",
+        "--status-selector ready=true",
+        "--watch",
+        "events"
+      ],
+      "why": "It lists every object that is not ready in one view, and the MESSAGE column usually names which failure applies, so you start at the first broken step."
+    },
+    {
+      "prompt": "Apply a Kustomization now, refreshing its source first, instead of waiting for either interval.",
+      "base": [
+        "flux",
+        "reconcile",
+        "kustomization",
+        "apps"
+      ],
+      "flags": [
+        "--with-source"
+      ],
+      "extras": [
+        "suspend",
+        "resume",
+        "--force"
+      ],
+      "why": "--with-source fetches the latest revision before applying, which matters when a change merged moments ago and you do not want to wait for the source's own interval."
+    },
+    {
+      "prompt": "Trace a Deployment back to the Flux object, source and revision that manages it.",
+      "base": [
+        "flux",
+        "trace",
+        "deployment",
+        "podinfo"
+      ],
+      "flags": [
+        "-n apps"
+      ],
+      "extras": [
+        "events",
+        "logs",
+        "-A"
+      ],
+      "why": "trace answers who manages this workload in one command, instead of reading several objects by hand to find the chain."
+    },
+    {
+      "prompt": "A HelmRelease shows install retries exhausted. You fixed the bad value in Git; clear the failure count so Flux resumes reconciling it.",
+      "base": [
+        "flux",
+        "reconcile",
+        "hr",
+        "podinfo"
+      ],
+      "flags": [
+        "--reset"
+      ],
+      "extras": [
+        "--force",
+        "--with-source",
+        "suspend"
+      ],
+      "why": "--reset clears the failure counter so reconciliation resumes on the fixed values. --force runs a one-off upgrade, which suits a release stuck between revisions, not one that stopped after exhausting its retries.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Preview what a local change would do to the cluster, without pushing it yet.",
+      "base": [
+        "flux",
+        "diff",
+        "kustomization",
+        "apps"
+      ],
+      "flags": [
+        "--path ./apps/production"
+      ],
+      "extras": [
+        "build kustomization",
+        "reconcile kustomization",
+        "--kustomization-file",
+        "get kustomizations"
+      ],
+      "why": "diff exits 1 when it finds differences, which is how you confirm a change does what you expect before you commit and push it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Bootstrap a cluster against a GitHub organization repository, main branch, under a per-cluster path.",
+      "base": [
+        "flux",
+        "bootstrap",
+        "github"
+      ],
+      "flags": [
+        "--owner=<org>",
+        "--repository=<repo>",
+        "--branch=main",
+        "--path=clusters/<cluster>"
+      ],
+      "extras": [
+        "--personal",
+        "--token-auth",
+        "--read-write-key",
+        "install"
+      ],
+      "why": "bootstrap installs the controllers, commits their manifests to this repository, and creates the GitRepository and Kustomization that make the cluster manage itself from here on.",
+      "level": "advanced"
+    }
+  ]
+}

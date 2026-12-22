@@ -1,0 +1,235 @@
+{
+  "title": "Keycloak",
+  "cards": [
+    {
+      "name": "realm",
+      "group": "Keycloak objects",
+      "answer": "An isolated tenant that holds its own users, clients, roles and signing keys.",
+      "note": "The master realm administers the server itself, so applications belong in their own separate realms. Every other object, from clients to roles, lives inside exactly one realm."
+    },
+    {
+      "name": "client",
+      "group": "Keycloak objects",
+      "answer": "An application or service registered with a realm under its own identifier.",
+      "note": "A confidential client runs on a server and can keep a secret, while a public client such as a browser app cannot. Each application that signs users in needs its own client rather than sharing one."
+    },
+    {
+      "name": "role",
+      "group": "Keycloak objects",
+      "answer": "A named permission that is either realm-wide or owned by one client.",
+      "note": "A realm role applies across every client in the realm, while a client role is scoped to one application's own permissions. You usually grant roles to groups rather than to individual users directly."
+    },
+    {
+      "name": "group",
+      "group": "Keycloak objects",
+      "answer": "A set of users that shares roles and attributes together.",
+      "note": "Granting a role to a group once gives it to every member instead of granting it to each person by hand. Adding or removing a user from the group then changes what that user can do."
+    },
+    {
+      "name": "access token",
+      "group": "OAuth and OIDC terms",
+      "answer": "Short-lived proof that its bearer may call a particular API.",
+      "note": "The resource server is the party meant to read the access token, and Keycloak issues it as a signed token with a short expiry. Never swap an access token in for the ID token, which is meant only for the client itself."
+    },
+    {
+      "name": "ID token",
+      "group": "OAuth and OIDC terms",
+      "answer": "Proof of who signed in, meant only for the client that requested it.",
+      "note": "Keycloak sets the ID token's audience claim to the requesting client's own ID rather than to any API. Sending the ID token to an API as if it were an access token is a common mistake."
+    },
+    {
+      "name": "refresh token",
+      "group": "OAuth and OIDC terms",
+      "answer": "A credential a client trades for a fresh access token without a new login.",
+      "note": "Only the issuer reads the refresh token, so you must keep it as secret as a password. A short access token lifetime depends on the refresh token existing, since it is what renews access without a new login."
+    },
+    {
+      "name": "scope",
+      "group": "OAuth and OIDC terms",
+      "answer": "A name a client puts in its request to say what access it wants.",
+      "note": "The openid scope turns a plain OAuth request into an OIDC request for identity as well as access, while scopes like email ask for particular claims. Requesting a scope the client was never given fails the login before it starts."
+    },
+    {
+      "name": "issuer",
+      "group": "OAuth and OIDC terms",
+      "answer": "The exact URL naming the login server that signed a token, matched character for character.",
+      "note": "The issuer URL appears in every token's issuer claim, and a client must match that URL character for character. The discovery document at a fixed well-known path advertises every other endpoint the issuer offers."
+    },
+    {
+      "name": "authorization code flow with PKCE",
+      "group": "OAuth and OIDC terms",
+      "answer": "The standard user login flow, protected by a per-login secret against stolen redirects.",
+      "note": "The client redirects the browser to the issuer, receives a one-time code back, and trades that code for tokens on a direct call. A random challenge tied to the request stops anyone else from redeeming a stolen code."
+    },
+    {
+      "name": "accessTokenLifespan",
+      "group": "realm and session settings",
+      "answer": "How long an API keeps accepting each proof Keycloak issues, such as 300 seconds.",
+      "note": "APIs check access tokens locally against the realm's public keys, so logout and revocation cannot recall one already issued. A short lifespan is what makes those actions take effect quickly."
+    },
+    {
+      "name": "ssoSessionIdleTimeout",
+      "group": "realm and session settings",
+      "answer": "Ends a login after a stretch with no activity from the user.",
+      "note": "While the session is alive, a user reaches other clients in the realm without signing in again. An idle timeout being too short forces frequent re-logins even for an active user with gaps between requests."
+    },
+    {
+      "name": "ssoSessionMaxLifespan",
+      "group": "realm and session settings",
+      "answer": "Ends a login after a fixed total time, however active the user is.",
+      "note": "Unlike ssoSessionIdleTimeout, ssoSessionMaxLifespan keeps counting down even while the user stays continuously active. A session always ends at this cap no matter how often the user interacts with it."
+    },
+    {
+      "name": "sslRequired",
+      "group": "realm and session settings",
+      "answer": "Controls which connections to a realm must arrive over HTTPS.",
+      "note": "sslRequired's external setting allows plain HTTP only from localhost and private addresses, and blocks plain HTTP everywhere else. A proxy that drops the original request scheme can make this setting reject traffic that is secure."
+    },
+    {
+      "name": "a person signs in to a web app",
+      "group": "choosing a flow",
+      "answer": "Authorization code with PKCE, through a server-side client that keeps a secret.",
+      "note": "The browser carries only redirects and a one-time code, and the tokens come back on a direct call from the app. PKCE ties the code to the login that started it, so a stolen code is useless."
+    },
+    {
+      "name": "an app wants to collect the user's password",
+      "group": "choosing a flow",
+      "answer": "Refuse it; send the user to the Keycloak login page instead.",
+      "note": "That flow hands the password to the application instead of the identity provider, and RFC 9700 says not to use it. It also bypasses the login page, so browser factors such as passkeys can never run."
+    },
+    {
+      "name": "a CI job calls an API as itself",
+      "group": "choosing a flow",
+      "answer": "Client credentials, with a confidential client and its service account user.",
+      "note": "There is no person and no login page, so the job proves who it is with its own client secret. Its permissions come from roles granted to the client's service account user."
+    },
+    {
+      "name": "a browser app with no backend signs users in",
+      "group": "choosing a flow",
+      "answer": "Authorization code with PKCE and no client secret, since nothing on the user's device stays hidden.",
+      "note": "Code shipped to a browser cannot keep a secret, so a client secret there protects nothing. PKCE replaces the secret by proving that whoever redeems the code also started the login."
+    },
+    {
+      "name": "invalid redirect URI",
+      "group": "failure modes",
+      "answer": "Means the application sent a callback address the client does not allow.",
+      "note": "Keycloak checks the address against the client's registered list by exact match, aside from one trailing wildcard form. A scheme or port that differs from what is registered is the most common cause of the mismatch."
+    },
+    {
+      "name": "brute force lockout",
+      "group": "failure modes",
+      "answer": "Means too many wrong passwords froze the account for a while, even for the right one.",
+      "note": "While the lock lasts, the realm keeps reporting a wrong password even once the user enters the correct one. Clearing the recorded failures releases the lock immediately without changing the user's actual password."
+    },
+    {
+      "name": "issuer mismatch",
+      "group": "failure modes",
+      "answer": "Means the URL inside the token differs from the one the app is set to trust.",
+      "note": "Issuer mismatch usually happens because the server's public hostname or its trust in proxy headers was never configured. Fixing those two settings and restarting the server is what makes the issuer resolve correctly again."
+    },
+    {
+      "name": "invalid scopes error",
+      "group": "failure modes",
+      "answer": "Means the app asked for a permission name not assigned to its client.",
+      "note": "The failure happens before the login page even appears, so nothing about the user's credentials is at fault. Creating the missing scope and assigning it to the client, or dropping the request for it, fixes the failure."
+    },
+    {
+      "name": "service account",
+      "group": "Keycloak objects",
+      "answer": "A dedicated user Keycloak creates so a machine client can hold roles.",
+      "note": "It is named service-account- followed by the client ID and exists only when the client enables the client credentials flow. You grant the machine's roles to this user, the same way you grant them to a person.",
+      "level": "advanced"
+    },
+    {
+      "name": "client scope",
+      "group": "Keycloak objects",
+      "answer": "A named bundle of claims and settings that a client can request.",
+      "note": "A client must have the client scope attached before the client can request that scope, or the login fails with an error. Protocol mappers attached to the client scope decide which claims land in the issued tokens.",
+      "level": "advanced"
+    },
+    {
+      "name": "kcadm.sh",
+      "group": "kcadm.sh usage",
+      "answer": "A command-line tool that wraps the Admin REST API for scripting and recovery.",
+      "note": "kcadm.sh's four basic actions map directly onto the API's create, read, update and delete calls against a realm's path. You can still reach any endpoint without its own subcommand through this same general pattern.",
+      "level": "advanced"
+    },
+    {
+      "name": "config credentials",
+      "group": "kcadm.sh usage",
+      "answer": "Starts an authenticated session and caches its tokens for later commands.",
+      "note": "config credentials prompts for the admin's password once and stores the result in a local configuration file. Every later command in the same shell session then reuses that cached session automatically.",
+      "level": "advanced"
+    },
+    {
+      "name": "-s key=value",
+      "group": "kcadm.sh usage",
+      "answer": "Sets one field on the object being created or updated.",
+      "note": "A value that is itself JSON, such as a list of redirect URIs, needs single quotes around the whole flag. Repeating the flag sets more than one field in the same command.",
+      "level": "advanced"
+    },
+    {
+      "name": "-r demo after logging in to master",
+      "group": "kcadm.sh usage",
+      "answer": "Targets the demo realm while the session stays authenticated against master.",
+      "note": "config credentials logs in to the realm that holds the admin account, and each later command names its target realm separately. Forgetting the flag sends the command to the login realm instead of the application's realm.",
+      "level": "advanced"
+    },
+    {
+      "name": "-i",
+      "group": "kcadm.sh usage",
+      "answer": "Prints only the internal id of the object a command just created.",
+      "note": "Capturing that id in a shell variable is how later commands refer back to the same client or scope. Leaving the flag off instead prints the full created object.",
+      "level": "advanced"
+    },
+    {
+      "name": "-n",
+      "group": "kcadm.sh usage",
+      "answer": "Sends a command's body exactly as given, without merging it into the current object first.",
+      "note": "Most update commands fetch the existing object and merge in the new fields automatically before sending it back. Some paths need the body sent as written instead, and -n skips that automatic merge.",
+      "level": "advanced"
+    },
+    {
+      "name": "eventsExpiration",
+      "group": "realm and session settings",
+      "answer": "Sets how long Keycloak keeps stored login events before discarding them.",
+      "note": "Keycloak records neither login nor admin events until you turn on storage for the realm. Shipping the jboss-logging listener's output elsewhere is the way to keep a trail longer than eventsExpiration allows.",
+      "level": "advanced"
+    },
+    {
+      "name": "offlineSessionIdleTimeout",
+      "group": "realm and session settings",
+      "answer": "Sets when a long-lived offline session expires after inactivity.",
+      "note": "An offline session is the one behind a refresh token issued for the offline_access scope, meant to outlive the browser. The offline session survives the end of the ordinary single sign-on session that started it.",
+      "level": "advanced"
+    },
+    {
+      "name": "a background sync must outlive the browser",
+      "group": "choosing a flow",
+      "answer": "Request the offline_access scope so its refresh token rests on an offline session.",
+      "note": "An offline session survives the end of the ordinary single sign-on session that started it. Its own idle timeout, not the browser session's, decides when the sync must sign in again.",
+      "level": "advanced"
+    },
+    {
+      "name": "CORS error on a browser app",
+      "group": "failure modes",
+      "answer": "Means the client's allowed browser origins list does not include the app's origin.",
+      "note": "A browser blocks a cross origin script call unless the server it calls allows that exact origin. Keycloak only allows the scheme, host and port combinations listed on the client, with no path included.",
+      "level": "advanced"
+    },
+    {
+      "name": "clock skew between hosts",
+      "group": "failure modes",
+      "answer": "Means the application host and the Keycloak host disagree on the current time.",
+      "note": "Short-lived tokens carry their issued and expiry times in seconds, so even a small drift between clocks breaks them. Fixing time synchronization on whichever host is wrong clears the rejection without touching any token setting.",
+      "level": "advanced"
+    },
+    {
+      "name": "Unable to acquire JDBC Connection",
+      "group": "failure modes",
+      "answer": "Means the database connection pool is exhausted or the database is slow.",
+      "note": "The pool holds 100 connections by default, and logins hang while every connection is busy. If raising the cap only delays the next drain, look at the database itself before raising it further.",
+      "level": "advanced"
+    }
+  ]
+}

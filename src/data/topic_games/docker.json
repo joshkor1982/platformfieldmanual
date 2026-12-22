@@ -1,0 +1,577 @@
+{
+  "order": [
+    {
+      "title": "Run nginx and Reach It From a Browser",
+      "steps": [
+        "Check that the client and daemon both answer with docker version",
+        "Pull the nginx:1.27 image",
+        "Run it detached as web with -p 8080:80",
+        "Confirm web shows Up in docker ps",
+        "Open http://localhost:8080 in a browser"
+      ],
+      "why": "Each step needs the one before it: no daemon means no pull, no image means no container, and nothing answers on 8080 until a running container publishes that port. Checking docker ps before the browser tells you whether a failure is the container or the port."
+    },
+    {
+      "title": "Start, Check and Stop a Compose Stack",
+      "steps": [
+        "Describe the services in compose.yaml",
+        "Start the stack in the background with docker compose up -d",
+        "Confirm each service is running with docker compose ps",
+        "Prove the service answers with curl",
+        "Stop and remove the stack with docker compose down"
+      ],
+      "why": "Compose reads the file, so the file comes first. Checking docker compose ps before curl separates a service that never started from one that started but does not answer, and down removes containers and networks while named volumes stay."
+    },
+    {
+      "title": "One docker run, Three Programs",
+      "steps": [
+        "The docker command sends the request to the Docker daemon",
+        "The daemon asks containerd to pull the image if it is missing and create the container",
+        "containerd pulls the image layers from the registry",
+        "containerd hands the container to runc",
+        "runc asks the kernel for an isolated process and starts it"
+      ],
+      "why": "The docker command only ever talks to the daemon; containerd and runc do the rest of the work beneath it, which is why you rarely touch either directly on a plain Docker host."
+    },
+    {
+      "title": "Move a Container to a New Image Version",
+      "steps": [
+        "Pull the new image",
+        "Remove the old container",
+        "Run a new container from the new image with the same flags",
+        "Confirm data in volumes carried over to the new container"
+      ],
+      "why": "Pull first, so a failed pull leaves the old container serving. A container never changes its image, so upgrading means replacing it, and only data in a volume, not the container's writable layer, survives that."
+    },
+    {
+      "title": "Find Why a Container Exits at Once",
+      "steps": [
+        "See the Exited status and code with docker ps -a",
+        "Read what the process printed last with docker logs",
+        "If the log names no cause, read the exit code with docker inspect",
+        "Open a shell in the image with the entrypoint bypassed",
+        "Fix the cause and run a new container"
+      ],
+      "why": "Cheap evidence comes first: the log and the exit code often name the cause outright. A shell with the entrypoint bypassed lets you look around without repeating the crash, and only a cause you have found is worth a fix."
+    },
+    {
+      "title": "Save and Carry an Image to a Disconnected Host",
+      "steps": [
+        "Write the image to a tar archive with docker save",
+        "Record a checksum of the archive before carrying it",
+        "Carry the archive to the target host",
+        "Compare the checksum on the far side before loading it",
+        "Load the archive into the target's daemon with docker load"
+      ],
+      "why": "A damaged copy of a multi-layer image can still load and look fine until something inside it turns up missing. Comparing the checksum on both ends catches a broken transfer before it becomes a broken container.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Cannot Connect to the Docker Daemon",
+      "stages": [
+        {
+          "evidence": "$ docker version\nCannot connect to the Docker daemon at\nunix:///var/run/docker.sock.\nIs the docker daemon running?",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Check systemctl status docker",
+              true,
+              "Cannot connect means nothing answered at the socket, so the first question is whether the daemon's service is running at all."
+            ],
+            [
+              "Add your user to the docker group",
+              false,
+              "A missing group gives a different message, permission denied. Cannot connect means nothing is listening yet."
+            ],
+            [
+              "Run the same command again with sudo",
+              false,
+              "Root changes who asks, not whether the daemon is up, so sudo fails with the same message. A permission problem would say permission denied instead."
+            ],
+            [
+              "Run docker ps to see what is running",
+              false,
+              "docker ps goes through the same socket to the same missing daemon, so it fails with the same message and tells you nothing new."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ systemctl status docker\ninactive (dead)",
+          "ask": "Decide what you do next.",
+          "options": [
+            [
+              "Start it with systemctl start docker",
+              true,
+              "An inactive service explains the error directly. Start it, and if it fails to start, read why with journalctl -u docker."
+            ],
+            [
+              "Reboot the host to bring Docker back",
+              false,
+              "A reboot interrupts everything else on the host to do what one systemctl start does, and it hides the reason if the service fails again."
+            ],
+            [
+              "Log out and back in to refresh groups",
+              false,
+              "Group changes matter only once a daemon is listening and refusing your user. This daemon is not running at all."
+            ],
+            [
+              "Delete docker.sock and run docker again",
+              false,
+              "The socket file is how the CLI reaches the daemon, not the fault. Deleting it does not start the service, and the daemon recreates it when it starts."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Port Is Already Allocated",
+      "stages": [
+        {
+          "evidence": "$ docker run -d -p 8080:80 <image>\nBind for 0.0.0.0:8080 failed:\nport is already allocated",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "docker ps --filter publish=8080",
+              true,
+              "Docker manages published ports, so first check whether another container already holds 8080. One command answers the most common cause."
+            ],
+            [
+              "Look for a host program on port 8080",
+              false,
+              "A host program is possible, but another container is the more common holder, and Docker can tell you that in one command. Check the container side first."
+            ],
+            [
+              "Stop Docker and run the command again",
+              false,
+              "Stopping Docker stops every container on the host, and the port is still taken if a host program holds it. You learn nothing about the cause."
+            ],
+            [
+              "Publish on 8081 and move on",
+              false,
+              "A new port works around the conflict without learning what holds 8080, and anyone who expects the service on 8080 now misses it."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ docker ps --filter publish=8080\n(no containers listed)",
+          "ask": "Decide what you check next.",
+          "options": [
+            [
+              "Find the host program with ss -ltnp",
+              true,
+              "No container holds 8080, so a program on the host itself is the remaining suspect. sudo ss -ltnp 'sport = :8080' names the program bound to it."
+            ],
+            [
+              "Remove EXPOSE 8080 from the Dockerfile",
+              false,
+              "EXPOSE only documents a port and never binds anything on the host. Only -p publishes a port."
+            ],
+            [
+              "Restart Docker and try the run again",
+              false,
+              "No container holds the port, so restarting Docker frees nothing. The program on the host still holds 8080 afterward."
+            ],
+            [
+              "Rename the container and run it again",
+              false,
+              "The error is about the host port, not the name. A container with a new name still asks for the same taken port 8080."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Container Exits Immediately",
+      "stages": [
+        {
+          "evidence": "$ docker ps -a\nweb   Exited (0)   3 seconds ago",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Check its output with docker logs web",
+              true,
+              "The log is the most direct evidence of what the process did right before it ended, so read it before you guess at any cause."
+            ],
+            [
+              "Rebuild the image with --no-cache",
+              false,
+              "Rebuilding changes things before you have any evidence, and the same Dockerfile builds the same image that exits the same way."
+            ],
+            [
+              "Raise its memory limit and run again",
+              false,
+              "Exit code 0 means the process ended on its own. A process killed for memory shows 137, not 0."
+            ],
+            [
+              "Add --restart always to keep it up",
+              false,
+              "A restart policy starts the same process again, which ends again a few seconds later. It hides the cause instead of finding it."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ docker logs web\nstarting server\nserver running in background, pid 12",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Run the server in the foreground in CMD",
+              true,
+              "A container runs only as long as its main process. This one started the server in the background and then exited with 0, so Docker saw the main process end and stopped the container."
+            ],
+            [
+              "Add --restart unless-stopped to the run",
+              false,
+              "The restarted process backgrounds the server and exits again, so the container loops between starting and stopping."
+            ],
+            [
+              "Give it more memory with --memory 1g",
+              false,
+              "The kernel killed nothing: exit code 0 and a clean log mean the main process finished by itself."
+            ],
+            [
+              "Publish the port with -p 8080:8080",
+              false,
+              "Publishing a port forwards traffic to a running process. It cannot keep alive a container whose main process has already ended."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Container Shows Unhealthy",
+      "stages": [
+        {
+          "evidence": "$ docker ps\n<name>   Up 10 minutes (unhealthy)",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Read the health output with docker inspect",
+              true,
+              "The health output holds the check command's own result, which shows in one look whether the command is missing, the port is wrong or the app is slow to start."
+            ],
+            [
+              "Restart the container to reset the check",
+              false,
+              "Restarting does not explain why the check keeps failing, and it fails the same way once it runs again."
+            ],
+            [
+              "Delete the healthcheck from compose.yaml",
+              false,
+              "Removing the check hides the symptom instead of explaining it."
+            ],
+            [
+              "Look for an exit code in docker ps -a",
+              false,
+              "The container is Up, not exited, so its process is still running and there is no exit code to read."
+            ]
+          ]
+        },
+        {
+          "evidence": "Health output shows:\ncurl: command not found",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Test with a tool the image has, like wget",
+              true,
+              "The check runs inside the container, so it has to use a command that image contains, such as wget on a slim or Alpine image."
+            ],
+            [
+              "Install curl on the host running Docker",
+              false,
+              "The check runs inside the container, not on the host, so a host-side install does not help."
+            ],
+            [
+              "Raise the health check's timeout to 30s",
+              false,
+              "A missing command fails at once, however long you wait for it."
+            ],
+            [
+              "Set a longer start_period for the service",
+              false,
+              "start_period only excuses early failures while a slow app comes up. It does not fix a command that never exists in this image."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Port Mapping Written Backwards",
+      "context": "nginx listens on port 80 inside the container. docker compose ps shows web running, but http://localhost:8080 on the host gets connection refused.",
+      "lines": [
+        "services:",
+        "  web:",
+        "    image: nginx:1.27",
+        "    restart: unless-stopped",
+        "    ports:",
+        "      - \"80:8080\"",
+        "    volumes:",
+        "      - web-content:/usr/share/nginx/html:ro",
+        "",
+        "volumes:",
+        "  web-content:"
+      ],
+      "bad": 5,
+      "why": "A port mapping reads host port first, then container port. This one sends host port 80 to container port 8080, where nothing listens, and leaves host port 8080 unpublished.",
+      "fix": "      - \"8080:80\""
+    },
+    {
+      "title": "A Container Whose Command Finishes",
+      "context": "This image should start the web server in app.py. Instead docker ps -a shows Exited (0) two seconds after start, and docker logs prints only: tables created.",
+      "lines": [
+        "FROM python:3.12-slim",
+        "WORKDIR /app",
+        "COPY requirements.txt .",
+        "RUN pip install --no-cache-dir -r requirements.txt",
+        "COPY . .",
+        "USER 1000:1000",
+        "EXPOSE 8000",
+        "CMD [\"python\", \"create_tables.py\"]"
+      ],
+      "bad": 7,
+      "why": "A container runs only as long as the process in CMD. create_tables.py does its one job and exits with 0, so the container stops; CMD must start the long-running server, and table setup runs as a separate one-off step.",
+      "fix": "CMD [\"python\", \"app.py\"]"
+    },
+    {
+      "title": "A Database Image Tag That Moved",
+      "context": "The stack ran for months. Today, after docker compose pull and docker compose up -d, the db container exits at once and docker logs says an older major version of PostgreSQL created its data files.",
+      "lines": [
+        "services:",
+        "  db:",
+        "    image: postgres:latest",
+        "    restart: unless-stopped",
+        "    env_file: db.env",
+        "    volumes:",
+        "      - db-data:/var/lib/postgresql/data",
+        "",
+        "volumes:",
+        "  db-data:"
+      ],
+      "bad": 2,
+      "why": "latest is a tag the owner moves to each new release, so the pull fetched a new major version that cannot read the old data files. Pin the exact version that wrote the data, and upgrade on purpose later.",
+      "fix": "    image: postgres:16"
+    },
+    {
+      "title": "A Volume Mounted at the Wrong Path",
+      "context": "The postgres image keeps its data in /var/lib/postgresql/data. After docker compose down and docker compose up -d, every table is gone, even though db-data still exists.",
+      "lines": [
+        "services:",
+        "  db:",
+        "    image: postgres:16",
+        "    restart: unless-stopped",
+        "    env_file: db.env",
+        "    volumes:",
+        "      - db-data:/data",
+        "",
+        "volumes:",
+        "  db-data:"
+      ],
+      "bad": 6,
+      "why": "Compose mounts the volume at /data, but the database writes to /var/lib/postgresql/data. That path sits in the container's own layer, so docker compose down deletes it with the container. Mount the volume where the program writes.",
+      "fix": "      - db-data:/var/lib/postgresql/data"
+    },
+    {
+      "title": "A Published Port That Skips the Firewall",
+      "context": "The host firewall (ufw) denies port 8080 from outside, yet a scan from another machine reaches this admin service on 8080. The team wanted access from the host itself only.",
+      "lines": [
+        "services:",
+        "  admin:",
+        "    image: registry.example.test/admin:1.4.2",
+        "    restart: unless-stopped",
+        "    ports:",
+        "      - \"8080:80\""
+      ],
+      "bad": 5,
+      "why": "Docker's NAT rules run before the host firewall, so outside machines reach a port published on every interface, whatever ufw allows. Binding the publish to 127.0.0.1 keeps it on loopback.",
+      "fix": "      - \"127.0.0.1:8080:80\"",
+      "level": "advanced"
+    },
+    {
+      "title": "A CMD That Never Receives the Stop Signal",
+      "context": "docker stop on this container always waits the full timeout and then kills the container, even though the application has its own clean shutdown code for SIGTERM.",
+      "lines": [
+        "FROM python:3.12-slim",
+        "WORKDIR /app",
+        "COPY requirements.txt .",
+        "RUN pip install --no-cache-dir -r requirements.txt",
+        "COPY . .",
+        "USER 1000:1000",
+        "EXPOSE 8000",
+        "CMD python app.py"
+      ],
+      "bad": 7,
+      "why": "The shell form runs the program under /bin/sh -c, so the shell, not the program, receives the SIGTERM that docker stop sends. The program never learns it must stop, so it runs until the kill timeout ends instead of shutting down cleanly.",
+      "fix": "CMD [\"python\", \"app.py\"]",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "List every container on this host with its status, including ones that have exited.",
+      "base": [
+        "docker",
+        "ps"
+      ],
+      "flags": [
+        "-a"
+      ],
+      "extras": [
+        "-q",
+        "-l",
+        "images"
+      ],
+      "why": "docker ps alone shows only running containers. -a adds the stopped and exited ones, which is where you find a container that died at start."
+    },
+    {
+      "prompt": "Start the stack described in compose.yaml in the background.",
+      "base": [
+        "docker",
+        "compose",
+        "up"
+      ],
+      "flags": [
+        "-d"
+      ],
+      "extras": [
+        "down",
+        "start",
+        "-it"
+      ],
+      "why": "up creates and starts every service in the file, with its network and volumes, and -d returns your terminal instead of streaming the logs."
+    },
+    {
+      "prompt": "Show what the container named web printed in the last 10 minutes.",
+      "base": [
+        "docker",
+        "logs",
+        "web"
+      ],
+      "flags": [
+        "--since 10m"
+      ],
+      "extras": [
+        "--tail 10",
+        "-f",
+        "inspect"
+      ],
+      "why": "--since limits the output to a time window, so a long-running container's old lines do not bury the recent ones. --tail counts lines, not minutes."
+    },
+    {
+      "prompt": "Pull nginx by digest, so a moved tag cannot change what you get.",
+      "base": [
+        "docker",
+        "pull",
+        "nginx@sha256:<digest>"
+      ],
+      "flags": [],
+      "extras": [
+        "nginx:1.27",
+        "nginx:latest",
+        "push"
+      ],
+      "why": "A tag is a label the owner can move, while a digest is a fingerprint that always names the same image. Pulling by digest is the only way a moved tag cannot change what you get."
+    },
+    {
+      "prompt": "Build an image from the Dockerfile in this folder and name it app:1.0.",
+      "base": [
+        "docker",
+        "build",
+        "."
+      ],
+      "flags": [
+        "-t app:1.0"
+      ],
+      "extras": [
+        "-f app:1.0",
+        "--name app:1.0",
+        "run"
+      ],
+      "why": "-t gives the image its name and tag, and the final dot is the build context: the folder whose files the Dockerfile can copy. -f names a Dockerfile, not the image."
+    },
+    {
+      "prompt": "Open a shell inside the running container named web.",
+      "base": [
+        "docker",
+        "exec",
+        "web",
+        "sh"
+      ],
+      "flags": [
+        "-it"
+      ],
+      "extras": [
+        "run",
+        "attach",
+        "--rm"
+      ],
+      "why": "exec starts a new process inside a container that is already running, and -it gives it a terminal you can type into. run would start a new container instead."
+    },
+    {
+      "prompt": "Run nginx 1.27 in the background, reachable on host port 8080.",
+      "base": [
+        "docker",
+        "run",
+        "nginx:1.27"
+      ],
+      "flags": [
+        "-d",
+        "-p 8080:80"
+      ],
+      "extras": [
+        "-p 80:8080",
+        "-it",
+        "nginx:latest"
+      ],
+      "why": "-d runs it in the background, and -p 8080:80 sends host port 8080 to port 80, where nginx listens inside. The host port always comes first."
+    },
+    {
+      "prompt": "Wait for a Compose stack's health checks to pass before considering the deploy done.",
+      "base": [
+        "docker",
+        "compose",
+        "up"
+      ],
+      "flags": [
+        "-d",
+        "--wait"
+      ],
+      "extras": [
+        "--build",
+        "--force-recreate",
+        "--no-deps"
+      ],
+      "why": "--wait makes the command fail if a service's health check never passes, which is what makes it a deploy step a script can trust.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Read a stopped container's exit code and whether the kernel killed it for memory.",
+      "tiles": ["docker", "inspect", "--format", "'{{.State.ExitCode}} {{.State.OOMKilled}}'", "<name>"],
+      "extras": ["docker logs", "docker ps -a", "'{{json .State.Health}}'"],
+      "why": "Exit code 137 means the process got SIGKILL. OOMKilled true says the kernel killed it at the memory limit; false means something else sent the kill, so raising --memory would not help.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Pass a secret into a build without it staying readable in the image's history.",
+      "base": [
+        "docker",
+        "build",
+        "."
+      ],
+      "flags": [
+        "-t <name>:<tag>",
+        "--secret id=api_token,src=token.txt"
+      ],
+      "extras": [
+        "--build-arg VERSION=1.4.0",
+        "--ssh default",
+        "--no-cache"
+      ],
+      "why": "A build secret mounts the file only for the step that reads it and keeps it out of every layer, unlike --build-arg, which stays readable in the image's history.",
+      "level": "advanced"
+    }
+  ]
+}

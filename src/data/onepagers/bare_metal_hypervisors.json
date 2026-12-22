@@ -1,0 +1,72 @@
+{
+  "title": "Bare Metal and Hypervisors",
+  "one_line": "Running Kubernetes on servers you own means you build the machines it runs on: an optional virtual machine layer, an operating system and a Kubernetes package.",
+  "panels": [
+    {
+      "title": "The Target Platform",
+      "diagram": { "kind": "stack", "container": "One Node",
+                   "nodes": ["Kubernetes package", "Operating system", "Virtual machine", "Physical server"],
+                   "note": "A cloud builds these layers for you; on owned servers, you do." },
+      "bullets": ["Kubernetes places containers on machines, called nodes, but never creates them.", "A cloud provider creates a node the moment you ask.", "On owned servers you choose, install and patch every layer."]
+    },
+    {
+      "title": "Three Ways To Build",
+      "diagram": { "kind": "set", "nodes": ["Bare metal", "VMs on a hypervisor", "Hyperconverged"] },
+      "bullets": ["Bare metal has the fewest layers, but a new node means reinstalling.", "A hypervisor lets clusters share servers; new nodes are VM clones in minutes.", "Hyperconverged runs VMs, storage and clusters as one product, one vendor's choices."]
+    },
+    {
+      "title": "Pick A Hypervisor",
+      "diagram": { "kind": "flow", "nodes": ["One server", "Hypervisor", "Many VMs"] },
+      "bullets": ["Each virtual machine gets its own kernel, CPU and memory limits.", "Proxmox VE, MicroCloud and Harvester need no paid license.", "vSphere now sells only subscriptions, so price it before choosing."]
+    },
+    {
+      "title": "Pick OS And Distribution",
+      "diagram": { "kind": "set", "nodes": ["Ubuntu + kubeadm", "Talos Linux", "Kairos + k3s"] },
+      "bullets": ["Ubuntu patches in place, so nodes drift apart without a tool like Ansible.", "An immutable OS like Talos ships one read-only image you replace whole.", "Distributions such as kubeadm, k3s and RKE2 package Kubernetes; workloads move between them."]
+    },
+    {
+      "title": "Survive One Host Loss",
+      "diagram": { "kind": "flow", "nodes": ["Server 2 fails", "2 of 3 votes left", "Cluster keeps going"] },
+      "bullets": ["Clustered parts vote, and a majority must agree on every change.", "Example: three servers each hold one control plane VM and one Ceph disk.", "Check that rule separately for hypervisor, storage and Kubernetes."]
+    },
+    {
+      "title": "Replicate Storage Once",
+      "diagram": { "kind": "stack", "container": "Layers That Copy Data",
+                   "nodes": ["Longhorn inside VMs", "Ceph under the VMs"],
+                   "note": "Three copies at both layers writes every byte nine times." },
+      "bullets": ["A volume on one local disk is unreachable while that node is down.", "Ceph keeps copies on several servers, so data survives a server loss.", "Replicate at one layer only, usually the lower one."]
+    },
+    {
+      "title": "Replace, Never Repair",
+      "diagram": { "kind": "flow", "nodes": ["Files describe it", "Tool builds it", "Failed node replaced"] },
+      "bullets": ["OpenTofu and Cluster API build machines from files you write.", "Cluster API replaces a failed machine without anyone running a command.", "Never restore one control plane VM from backup into a running cluster."]
+    },
+    {
+      "title": "Spot The Usual Failures",
+      "diagram": { "kind": "set", "nodes": ["Disks go read-only", "Address pending", "Certs look expired"] },
+      "bullets": ["VM disks go read-only: Ceph lost two of three servers; run ceph -s.", "Service address stays pending: no cloud load balancer, so install MetalLB.", "Certificates look expired after a VM restore: clock drifted; check timedatectl."]
+    }
+  ],
+  "core": {
+    "title": "Choosing A Platform",
+    "items": [
+      "One or two large clusters with GPUs: bare metal with Talos or Kairos.",
+      "Several clusters on three to ten servers, no license budget: Proxmox VE with Ceph.",
+      "An Ubuntu team wanting guided setup and vendor support: MicroCloud.",
+      "A team already on Rancher wanting VMs as Kubernetes objects: Harvester.",
+      "An existing vSphere estate with staff and contracts: keep vSphere, price renewals.",
+      "One or two hosts, labs and CI runners: KVM with libvirt, or Incus."
+    ]
+  },
+  "nuggets": [
+    "Losing two of three Ceph nodes stops all writes.",
+    "Two-node Proxmox clusters need a small third machine to vote.",
+    "Run Kubernetes nodes as VMs, never as host-sharing containers.",
+    "Upgrade one host at a time; wait for healthy storage.",
+    "vSphere licenses count at least 16 cores per processor.",
+    "Test an air gap on a network with no route out.",
+    "Move live VMs onto upgraded hosts, never back to older ones.",
+    "Reserve the load balancer address pool outside the DHCP range."
+  ],
+  "remember": "Place every layer's voting members so losing one host still leaves a majority."
+}

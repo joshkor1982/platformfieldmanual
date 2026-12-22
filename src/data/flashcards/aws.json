@@ -1,0 +1,250 @@
+{
+  "title": "AWS",
+  "cards": [
+    {
+      "name": "Account",
+      "group": "Account Structure",
+      "answer": "the boundary for billing, quotas and blast radius; most teams run many",
+      "note": "A mistake stays inside one account unless another account's roles or resource policies trust it. That is why teams split networking, each environment and often each team into separate accounts."
+    },
+    {
+      "name": "Region",
+      "group": "Account Structure",
+      "answer": "an independent geographic area; most resources created in one never appear in another",
+      "note": "When a resource you created seems missing, check the Region the CLI or console is set to first. Global services such as IAM and Route 53 are the exception and look the same everywhere."
+    },
+    {
+      "name": "Availability Zone",
+      "group": "Account Structure",
+      "answer": "isolated data centers inside a Region; spread replicas across several to survive one failing",
+      "note": "A running instance and an EBS volume each live in exactly one zone. A second copy in another zone of the same Region is what keeps the workload up when one zone goes down."
+    },
+    {
+      "name": "Service Control Policy",
+      "group": "Account Structure",
+      "answer": "an organization policy that caps what accounts can do and never grants access",
+      "note": "A policy that denies every action outside two approved Regions holds even against an administrator inside the account. It does not apply to the management account, one reason to run nothing there."
+    },
+    {
+      "name": "IAM",
+      "group": "IAM Concepts",
+      "answer": "decides which identity may call which API on which resource",
+      "note": "Everything is denied until a policy allows it, and a deny in any policy beats every allow. IAM is global, so the same users and roles apply in every Region."
+    },
+    {
+      "name": "Policy",
+      "group": "IAM Concepts",
+      "answer": "a JSON document of Allow and Deny statements naming actions and resources",
+      "note": "An action is an API call such as s3:GetObject, and a resource is the thing it acts on. It attaches to an identity, such as a role, or to a resource, such as a bucket."
+    },
+    {
+      "name": "Role",
+      "group": "IAM Concepts",
+      "answer": "gives people and workloads temporary credentials, with no password or stored key",
+      "note": "You assume a role through STS and get credentials that expire, usually within an hour. A leaked temporary credential stops working on its own, while a leaked access key works until someone rotates it."
+    },
+    {
+      "name": "Explicit Deny",
+      "group": "IAM Concepts",
+      "answer": "wins over every Allow, whether it sits in an identity, resource or organization policy",
+      "note": "Everything starts denied until some statement allows it. A single Deny in a bucket policy or an SCP therefore blocks a call that the caller's own policy allows."
+    },
+    {
+      "name": "Amazon S3",
+      "group": "Storage and Database",
+      "answer": "stores files, backups and logs as objects over HTTP, not as a mounted disk",
+      "note": "Capacity is effectively unlimited and you pay per GB stored and per request. Its archive storage classes cut the storage price but add retrieval fees and minimum storage durations."
+    },
+    {
+      "name": "Amazon EBS",
+      "group": "Storage and Database",
+      "answer": "a virtual disk for one instance, in one zone, for low latency files",
+      "note": "A database's data directory is the usual use. Because the volume lives in one zone, it can only attach to an instance in that same zone."
+    },
+    {
+      "name": "Amazon RDS",
+      "group": "Storage and Database",
+      "answer": "managed relational engines; AWS patches, backs up and fails over to another zone",
+      "note": "Multi-AZ keeps a standby in a second zone, so the loss of one zone does not take the database down. You still design the schema and own the data."
+    },
+    {
+      "name": "Amazon DynamoDB",
+      "group": "Storage and Database",
+      "answer": "a managed NoSQL key-value database for fast reads at any size",
+      "note": "It spreads data across partitions by partition key, so nobody shards it by hand. If you cannot name your queries up front, a relational database is usually the safer choice."
+    },
+    {
+      "name": "Amazon EC2",
+      "group": "Compute and Containers",
+      "answer": "rents virtual machines, called instances, billed while they run",
+      "note": "You pick an instance type for its CPU and memory, and you control the operating system. Use it when a workload needs that control or does not fit a managed platform."
+    },
+    {
+      "name": "AWS Lambda",
+      "group": "Compute and Containers",
+      "answer": "fits event driven glue code and APIs with sudden, uneven traffic",
+      "note": "It bills per request and execution time, so idle code costs nothing. The price is a cold start, a delay on the first call after the function sat idle."
+    },
+    {
+      "name": "EC2 Spot Instances",
+      "group": "Compute and Containers",
+      "answer": "suits restartable batch jobs and CI runners; never a database",
+      "note": "AWS can reclaim the capacity at any time, usually with a two-minute warning that is only best effort. Save progress during normal work instead of waiting for a notice that may never come."
+    },
+    {
+      "name": "Amazon EKS",
+      "group": "Compute and Containers",
+      "answer": "use when you want Kubernetes itself, with AWS running etcd and the API server",
+      "note": "AWS runs the stateful control plane while you choose how the worker nodes run. Teams that need Kubernetes APIs and tooling pick it over the simpler native orchestrator."
+    },
+    {
+      "name": "Amazon VPC",
+      "group": "Networking and Security",
+      "answer": "your own private network inside one Region, split into subnets",
+      "note": "Each subnet sits in one Availability Zone, and route tables decide where its traffic goes. Every new account has a default one in each Region, with public subnets."
+    },
+    {
+      "name": "Security Group",
+      "group": "Networking and Security",
+      "answer": "stateful filter on one resource, so reply traffic needs no rule",
+      "note": "It is where most teams do their filtering. The other layer, the network ACL, sits on a whole subnet, is stateless and needs rules in both directions."
+    },
+    {
+      "name": "Public Subnet",
+      "group": "Networking and Security",
+      "answer": "a subnet whose route table sends all outside traffic to an internet gateway",
+      "note": "The route alone does not make an instance reachable; it also needs a public IP address. A subnet with no such route is private, and its instances reach out only through NAT or endpoints."
+    },
+    {
+      "name": "NAT Gateway",
+      "group": "Networking and Security",
+      "answer": "lets private subnets reach out to the internet while nothing can connect back in",
+      "note": "Instances get updates and call APIs with no public address. It bills per hour in each zone plus per GB, so it is often a cost a development account does not need."
+    },
+    {
+      "name": "Data Leaving AWS",
+      "group": "Surprise Charges",
+      "answer": "traffic sent out to the internet, billed per gigabyte; incoming traffic is free",
+      "note": "A public API or media service that did not plan for it pays this every month. Serving through CloudFront often costs less than serving the same bytes straight from S3."
+    },
+    {
+      "name": "Idle Load Balancer",
+      "group": "Surprise Charges",
+      "answer": "keeps billing hourly after the service behind it is deleted",
+      "note": "An ALB or NLB charges per hour plus capacity units even when it carries no traffic. A regular check for load balancers with near zero requests finds most of them."
+    },
+    {
+      "name": "Log Group Retention",
+      "group": "Surprise Charges",
+      "answer": "new CloudWatch log groups keep data forever unless you set a retention period",
+      "note": "A busy service logging for years builds a large, steady storage charge. Setting retention deletes older events, so export anything you must keep before you set it."
+    },
+    {
+      "name": "AWS Budgets",
+      "group": "Surprise Charges",
+      "answer": "sends an alert when actual or forecast spend crosses a threshold you set",
+      "note": "Set one in every account on the first day, before anything has run up a bill. Cost Explorer then breaks the spend down by service, account or tag to find what grew."
+    },
+    {
+      "name": "ExpiredToken",
+      "group": "When Calls Fail",
+      "answer": "the temporary keys ran out, most often because an SSO session ended",
+      "note": "Sign in again with aws sso login and the profile name. If aws configure list shows env as the source, old exported keys are overriding your profile, so unset them."
+    },
+    {
+      "name": "AccessDenied",
+      "group": "When Calls Fail",
+      "answer": "the caller may not make this call; a wrong account is the most common cause",
+      "note": "Run aws sts get-caller-identity before you read any policy. If the account or role is wrong, switch profile; if it is right, look for the policy that denies the action."
+    },
+    {
+      "name": "SSH Times Out",
+      "group": "When Calls Fail",
+      "answer": "packets dropped before the instance, usually by a security group with no rule for you",
+      "note": "A timeout, unlike Connection refused, means a network layer dropped the packets. Check the security group's inbound rules, then the public address and the subnet's route."
+    },
+    {
+      "name": "LimitExceeded",
+      "group": "When Calls Fail",
+      "answer": "a per-account, per-Region quota was reached, and you can ask to raise it",
+      "note": "Service Quotas lists each limit with its current value, and many increase requests are approved automatically. A capacity error is different: AWS has no spare hardware, and no quota change helps."
+    },
+    {
+      "name": "ARN",
+      "group": "Account Structure",
+      "answer": "the unique name policies, commands and error messages use to point at one resource",
+      "note": "Its shape is partition, service, Region, account and resource. A role ARN has an empty Region because IAM is global, and a bucket ARN has no account because bucket names are unique per partition.",
+      "level": "advanced"
+    },
+    {
+      "name": "Landing Zone",
+      "group": "Account Structure",
+      "answer": "a standard account layout with guardrails, so a new account starts protected",
+      "note": "The typical layout has a management account, a log archive account, a security tooling account and one account per environment. Logs leave the account that produced them, so no account can rewrite its own audit trail.",
+      "level": "advanced"
+    },
+    {
+      "name": "Trust Policy",
+      "group": "IAM Concepts",
+      "answer": "decides who may assume a role, separate from what the role may do",
+      "note": "A role with perfect permissions still refuses you when its trust policy does not name you. For a CI pipeline, the trust policy's sub condition is what keeps other repositories and branches out.",
+      "level": "advanced"
+    },
+    {
+      "name": "Permissions Boundary",
+      "group": "IAM Concepts",
+      "answer": "limits the most that one user or role's own policies can grant",
+      "note": "It works like an SCP scoped to a single identity. Nothing in the boundary grants access by itself; an action needs both the boundary and the identity's own policy to allow it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Key Policy",
+      "group": "IAM Concepts",
+      "answer": "must allow access before any IAM policy can grant use of a KMS key",
+      "note": "The default key policy lets IAM policies grant access, but a custom one may not. A reader of an object encrypted with a customer-managed key can be denied by the key even when S3 allows the read.",
+      "level": "advanced"
+    },
+    {
+      "name": "Amazon ElastiCache",
+      "group": "Storage and Database",
+      "answer": "absorbs reads in memory in front of a slower database",
+      "note": "It helps most for data read far more often than it is written. It runs Valkey, Redis OSS or Memcached, so a team keeps the engine its code already speaks.",
+      "level": "advanced"
+    },
+    {
+      "name": "Amazon ECS",
+      "group": "Compute and Containers",
+      "answer": "use when you want containers on AWS without taking on Kubernetes",
+      "note": "It speaks in tasks and services instead of pods and deployments. There is no Kubernetes control plane to learn or upgrade, which is the whole reason to choose it.",
+      "level": "advanced"
+    },
+    {
+      "name": "AWS Fargate",
+      "group": "Compute and Containers",
+      "answer": "runs containers for ECS or EKS with no node to provision or patch",
+      "note": "You set only CPU and memory per task. It removes node maintenance without forcing a choice between the two orchestrators, since both can use it.",
+      "level": "advanced"
+    },
+    {
+      "name": "AWS WAF",
+      "group": "Networking and Security",
+      "answer": "filters hostile HTTP traffic such as SQL injection and bots before it reaches the app",
+      "note": "It sits in front of CloudFront, a load balancer or API Gateway. You write your own rules or switch on managed rule groups, which covers common attacks without writing patterns yourself.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cross Zone Traffic",
+      "group": "Surprise Charges",
+      "answer": "is billed both when it leaves one zone and when it arrives in another",
+      "note": "Same-zone traffic over private addresses is free, and some services such as RDS Multi-AZ replication are exempt. Price the real paths before you redesign availability to save on transfer.",
+      "level": "advanced"
+    },
+    {
+      "name": "EC2 - Other",
+      "group": "Surprise Charges",
+      "answer": "the bill line that hides NAT gateway, EBS snapshot and EC2 data transfer charges",
+      "note": "A jump on this line is not compute. Break it down by usage type to see whether NAT processing, snapshots or data transfer grew.",
+      "level": "advanced"
+    }
+  ]
+}

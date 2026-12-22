@@ -1,0 +1,67 @@
+{
+  "title": "Carvel",
+  "one_line": "Carvel is a set of small command-line tools that take your Kubernetes YAML, fill it in, pin its images, package it and deploy it as one application.",
+  "panels": [
+    {
+      "title": "Carvel Defined",
+      "diagram": { "kind": "set", "nodes": ["ytt", "kbld", "kapp", "imgpkg", "vendir", "kapp-controller"] },
+      "bullets": ["Carvel is a set of small tools for shipping apps to Kubernetes.", "Each tool does one job on plain YAML; adopt one, skip the rest.", "Pick Helm instead for charts you consume and a rollback command."]
+    },
+    {
+      "title": "Path To A Cluster",
+      "diagram": { "kind": "flow", "nodes": ["vendir", "ytt", "kbld", "kapp"] },
+      "bullets": ["vendir copies outside files in; ytt fills in your YAML.", "kbld pins exact images; kapp deploys everything as one app.", "Stop after any step; ytt output feeds kubectl just as well."]
+    },
+    {
+      "title": "Fill In Templates",
+      "diagram": { "kind": "flow", "nodes": ["Template", "Data values", "Finished YAML"] },
+      "bullets": ["ytt edits YAML as structured data, not as loose text.", "Data values are named settings, such as replicas: 3 in production.", "Overlays patch files you do not own without editing them."]
+    },
+    {
+      "title": "Pin Exact Images",
+      "diagram": { "kind": "flow", "nodes": ["Tag nginx:1.29", "Ask registry", "Fixed digest"] },
+      "bullets": ["A tag can move to new content; a digest never changes.", "kbld swaps every image tag for its digest before you deploy.", "A lock file keeps the same digests on the next run."]
+    },
+    {
+      "title": "Deploy As One App",
+      "diagram": { "kind": "flow", "nodes": ["Show diff", "Apply in order", "Wait until ready"] },
+      "bullets": ["kapp groups all your objects into one named application.", "It shows every change before making it, then waits for readiness.", "Objects removed from your files get deleted on the next deploy."]
+    },
+    {
+      "title": "Spot The Usual Failures",
+      "diagram": { "kind": "set", "nodes": ["Expected ytt string", "Disallowed label", "Timed out waiting"] },
+      "bullets": ["Expected ytt-formatted string: a plain # comment; write #! instead.", "Disallowed label: the app name matches a ConfigMap; name it web-app.", "Timed out waiting: read events for ImagePullBackOff; new objects stay."]
+    },
+    {
+      "title": "Move Without Internet",
+      "diagram": { "kind": "flow", "nodes": ["Bundle to file", "Carry it over", "Load to registry"] },
+      "bullets": ["A bundle holds your configuration plus every image it needs.", "imgpkg copies the bundle and its images as one file.", "A cluster with no internet then pulls from its own registry."]
+    },
+    {
+      "title": "Stay In Sync",
+      "diagram": { "kind": "flow", "nodes": ["Fetch", "Template", "Deploy", "Repeat"] },
+      "bullets": ["kapp-controller runs in the cluster and redeploys on a schedule.", "That undoes drift between runs without anyone running commands.", "Packages offer versioned software to clusters you do not run."]
+    }
+  ],
+  "commands": [
+    { "code": "ytt -f config/", "does": "Render templates" },
+    { "code": "ytt -f config/ --data-value-yaml replicas=3", "does": "Set one value" },
+    { "code": "ytt -f config/ | kbld -f -", "does": "Pin image digests" },
+    { "code": "kapp deploy -a web-app -n demo -f - --diff-run", "does": "Preview, change nothing" },
+    { "code": "kapp deploy -a web-app -n demo -f - -y", "does": "Deploy as one app" },
+    { "code": "kapp inspect -a web-app --tree", "does": "Show what it owns" },
+    { "code": "kapp delete -a web-app", "does": "Delete the whole app" },
+    { "code": "imgpkg copy --tar <file> --to-repo <repo>", "does": "Load a bundle offline" }
+  ],
+  "nuggets": [
+    "kapp refuses empty input, which would delete the whole app.",
+    "An overlay that matches nothing fails the render loudly.",
+    "kapp has no rollback; deploy the previous commit to go back.",
+    "kapp delete removes every object it owns, data volumes included.",
+    "kapp installs nothing in the cluster; it runs from your machine.",
+    "kapp does not take over an object another app owns.",
+    "Install packages in their repository's namespace, or the global one.",
+    "Carvel is a CNCF Sandbox project with a smaller community."
+  ],
+  "remember": "Each Carvel tool does one job on plain YAML, and kapp owns what it deploys."
+}

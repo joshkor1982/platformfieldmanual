@@ -1,0 +1,256 @@
+{
+  "title": "Open Source Repos",
+  "cards": [
+    {
+      "name": "Permissive license",
+      "group": "core concepts",
+      "answer": "Lets anyone reuse your code, even inside a closed product, keeping only the notices.",
+      "note": "Apache-2.0, MIT and BSD are permissive: a vendor may ship your code inside closed software as long as it keeps the copyright and permission notices. Apache-2.0 adds an explicit patent grant, which is why many projects pick it as a default."
+    },
+    {
+      "name": "Copyleft license",
+      "group": "core concepts",
+      "answer": "Anyone who ships a changed version must share those changes under the same terms.",
+      "note": "The GPL is the best-known copyleft license, and the AGPL extends the rule to users of a modified network service. Mixing a GPL dependency into a permissive project is a common licensing mistake."
+    },
+    {
+      "name": "Inbound equals outbound",
+      "group": "core concepts",
+      "answer": "The terms a contribution arrives under match the terms code ships under.",
+      "note": "If code ships under Apache-2.0, contributions must arrive under Apache-2.0 too, so a maintainer never has to read every incoming patch under a different license. Picking a CLA instead means asking every contributor to sign a separate agreement before their change can be accepted."
+    },
+    {
+      "name": "DCO",
+      "group": "core concepts",
+      "answer": "A Signed-off-by line on each commit, certifying the author may submit it.",
+      "note": "A contributor agrees to it by adding a Signed-off-by: trailer to each commit, via git commit -s, rather than signing separate paperwork. It suits a project where inbound already equals outbound, with a DCO GitHub App enforcing it as a required status check."
+    },
+    {
+      "name": "CLA",
+      "group": "core concepts",
+      "answer": "A separate signed contract a contributor completes before contributing.",
+      "note": "Unlike a one-line trailer, a CLA needs its own signing process and something that tracks who has completed it, giving the project broad rights over contributions. A project that needs to reassign or broadly relicense contributions is the usual reason to ask for one instead of the DCO."
+    },
+    {
+      "name": "Semantic versioning",
+      "group": "core concepts",
+      "answer": "MAJOR.MINOR.PATCH numbers that promise whether a release breaks, adds or fixes.",
+      "note": "Patch means a safe fix, minor a backward-compatible addition, and major a breaking change. A patch release that silently changes a default breaks that promise, and users who upgrade on the version number alone get a breaking change they did not expect."
+    },
+    {
+      "name": "SPDX identifier",
+      "group": "core concepts",
+      "answer": "A one-line machine-readable license tag placed at the top of a file.",
+      "note": "A one-line SPDX-License-Identifier: Apache-2.0 comment at the top of a file travels with it even after someone copies the file out of its repository. The full LICENSE file still holds the complete legal terms, so a project needs both together, not the one-line tag alone."
+    },
+    {
+      "name": "SECURITY.md",
+      "group": "governance documents",
+      "answer": "Tells a reporter exactly how to reach maintainers about a flaw privately.",
+      "note": "GitHub surfaces this file from the repository root, .github/ or docs/ onto the repository's own Security tab automatically for any visitor. Discussing a real flaw in an open issue tracker instead hands every reader a working attack against every deployment that has not yet patched it."
+    },
+    {
+      "name": "community health files",
+      "group": "governance documents",
+      "answer": "Standard project documents that let a stranger build, contribute and report alone.",
+      "note": "GitHub links CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md and SUPPORT.md directly from a repository's own pages, so a newcomer never has to go looking for them. A newcomer who cannot build and test from the README and CONTRIBUTING.md alone has found a real gap in the documentation."
+    },
+    {
+      "name": "GOVERNANCE.md",
+      "group": "governance documents",
+      "answer": "States who decides for the project and how those decisions are made.",
+      "note": "Writing down who decides, how they decide and how someone becomes a decider costs little on day one. It tells an outside contributor that their work can matter, and it keeps the project going after its founders leave."
+    },
+    {
+      "name": "CODEOWNERS",
+      "group": "governance documents",
+      "answer": "Maps file paths to the specific people who must review changes there.",
+      "note": "When several listed patterns match one changed file, the last matching line in the file wins. Putting a broad default pattern first and narrower, more specific ones further down is what makes that last-match rule behave the way most people expect."
+    },
+    {
+      "name": "Ruleset",
+      "group": "governance documents",
+      "answer": "Blocks any merge to a protected branch that lacks review, checks or signatures.",
+      "note": "A ruleset can require review, passing status checks, signed commits and a block on force pushes, all together as one bundle applied under Settings, then Rules, then Rulesets. Leaving its bypass_actors list empty matters, since anyone named there can skip every rule it otherwise enforces."
+    },
+    {
+      "name": "choosing a license before going public",
+      "group": "reasons behind the rules",
+      "answer": "Without one, nobody may legally reuse the code, even though anyone can read it.",
+      "note": "Copyright law reserves every right to the author until a license grants some, so readable code is not reusable code. Pick one license, apply it to every file, and never relicense code you did not write."
+    },
+    {
+      "name": "create the repository private first",
+      "group": "reasons behind the rules",
+      "answer": "Mistakes can be fixed quietly before anyone can clone or mirror them.",
+      "note": "The moment a repository turns public, anyone can copy its full history, every branch and tag included, and you cannot recall those copies. Running the checklist while it is still private is the cheapest time to remove a secret."
+    },
+    {
+      "name": "blocking force pushes on main",
+      "group": "reasons behind the rules",
+      "answer": "Nobody can rewrite history that others have already cloned and built on.",
+      "note": "A force push replaces commits that are already published, so the history people cloned no longer matches main. The ruleset on main blocks it, alongside required review, passing checks and signed commits."
+    },
+    {
+      "name": "checksum with no signature",
+      "group": "reasons behind the rules",
+      "answer": "An attacker who swaps a download can swap its published hash too.",
+      "note": "A signature over the checksum manifest ties the hashes to the release workflow's identity, which an attacker cannot reproduce. That is why a user verifies the signature first and only then runs sha256sum --check."
+    },
+    {
+      "name": "secret scanning",
+      "group": "CI hardening",
+      "answer": "Searches every push and the full history for credentials from known providers.",
+      "note": "It is free for public repositories, and push protection needs it turned on first. Turn both on while the repository is still private, so old commits are checked before anyone can clone them."
+    },
+    {
+      "name": "push protection",
+      "group": "CI hardening",
+      "answer": "Refuses commits that contain a recognized credential before they reach GitHub.",
+      "note": "Nothing reaches the remote when it refuses a push that contains a recognized credential pattern, though the secret still sits on local disk and in other clones. Rotate the credential anyway, because local disk and other clones already have it."
+    },
+    {
+      "name": "Pin each action by commit SHA",
+      "group": "CI hardening",
+      "answer": "Uses the full 40-character hash, so the step's code cannot change after review.",
+      "note": "A tag can be moved to different code after you reviewed it, and a commit SHA cannot. OpenSSF Scorecard's Pinned-Dependencies check flags any outside action a workflow still references by a tag."
+    },
+    {
+      "name": "default token permissions",
+      "group": "CI hardening",
+      "answer": "The fallback scope any workflow gets when its file declares none; keep it read-only.",
+      "note": "A workflow's own permissions: contents: read block is the first line of defense, and this repository-wide fallback is the second line behind it. Setting it to read-only, and stopping workflows from approving pull requests on their own, closes a gap an individual workflow file might otherwise leave open."
+    },
+    {
+      "name": "code scanning",
+      "group": "CI hardening",
+      "answer": "Runs an analyzer on every push and pull request, recording alerts.",
+      "note": "Turning on default setup gives a repository CodeQL coverage on every push and pull request, recorded as an alert on the Security tab. Dismissing an alert still needs a real dismissed_reason, such as false positive, that a later reader can check against the code."
+    },
+    {
+      "name": "Pin by digest",
+      "group": "supply chain security",
+      "answer": "References a dependency by its exact content hash, never a moving tag.",
+      "note": ":latest and other floating tags can quietly point at different code the next time anyone pulls them. crane resolves a tag to its exact content hash, so nothing about what shipped can change underneath anyone later."
+    },
+    {
+      "name": "SBOM",
+      "group": "supply chain security",
+      "answer": "A machine-readable list of everything that a built artifact contains.",
+      "note": "When a dependency discloses a vulnerability, a user can check an SBOM to see whether they are affected without unpacking the image. Generate one during the build and publish it with each release wherever that is practical."
+    },
+    {
+      "name": "Checksum manifest",
+      "group": "supply chain security",
+      "answer": "One file listing every release file with its hash, so one signature covers all.",
+      "note": "Write it from inside dist with sha256sum so it lists bare file names, then sign that one file. A user verifies the signature first and then checks each download against the manifest with sha256sum --check."
+    },
+    {
+      "name": "Keyless signing",
+      "group": "supply chain security",
+      "answer": "Trades a short-lived identity token for a certificate instead of a stored key.",
+      "note": "Sigstore exchanges a CI job's OIDC identity token for a short-lived certificate, so there is no long-lived private key for anyone to leak or rotate. cosign sign-blob records the signature in a public transparency log, and cosign verify-blob checks it against the signer's identity rather than a protected key."
+    },
+    {
+      "name": "GitHub shows no license, or Other",
+      "group": "failure modes",
+      "answer": "The root file of legal terms is missing, or its text was edited past recognition.",
+      "note": "gh api repos/<owner>/<repo>/license returns NOASSERTION when GitHub found a file it could not match. Restore the unmodified license text and move project-specific notices into a NOTICE file instead."
+    },
+    {
+      "name": "DCO check fails on a pull request",
+      "group": "failure modes",
+      "answer": "A commit lacks a sign-off trailer, or its sign-off email differs from its author.",
+      "note": "git log with a trailers format prints each author email beside its sign-off, so a blank tells a missing trailer from a mismatch. Fix only the affected commits and push with --force-with-lease, which refuses to overwrite someone else's newer push."
+    },
+    {
+      "name": "vulnerability report arrives as a public issue",
+      "group": "failure modes",
+      "answer": "Private reporting is off, or the security policy is missing or hard to find.",
+      "note": "Copy the details into a draft security advisory and have an admin delete the issue, because a closed issue stays readable. Assume the details are known, shorten the fix timeline, and give the next reporter a private door they can find."
+    },
+    {
+      "name": "secret appears in public history",
+      "group": "failure modes",
+      "answer": "Nobody scanned past commits before the repository opened, or push protection was off.",
+      "note": "Rotate the exposed credential first, since rewriting history does nothing about copies that clones and mirrors already fetched. Then find the commits with git log --all -S, clean them if you must, and turn on push protection."
+    },
+    {
+      "name": "Conventional commit",
+      "group": "core concepts",
+      "answer": "A subject line that starts with a machine-readable type such as feat or fix.",
+      "note": "A tool can read a project's history of feat and fix subject lines and generate a changelog and a version bump automatically from it. A BREAKING CHANGE footer or an exclamation mark after the type signals a breaking change, which is what forces the bump to the next major number.",
+      "level": "advanced"
+    },
+    {
+      "name": "contributor ladder",
+      "group": "governance documents",
+      "answer": "A written path from a first contact up to becoming a maintainer.",
+      "note": "Writing this path down from first contact to maintainer tells an outside person that a real say in the project's direction is open to them over time. It also describes how someone steps back, including an emeritus list that keeps former maintainers on the record by name.",
+      "level": "advanced"
+    },
+    {
+      "name": "Release immutability",
+      "group": "supply chain security",
+      "answer": "Locks a published release's assets and tag against any later change.",
+      "note": "Once turned on, a maintainer can still edit a release's title and notes, but its assets and tag are locked and GitHub signs a release attestation of what it contains. Attaching every asset before publishing matters, since a draft release stays editable right up until gh release create publishes it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Provenance",
+      "group": "supply chain security",
+      "answer": "A signed record describing exactly how an artifact was built.",
+      "note": "GitHub's actions/attest action generates and signs this record when a hosted platform builds the artifact, making forging it take a deliberate, costly attack rather than a quiet edit. Without one, a build gives a user nothing beyond trusting whoever ran it.",
+      "level": "advanced"
+    },
+    {
+      "name": "SLSA",
+      "group": "supply chain security",
+      "answer": "A graded scale for how far a build's provenance can be trusted.",
+      "note": "L1 provenance exists but is easy to forge, while L2's hosted build platform generates and signs it, making forgery take a deliberate attack. Most projects can start at L2 on GitHub's actions/attest action without needing the hardest Build L3 level at first.",
+      "level": "advanced"
+    },
+    {
+      "name": "neutral fix commit message",
+      "group": "reasons behind the rules",
+      "answer": "Keeps public history from announcing a flaw before the advisory does.",
+      "note": "Anyone reading commits on main can spot a security fix by its wording, sometimes before users can upgrade. The published advisory carries the explanation, on the agreed date, alongside a fixed release.",
+      "level": "advanced"
+    },
+    {
+      "name": "maintainers from more than one organization",
+      "group": "reasons behind the rules",
+      "answer": "Lets the project survive when any one employer changes its plans.",
+      "note": "If every maintainer, the trademark and the final say sit in one company, the project is open in license only. The CNCF requires maintainers from at least two organizations before it graduates a project.",
+      "level": "advanced"
+    },
+    {
+      "name": "approval of the most recent reviewable push",
+      "group": "reasons behind the rules",
+      "answer": "Stops a commit added after the review from merging without anyone reading it.",
+      "note": "Without it, a contributor can win approval with a harmless change and then push a harmful commit to the same pull request. Combined with code-owner review, it means the code that merges is the code a trusted person read.",
+      "level": "advanced"
+    },
+    {
+      "name": "pull_request_target",
+      "group": "CI hardening",
+      "answer": "A workflow trigger that runs with the base repository's own token and secrets.",
+      "note": "It lets a workflow label or comment on a pull request from a fork, which needs write access the fork's own run does not get. The job must never run the fork's code, because that code would inherit the token and secrets.",
+      "level": "advanced"
+    },
+    {
+      "name": "ruleset change locks maintainers out",
+      "group": "failure modes",
+      "answer": "A rule was lost or added, or a required check names a job nothing runs.",
+      "note": "A required status check that no workflow produces can never pass, so every pull request waits forever. Reapplying the saved ruleset-before.json, trimmed to the fields an update takes, is the fastest way back to a working state.",
+      "level": "advanced"
+    },
+    {
+      "name": "release signature verification fails",
+      "group": "failure modes",
+      "answer": "The command's expected identity names a different ref or workflow than the signer.",
+      "note": "Read the real signer from the certificate's subject alternative name with openssl x509 -ext. If it is your release workflow at the real tag, fix the published command; any other identity means you do not trust the artifact.",
+      "level": "advanced"
+    }
+  ]
+}

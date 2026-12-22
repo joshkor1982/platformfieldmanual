@@ -1,0 +1,507 @@
+{
+  "order": [
+    {
+      "title": "From a Local Write to Delivery",
+      "steps": [
+        "An application publishes an item to the node beside it",
+        "The node saves the item to its own disk",
+        "The node replies Committed locally, with no peer contacted",
+        "Later, two nodes reach each other and prove their identities",
+        "The nodes compare what they hold and send only the missing items",
+        "The receiving node checks the item and stores it"
+      ],
+      "why": "A successful publish means only that the item is saved on the local node's disk, so finding a peer, proving identities and sending the item all happen after the write already succeeded."
+    },
+    {
+      "title": "Prove Store-and-Forward Across a Gap",
+      "steps": [
+        "Stop node 1 and wait for its STOP lifecycle=complete line",
+        "Publish a second note on node 0 while node 1 is down",
+        "Restart node 1 with the same start command",
+        "Query node 1, which now returns both notes",
+        "Stop and restart node 0, then query it to confirm both notes survive"
+      ],
+      "why": "The lab only proves durability if node 1 is down when you publish the second note and the query runs after node 1 comes back, since the point is that a disconnected write still arrives and survives a restart."
+    },
+    {
+      "title": "Set Up the Two-Node Lab by Hand",
+      "steps": [
+        "Run umask 077 so new files are readable by you alone",
+        "Create a disposable two-node mission with playground-init",
+        "Create an application token in each node's directory",
+        "Start node 0 with its bundle, token and a peer line for node 1",
+        "Create a publication journal, then publish a note on node 0",
+        "Start node 1 with a peer line for node 0",
+        "Subscribe node 1 to the topic and scope, then query it"
+      ],
+      "why": "Each step uses what the one before it made: the mask must exist before any key is written, the agent reads the bundle and token at start, a publish needs a running agent, and node 1 only receives once its subscription creates a receive interest."
+    },
+    {
+      "title": "The Node Contact and Synchronization Sequence",
+      "steps": [
+        "Authenticate the carrier",
+        "Authenticate the mission",
+        "Reconcile controls",
+        "Exchange receive interests",
+        "Find the difference with Negentropy",
+        "Transfer and admit missing items"
+      ],
+      "why": "Neither side discloses inventory before the mission handshake succeeds, and a node applies contiguous control records before it admits any data in that contact, so each step depends on trust and state the step before it established.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The Receiving Node Never Shows the Event",
+      "stages": [
+        {
+          "evidence": "The publisher says Committed locally and contacts succeed, but the receiver's query returns nothing.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "List the receiver's subscriptions",
+              true,
+              "An empty receive interest is the most likely cause, and it is the fastest one to confirm."
+            ],
+            [
+              "Restart both agents and query again",
+              false,
+              "A restart does not create a subscription that does not exist, and the nodes already prove their identities fine."
+            ],
+            [
+              "Read node 0's log for a send error",
+              false,
+              "Contacts succeed, so node 0 has nothing failing to report. A receiver that asks for nothing receives nothing, and no data is lost."
+            ],
+            [
+              "Check the mission bundle's keys",
+              false,
+              "A key problem would show as an authentication or verification failure, not a query that returns nothing."
+            ]
+          ]
+        },
+        {
+          "evidence": "subscriptions returns an empty list for the topic.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Run asterctl subscribe on node 1 for the topic",
+              true,
+              "A subscription is what creates the receive interest. Without one, a contact succeeds and transfers nothing for that topic."
+            ],
+            [
+              "Publish the same note again from node 0's side",
+              false,
+              "The note is already committed and waiting. Node 0 has nothing new to send, and node 1 still asks for nothing."
+            ],
+            [
+              "Give node 1 a route grant for mesh.messages",
+              false,
+              "A route grant lets a relay forward bytes it cannot read. A receiving application needs a subscription and a content grant, not a route grant."
+            ],
+            [
+              "Force a fresh contact between the two nodes now",
+              false,
+              "Contacts already succeed. What is missing is the receive interest a subscription creates, not another contact."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Contacts Never Authenticate and Failed Contacts Keep Rising",
+      "stages": [
+        {
+          "evidence": "Status keeps Authenticated contacts at zero while Failed contacts rises. CONTACT log lines show status=error.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Confirm the peer agent is running",
+              true,
+              "This is the simplest possible cause, worth ruling out before chasing addresses or firewalls."
+            ],
+            [
+              "Request a fresh mission bundle for both",
+              false,
+              "Nothing points to the bundles yet. The contact has not even reached the stage where it checks the mission identity."
+            ],
+            [
+              "Lower the sync interval to retry faster",
+              false,
+              "A faster retry does not fix an address, identity or firewall problem. It only retries the same failure more often."
+            ],
+            [
+              "Route the contact through a relay node",
+              false,
+              "Adding a relay does not fix a misconfigured peer line or a blocked port. The direct path should work first."
+            ]
+          ]
+        },
+        {
+          "evidence": "The peer agent is running, and status on both nodes shows the same symptom.",
+          "ask": "What do you compare next?",
+          "options": [
+            [
+              "Each node's --peer line against the other node",
+              true,
+              "A contact needs the exact carrier ID, address and mission ID, all three together, so comparing the configured peer line against what the other node uses finds a mismatch directly."
+            ],
+            [
+              "The two nodes' system clocks and time zones",
+              false,
+              "Aster's convergence is causal, not clock-based, so a clock difference does not cause a contact to fail."
+            ],
+            [
+              "The redb database version on each of the nodes",
+              false,
+              "A store format mismatch would show as a storage error, not a rising count of failed contacts."
+            ],
+            [
+              "The application token file on each of the nodes",
+              false,
+              "The application token controls local API access, not the mesh contact between nodes."
+            ]
+          ]
+        },
+        {
+          "evidence": "Both --peer lines match the identities and addresses exactly, and the nodes run on separate hosts.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Open the UDP mesh port between the two hosts",
+              true,
+              "With the configured identities and addresses already correct, a blocked mesh port is the remaining documented cause of contacts that never authenticate."
+            ],
+            [
+              "Ask the authority to reissue both bundles",
+              false,
+              "Nothing shown points at the credentials being wrong, only that the nodes cannot reach each other at the network level."
+            ],
+            [
+              "Point both --peer lines at 127.0.0.1 instead",
+              false,
+              "The nodes are on separate hosts. A loopback address only ever reaches the same machine."
+            ],
+            [
+              "Rebuild the agent binaries from source again",
+              false,
+              "A build problem would fail before the agent ever reaches the contact stage."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Every New Publish Fails Because the Journal Has Pending Work",
+      "stages": [
+        {
+          "evidence": "asterctl publish refuses with: journal contains pending work; use publication-recover, then publication-retry or publication-abandon.",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "Run publication-recover to see what is pending",
+              true,
+              "The journal keeps the earlier intent so it is never silently lost or duplicated. Recovering it tells you what is pending before you choose retry or abandon."
+            ],
+            [
+              "Delete the journal file and run publication-init",
+              false,
+              "This loses the record of what was sent, which is the thing the journal exists to keep."
+            ],
+            [
+              "Publish again under a new client-id to get past it",
+              false,
+              "This sidesteps the block instead of resolving the pending intent, and leaves the original intent's fate unknown."
+            ],
+            [
+              "Restart the agent so the journal is reread",
+              false,
+              "The journal lives on the client side. Restarting the node does not change what the journal is waiting on."
+            ]
+          ]
+        },
+        {
+          "evidence": "The recovered intent was a publish to a topic the node's bundle does not authorize.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Drop it with publication-abandon",
+              true,
+              "A denied topic fails the same way on every retry unless authorization changes, so abandoning the one intent that can never succeed clears the journal for new publishes."
+            ],
+            [
+              "Retry it with publication-retry",
+              false,
+              "A denied topic fails the same way again, since nothing about the authorization changed."
+            ],
+            [
+              "Delete the whole journal to clear it",
+              false,
+              "This loses the record of every other pending or committed entry, not only this one intent."
+            ],
+            [
+              "Ignore it, since it is only one intent",
+              false,
+              "The journal stays blocked until you resolve the intent with retry or abandon, so new publishes keep failing until you choose one."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A Node Loses Its Store",
+      "stages": [
+        {
+          "evidence": "A node's disk failed and its mesh.redb is gone. A teammate has a copy of that node's mesh.redb from last week, taken while the agent was stopped.",
+          "ask": "How do you bring the node back?",
+          "options": [
+            [
+              "Reprovision the node under a new identity",
+              true,
+              "Publisher counters must never roll backward, so a node that loses its store comes back as a new identity rather than as an older copy of the old one."
+            ],
+            [
+              "Restore last week's mesh.redb copy as is",
+              false,
+              "The copy keeps the old identity, and its publisher counters are a week behind what peers have already seen, which is the rollback the project warns against."
+            ],
+            [
+              "Start it with an empty store, same identity",
+              false,
+              "An empty store restarts the counters from nothing under an identity peers already know, which is the same rollback in its worst form."
+            ],
+            [
+              "Copy another node's mesh.redb onto the disk",
+              false,
+              "That store belongs to a different identity, and the project supplies no tested way to restore application state from a copy."
+            ]
+          ]
+        },
+        {
+          "evidence": "The node runs under its new identity with its grants and subscriptions recreated. After several contacts, some older items still have not come back.",
+          "ask": "What explains the missing items?",
+          "options": [
+            [
+              "Peers send only the items they still hold",
+              true,
+              "Recovery depends on contact, authorization, retention and capacity. An item no peer still holds is gone, which is why this is not a substitute for a tested backup."
+            ],
+            [
+              "A new identity cannot receive older data",
+              false,
+              "It can: peers send it eligible items they still retain once its grants and subscriptions match."
+            ],
+            [
+              "Subscriptions skip items older than themselves",
+              false,
+              "A subscription states a receive interest, and the next contact sends matching items peers hold, old or new."
+            ],
+            [
+              "The contacts are failing without any error",
+              false,
+              "Items do arrive, so contacts authenticate. The gap is in what peers still hold, not in the link."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Health Listener Exposed Beyond Loopback",
+      "context": "The unauthenticated health endpoint on port 8182 answers requests from other hosts on the network.",
+      "lines": [
+        "{",
+        "  \"application\": {",
+        "    \"listen\": \"127.0.0.1:8181\"",
+        "  },",
+        "  \"health\": {",
+        "    \"listen\": \"0.0.0.0:8182\"",
+        "  },",
+        "  \"mesh\": {",
+        "    \"bind\": \"0.0.0.0:8183\"",
+        "  }",
+        "}"
+      ],
+      "bad": 5,
+      "why": "The documented default binds the health listener to loopback, 127.0.0.1:8182, because it is unauthenticated. Binding it to 0.0.0.0 exposes that endpoint to the whole network, unlike the mesh port, which is meant to accept traffic from other hosts.",
+      "fix": "    \"listen\": \"127.0.0.1:8182\""
+    },
+    {
+      "title": "A Lab Setup That Leaves the Bundle Readable",
+      "context": "The agent exits at once with: ERROR unprotected reference mission bundle is accessible beyond its owner.",
+      "lines": [
+        "#!/bin/sh",
+        "set -e",
+        "umask 022",
+        "mkdir -p ~/aster-lab/mission",
+        "./target/debug/aster playground-init --nodes 2 --root ~/aster-lab/mission",
+        "openssl rand -hex 32 > ~/aster-lab/mission/node-0/client.token",
+        "openssl rand -hex 32 > ~/aster-lab/mission/node-1/client.token"
+      ],
+      "bad": 2,
+      "why": "umask 022 lets group and other read the files created afterward, including the mission bundle. The lab setup needs umask 077 first, so every key and bundle it creates is owner-only from the start.",
+      "fix": "umask 077"
+    },
+    {
+      "title": "A Peer Line That Dials the Wrong Port",
+      "context": "Node 1 runs with --mesh-bind 127.0.0.1:28183 and --listen 127.0.0.1:28181. Node 0's status keeps Authenticated contacts at zero while Failed contacts rises.",
+      "lines": [
+        "./target/debug/aster-agent --state ~/aster-lab/mission/node-0 \\",
+        "    --mesh-bind 127.0.0.1:18183 --listen 127.0.0.1:18181 \\",
+        "    --mission-bundle-unprotected-reference \\",
+        "    ~/aster-lab/mission/node-0/mission.unprotected-reference.bundle \\",
+        "    --client-token-file ~/aster-lab/mission/node-0/client.token \\",
+        "    --peer '<node-1-carrier-id>@127.0.0.1:18183=<node-1-mission-id>' \\",
+        "    --sync-ms 500"
+      ],
+      "bad": 5,
+      "why": "A --peer line must point at the other node's --mesh-bind address. This one dials 18183, node 0's own mesh port, so no contact ever reaches node 1.",
+      "fix": "    --peer '<node-1-carrier-id>@127.0.0.1:28183=<node-1-mission-id>' \\"
+    },
+    {
+      "title": "A Compose Service That Can Pull a Different Image",
+      "context": "The agent restarts occasionally run an image that was never loaded and checked against the release manifest.",
+      "lines": [
+        "services:",
+        "  aster-agent:",
+        "    image: ${ASTER_AGENT_IMAGE_DIGEST}",
+        "    pull_policy: always",
+        "    read_only: true",
+        "    user: \"${ASTER_UID}:${ASTER_GID}\"",
+        "    restart: on-failure:3",
+        "    volumes:",
+        "      - ${ASTER_STATE_DIR}:/var/lib/aster"
+      ],
+      "bad": 3,
+      "why": "The project loads images from a checked archive and verifies their digest against a manifest before anyone runs them. pull_policy: always lets Compose fetch a different image at every recreate, which defeats that verification.",
+      "fix": "    pull_policy: never",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Create a disposable two-node evaluation mission under a chosen root directory.",
+      "base": [
+        "aster",
+        "playground-init"
+      ],
+      "flags": [
+        "--nodes 2",
+        "--root ~/aster-lab/mission"
+      ],
+      "extras": [
+        "zeroize",
+        "inspect",
+        "agent-init"
+      ],
+      "why": "playground-init writes an identity key and an unprotected reference bundle for each node, for evaluation only, never for production provisioning."
+    },
+    {
+      "prompt": "Check node 0's contact counts, such as Failed contacts, through its token file and API port.",
+      "base": [
+        "asterctl",
+        "status"
+      ],
+      "flags": [
+        "--token-file ~/aster-lab/mission/node-0/client.token",
+        "--port 18181"
+      ],
+      "extras": [
+        "subscriptions",
+        "query",
+        "inspect"
+      ],
+      "why": "status shows node, peer, storage and delivery state, including the Authenticated and Failed contacts counters, so it is the first check when nodes do not connect."
+    },
+    {
+      "prompt": "List node 0's subscriptions through its token file and API port.",
+      "base": [
+        "asterctl",
+        "subscriptions"
+      ],
+      "flags": [
+        "--token-file ~/aster-lab/mission/node-0/client.token",
+        "--port 18181"
+      ],
+      "extras": [
+        "status",
+        "query",
+        "publish"
+      ],
+      "why": "subscriptions lists the node's receive interests, which is the first thing to check when a receiver never shows an Event."
+    },
+    {
+      "prompt": "Your asterctl wrapper already passes node 1's token file and API port. Show the Events node 1 holds for topic mesh.messages in scope demo/playground.",
+      "base": [
+        "asterctl",
+        "query"
+      ],
+      "flags": [
+        "--topic mesh.messages",
+        "--scope demo/playground"
+      ],
+      "extras": [
+        "subscribe",
+        "publish",
+        "subscriptions"
+      ],
+      "why": "A query returns only what the local node already holds and never contacts a peer, which makes it the proof that an item arrived."
+    },
+    {
+      "prompt": "Read a stopped node's store counts without starting it.",
+      "base": [
+        "aster",
+        "inspect"
+      ],
+      "flags": [
+        "--state ~/aster-lab/mission/node-0"
+      ],
+      "extras": [
+        "zeroize",
+        "playground-init",
+        "status"
+      ],
+      "why": "inspect reads the store's recorded counts directly, which is useful after a crash, though it reports a repair as aborted until the agent opens the store writably once."
+    },
+    {
+      "prompt": "Create a publication journal once, before any numbered publish.",
+      "base": [
+        "asterctl",
+        "publication-init"
+      ],
+      "flags": [
+        "--journal ~/aster-lab/a-events.redb",
+        "--client-id lab-a-events"
+      ],
+      "extras": [
+        "publication-ack",
+        "publication-retry",
+        "subscribe"
+      ],
+      "why": "A numbered publish needs a journal to recover from if the client crashes between send and committed, so you create the journal once, ahead of any publish.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Permanently drop a pending journal entry at sequence 3 that can never succeed.",
+      "base": [
+        "asterctl",
+        "publication-abandon"
+      ],
+      "flags": [
+        "--sequence 3",
+        "--journal ~/aster-lab/a-events.redb",
+        "--client-id lab-a-events"
+      ],
+      "extras": [
+        "publication-retry",
+        "publication-recover",
+        "publication-ack"
+      ],
+      "why": "publication-abandon clears a pending intent that can never succeed, such as a publish to a topic the bundle does not authorize, so new publishes can proceed.",
+      "level": "advanced"
+    }
+  ]
+}

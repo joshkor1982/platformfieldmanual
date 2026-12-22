@@ -1,0 +1,87 @@
+{
+  "title": "Power",
+  "one_line": "Power planning keeps computers running outside a data center: budget the electricity, bridge outages with batteries, and shut down and restart hosts in order.",
+  "panels": [
+    {
+      "title": "The Power Chain",
+      "diagram": { "kind": "flow", "nodes": ["Grid or generator", "Breaker", "Battery (UPS)", "Device supply"] },
+      "bullets": [
+        "Electricity reaches a computer through a chain; any link can stop it.",
+        "A sudden stop can corrupt files, databases and cluster data.",
+        "Field sites face sagging grids, drifting generators and foreign sockets."
+      ]
+    },
+    {
+      "title": "Units You Need",
+      "diagram": { "kind": "set", "nodes": ["Volts: pressure", "Amps: flow", "Watts: real power", "Wh: stored energy"] },
+      "bullets": [
+        "Breakers, cords and sockets are rated in amps.",
+        "Devices draw watts, and batteries store watt-hours.",
+        "VA, volts times amps, can exceed watts on alternating current."
+      ]
+    },
+    {
+      "title": "Budget the Kit",
+      "diagram": { "kind": "set", "nodes": ["Measured draw", "Startup surge", "Heat out"] },
+      "bullets": [
+        "Measure real draw with a plug-in meter; labels show the maximum.",
+        "Plan to load a breaker to only 80 percent of its rating.",
+        "Every watt drawn becomes heat the room must remove."
+      ]
+    },
+    {
+      "title": "Role of a UPS",
+      "diagram": { "kind": "flow", "nodes": ["Mains fails", "Battery carries", "Hosts shut down"] },
+      "bullets": [
+        "A UPS is a battery unit that carries devices through outages.",
+        "It buys minutes to ride dips and shut down cleanly, not hours.",
+        "Online designs convert power constantly, shielding devices from generator drift."
+      ]
+    },
+    {
+      "title": "Size the UPS",
+      "diagram": { "kind": "flow", "nodes": ["Watts and VA", "Estimate runtime", "Test battery"] },
+      "bullets": [
+        "A UPS has watt and VA ratings; the load must fit both.",
+        "A 1,280 W kit overloads a 1500 VA / 900 W unit.",
+        "216 Wh battery, 60% usable, 90% efficient, 400 W load: 17 minutes."
+      ]
+    },
+    {
+      "title": "Shut Down in Order",
+      "diagram": { "kind": "flow", "nodes": ["Workloads", "Storage", "UPS controller", "Power cut"] },
+      "bullets": [
+        "Software such as NUT watches the UPS and shuts hosts down.",
+        "Stop what writes data first, then what stores it.",
+        "Keep network switches on the UPS so hosts still hear the warnings."
+      ]
+    },
+    {
+      "title": "Start Back Up",
+      "diagram": { "kind": "flow", "nodes": ["Network", "Storage", "Workloads"] },
+      "bullets": [
+        "Start in reverse order, a few devices at a time.",
+        "Twenty servers starting together can trip a breaker with their surge.",
+        "Set servers to always power on, or they stay off."
+      ]
+    },
+    {
+      "title": "Shipping Batteries",
+      "diagram": { "kind": "set", "nodes": ["Air cargo rules", "Charge limit", "Carry-on limits"] },
+      "bullets": [
+        "Lithium batteries can catch fire, so air shipping rules are strict.",
+        "Spare packs shipped alone fly cargo-only, charged to 30 percent at most.",
+        "Spare batteries over 100 watt-hours need airline approval in carry-on."
+      ]
+    }
+  ],
+  "nuggets": [
+    "Beeping UPS: upsc <ups>@localhost ups.status shows OB battery, OVER overload.",
+    "Hosts quit at once on battery: low-battery threshold set too high.",
+    "Gear on a surge-only outlet loses power the instant mains fails.",
+    "Turn off a UPS's eco mode on generator power.",
+    "A 120 V, 15 A circuit plans for 1,440 VA.",
+    "Generator running, UPS still on battery: its power is too rough."
+  ],
+  "remember": "A UPS buys minutes, so plan the shutdown and restart before you need them."
+}

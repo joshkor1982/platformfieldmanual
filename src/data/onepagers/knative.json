@@ -1,0 +1,172 @@
+{
+  "title": "Knative",
+  "one_line": "Knative adds two things to Kubernetes: web services that shrink to zero pods when idle, and routing that delivers one event to many services.",
+  "panels": [
+    {
+      "title": "The Problem Knative Solves",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Service sits idle",
+          "Zero pods running",
+          "Request wakes it"
+        ]
+      },
+      "bullets": [
+        "Many services sit idle for hours yet still hold CPU and memory.",
+        "Knative runs zero pods when nobody calls, freeing that CPU and memory.",
+        "The first request starts a pod again; that wait is a cold start."
+      ]
+    },
+    {
+      "title": "Two Separate Parts",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Serving: web apps",
+          "Eventing: routing"
+        ]
+      },
+      "bullets": [
+        "Serving turns a container image into a request-driven web service.",
+        "Eventing delivers one event, like an order shipped, to every interested service.",
+        "You can install either part alone; most teams start with Serving."
+      ]
+    },
+    {
+      "title": "The Knative Service",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Your Service",
+          "Revision snapshot",
+          "Route sends traffic"
+        ]
+      },
+      "bullets": [
+        "You write one Service naming the image; Knative creates the rest.",
+        "Every change to the image or settings makes a new, frozen Revision.",
+        "The Route decides which Revisions get traffic, separately from building them."
+      ]
+    },
+    {
+      "title": "Waking From Zero",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Request arrives",
+          "Activator holds it",
+          "Pod ready, served"
+        ]
+      },
+      "bullets": [
+        "After 60 seconds with no traffic, the autoscaler removes the last pod.",
+        "The activator, a Knative component, holds new requests while a pod starts.",
+        "Image pull and app startup time decide how long the cold start lasts."
+      ]
+    },
+    {
+      "title": "Tune the Scaling",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "min-scale",
+          "max-scale",
+          "target"
+        ]
+      },
+      "bullets": [
+        "min-scale 1 keeps one warm pod and removes the cold start.",
+        "max-scale caps how many pods one Revision may run.",
+        "target sets how many requests in flight each pod aims to handle."
+      ]
+    },
+    {
+      "title": "Safe Rollouts",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "New Revision",
+          "Route sends 20%",
+          "Shift to 100%"
+        ]
+      },
+      "bullets": [
+        "Send a small share of traffic to a new Revision, a canary.",
+        "Rolling back means pointing the Route at the old Revision; nothing rebuilds.",
+        "A tag gives one Revision its own URL to test with zero traffic."
+      ]
+    },
+    {
+      "title": "Routing Events",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Source",
+          "Broker",
+          "Trigger filter",
+          "Your service"
+        ]
+      },
+      "bullets": [
+        "A Source turns outside happenings, such as a schedule, into events.",
+        "A Broker receives every event and offers it to each Trigger.",
+        "A Trigger forwards matching events to one consumer, so producers stay unaware."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Never reaches zero",
+          "Slow first request",
+          "Split rejected",
+          "Event not delivered"
+        ]
+      },
+      "bullets": [
+        "Any caller, even a monitoring check, within each 60-second window keeps a pod.",
+        "Traffic percentages must add to 100, or Knative rejects the change.",
+        "Trigger filters match whole strings, case-sensitive, with no patterns."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "kubectl get ksvc hello -n demo",
+      "does": "URL and readiness"
+    },
+    {
+      "code": "kubectl get revisions -n demo",
+      "does": "List its Revisions"
+    },
+    {
+      "code": "kubectl get route hello -n demo",
+      "does": "Read the traffic split"
+    },
+    {
+      "code": "kubectl get broker,trigger -n demo",
+      "does": "Check event routing"
+    },
+    {
+      "code": "kubectl get pods -n demo -w",
+      "does": "Watch pods scale to zero"
+    },
+    {
+      "code": "kubectl get knativeserving -n knative-serving",
+      "does": "Check an Operator install"
+    }
+  ],
+  "nuggets": [
+    "Serving needs a networking layer, such as Kourier, to route requests.",
+    "Upgrade Knative one minor version at a time.",
+    "Old Revisions wait at zero pods until garbage collection removes them.",
+    "Knative never removes a Revision that still receives traffic.",
+    "If the useful minimum is one pod, use a plain Deployment.",
+    "Work arriving from a queue fits KEDA better than Knative.",
+    "A NetworkPolicy blocking the activator makes every cold start time out.",
+    "Knative Build is gone; Tekton Pipelines took over builds."
+  ],
+  "remember": "Knative trades a short cold start for zero cost while a service sits idle."
+}

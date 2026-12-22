@@ -1,0 +1,219 @@
+{
+  "title": "Compliance",
+  "cards": [
+    {
+      "name": "Authority to Operate, or ATO",
+      "group": "Roles and documents",
+      "answer": "The approval decision that lets a government system go live",
+      "note": "An ATO comes with terms and conditions, plus either an end date or a schedule for reauthorization. Without it the system does not go live, and the fix plan is how a team proves it met the conditions."
+    },
+    {
+      "name": "Signing official, or Authorizing Official",
+      "group": "Roles and documents",
+      "answer": "The one person who accepts the remaining risk and approves the system",
+      "note": "The Authorizing Official reads the completed package and takes personal responsibility for the residual risk a system still carries. Only the Authorizing Official can deny authorization, stopping a system from going live or ordering it disconnected."
+    },
+    {
+      "name": "Security plan, or SSP",
+      "group": "Roles and documents",
+      "answer": "Documents how the system meets every required control",
+      "note": "An assessor tests each control against what the security plan says the team built, so a gap or vague statement here turns into a finding. A value left blank in the plan is a finding on its own, because there is nothing to test against."
+    },
+    {
+      "name": "Assessment report, or SAR",
+      "group": "Roles and documents",
+      "answer": "Records what the outside tester found for each security control",
+      "note": "An assessor who did not build the system writes this report after testing every control against the security plan. The signing official reads it alongside the security plan before deciding on approval."
+    },
+    {
+      "name": "Fix plan, or POA&M",
+      "group": "Roles and documents",
+      "answer": "Lists every open finding with a planned remedy and a due date",
+      "note": "An open finding with a dated line here can still go into a package the official signs. Monthly reviews close each line once a rescan proves the fix, or set a new date when one is missed."
+    },
+    {
+      "name": "Security control",
+      "group": "STIG and control-linking terms",
+      "answer": "A statement of what must be true, such as encrypting network traffic",
+      "note": "Controls come from the NIST SP 800-53 catalog, and each has an ID such as AC-17(2) or SC-28. A control states intent only, while a STIG rule says how to make it true on one product."
+    },
+    {
+      "name": "STIG",
+      "group": "STIG and control-linking terms",
+      "answer": "A product-specific rulebook of exact settings to configure",
+      "note": "Each rule carries a check procedure and a fix procedure for one product, unlike a control, which only states intent. Record the STIG release you scanned against, because a new release can change, add or retire rules."
+    },
+    {
+      "name": "CAT I",
+      "group": "STIG and control-linking terms",
+      "answer": "A finding that directly enables loss and generally blocks an ATO",
+      "note": "STIG files store this level as severity high, the most serious of three levels. A team fixes these before submitting a package, because an open one generally stops the official from signing."
+    },
+    {
+      "name": "CCI",
+      "group": "STIG and control-linking terms",
+      "answer": "The link that turns one rule finding into a control finding",
+      "note": "Each STIG rule cites a CCI number, such as CCI-000068, and each CCI points to one security control. Following that link is how a failed check on one host ends up recorded against a numbered control such as AC-17(2)."
+    },
+    {
+      "name": "FedRAMP certification",
+      "group": "Cloud and contractor terms",
+      "answer": "A reusable security evaluation of a commercial cloud offering",
+      "note": "One evaluation of the cloud service itself lets every government agency reuse the same evidence instead of repeating the work. Each agency must still categorize its own system and have its own authorizing official sign its own decision."
+    },
+    {
+      "name": "Inherited control",
+      "group": "Cloud and contractor terms",
+      "answer": "Built and proven once by a provider, then reused by many systems",
+      "note": "NIST calls this a common control: a data center's physical security or a platform's central logging, documented and evidenced a single time. Every tenant reuses it without proving it again, but only for services inside the provider's certified boundary."
+    },
+    {
+      "name": "A cloud service outside the certified boundary",
+      "group": "Cloud and contractor terms",
+      "answer": "Inherits no controls, so the team implements and proves every one itself",
+      "note": "A provider's package passes controls down only for the services it lists, and the assessor compares your service list against it. Move to a covered service or implement the control yourself."
+    },
+    {
+      "name": "CMMC",
+      "group": "Cloud and contractor terms",
+      "answer": "A program that decides who checks a contractor's security claim",
+      "note": "CMMC adds no new controls of its own, instead layering an assessment and reassessment schedule on top of NIST SP 800-171. How often and by whom that check happens depends on which CMMC level a contract names."
+    },
+    {
+      "name": "A rule met at a different path",
+      "group": "Common problems",
+      "answer": "Not a Finding, with the path mapping recorded as evidence",
+      "note": "Not Applicable means the condition does not exist at all, such as a file type the system never uses. A manifest that RKE2, a Kubernetes distribution, keeps under its own path instead of the kubeadm path still meets the rule, so marking it Not Applicable gets the batch rejected."
+    },
+    {
+      "name": "FIPS compliant claim",
+      "group": "Common problems",
+      "answer": "Names approved algorithms but no validated module, so assessors reject it",
+      "note": "NIST treats cryptography from a module without validation as giving no protection. The package must name the module, its CMVP certificate, and how the team turns on approved mode, with build and runtime evidence."
+    },
+    {
+      "name": "Findings grow after approval",
+      "group": "Common problems",
+      "answer": "Monitoring lapsed, so check when the last scan ran and its release",
+      "note": "Scans lapse, a new STIG release comes out, or fix plan dates pass without updates. Rescan on a schedule and against each new release, and review the fix plan monthly."
+    },
+    {
+      "name": "Package waits with the official for months",
+      "group": "Common problems",
+      "answer": "Scope is unclear, so redraw the boundary to fit on one page",
+      "note": "If you cannot draw the system's boundary on one page and list every connection that crosses it, the official cannot either. Keep the boundary small, and put new applications inside an existing one where possible."
+    },
+    {
+      "name": "cATO",
+      "group": "RMF decisions",
+      "answer": "An authorization with no expiry date that rests on live monitoring evidence",
+      "note": "It needs evidence for three competencies at once: continuous monitoring, active cyber defense, and a secure software supply chain. Poor posture or an incident can revoke it at any time, so the evidence must keep flowing.",
+      "level": "advanced"
+    },
+    {
+      "name": "CAT II",
+      "group": "STIG and control-linking terms",
+      "answer": "A finding with the potential to lead to loss, stored as medium",
+      "note": "Most Kubernetes STIG rules sit at this level, so most of a platform's findings land here. An open one usually becomes a dated POA&M line rather than a blocker.",
+      "level": "advanced"
+    },
+    {
+      "name": "IATT",
+      "group": "RMF decisions",
+      "answer": "A short, fixed period allowing testing in a live environment",
+      "note": "An IATT applies only when testing needs the real operational environment or live data to be meaningful. Once that limited testing period ends, the system still needs a full ATO decision before normal operation.",
+      "level": "advanced"
+    },
+    {
+      "name": "DATO",
+      "group": "RMF decisions",
+      "answer": "A decision that risk is unacceptable, so operations stop",
+      "note": "The official decides the residual risk is unacceptable, so the system stops operating and is disconnected. An IATT differs: it allows only a short, fixed test period in the live environment.",
+      "level": "advanced"
+    },
+    {
+      "name": "Baseline",
+      "group": "Control concepts",
+      "answer": "The starting set of controls assigned to an impact category",
+      "note": "Four baselines exist, one each for low, moderate, high and privacy categorized systems. A system's impact category decided earlier in the process determines which baseline a team starts building from.",
+      "level": "advanced"
+    },
+    {
+      "name": "High-water mark",
+      "group": "RMF decisions",
+      "answer": "The overall category is the highest of the three impact values",
+      "note": "Under FIPS 200 a system rated Moderate, High, Moderate becomes a High system and takes the larger High baseline. DoD uses CNSSI 1253 instead, which records the three values separately and tailors from there.",
+      "level": "advanced"
+    },
+    {
+      "name": "Tailoring",
+      "group": "Control concepts",
+      "answer": "Adjusting a starting control set to fit one system",
+      "note": "A team can add controls, remove them with written justification, or fill in the blank parameters a control leaves open. Removing a control this way always needs documented reasoning an assessor can later review.",
+      "level": "advanced"
+    },
+    {
+      "name": "SRG",
+      "group": "STIG and control-linking terms",
+      "answer": "The technology class requirement that a product rulebook implements",
+      "note": "An SRG covers a whole class of technology, such as an operating system or a web server, rather than one product. When a product has no STIG of its own, a team assesses it against the SRG for its class.",
+      "level": "advanced"
+    },
+    {
+      "name": "Overlay",
+      "group": "Control concepts",
+      "answer": "A published adjustment applied on top of a starting set",
+      "note": "An overlay exists for a particular situation, such as privacy or classified handling, rather than for one specific system. A team layers the overlay on top of whichever baseline its category already assigned.",
+      "level": "advanced"
+    },
+    {
+      "name": "Organization-defined parameter",
+      "group": "Control concepts",
+      "answer": "A blank inside a control that each system must fill in",
+      "note": "A control's bracketed selection names a choice the implementing team must make for its own environment, such as a specific value or option. An assessor treats an unfilled blank as a finding, since nothing exists yet to test against.",
+      "level": "advanced"
+    },
+    {
+      "name": "DoD Impact Level",
+      "group": "Cloud and contractor terms",
+      "answer": "A rating of the most sensitive data a cloud service may hold",
+      "note": "Four such ratings exist, each building on a particular cloud evaluation tier plus department-specific added requirements. The two highest ratings add design constraints such as citizenship rules for provider staff and physical separation from other tenants.",
+      "level": "advanced"
+    },
+    {
+      "name": "OSCAL",
+      "group": "Control concepts",
+      "answer": "A machine-readable format for compliance documents and data",
+      "note": "Expressed in JSON, XML or YAML, OSCAL lets a tool trace a finding back to a control statement without a person reading every document. Each document imports the one before it, so the chain from catalog to POA&M is machine checkable.",
+      "level": "advanced"
+    },
+    {
+      "name": "oscap exit code 2",
+      "group": "Reading scan results",
+      "answer": "The scan ran and at least one rule returned fail, unknown or error",
+      "note": "It is a result, not a crash; an execution error such as a wrong profile ID returns 1. Decide whether failures should block the build or only produce a report before wiring it into a pipeline.",
+      "level": "advanced"
+    },
+    {
+      "name": "Mostly notapplicable results",
+      "group": "Reading scan results",
+      "answer": "The content does not match the target, such as host rules run on a container",
+      "note": "Rules report notapplicable when the thing they check is absent, so a flood of them means the wrong benchmark or target. Fix the content choice before reading the few fail results.",
+      "level": "advanced"
+    },
+    {
+      "name": "Rules left Not Reviewed after a scan",
+      "group": "Reading scan results",
+      "answer": "Manual rules with no automated check, or a release mismatch with the checklist",
+      "note": "The scanner checks only rules that have an automated check, and the Kubernetes STIG has no SCAP benchmark at all. If the content targets a different release than the checklist, the import cannot match the rules either.",
+      "level": "advanced"
+    },
+    {
+      "name": "A pipeline that runs only lula validate",
+      "group": "Reading scan results",
+      "answer": "A regressed control never fails the build, because validate exits 0 whenever it runs",
+      "note": "lula validate records evidence and exits 0 even when a control is not-satisfied. lula evaluate compares the newest result with a stored threshold and exits 1 on a regression, so gate the pipeline on evaluate.",
+      "level": "advanced"
+    }
+  ]
+}

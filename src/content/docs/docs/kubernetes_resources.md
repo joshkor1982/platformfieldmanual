@@ -1329,7 +1329,7 @@ Symptom: `kubectl get job <name> -n <namespace>` shows `COMPLETIONS` never reach
 
 The likely causes, in order: the pod's command exits nonzero every attempt, a straightforward application failure visible in its logs; `restartPolicy` was left at `Always`, the Pod default, which Kubernetes rejects at creation for a Job, so check this first if the Job never created a pod at all; or `activeDeadlineSeconds` is set lower than the task actually needs, killing it before it can finish.
 
-Read the log of the most recent attempt:
+Read the last lines of the log from every pod the Job created. Each failed attempt is its own pod, so the output covers each attempt that still exists:
 
 ```console
 $ kubectl logs -n <namespace> -l job-name=<name> --tail=50

@@ -1,0 +1,184 @@
+{
+  "title": "Linux and systemd",
+  "one_line": "systemd is the first program a Linux machine starts at boot, and it starts every background service in order, restarts crashed ones and collects their logs.",
+  "panels": [
+    {
+      "title": "Role of systemd",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Kernel boots",
+          "systemd starts",
+          "Services in order"
+        ]
+      },
+      "bullets": [
+        "A server runs many background programs called services.",
+        "systemd starts each one after the things it depends on.",
+        "It restarts services that crash and stops them at shutdown."
+      ]
+    },
+    {
+      "title": "Units Describe the Work",
+      "diagram": {
+        "kind": "stack",
+        "container": "Common unit types",
+        "nodes": [
+          "Service: a program",
+          "Timer: a schedule",
+          "Mount: a disk",
+          "Target: a boot stage"
+        ],
+        "note": "Each unit is one small text file systemd reads."
+      },
+      "bullets": [
+        "A unit is anything systemd manages, described in a text file.",
+        "A service sets User=app, ExecStart=/usr/local/bin/app and Restart=on-failure.",
+        "A target groups units into one milestone of the boot."
+      ]
+    },
+    {
+      "title": "Starting a Service",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "systemctl start",
+          "systemd",
+          "Process runs",
+          "Journal"
+        ]
+      },
+      "bullets": [
+        "You ask through systemctl; systemd itself starts the process.",
+        "Each service runs in its own control group, a process bundle.",
+        "Stopping the service ends every process in that bundle."
+      ]
+    },
+    {
+      "title": "Enabled Versus Started",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Enabled: at boot",
+          "Started: right now"
+        ]
+      },
+      "bullets": [
+        "Enabling hooks a unit into boot but starts nothing now.",
+        "Starting runs it now but does nothing for the next boot.",
+        "Use enable --now to do both in one command."
+      ]
+    },
+    {
+      "title": "Change With Drop-ins",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Packaged unit",
+          "Your drop-in",
+          "Reload",
+          "Effective unit"
+        ]
+      },
+      "bullets": [
+        "A drop-in is a small file that overrides only named settings.",
+        "Package upgrades overwrite the packaged file but never your drop-in.",
+        "After a hand edit, daemon-reload makes systemd reread the files."
+      ]
+    },
+    {
+      "title": "Reading the Journal",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Service output",
+          "journald",
+          "journalctl"
+        ]
+      },
+      "bullets": [
+        "journald stores every service's output and kernel messages together.",
+        "journalctl reads that store, filtered by unit, time or priority.",
+        "Read the unit's journal before guessing why it failed."
+      ]
+    },
+    {
+      "title": "Timers Replace Cron",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Timer fires",
+          "Same-name service",
+          "Output in journal"
+        ]
+      },
+      "bullets": [
+        "A timer unit starts the service with its name on a schedule.",
+        "Failures show up like any other failed service.",
+        "Persistent=true runs a missed job at the next boot."
+      ]
+    },
+    {
+      "title": "Service Failures",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Crash",
+          "Auto restart",
+          "Limit reached",
+          "Failed state"
+        ]
+      },
+      "bullets": [
+        "Status shows activating (auto-restart) while it keeps retrying.",
+        "Over 5 starts in 10 seconds stops automatic restarts.",
+        "Fix the cause, then reset-failed clears the counter."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "systemctl status <unit>",
+      "does": "State, log, processes"
+    },
+    {
+      "code": "sudo systemctl enable --now <unit>",
+      "does": "Enable and start"
+    },
+    {
+      "code": "sudo systemctl disable --now <unit>",
+      "does": "Disable and stop"
+    },
+    {
+      "code": "sudo systemctl edit <unit>",
+      "does": "Write a drop-in"
+    },
+    {
+      "code": "sudo systemctl daemon-reload",
+      "does": "Reread unit files"
+    },
+    {
+      "code": "journalctl -u <unit> -n 50 --no-pager",
+      "does": "Last 50 log lines"
+    },
+    {
+      "code": "systemctl list-units --failed",
+      "does": "List failed units"
+    },
+    {
+      "code": "systemctl list-timers --all",
+      "does": "Show timer schedules"
+    }
+  ],
+  "nuggets": [
+    "The default Restart=no leaves a crashed service down.",
+    "A program that backgrounds itself needs Type=forking, not simple.",
+    "Your files in /etc override the packaged unit files.",
+    "Enable the .timer, not the .service, to schedule a job.",
+    "Logs stay across reboots only with persistent journal storage.",
+    "A unit that fails instantly with no log may be masked.",
+    "Plain cron skips a job missed while the machine was off.",
+    "ExecStart runs no shell, so pipes and your shell's variables fail."
+  ],
+  "remember": "Check enabled and active separately, and read the journal before you guess."
+}

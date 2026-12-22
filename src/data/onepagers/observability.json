@@ -1,0 +1,102 @@
+{
+  "title": "Observability",
+  "one_line": "Observability means a running system reports enough about itself that you can find out why it misbehaves, even for problems nobody predicted.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Something breaks", "Telemetry", "Find why"] },
+      "bullets": [
+        "Monitoring tells you something is wrong; observability helps find why.",
+        "Telemetry is the data a running system reports about itself.",
+        "You answer new questions from it without shipping new code."
+      ]
+    },
+    {
+      "title": "Four Signals",
+      "diagram": { "kind": "set", "nodes": ["Metrics", "Logs", "Traces", "Profiles"] },
+      "bullets": [
+        "Metrics are numbers over time: how much, how fast, which way.",
+        "Logs record exactly what happened; traces show where a request waited.",
+        "Profiles show which function in the code uses CPU and memory."
+      ]
+    },
+    {
+      "title": "Metrics Worth Measuring",
+      "diagram": { "kind": "set", "nodes": ["Latency", "Traffic", "Errors", "Saturation"] },
+      "bullets": [
+        "These four golden signals describe any service that people use.",
+        "Saturation is how full the tightest resource is, such as a queue.",
+        "Collecting everything costs money and hides the signal that matters."
+      ]
+    },
+    {
+      "title": "Targets Users Feel",
+      "diagram": { "kind": "flow", "nodes": ["Good / valid", "Target, 30 days", "Error budget"] },
+      "bullets": [
+        "An SLI is the share of good requests, like checkouts without errors.",
+        "An SLO is the target for that share, such as 99.9 percent.",
+        "The error budget is the failure the target allows, here 0.1 percent."
+      ]
+    },
+    {
+      "title": "Alert on Burn Rate",
+      "diagram": { "kind": "flow", "nodes": ["Budget burning", "Long window", "Short window", "Page"] },
+      "bullets": [
+        "Burn rate is how fast a service spends its error budget.",
+        "An alert fires only when a long and a short window both burn.",
+        "The long window proves it matters; the short proves it continues."
+      ]
+    },
+    {
+      "title": "Alerts People Act On",
+      "diagram": { "kind": "set", "nodes": ["Page", "Ticket", "Dashboard only"] },
+      "bullets": [
+        "Page only when users are hurt now and a human must act.",
+        "Page on symptoms users feel; open a ticket for causes.",
+        "Delete any alert that fired with nothing for anyone to do."
+      ]
+    },
+    {
+      "title": "Keeping Cost Down",
+      "diagram": { "kind": "flow", "nodes": ["Add a label", "More series", "Bigger bill"] },
+      "bullets": [
+        "Each label value combination is stored as its own series.",
+        "A label holding user IDs creates one series per user.",
+        "Keep every label to a small, fixed set of values."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Ignored pages", "Silent outage", "SLO fine, users not"] },
+      "bullets": [
+        "On-call mutes the channel: rank alerts by how often they fired.",
+        "Outage, nothing paged: the metric vanished or alert delivery failed.",
+        "SLO green, users complain: health checks inflate the good count."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Starting Out Right",
+    "items": [
+      "Measure the four golden signals for every user-facing service.",
+      "Measure close to the user, such as at the load balancer.",
+      "Probe each service from outside, the way a user reaches it.",
+      "Set an SLO the service meets today and users would notice.",
+      "Never target 100 percent; it forbids every change.",
+      "Give every alert a severity and a link to its runbook.",
+      "Group related alerts so one outage sends one notification.",
+      "Send an always-firing alert to a watcher outside the cluster."
+    ]
+  },
+  "nuggets": [
+    "A raw threshold pages on blips and misses slow leaks.",
+    "A 99.9 percent SLO allows 43.2 minutes down per 30 days.",
+    "Burn rate 14.4 empties a 30-day budget in two days.",
+    "A fast error is not good latency; track it separately.",
+    "A probe can fail on a login page your browser skips.",
+    "Make threshold alerts wait longer than one scrape interval.",
+    "Errors returned as HTTP 200 hide from every status-code SLI.",
+    "A stopped monitor sends no alerts, which looks like health."
+  ],
+  "remember": "Page on the pain users feel, and prove the alerting itself is still alive."
+}

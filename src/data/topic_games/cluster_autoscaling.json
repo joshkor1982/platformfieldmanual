@@ -1,0 +1,478 @@
+{
+  "order": [
+    {
+      "title": "From a Burst to a New Node",
+      "steps": [
+        "CPU use rises and the HPA raises the replica count",
+        "The scheduler places what fits on existing nodes and the rest stay Pending with Insufficient cpu",
+        "The node autoscaler simulates the pending pods on a template node and asks the infrastructure for more instances",
+        "The instances boot, join the cluster and report Ready",
+        "The scheduler places the waiting pods"
+      ],
+      "why": "A pod autoscaler only asks for pods. Nothing gets more capacity until a pod sits Pending, and the node autoscaler turns that signal into a request to the infrastructure, which takes minutes to answer."
+    },
+    {
+      "title": "Node Removal by the Cluster Autoscaler",
+      "steps": [
+        "Load drops and the requests on a node fall below half of its allocatable CPU and memory",
+        "The scheduling simulation confirms every pod on the node can move to another node",
+        "The node stays unneeded for the full 10 minute wait, scale-down-unneeded-time",
+        "The autoscaler cordons the node and evicts its pods, respecting PodDisruptionBudgets",
+        "The pods stop within the graceful termination limit and their controllers recreate them elsewhere",
+        "The autoscaler deletes the instance"
+      ],
+      "why": "A node only becomes a candidate once its requests are low and its pods have somewhere to go; the timer then guards against short dips, and the autoscaler deletes the instance only after its pods have left."
+    },
+    {
+      "title": "Reserving Burst Capacity With Placeholder Pods",
+      "steps": [
+        "Create a low PriorityClass for placeholder pods, at value -10",
+        "Run a Deployment of placeholder pods at that priority, reserving CPU and memory",
+        "A real pod arrives and the scheduler preempts a placeholder to make room",
+        "The real pod starts at once on the freed capacity",
+        "The evicted placeholder goes Pending, which makes the node autoscaler add a node in the background"
+      ],
+      "why": "The real pod never waits for a new node, because the placeholder it pushed out is what goes Pending and asks for the node while the real pod already runs."
+    },
+    {
+      "title": "Karpenter Consolidation of an Underutilized Node",
+      "steps": [
+        "Load drops and pods leave a node, so it runs far below its size",
+        "consolidateAfter passes with no further pod changes on that node",
+        "Karpenter finds the remaining pods fit on other nodes or on a cheaper replacement",
+        "Karpenter checks the NodePool's disruption budgets for room to act",
+        "Karpenter drains the node, respecting PodDisruptionBudgets",
+        "Karpenter deletes the node"
+      ],
+      "why": "consolidateAfter counts from the last pod change, so the node must settle first; only then does Karpenter look for a cheaper layout, and the budget must allow the disruption before Karpenter drains any pod.",
+      "level": "advanced"
+    },
+    {
+      "title": "Upgrading Karpenter's CRDs Safely",
+      "steps": [
+        "Check which release owns the installed CRDs by reading their Helm labels and annotations",
+        "If ownership is missing or names another release, follow the Karpenter troubleshooting steps for every CRD",
+        "Upgrade the karpenter-crd chart",
+        "Upgrade the controller chart with the same values file"
+      ],
+      "why": "Helm installs a chart's crds/ directory once and never updates it, so the separate CRD chart must carry the new API types, and Helm rejects that chart until the CRDs carry its ownership labels. The controller goes last so it never runs against old CRDs.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Two Idle Nodes Never Leave",
+      "stages": [
+        {
+          "evidence": "Load fell four hours ago. kubectl get nodes still lists 9 nodes, and two of them run only a few web pods and DaemonSets. The Cluster Autoscaler manages these nodes.",
+          "ask": "Choose the first thing to check.",
+          "options": [
+            ["List every PodDisruptionBudget", true, "kubectl get pdb -A lists every budget with its ALLOWED DISRUPTIONS count. A budget that allows no disruptions blocks eviction of every pod it covers, and so blocks their nodes."],
+            ["Raise the scale-down threshold", false, "This changes a setting before you know the cause. If a budget blocks eviction, the nodes stay no matter how many qualify."],
+            ["Delete the two quiet nodes by hand", false, "Deleting nodes by hand skips the autoscaler and the eviction rules that protect the web pods, and it does not tell you why they stayed."],
+            ["Lower the node group's minimum size", false, "Nothing shows the group sitting at its minimum, so this changes a setting before you know the cause. If a budget blocks eviction, the nodes stay whatever the minimum is."]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get pdb -A\nNAMESPACE  NAME  MIN AVAILABLE  ALLOWED DISRUPTIONS\nshop       web   3              0\n$ kubectl get deployment web -n shop\nNAME  READY\nweb   3/3",
+          "ask": "minAvailable equals the replica count. What does that cause?",
+          "options": [
+            ["Every web pod eviction is refused, so their nodes stay", true, "Removing even one pod would drop below the 3 the budget demands, so the budget allows zero disruptions. The autoscaler cannot move those pods, so it cannot remove their nodes."],
+            ["The Deployment is missing a readiness probe", false, "A readiness probe decides when a pod counts as available. All 3 pods are Ready here, so the probe is not what blocks the eviction."],
+            ["The web pods have no resource requests set", false, "Pods with no requests make a node look emptier, which makes it easier to remove. Missing requests cannot hold a node in place."],
+            ["The node group is already at its minimum size", false, "Nothing here shows a minimum size. The evidence names the blocker: a budget with zero allowed disruptions."]
+          ]
+        },
+        {
+          "evidence": "The team needs at least 2 web pods serving during any change.",
+          "ask": "What is the fix?",
+          "options": [
+            ["Set minAvailable to 2, or run 4 replicas", true, "Either change leaves one pod that may be evicted at a time, which is the room scale-down needs, while still keeping the availability the team asked for."],
+            ["Delete the PodDisruptionBudget for web", false, "Without a budget, scale-down may evict all 3 pods at once and take the service down. It trades the blocker for an outage risk."],
+            ["Scale the web Deployment down to 2 replicas", false, "With 2 replicas and minAvailable at 3 the budget can never be met, so it still allows zero disruptions, and the shop loses a serving pod as well."],
+            ["Lower the scale-down-unneeded-time wait", false, "A shorter wait makes the autoscaler try sooner, but the budget refuses the eviction every time it tries."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Quiet Nodes the Autoscaler Calls Busy",
+      "stages": [
+        {
+          "evidence": "$ kubectl top nodes\nEvery node shows 10 to 20 percent CPU use.\n$ kubectl -n kube-system logs deploy/cluster-autoscaler --tail=500\nNode unremovable: resource utilization is above the scale-down utilization threshold",
+          "ask": "Why does the autoscaler call these nodes busy?",
+          "options": [
+            ["It counts requests, not use, and the requests are high", true, "Node autoscalers decide from requests. A pod that requests a full CPU and uses a tenth still fills a full CPU of the node in the autoscaler's math."],
+            ["The metrics server reports wrong numbers", false, "The autoscaler does not read real use at all, so a wrong metrics server would not change its decision."],
+            ["A PodDisruptionBudget is blocking the eviction", false, "A budget blocks the move after a node qualifies. This log line says the node never qualified, because of utilization."],
+            ["The 10 minute idle wait has not passed yet", false, "That wait, scale-down-unneeded-time, only starts once a node qualifies. The log says the node fails the utilization test itself."]
+          ]
+        },
+        {
+          "evidence": "$ kubectl describe node <node>\nAllocated resources: cpu Requests 3200m (82%)\nEach api pod requests 800m of CPU and uses about 100m.",
+          "ask": "What is the fix?",
+          "options": [
+            ["Lower the api pods' requests to near real use", true, "Lower requests let pods pack onto fewer nodes, so the quiet ones fall under the threshold and their pods fit elsewhere. A VPA in Off mode gives the numbers without changing pods."],
+            ["Raise the scale-down threshold to 90 percent", false, "More nodes would qualify, but the simulation still has to fit each pod's 800m request somewhere else, and the other nodes are as full on paper."],
+            ["Raise the CPU limit on each api pod instead", false, "A limit caps what a pod may use. The autoscaler counts requests, so the nodes look as full after the change."],
+            ["Shorten the 10 minute idle wait before removal", false, "The wait never starts, because the nodes never qualify. Making it shorter changes nothing."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Pods Stay Pending and No Node Is Added",
+      "stages": [
+        {
+          "evidence": "Pods of the web Deployment in the shop namespace have been Pending for 12 minutes and the node count has not changed. The Cluster Autoscaler manages these nodes.\n$ kubectl describe pod web-7f9-xk2lp -n shop\nEvents: FailedScheduling  0/8 nodes are available: 8 Insufficient cpu.\n(no NotTriggerScaleUp or TriggeredScaleUp event)",
+          "ask": "Choose the next thing to check.",
+          "options": [
+            ["The autoscaler's status ConfigMap", true, "When the autoscaler sees a pending pod it writes one of the two events, either adding a node or saying why no group can help. Seeing neither event means it is not running or not acting, so check its own status first."],
+            ["Which node group has the most free capacity", false, "Free capacity on existing nodes would let the scheduler place the pod without any autoscaler. The scheduler already says no node has room; the open question is why the autoscaler did not react."],
+            ["Whether the pod's image can be pulled", false, "Image pulls happen after the pod lands on a node. This pod has no node yet, so the image is not involved."],
+            ["Whether the HPA reached its target", false, "The HPA decides how many replicas exist, and it already created this pod. It has no say in whether the autoscaler adds a node for it."]
+          ]
+        },
+        {
+          "evidence": "$ kubectl -n kube-system get configmap cluster-autoscaler-status -o yaml\nautoscalerStatus: Running\nclusterWide:\n  health:\n    status: Unhealthy\n    nodeCounts: registered 24, ready 10, notStarted 0",
+          "ask": "What does this status tell you?",
+          "options": [
+            ["Too many nodes are unready, so all scaling stopped", true, "Past its unready limit, more than 45 percent and more than 3 nodes by default, the autoscaler stops acting on every group on purpose. That explains why the pod got no event at all."],
+            ["One node group is already at its maximum size", false, "A group at its maximum produces a NotTriggerScaleUp event naming the limit for that group. This status is cluster-wide and points at unready nodes."],
+            ["The pod's priority is below the expendable cutoff", false, "The autoscaler ignores a below-cutoff pod on its own, but that does not make the whole cluster Unhealthy. The status is counting unready nodes, not judging pod priority."],
+            ["The pod asks for more CPU than any node type offers", false, "An oversized pod gets a NotTriggerScaleUp event listing Insufficient cpu for each group. It does not change the cluster-wide health of the autoscaler."]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get nodes\n14 of 24 nodes show NotReady. Every NotReady node was created after yesterday's node image rollout.",
+          "ask": "What is the fix?",
+          "options": [
+            ["Roll back the node image and repair the nodes", true, "The health check stops the autoscaler from adding more broken nodes while the fleet is failing. Fix the nodes, and the autoscaler starts acting on its next loop."],
+            ["Raise the node group's maximum size to 40", false, "A higher ceiling does nothing while the autoscaler has stopped all scaling, and new nodes from the same bad image would also fail."],
+            ["Lower scale-down-unneeded-time to 1 minute", false, "Scale-down timers have no effect on a stopped scale-up. The autoscaler is not making any decisions right now."],
+            ["Switch the expander to random selection", false, "The expander only chooses among groups once scaling runs. It cannot lift a cluster-wide stop."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Karpenter Launches the Wrong Instance Types",
+      "stages": [
+        {
+          "evidence": "$ kubectl get nodeclaims -o wide\nNAME     TYPE         CAPACITY  ZONE        NODEPOOL\nnc-9f2a  m6g.2xlarge  spot      us-east-1a  general\nThe workloads are built for AMD64 only. Several pods on this node crash with exec format error.",
+          "ask": "Choose the first command to run.",
+          "options": [
+            ["kubectl describe nodepool general", true, "The NodePool's requirements decide which instance types Karpenter may pick. Reading them shows whether ARM was allowed, which explains how Karpenter chose an m6g type."],
+            ["kubectl describe ec2nodeclass default", false, "The NodeClass holds the image, subnets and role. The instance architecture comes from the NodePool requirements and the pods' own selectors."],
+            ["Rebuild the workload images for ARM", false, "Multi-architecture images are one real fix, but first learn why Karpenter chose an ARM node; the choice may not need to be allowed for these pods."],
+            ["Delete the NodeClaim so Karpenter retries", false, "The retry runs under the same requirements, so Karpenter can pick another ARM type just as validly."]
+          ]
+        },
+        {
+          "evidence": "$ kubectl describe nodepool general\nRequirements:\n  kubernetes.io/arch In [amd64, arm64]\n  karpenter.sh/capacity-type In [spot, on-demand]",
+          "ask": "What does this confirm?",
+          "options": [
+            ["The NodePool allowed arm64 and no pod asked for amd64", true, "Karpenter only avoids an architecture when the NodePool or the pod rules it out. Here neither did, so an ARM type was a valid choice."],
+            ["A Spot shortage forced Karpenter onto ARM", false, "Karpenter only picks types the requirements allow. If arm64 were not allowed, it would choose another AMD64 type or fall back to on-demand, never an excluded architecture."],
+            ["The pods requested too much memory for AMD64 instances", false, "A memory request sets the instance size, not the architecture. Both architectures offer large sizes."],
+            ["The EC2NodeClass pins the wrong node image", false, "A wrong image shows up as nodes that fail to boot or join. Here the node joined, and only the AMD64 binaries fail on it."]
+          ]
+        },
+        {
+          "evidence": "Some workloads in this cluster ship multi-architecture images and run fine on ARM, which is cheaper on Spot.",
+          "ask": "What is the fix?",
+          "options": [
+            ["Add an amd64 node selector to the AMD64-only pods", true, "A node selector or affinity on kubernetes.io/arch: amd64 restricts only the pods that need AMD64, which keeps ARM available to every workload that can use it instead of narrowing the whole pool."],
+            ["Remove arm64 from the NodePool requirements", false, "This also fixes the crash, but it takes ARM away from the workloads that run on it and gives up their savings."],
+            ["Set the NodePool's capacity type to on-demand only", false, "Capacity type decides Spot or on-demand pricing. Karpenter can still launch an on-demand ARM instance."],
+            ["Raise the NodePool's weight above the others", false, "Weight only ranks several NodePools that match one pod. It does not change which architectures this pool allows."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Disruption Budget That Allows No Evictions",
+      "context": "The web Deployment runs 3 replicas and must keep at least 2 serving during any change. Load fell hours ago, but nodes running web pods never scale down, and kubectl get pdb shows ALLOWED DISRUPTIONS 0 for web.",
+      "lines": [
+        "apiVersion: policy/v1",
+        "kind: PodDisruptionBudget",
+        "metadata:",
+        "  name: web",
+        "  namespace: shop",
+        "spec:",
+        "  minAvailable: 3",
+        "  selector:",
+        "    matchLabels:",
+        "      app: web"
+      ],
+      "bad": 6,
+      "why": "With minAvailable equal to the replica count, removing even one pod would break the budget, so the budget refuses every eviction and the autoscaler cannot empty those nodes. A value of 2 keeps two pods serving and lets one move at a time.",
+      "fix": "  minAvailable: 2"
+    },
+    {
+      "title": "A Disruption Budget Whose Selector Matches No Pods",
+      "context": "The web Deployment labels its pods app: web and runs 3 replicas. During a scale-down, the autoscaler evicted all 3 web pods together and the shop went down, even though this PDB exists.",
+      "lines": [
+        "apiVersion: policy/v1",
+        "kind: PodDisruptionBudget",
+        "metadata:",
+        "  name: web",
+        "  namespace: shop",
+        "spec:",
+        "  minAvailable: 2",
+        "  selector:",
+        "    matchLabels:",
+        "      app: web-frontend"
+      ],
+      "bad": 9,
+      "why": "A PDB protects only the pods its selector matches. No pod carries app: web-frontend, so the budget covers nothing and the autoscaler is free to evict every web pod at once.",
+      "fix": "      app: web"
+    },
+    {
+      "title": "A CPU Request Larger Than Any Node",
+      "context": "Every node group offers machines with 4 CPUs, and api uses about half a CPU per pod. New api pods stay Pending, and their NotTriggerScaleUp event says Insufficient cpu for every node group.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Pod",
+        "metadata:",
+        "  name: api",
+        "  namespace: shop",
+        "spec:",
+        "  containers:",
+        "  - name: api",
+        "    image: registry.example.org/api:1.4",
+        "    resources:",
+        "      requests:",
+        "        cpu: \"8\"",
+        "        memory: 512Mi"
+      ],
+      "bad": 11,
+      "why": "A request of 8 means eight whole CPUs, more than any 4 CPU node can hold, so no node group would help and the autoscaler adds nothing. You write half a CPU as 500m.",
+      "fix": "        cpu: 500m"
+    },
+    {
+      "title": "A Local-Storage Flag Left at Its Protective Default",
+      "context": "The team decided the emptyDir caches on these nodes are disposable and that such nodes may be removed. Nodes running pods with emptyDir volumes still never scale down.",
+      "lines": [
+        "# values.yaml for autoscaler/cluster-autoscaler",
+        "cloudProvider: aws",
+        "extraArgs:",
+        "  balance-similar-node-groups: true",
+        "  expander: least-waste",
+        "  skip-nodes-with-local-storage: true"
+      ],
+      "bad": 5,
+      "why": "With skip-nodes-with-local-storage true, the autoscaler keeps any node whose pods use emptyDir or hostPath, to protect data it cannot move. The team's decision only takes effect when the flag is false.",
+      "fix": "  skip-nodes-with-local-storage: false",
+      "level": "advanced"
+    },
+    {
+      "title": "A Placeholder Priority Below the Expendable Cutoff",
+      "context": "This PriorityClass is for placeholder pods that reserve burst room. The autoscaler runs with the default expendable cutoff. When a real pod preempts a placeholder, the placeholder stays Pending and the autoscaler never adds a node for it.",
+      "lines": [
+        "apiVersion: scheduling.k8s.io/v1",
+        "kind: PriorityClass",
+        "metadata:",
+        "  name: overprovisioning",
+        "value: -20",
+        "globalDefault: false",
+        "description: \"Placeholder pods that real workloads preempt.\""
+      ],
+      "bad": 4,
+      "why": "The Cluster Autoscaler ignores pods whose priority is below --expendable-pods-priority-cutoff, which defaults to -10. At -20 an evicted placeholder never counts as a reason to add a node, so the autoscaler never rebuilds the reserve.",
+      "fix": "value: -10",
+      "level": "advanced"
+    },
+    {
+      "title": "A Priority Expander Map Without a Catch-All",
+      "context": "The team wants Spot node groups first and every other group as a fallback. When Spot capacity runs out, pods stay Pending, and the autoscaler never grows node groups without spot in their name.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: ConfigMap",
+        "metadata:",
+        "  name: cluster-autoscaler-priority-expander",
+        "  namespace: kube-system",
+        "data:",
+        "  priorities: |-",
+        "    10:",
+        "      - spot",
+        "    50:",
+        "      - .*spot.*"
+      ],
+      "bad": 8,
+      "why": "The priority expander never picks a group that matches no expression. Both entries here only match names containing spot, so the low-priority fallback must be the .* catch-all for every other group to stay eligible.",
+      "fix": "      - .*",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Nodes never scale down. List every PodDisruptionBudget in every namespace, with how many disruptions each allows.",
+      "base": [
+        "kubectl",
+        "get",
+        "pdb"
+      ],
+      "flags": [
+        "-A"
+      ],
+      "extras": [
+        "pods",
+        "describe",
+        "-n kube-system"
+      ],
+      "why": "A row with ALLOWED DISRUPTIONS of 0 blocks eviction of the pods it covers, so every node those pods run on stays."
+    },
+    {
+      "prompt": "The pod web-7f9-xk2lp in the shop namespace is Pending. Show its events, where the Cluster Autoscaler says why no node group could help.",
+      "base": [
+        "kubectl",
+        "describe",
+        "pod",
+        "web-7f9-xk2lp"
+      ],
+      "flags": [
+        "-n shop"
+      ],
+      "extras": [
+        "get",
+        "logs",
+        "-n kube-system"
+      ],
+      "why": "The NotTriggerScaleUp event lists each node group's reason in plain text, such as Insufficient cpu or a group at its maximum size."
+    },
+    {
+      "prompt": "Nodes join and leave every few minutes. Watch the replica count of the HorizontalPodAutoscalers in the shop namespace as it changes.",
+      "base": [
+        "kubectl",
+        "get",
+        "hpa"
+      ],
+      "flags": [
+        "-n shop",
+        "-w"
+      ],
+      "extras": [
+        "nodes",
+        "describe",
+        "-o wide"
+      ],
+      "why": "An HPA that swings up and down makes pods come and go, which is the most likely reason the autoscaler adds and removes nodes over and over."
+    },
+    {
+      "prompt": "In one table, one row per node, see which instance type, capacity type and zone Karpenter chose for each node it launched.",
+      "base": [
+        "kubectl",
+        "get",
+        "nodeclaims"
+      ],
+      "flags": [
+        "-o wide"
+      ],
+      "extras": [
+        "nodepools",
+        "describe",
+        "-o name"
+      ],
+      "why": "A NodeClaim is Karpenter's record of one launched node, so listing them shows what it decided and from which NodePool, the first step when nodes come out the wrong shape."
+    },
+    {
+      "prompt": "List the events that show which pending pods made the Cluster Autoscaler add nodes.",
+      "base": [
+        "kubectl",
+        "get",
+        "events"
+      ],
+      "flags": [
+        "--field-selector reason=TriggeredScaleUp"
+      ],
+      "extras": [
+        "--field-selector reason=ScaleDown",
+        "--field-selector reason=NotTriggerScaleUp",
+        "pods"
+      ],
+      "why": "Each pod that caused a scale-up carries a TriggeredScaleUp event naming the group and its new size, so filtering on that reason shows every scale-up decision at once.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Read the Cluster Autoscaler's own report of its health and each node group's size, maximum and back-off state.",
+      "base": [
+        "kubectl",
+        "get",
+        "configmap",
+        "cluster-autoscaler-status"
+      ],
+      "flags": [
+        "-n kube-system",
+        "-o yaml"
+      ],
+      "extras": [
+        "describe",
+        "logs deploy/cluster-autoscaler",
+        "get pods"
+      ],
+      "why": "The autoscaler rewrites this ConfigMap every loop, so it is the quickest place to see whether it stopped scaling cluster-wide or a group is full or backed off.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "List Karpenter's NodePools with their node count and CPU and memory in use, to compare against each pool's limits.",
+      "base": [
+        "kubectl",
+        "get",
+        "nodepools"
+      ],
+      "flags": [
+        "-o wide"
+      ],
+      "extras": [
+        "nodeclaims",
+        "describe",
+        "-o name"
+      ],
+      "why": "A NodePool at its limits stops launching nodes, so pods stay Pending with no new NodeClaim. The wide output puts the usage beside each pool.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Keep one specific node out of Cluster Autoscaler scale-down, whatever pods run on it.",
+      "base": [
+        "kubectl",
+        "annotate",
+        "node",
+        "<node>",
+        "cluster-autoscaler.kubernetes.io/scale-down-disabled=true"
+      ],
+      "flags": [],
+      "extras": [
+        "safe-to-evict=false",
+        "safe-to-evict-local-volumes=<volume>",
+        "get"
+      ],
+      "why": "This annotation sits on the node, so the autoscaler keeps that node regardless of its pods. safe-to-evict goes on a pod and protects only that pod.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Opt a Cluster API MachineDeployment into autoscaling by setting its minimum size to 1.",
+      "base": [
+        "kubectl",
+        "annotate",
+        "machinedeployment",
+        "<name>",
+        "cluster.x-k8s.io/cluster-api-autoscaler-node-group-min-size=1"
+      ],
+      "flags": [
+        "-n <cluster-namespace>"
+      ],
+      "extras": [
+        "cluster.x-k8s.io/cluster-api-autoscaler-node-group-max-size=6",
+        "scale-down-disabled=true",
+        "get"
+      ],
+      "why": "The autoscaler treats a MachineDeployment as a node group only once it carries both the minimum and the maximum annotation, so this is the first of two commands.",
+      "level": "advanced"
+    }
+  ]
+}

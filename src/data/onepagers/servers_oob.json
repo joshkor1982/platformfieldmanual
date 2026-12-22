@@ -1,0 +1,183 @@
+{
+  "title": "Servers and Out-of-Band Management",
+  "one_line": "Out-of-band management controls a rack server through a small separate computer on its motherboard, called the BMC, which keeps working when the main system is off or crashed.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": {
+        "kind": "set",
+        "container": "One rack server",
+        "nodes": [
+          "The host",
+          "The BMC"
+        ]
+      },
+      "bullets": [
+        "A rack server holds two computers: the host and the BMC.",
+        "The host runs your operating system and does the real work.",
+        "The BMC is a tiny computer with its own chip and network port."
+      ]
+    },
+    {
+      "title": "The Problem Solved",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Host hangs",
+          "SSH is gone",
+          "BMC still answers",
+          "You reset it"
+        ]
+      },
+      "bullets": [
+        "The BMC runs whenever the chassis has power, even with the host off.",
+        "When the operating system crashes, the BMC still answers on the network.",
+        "It matters for hardware you own; cloud providers keep the BMC hidden."
+      ]
+    },
+    {
+      "title": "BMC Capabilities",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Power on, off, reset",
+          "Remote screen",
+          "Virtual media",
+          "Sensors and logs",
+          "Firmware updates"
+        ]
+      },
+      "bullets": [
+        "Power control resets a hung host without a trip to the data center.",
+        "The remote console shows the host's screen, even during boot.",
+        "Virtual media presents an installer image to the host as a drive."
+      ]
+    },
+    {
+      "title": "Two Ways to Talk",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "IPMI, older",
+          "Redfish, modern"
+        ]
+      },
+      "bullets": [
+        "IPMI is an old binary protocol; the ipmitool command speaks it.",
+        "Redfish is JSON over HTTPS: GET https://192.0.2.10/redfish/v1/Systems lists machines.",
+        "Most BMCs speak both; build new tooling on Redfish."
+      ]
+    },
+    {
+      "title": "Installing a New Server",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Network boot once",
+          "Installer runs",
+          "OS on disk",
+          "Disk boots"
+        ]
+      },
+      "bullets": [
+        "The BMC can aim the next boot at the network or virtual CD.",
+        "Network boot, called PXE, loads an installer from a provisioning server.",
+        "Set the override to once, so later reboots start the installed system."
+      ]
+    },
+    {
+      "title": "Securing the BMC",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Separate network",
+          "Changed password",
+          "Named accounts",
+          "Current firmware"
+        ]
+      },
+      "bullets": [
+        "Whoever controls the BMC controls the server, unseen in the host's logs.",
+        "Put every BMC on its own management network with no internet route.",
+        "Change default passwords and give each person a named account."
+      ]
+    },
+    {
+      "title": "Updating Firmware Safely",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Inventory",
+          "Lab server",
+          "Canary group",
+          "Waves"
+        ]
+      },
+      "bullets": [
+        "Firmware is the built in software of the BMC, disks and network cards.",
+        "Test on a lab server, then a few production servers, then the rest.",
+        "Plan the way back first; some firmware refuses a downgrade."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Reinstall loop",
+          "Media drops",
+          "BMC unreachable"
+        ]
+      },
+      "bullets": [
+        "Host reinstalls at every reboot: the boot override is set to Continuous.",
+        "Installer loses its source after a reboot: the BMC ejected virtual media.",
+        "BMC page times out while the host runs: sudo ipmitool lan print 1."
+      ]
+    }
+  ],
+  "commands_title": "ipmitool on the Host",
+  "commands": [
+    {
+      "code": "sudo ipmitool chassis power status",
+      "does": "Show the power state"
+    },
+    {
+      "code": "sudo ipmitool chassis power cycle",
+      "does": "Power cycle the host"
+    },
+    {
+      "code": "sudo ipmitool chassis bootparam get 5",
+      "does": "Confirm the boot override"
+    },
+    {
+      "code": "sudo ipmitool sdr elist",
+      "does": "Read the sensors"
+    },
+    {
+      "code": "sudo ipmitool sel elist",
+      "does": "Read the hardware event log"
+    },
+    {
+      "code": "sudo ipmitool fru print",
+      "does": "Show model and serial"
+    },
+    {
+      "code": "sudo ipmitool mc info",
+      "does": "Show BMC firmware version"
+    },
+    {
+      "code": "sudo ipmitool lan print 1",
+      "does": "Show the BMC's address"
+    }
+  ],
+  "nuggets": [
+    "The BMC runs on standby power, even with the host off.",
+    "Set boot overrides to Once, never Continuous.",
+    "Turn off IPMI over the network once your tools speak Redfish.",
+    "A unique password per BMC means one leak opens one server.",
+    "Never route the management network to the internet.",
+    "IPMI 2.0 hands a password hash to anyone who asks."
+  ],
+  "remember": "Whoever reaches the BMC owns the server, so isolate it before anything else."
+}

@@ -1,0 +1,170 @@
+{
+  "title": "Zenoh",
+  "one_line": "Zenoh moves live data, such as sensor readings, between programs and sites, and can keep the latest values so a late reader can still ask for them.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Sensor sends",
+          "Zenoh carries",
+          "Dashboard gets"
+        ]
+      },
+      "bullets": [
+        "Zenoh is a protocol and libraries for moving data between programs.",
+        "Programs on one local network can talk directly, with no central server.",
+        "It runs on anything from tiny microcontrollers to data center servers."
+      ]
+    },
+    {
+      "title": "Everything Has a Key",
+      "diagram": {
+        "kind": "stack",
+        "container": "One key",
+        "nodes": [
+          "site-a",
+          "sensor-1",
+          "readings"
+        ],
+        "note": "A key reads like a folder path, general to specific."
+      },
+      "bullets": [
+        "Every value travels on a key such as site-a/sensor-1/readings.",
+        "A pattern like site-a/*/readings matches every sensor at site A."
+      ]
+    },
+    {
+      "title": "Three Jobs",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Publish/subscribe",
+          "Query",
+          "Store"
+        ]
+      },
+      "bullets": [
+        "A publisher sends a value; every matching subscriber gets it live.",
+        "A subscriber that is offline misses it, since Zenoh keeps nothing by default.",
+        "A query asks for current values, and a storage can answer it."
+      ]
+    },
+    {
+      "title": "Three Roles",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Router",
+          "Peer",
+          "Client"
+        ]
+      },
+      "bullets": [
+        "A router links sites, keeps stored values and enforces access rules.",
+        "Peers on one local network talk to each other directly.",
+        "A client holds one connection to one router, the simplest choice."
+      ]
+    },
+    {
+      "title": "A Typical Layout",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Sensor client",
+          "Site A router",
+          "Site B router",
+          "Dashboard"
+        ]
+      },
+      "bullets": [
+        "Each site runs one router, and devices connect to it as clients.",
+        "Routers connect across the wide network over encrypted links."
+      ]
+    },
+    {
+      "title": "Keep the Latest Value",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Storage subscribes",
+          "Keeps newest",
+          "Answers queries"
+        ]
+      },
+      "bullets": [
+        "A storage in the router keeps the newest value for each key.",
+        "A program that starts late asks for current values instead of waiting.",
+        "Put time in the value, never in the key, or storage grows forever."
+      ]
+    },
+    {
+      "title": "Lock It Down",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Client certificates",
+          "Access rules",
+          "No auto-discovery"
+        ]
+      },
+      "bullets": [
+        "Require every program to show a certificate, a signed ID, to connect.",
+        "Access rules allow each action on each key, and deny everything else.",
+        "Turn off automatic discovery on shared networks and list addresses instead."
+      ]
+    },
+    {
+      "title": "Failures Are Silent",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Blocked publish",
+          "Unread config edit",
+          "Mixed versions"
+        ]
+      },
+      "bullets": [
+        "A publish blocked by access rules still reports success to the sender.",
+        "The router reads its settings only at startup, so restart after edits.",
+        "Nodes silent with no error: check every node runs the same version."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "sudo apt install zenoh=1.10.2",
+      "does": "Install a pinned router"
+    },
+    {
+      "code": "zenohd --version",
+      "does": "Check the version"
+    },
+    {
+      "code": "sudo systemctl enable --now zenohd",
+      "does": "Start the router"
+    },
+    {
+      "code": "sudo ss -tlnp 'sport = :7447'",
+      "does": "Confirm the listener"
+    },
+    {
+      "code": "curl -s http://127.0.0.1:8000/@/local/router",
+      "does": "Read router status"
+    },
+    {
+      "code": "curl -s 'http://127.0.0.1:8000/site-a/**'",
+      "does": "Read stored values"
+    }
+  ],
+  "nuggets": [
+    "For a durable log with consumer groups, choose Kafka or JetStream.",
+    "Devices already speaking MQTT may need only an MQTT broker.",
+    "Automatic discovery stays on the local network segment.",
+    "Version 0.x and 1.x nodes cannot talk at all.",
+    "Routers listen on TCP 7447; discovery uses multicast 224.0.0.224:7446.",
+    "A passing health probe never proves the router requires certificates."
+  ],
+  "remember": "Prove delivery with a test value on the real path, not an open port."
+}

@@ -12,6 +12,37 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [2.0.0] - 2026-12-22
+
+This edition adds three ways to learn each subject beside its manual: a one-page brief, a flash card deck and practice games. No manual moved and no address changed.
+
+### Added
+
+- One-Pagers. Each of the 139 subjects has a brief that fits one printed page: what the subject is, when to use it, its parts in a small diagram, the first commands where it has them, and the facts to remember. Read one on the site or download its PDF.
+- Flash cards. Each subject has a deck. A card shows a name, you pick what it does from four answers, and the card turns to show the answer and two sentences of why. Stand-alone decks cover CNCF projects by logo, Kubernetes terms, Helm terms and the services of UDS.
+- Practice games, one set per subject, 515 in all. Find the Fault shows a file with one wrong line. Put It in Order gives the steps of a procedure to arrange. Command Builder has you assemble a command from tiles. Incident Triage walks an incident one decision at a time. A subject has only the games that fit it.
+- Easy to hard. Cards and games start with the basics. A round plays basic items first, and an Advanced Round key plays the rest.
+- Learn More. After each answer, a key opens the section of the manual that the question comes from.
+- A Games page where you select a topic and then a game, and a filter box on the All Manuals and One-Pagers shelves.
+
+### Changed
+
+- Buttons are keyboard keys: ivory caps with black lettering and a dim red backlight, in light and dark mode. The Read, PDF, EPUB and Manual keys under a cover are red.
+- Every top page except Home and About opens with the logo, stars and a red tag that names the page. Book covers carry the starred logo.
+- Page headers end in stars. The actions that sat at the right end of a header are keys in a row below it.
+- On a phone, shelves show two covers in a row and every control is at least 44 pixels tall.
+
+- Games, flash cards and one-pagers are in English. In every other language they open as the English page with the navigation translated and a note that says so.
+- Every page names its official address and loads code, styles, images and fonts from this site only.
+- The repository has a test suite that runs on every pull request: unit tests for the site's library code, tests that break each content rule and expect the checker to catch it, and browser tests that play the games, the flash cards and the main reading paths on a desktop and a phone.
+- The name Platform Field Manual, PFM and the logo are reserved in `NOTICE`. The manuals and the code stay under their open licenses; a copy or a changed edition needs its own name. `SECURITY.md` lists the two official addresses and how to check a downloaded book.
+
+- The PDFs and EPUBs moved from the site to each edition's GitHub release, where every file is signed. The site's PDF and EPUB keys link there. An old address under `platformfieldmanual.com/field-manuals/` that ends in `.pdf` or `.epub` no longer works.
+
+### Fixed
+
+- The etcd manual advertised `0.0.0.0` as a client address in one example. It now advertises the name clients dial.
+
 ## [1.15.0] - 2026-12-20
 
 ### Added

@@ -1,0 +1,611 @@
+{
+  "order": [
+    {
+      "title": "Building One Tunnel From Nothing",
+      "steps": [
+        "Generate a key pair on each side",
+        "Write the configuration file naming the peer and its AllowedIPs",
+        "Bring the interface up",
+        "Confirm a handshake with wg show",
+        "Prove traffic flows with a real packet"
+      ],
+      "why": "Each step only tells you something once the step before it has succeeded. A handshake with no traffic flowing still leaves routes and firewalls unproven."
+    },
+    {
+      "title": "One Packet's Trip Through the Tunnel",
+      "steps": [
+        "An app on this machine sends a packet into wg0",
+        "The kernel picks the peer whose AllowedIPs include the destination",
+        "WireGuard encrypts the packet for that peer",
+        "The encrypted packet travels as UDP to the peer's Endpoint",
+        "The far side decrypts it and checks the source against AllowedIPs",
+        "The far side delivers the packet to the app it was meant for"
+      ],
+      "why": "AllowedIPs does both jobs on this one trip: it picks the peer on the way out, and it decides whether the far side accepts the packet on the way in. Only a packet that passes that check reaches the app."
+    },
+    {
+      "title": "Applying a Peer Edit to a Running Tunnel",
+      "steps": [
+        "Edit the peer's block in wg0.conf",
+        "Apply the edit with wg syncconf",
+        "Check wg show wg0 for the changed peer",
+        "Wait for a recent handshake with that peer",
+        "Send traffic and watch both byte counters grow"
+      ],
+      "why": "Editing the file changes nothing until you apply it, and wg syncconf applies peer edits without dropping other sessions. A handshake proves the keys match, and only growing counters on both sides prove traffic flows."
+    },
+    {
+      "title": "A Laptop Behind NAT Reaches a Server With No Endpoint for It",
+      "steps": [
+        "The laptop sends a handshake initiation to the Endpoint it has for the server",
+        "The laptop's NAT opens a mapping for that outbound UDP flow",
+        "The server authenticates the handshake and records the laptop's public address as its endpoint",
+        "The server replies to that address, and the open mapping lets the reply in",
+        "The laptop's keepalive every 25 seconds holds the mapping open while the tunnel is idle"
+      ],
+      "why": "The server has no address for the laptop until an authenticated packet arrives, so the side behind NAT must dial first. The reply only gets in through the mapping that outbound packet opened, and the keepalive stops that mapping from expiring.",
+      "level": "advanced"
+    },
+    {
+      "title": "Scheduling a Safe Firewall Change on a Remote Node",
+      "steps": [
+        "Save the current working rules as the known-good file",
+        "Schedule the known-good file to reapply in five minutes",
+        "Apply the new ruleset",
+        "Open a new session over the tunnel and confirm access",
+        "Cancel the scheduled revert"
+      ],
+      "why": "You schedule the revert before the new rules go live, or a mistake in the new rules locks you out with nothing left to bring the node back.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Traffic Stops After an Idle Period",
+      "stages": [
+        {
+          "evidence": "A tunnel to a peer behind NAT works right after wg-quick up.\nIt stops after about ten minutes idle, and recovers only when\nthat peer sends traffic again.",
+          "ask": "Choose the first command to run, on the node behind NAT.",
+          "options": [
+            [
+              "sudo wg show wg0 persistent-keepalive",
+              true,
+              "A NAT router drops quiet connections, and a tunnel that dies when idle and comes back when the NAT side sends is that symptom. The keepalive setting is the one knob built to prevent it."
+            ],
+            [
+              "sudo systemctl restart wg-quick@wg0",
+              false,
+              "A restart reopens the connection for a while, but idle time closes it again the same way. It does not fix the cause."
+            ],
+            [
+              "ping -i 20 198.51.100.20 in another shell",
+              false,
+              "That is a manual workaround for a setting WireGuard already has. It also stops when the shell closes and does nothing after a reboot."
+            ],
+            [
+              "sudo ip link set dev wg0 mtu 1380",
+              false,
+              "MTU problems show up as large transfers stalling on a live tunnel, not as a tunnel that drops after an idle period."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo wg show wg0 persistent-keepalive\n<peer-pubkey>  off",
+          "ask": "Keepalive is off. What do you do?",
+          "options": [
+            [
+              "Add PersistentKeepalive = 25 on the node behind NAT",
+              true,
+              "The node behind NAT owns the connection that expires, so it must send the keepalives. 25 seconds suits most firewalls, and wg syncconf adds the setting to the running interface without dropping the session."
+            ],
+            [
+              "Add PersistentKeepalive = 25 on the public node",
+              false,
+              "Keepalive belongs on the side behind NAT, whose own NAT entry is what expires. The side with a public address has nothing to keep open."
+            ],
+            [
+              "Set SaveConfig = true so the setting survives restarts",
+              false,
+              "SaveConfig rewrites the file from live state on shutdown. It plays no part in whether a NAT connection stays open."
+            ],
+            [
+              "Change the peer's AllowedIPs to 0.0.0.0/0 on both sides",
+              false,
+              "That changes which traffic goes through the tunnel. It has no effect on how long a NAT keeps a quiet connection open."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo wg show wg0 persistent-keepalive\n<peer-pubkey>  25\n\nThe tunnel still drops after about ninety seconds idle.",
+          "ask": "Keepalive is set to 25 seconds and the problem continues. What is the cause?",
+          "options": [
+            [
+              "Something in the path times out UDP even sooner",
+              true,
+              "25 seconds works for most NAT routers, but not all. Lower the interval, and check whether a firewall in the path drops the keepalive packets themselves."
+            ],
+            [
+              "The pre-shared key expired, so the peers refuse it",
+              false,
+              "WireGuard has no expiring pre-shared key. It is a fixed value until you change it."
+            ],
+            [
+              "The handshake resets every two minutes, idle or not",
+              false,
+              "The handshake repeats about every two minutes only while traffic flows. It does not explain a connection closing at ninety seconds with keepalives going out every 25."
+            ],
+            [
+              "AllowedIPs needs a wider prefix for idle traffic",
+              false,
+              "The tunnel worked before the idle period and resumes once the peer behind NAT sends again, which points at the NAT, not at the allowed addresses."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "No Handshake Between Two Peers",
+      "stages": [
+        {
+          "evidence": "$ sudo wg show wg0 latest-handshakes\n<peer-pubkey-b>  0",
+          "ask": "Minutes after the interface came up, the handshake timestamp is still 0. What do you do first?",
+          "options": [
+            [
+              "Compare the public keys on both sides",
+              true,
+              "A wrong public key on either side is the most common cause. It loads without error, the handshake never completes, and it costs nothing to rule out before you touch firewalls or endpoints."
+            ],
+            [
+              "Bring wg0 down and up again on both sides",
+              false,
+              "That does not fix a wrong key, a blocked port or a missing endpoint. It only reloads the same configuration."
+            ],
+            [
+              "Capture UDP 51820 with tcpdump on both sides",
+              false,
+              "Worth running, but only once you know the keys are right. Comparing keys takes seconds, and a capture of a key mismatch looks the same as a working network."
+            ],
+            [
+              "Add PersistentKeepalive = 25 on both sides",
+              false,
+              "Keepalive keeps an existing connection open through NAT. It does not create a first handshake."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo wg show wg0 peers\n<peer-pubkey-b>\n\n(on node-b) $ sudo wg show wg0 public-key\n<matches>",
+          "ask": "The keys match. What is your next step?",
+          "options": [
+            [
+              "Watch for UDP 51820 packets on both sides",
+              true,
+              "With the keys ruled out, a capture with tcpdump while the near side sends shows whether packets leave, arrive or get a reply, which narrows the problem to the network path."
+            ],
+            [
+              "Regenerate both key pairs and swap them again",
+              false,
+              "The keys already matched. Regenerating them only forces you to redo the exchange for no reason."
+            ],
+            [
+              "Compare the keepalive values on both peers",
+              false,
+              "A missing keepalive affects an existing connection during an idle period. It has nothing to do with a handshake that has never happened."
+            ],
+            [
+              "Compare the MTU settings on both interfaces",
+              false,
+              "MTU problems show up as large transfers stalling after a handshake exists, not as a missing handshake."
+            ]
+          ]
+        },
+        {
+          "evidence": "node-b's public address is 198.51.100.20, and it listens on 51820.\ntcpdump on node-a: packets leave for 198.51.100.20:51820\ntcpdump on node-b: nothing arrives",
+          "ask": "What is the cause, and what do you do?",
+          "options": [
+            [
+              "A firewall in the path drops UDP 51820; open it there",
+              true,
+              "Packets leave for the right address and port and never reach node-b, so something between the hosts drops them. Allow inbound UDP on the listening port in the cloud security group or path firewall."
+            ],
+            [
+              "node-a's Endpoint for node-b has the wrong address or port",
+              false,
+              "Endpoint decides where node-a sends packets, and the capture shows them leaving for node-b's real address and port. The loss happens after they leave."
+            ],
+            [
+              "node-b made a new key pair that node-a does not know",
+              false,
+              "A key mismatch stops the handshake, but the packets would still arrive at node-b. Here nothing arrived at all."
+            ],
+            [
+              "node-a's clock is wrong, so node-b ignores its handshakes",
+              false,
+              "A bad clock makes the far side reject packets that arrive. Nothing arrived at node-b to reject."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Handshake Exists, but Traffic Does Not Pass",
+      "stages": [
+        {
+          "evidence": "$ sudo wg show wg0\npeer: <peer-pubkey>\n  endpoint: 198.51.100.20:51820\n  latest handshake: 42 seconds ago\n\n$ ping -c 3 100.64.20.2\n100% packet loss",
+          "ask": "The handshake looks healthy. Choose the first command to run.",
+          "options": [
+            [
+              "ip route get 100.64.20.2",
+              true,
+              "A handshake proves the keys match. It says nothing about whether the kernel even sends this traffic into wg0, which is the next thing a plain ping needs."
+            ],
+            [
+              "Regenerate the pre-shared key",
+              false,
+              "A handshake already completed, which needs the keys to match. The pre-shared key is not the open question here."
+            ],
+            [
+              "sudo wg-quick down wg0",
+              false,
+              "Tearing the interface down throws away a handshake that is already working, before you have looked at routing or AllowedIPs."
+            ],
+            [
+              "Increase PersistentKeepalive",
+              false,
+              "Keepalive keeps a NAT mapping open on an idle link. It has no effect on whether a route or an access list passes this traffic."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ ip route get 100.64.20.2\n100.64.20.2 dev wg0 src 100.64.20.1",
+          "ask": "The route is correct, out through wg0. What do you check next?",
+          "options": [
+            [
+              "On node-b, read wg show wg0 allowed-ips",
+              true,
+              "A good route only gets the packet to wg0. The receiving peer still drops it unless the sender's address is inside that peer's AllowedIPs."
+            ],
+            [
+              "On node-a, read ip -d link show wg0",
+              false,
+              "That confirms the interface's type and MTU exist. It says nothing about whether the far side accepts this packet's source address."
+            ],
+            [
+              "On node-a, read wg show wg0 transfer",
+              false,
+              "Transfer counters show whether bytes moved, which is the symptom, not the cause."
+            ],
+            [
+              "On node-a, read sysctl net.ipv4.ip_forward",
+              false,
+              "Forwarding matters for a LAN behind a gateway peer. This is one host pinging its own peer's overlay address, not a forwarded route."
+            ]
+          ]
+        },
+        {
+          "evidence": "(on node-b) $ sudo wg show wg0 allowed-ips\n<peer-pubkey-a>  100.64.20.5/32",
+          "ask": "node-a's real overlay address is 100.64.20.1, but node-b allows only 100.64.20.5 for that peer. What is the fix?",
+          "options": [
+            [
+              "On node-b, set node-a's AllowedIPs to 100.64.20.1/32",
+              true,
+              "node-b drops every packet whose source is not inside that peer's AllowedIPs, even after a good handshake. The address here does not match node-a's real address."
+            ],
+            [
+              "On node-a, add 100.64.20.5/32 to its own Address line",
+              false,
+              "Changing node-a's own address to match a typo on node-b is backward. Fix the record that is wrong, which is node-b's AllowedIPs entry for node-a."
+            ],
+            [
+              "Lower the MTU to 1380 on both node-a and node-b",
+              false,
+              "Nothing here points at packet size. A ping payload is tiny, and this AllowedIPs mismatch drops it anyway."
+            ],
+            [
+              "On node-b, set SaveConfig = true and restart wg0",
+              false,
+              "SaveConfig controls whether wg-quick down overwrites the file from live state. It does not change which source addresses a peer accepts."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Peer Block That Points at the Wrong Port",
+      "context": "node-b listens on 51820, its public key is correct and its firewall allows 51820, yet wg show wg0 latest-handshakes on node-a prints 0 for node-b.",
+      "lines": [
+        "[Interface]",
+        "Address = 100.64.20.1/24",
+        "ListenPort = 51820",
+        "PrivateKey = <node-a private key>",
+        "",
+        "[Peer]",
+        "PublicKey = <node-b public key>",
+        "Endpoint = 198.51.100.20:51821",
+        "AllowedIPs = 100.64.20.2/32",
+        "PersistentKeepalive = 25"
+      ],
+      "bad": 7,
+      "why": "Endpoint is where node-a sends every packet for node-b. Nothing listens on 51821, and WireGuard never answers, so this looks exactly like a firewall drop until you compare the port with node-b's ListenPort.",
+      "fix": "Endpoint = 198.51.100.20:51820"
+    },
+    {
+      "title": "A Laptop Peer That Swallows Every Route",
+      "context": "This is node-a's file. After you add the laptop's block and restart, node-a can still ping node-b at 100.64.20.2, but it can no longer reach anything on the internet.",
+      "lines": [
+        "[Interface]",
+        "Address = 100.64.20.1/24",
+        "ListenPort = 51820",
+        "PrivateKey = <node-a private key>",
+        "",
+        "[Peer]",
+        "# node-b",
+        "PublicKey = <node-b public key>",
+        "Endpoint = 198.51.100.20:51820",
+        "AllowedIPs = 100.64.20.2/32",
+        "",
+        "[Peer]",
+        "# laptop",
+        "PublicKey = <laptop public key>",
+        "AllowedIPs = 0.0.0.0/0"
+      ],
+      "bad": 14,
+      "why": "AllowedIPs picks the peer for outgoing traffic, and 0.0.0.0/0 matches every address, so all of node-a's internet traffic goes into the tunnel toward the laptop. A single machine gets one address, a /32.",
+      "fix": "AllowedIPs = 100.64.20.3/32"
+    },
+    {
+      "title": "A Gateway Peer Without Its LAN Prefix",
+      "context": "node-a pings the gateway's overlay address 100.64.20.2, but nothing on the LAN 192.168.50.0/24 behind the gateway answers. ip route get 192.168.50.10 does not name wg0.",
+      "lines": [
+        "[Interface]",
+        "Address = 100.64.20.1/24",
+        "ListenPort = 51820",
+        "PrivateKey = <node-a private key>",
+        "",
+        "[Peer]",
+        "# site gateway",
+        "PublicKey = <gateway public key>",
+        "Endpoint = 198.51.100.20:51820",
+        "AllowedIPs = 100.64.20.2/32",
+        "PersistentKeepalive = 25"
+      ],
+      "bad": 9,
+      "why": "AllowedIPs is the routing table for the tunnel. With only the gateway's /32, wg-quick installs no route for the LAN and WireGuard has no peer to hand those packets to. Replies from LAN hosts would also fail the source check, because their addresses sit outside the list.",
+      "fix": "AllowedIPs = 100.64.20.2/32, 192.168.50.0/24"
+    },
+    {
+      "title": "A Peer Added to the File That Vanishes on Restart",
+      "context": "You add a [Peer] block for node-c to wg0.conf while wg0 runs, then run systemctl restart wg-quick@wg0. node-c never connects, and its block is gone from the file.",
+      "lines": [
+        "[Interface]",
+        "Address = 100.64.20.1/24",
+        "ListenPort = 51820",
+        "PrivateKey = <node-a private key>",
+        "SaveConfig = true",
+        "",
+        "[Peer]",
+        "# node-b",
+        "PublicKey = <node-b public key>",
+        "Endpoint = 198.51.100.20:51820",
+        "AllowedIPs = 100.64.20.2/32"
+      ],
+      "bad": 4,
+      "why": "With SaveConfig on, wg-quick down writes the running interface's state back to the file. The running interface never had node-c, so the restart's shutdown overwrote the file and erased the new block.",
+      "fix": "SaveConfig = false",
+      "level": "advanced"
+    },
+    {
+      "title": "An Egress Rule That Blocks the Tunnel's Own Port",
+      "context": "Right after you apply this ruleset, the tunnel to every peer breaks at once, including the session you used to apply it.",
+      "lines": [
+        "table inet egress",
+        "delete table inet egress",
+        "",
+        "table inet egress {",
+        "  chain out {",
+        "    type filter hook output priority 0; policy drop;",
+        "    oif \"lo\" accept",
+        "    ct state established,related accept",
+        "    ip daddr 100.64.0.0/10 accept",
+        "    tcp dport 51820 accept",
+        "    ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept",
+        "  }",
+        "}"
+      ],
+      "bad": 9,
+      "why": "WireGuard runs only over UDP. Allowing the port for tcp leaves every handshake and data packet to the peers' underlay addresses to the drop policy, so every tunnel, including the session used to apply the rules, goes down.",
+      "fix": "    udp dport 51820 accept",
+      "level": "advanced"
+    },
+    {
+      "title": "A Compose Service Missing the Right Capability",
+      "context": "The container starts and stays up, but docker compose exec wireguard wg show wg0 reports no such device, and the startup log shows a permission error creating the link.",
+      "lines": [
+        "services:",
+        "  wireguard:",
+        "    image: linuxserver/wireguard:1.0.20260223-r0-ls133",
+        "    restart: unless-stopped",
+        "    cap_add:",
+        "      - NET_RAW",
+        "      - SYS_MODULE",
+        "    environment:",
+        "      - SERVERURL=vpn.example.com",
+        "      - SERVERPORT=51820",
+        "      - PEERS=2",
+        "    ports:",
+        "      - \"51820:51820/udp\""
+      ],
+      "bad": 5,
+      "why": "wg-quick needs NET_ADMIN to create the interface and add routes, the same capability it needs outside a container. NET_RAW lets a process craft raw packets, but it does not let WireGuard manage interfaces or routes.",
+      "fix": "      - NET_ADMIN",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Bring the WireGuard interface wg0 up by hand, without using systemd.",
+      "base": [
+        "sudo",
+        "wg-quick",
+        "up",
+        "wg0"
+      ],
+      "flags": [],
+      "extras": [
+        "down",
+        "wg",
+        "systemctl"
+      ],
+      "why": "wg-quick up reads the configuration file and runs every command needed to create the interface, add its addresses and routes, and start WireGuard."
+    },
+    {
+      "prompt": "Print only the last handshake time for each peer on wg0.",
+      "base": [
+        "sudo",
+        "wg",
+        "show",
+        "wg0",
+        "latest-handshakes"
+      ],
+      "flags": [],
+      "extras": [
+        "transfer",
+        "endpoints",
+        "peers"
+      ],
+      "why": "latest-handshakes prints a Unix timestamp per peer, or 0 for a peer that never connected. A plain wg show wg0 prints the handshakes too, but with everything else."
+    },
+    {
+      "prompt": "Show how many bytes each peer on wg0 has sent and received.",
+      "base": [
+        "sudo",
+        "wg",
+        "show",
+        "wg0",
+        "transfer"
+      ],
+      "flags": [],
+      "extras": [
+        "latest-handshakes",
+        "endpoints",
+        "peers"
+      ],
+      "why": "transfer prints received and sent bytes per peer. Both numbers must grow while you send traffic, or packets leave and nothing comes back."
+    },
+    {
+      "prompt": "Start the tunnel wg0 now and have it start again at every boot.",
+      "base": [
+        "sudo",
+        "systemctl",
+        "enable",
+        "wg-quick@wg0"
+      ],
+      "flags": [
+        "--now"
+      ],
+      "extras": [
+        "start",
+        "disable",
+        "--runtime"
+      ],
+      "why": "enable makes systemd start the unit at boot, and --now also starts it at once. start alone would bring the tunnel up today and leave it down after the next reboot."
+    },
+    {
+      "prompt": "A handshake exists but ping fails. Check which interface the kernel uses to reach the overlay address 100.64.20.2.",
+      "base": [
+        "ip",
+        "route",
+        "get",
+        "100.64.20.2"
+      ],
+      "flags": [],
+      "extras": [
+        "show",
+        "wg",
+        "link"
+      ],
+      "why": "The output must name dev wg0. If it does not, the packet never enters WireGuard, so keys and handshakes are not the problem.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Probe the underlay path to a peer's endpoint with a 1472 byte payload and the do-not-fragment bit set, sending 3 packets.",
+      "tiles": [
+        "ping",
+        "-M do",
+        "-s 1472",
+        "-c 3",
+        "198.51.100.20"
+      ],
+      "extras": [
+        "-D",
+        "-f",
+        "wg"
+      ],
+      "why": "A 1472 byte payload plus 28 bytes of ICMP and IPv4 headers exactly fills a 1500 byte path, so lowering -s until the ping passes finds the underlay path MTU.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Turn on a 25 second keepalive for one peer on the running interface wg0.",
+      "base": [
+        "sudo",
+        "wg",
+        "set",
+        "wg0",
+        "peer",
+        "<peer-public-key>",
+        "persistent-keepalive 25"
+      ],
+      "flags": [],
+      "extras": [
+        "allowed-ips",
+        "endpoint",
+        "wg-quick"
+      ],
+      "why": "persistent-keepalive makes this node send an authenticated empty packet at a fixed interval, which keeps a NAT mapping open on the side behind NAT.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Remove one peer from the running interface wg0 by its public key.",
+      "base": [
+        "sudo",
+        "wg",
+        "set",
+        "wg0",
+        "peer",
+        "<peer-public-key>",
+        "remove"
+      ],
+      "flags": [],
+      "extras": [
+        "allowed-ips",
+        "wg-quick",
+        "down"
+      ],
+      "why": "remove cuts that peer's tunnel at once, including any session that uses it, and the removal lasts only until the next restart reloads the file.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Add a new peer to the running interface wg0, with its overlay address and its underlay endpoint, without editing the file yet.",
+      "base": [
+        "sudo",
+        "wg",
+        "set",
+        "wg0",
+        "peer",
+        "<peer-public-key>",
+        "allowed-ips 100.64.20.9/32",
+        "endpoint 203.0.113.40:51820"
+      ],
+      "flags": [],
+      "extras": [
+        "remove",
+        "persistent-keepalive 25",
+        "wg-quick"
+      ],
+      "why": "wg set changes the running kernel interface at once, for testing, but the next restart loses the change unless you also write it into wg0.conf.",
+      "level": "advanced"
+    }
+  ]
+}

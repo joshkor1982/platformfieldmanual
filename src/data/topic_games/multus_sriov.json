@@ -1,0 +1,693 @@
+{
+  "order": [
+    {
+      "title": "Multus Building a Pod's Second Interface",
+      "steps": [
+        "The pod asks for sensor-net in its networks annotation",
+        "When the pod is created, the container runtime calls Multus as its network plugin",
+        "Multus calls the main plugin, which builds eth0 on the cluster network as before",
+        "Multus calls the plugin the sensor-net NAD names, which builds net1",
+        "Multus writes the network-status annotation on the pod, listing both interfaces"
+      ],
+      "why": "Multus builds no interface itself: the runtime calls it in place of the main plugin, and it calls that plugin for eth0, then one plugin per requested NAD. The network-status annotation comes last, which is why its absence means Multus never ran at all."
+    },
+    {
+      "title": "Proving Two Pods Reach Each Other Over a Secondary Network",
+      "steps": [
+        "Apply the namespace and the macvlan NAD with Whereabouts IPAM",
+        "Create two test pods that ask for the NAD, with anti-affinity so they land on different nodes",
+        "Wait until both pods report Ready",
+        "Read the second pod's network-status annotation to confirm it lists net1, and note that address",
+        "Ping that address from the first pod"
+      ],
+      "why": "A pod that names a missing NAD never starts, so the NAD comes first, and you need the second pod's net1 address before you can ping it. Placing the pods on different nodes makes the reply prove frames crossed the physical network, not only a local bridge."
+    },
+    {
+      "title": "Finding an MTU Mismatch on a Secondary Network",
+      "steps": [
+        "From a host on the VLAN, send a small ping to the pod's net1 address and get a reply",
+        "Send ping -M do -s 1472 to the same address and get no reply",
+        "Compare the MTU on the NAD, the node's parent, the switch port and the device",
+        "Set the one that differs to match the rest of the VLAN",
+        "Repeat the large ping and confirm it now gets a reply"
+      ],
+      "why": "A working small ping proves the path exists, so a failed large ping that may not fragment points at packet size. Only then is it worth reading four MTU settings, and the same large ping proves the fix."
+    },
+    {
+      "title": "Giving a Pod an SR-IOV Virtual Function",
+      "steps": [
+        "Label the node feature.node.kubernetes.io/network-sriov.capable=true",
+        "Apply a SriovNetworkNodePolicy that names the port, the VF count and the resource name",
+        "Wait until the node's SriovNetworkNodeState reports Succeeded",
+        "Apply a SriovNetwork that turns the pool into a NAD in the workload namespace",
+        "Confirm the NAD exists in that namespace",
+        "Create the pod with the networks annotation and a request for one VF"
+      ],
+      "why": "The config daemon runs only on labeled nodes, so the label comes first. VFs must exist, and the device plugin must advertise them, before a network can point at them, and the pod needs both the NAD and a free VF to start.",
+      "level": "advanced"
+    },
+    {
+      "title": "A Multicast Datagram's Path to a Pod on net1",
+      "steps": [
+        "The receiver joins group 239.1.1.1 using net1's own address",
+        "The pod's kernel sends an IGMP membership report out of net1",
+        "The snooping switch records that port as a member of the group",
+        "A sender on another node sends a datagram to the group on the VLAN",
+        "The switch forwards the frame only to member ports, including the receiver's",
+        "The datagram arrives on net1 and the receiver's recvfrom returns"
+      ],
+      "why": "A snooping switch forwards a group only to ports that reported joining it, so the join and its IGMP report must come before any data can arrive. Joining with 0.0.0.0 would send the report out of eth0 instead, and nothing would reach net1.",
+      "level": "advanced"
+    },
+    {
+      "title": "Recovering Multus After Cilium Renamed Its File",
+      "steps": [
+        "Set cni.exclusive to false in the Cilium values and upgrade Cilium",
+        "Delete the Multus pod on each affected node",
+        "The DaemonSet recreates the pod, which writes 00-multus.conf again",
+        "Restart the workloads that started without net1",
+        "Read a restarted pod's network-status annotation to confirm net1"
+      ],
+      "why": "With exclusive on, Cilium renames any file Multus writes, so Cilium must stop first. Pods get their interfaces only when they are created, so you restart them after the Multus file is back.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Pod Stuck in ContainerCreating With a Multus Error",
+      "stages": [
+        {
+          "evidence": "$ kubectl -n sensors describe pod sensor-reader\nWarning FailedCreatePodSandBox ... plugin type=\"multus-shim\"\nERRORED: cannot find a network-attachment-definition\n(sensor-net) in namespace (sensors)",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "List NADs across all namespaces with -A",
+              true,
+              "The error says Multus looked in sensors and found nothing. Listing all namespaces tells you whether the NAD is missing, misspelled or living somewhere else."
+            ],
+            [
+              "Check /opt/cni/bin for the macvlan binary",
+              false,
+              "A missing plugin gives a different error, failed to find plugin in path. This one is about the NAD."
+            ],
+            [
+              "Roll the Multus DaemonSet on every node",
+              false,
+              "Multus answered with a clear lookup failure; new Multus pods do not create the NAD it could not find."
+            ],
+            [
+              "Read the node's main CNI configuration file",
+              false,
+              "Multus ran and reported a NAD lookup error, so the main plugin's file is not the problem."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get network-attachment-definitions -A\nNAMESPACE    NAME         AGE\npfm-multus   sensor-net   3d",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "sensor-net lives only in pfm-multus, not sensors",
+              true,
+              "A NAD is namespaced, and a short name in the annotation looks only in the pod's own namespace. The value sensor-net means sensors/sensor-net, which does not exist."
+            ],
+            [
+              "The NAD's settings are broken and need a rebuild",
+              false,
+              "The NAD exists and is listed; nothing here says its contents are wrong."
+            ],
+            [
+              "NADs are cluster-wide, so Multus should find it",
+              false,
+              "A NAD is a namespaced resource, which is why the namespace is part of the error."
+            ],
+            [
+              "Multus never ran on the node that holds the pod",
+              false,
+              "Multus ran; it is the one that reported the lookup failure."
+            ]
+          ]
+        },
+        {
+          "evidence": "The cause is confirmed: the pod in sensors names\nsensor-net, which lives only in pfm-multus.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Create the NAD in sensors, then recreate the pod",
+              true,
+              "That gives Multus a NAD where it looks; naming pfm-multus/sensor-net in the annotation also works if namespace isolation allows it. Multus reads the annotation only when the pod starts, so recreate the pod."
+            ],
+            [
+              "Recreate the pod and leave everything else alone",
+              false,
+              "Multus looks in the same namespace again and fails the same way."
+            ],
+            [
+              "Install the CNI reference plugins on the node",
+              false,
+              "No plugin was missing; the NAD lookup failed."
+            ],
+            [
+              "Copy the NAD into the kube-system namespace",
+              false,
+              "Multus looks in the pod's namespace or the one the annotation names, not kube-system."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Node Cannot Reach Its Own macvlan Pods",
+      "stages": [
+        {
+          "evidence": "A pod on worker-1 has net1 198.51.100.101 on VLAN 100,\nwith parent eth0.100.\nA sensor on the VLAN pings it: replies.\nworker-1 itself pings it: no reply.",
+          "ask": "Choose what this pattern points to.",
+          "options": [
+            [
+              "The parent cannot reach its own macvlan children",
+              true,
+              "Every host on the VLAN reaches the pod except the one whose interface is the parent. The kernel never passes traffic between a macvlan parent and its children, which is expected."
+            ],
+            [
+              "The Whereabouts range on sensor-net is wrong",
+              false,
+              "The sensor reaches the pod at that address, so the address works on the VLAN."
+            ],
+            [
+              "The switch is dropping the pod's traffic",
+              false,
+              "The switch carries the sensor's pings fine; worker-1's ping does not leave through the switch to reach its own pod."
+            ],
+            [
+              "There is an MTU mismatch somewhere on VLAN 100",
+              false,
+              "An MTU problem stalls large packets for everyone; small pings from the sensor work, and worker-1 fails even on small ones."
+            ]
+          ]
+        },
+        {
+          "evidence": "You need worker-1 to reach its pods on VLAN 100.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Give the node a macvlan shim on eth0.100",
+              true,
+              "The shim is a macvlan child of the same parent with an unused address from the pod range. The node then talks through its own child, and children on one parent in bridge mode reach each other."
+            ],
+            [
+              "Add a pod-range address to eth0.100 itself",
+              false,
+              "The address sits on the parent, so traffic from it to the pods is still parent to child, which the kernel does not pass. Next to a shim it also gives the node two routes to one subnet."
+            ],
+            [
+              "Move the pod to a different worker node",
+              false,
+              "The new node has the same restriction toward its own macvlan pods."
+            ],
+            [
+              "Change the NAD's macvlan mode from bridge",
+              false,
+              "Bridge mode is what lets children reach each other; the parent restriction holds in every mode."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Pod Runs but Has No net1",
+      "stages": [
+        {
+          "evidence": "The pod is Running after a Cilium upgrade.\n$ kubectl exec sensor-reader -- ip -o link\n1: lo ...\n2: eth0@if14 ...",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the pod's network-status annotation",
+              true,
+              "If the annotation is missing, Multus never ran. If it lists eth0 only, Multus ran but the pod never asked for a network. That one check splits the causes in two."
+            ],
+            [
+              "Edit the IPAM block of the sensor-net NAD",
+              false,
+              "You do not yet know whether Multus even reached the NAD, so editing it is a guess."
+            ],
+            [
+              "Delete the pod and let its controller recreate it",
+              false,
+              "A new pod started under the same conditions gets the same result."
+            ],
+            [
+              "Check that the switch trunk carries the VLAN",
+              false,
+              "A trunk problem would leave net1 present but silent. Here net1 does not exist."
+            ]
+          ]
+        },
+        {
+          "evidence": "The pod has no k8s.v1.cni.cncf.io/network-status\nannotation.\n$ sudo ls /etc/cni/net.d\n00-multus.conf.cilium_bak  05-cilium.conflist",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "Cilium renamed the Multus file, so it never runs",
+              true,
+              "With cni.exclusive on, Cilium renames other files to .cilium_bak. The runtime runs the first file left, which is Cilium's, so pods get eth0 only and no error."
+            ],
+            [
+              "Multus ran, but the pod's annotation is misspelled",
+              false,
+              "A misspelled annotation still leaves a network-status listing eth0. Here there is no network-status at all."
+            ],
+            [
+              "Someone deleted the sensor-net NAD from the namespace",
+              false,
+              "A missing NAD makes the pod fail in ContainerCreating with an error, not run silently without net1."
+            ],
+            [
+              "Cilium is not installed on this node at all",
+              false,
+              "Cilium's file is present and pods have eth0, so Cilium is working."
+            ]
+          ]
+        },
+        {
+          "evidence": "The cause is confirmed: Cilium's cni.exclusive is true\nand it renamed the Multus file.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Set cni.exclusive false, re-run Multus, recreate pods",
+              true,
+              "Cilium stops renaming the file, deleting the Multus pod on each node makes it write the file back, and recreated pods go through Multus again and get net1."
+            ],
+            [
+              "Rename the Multus file back by hand on each node",
+              false,
+              "Cilium still owns the directory and renames it again."
+            ],
+            [
+              "Recreate only the affected pods, nothing else",
+              false,
+              "The Multus file is still renamed, so the new pods start with eth0 only."
+            ],
+            [
+              "Delete and recreate the sensor-net NAD in sensors",
+              false,
+              "Multus never reached the NAD; nothing calls Multus at all."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "The VF Resource Never Appears on One Node",
+      "stages": [
+        {
+          "evidence": "You applied a SriovNetworkNodePolicy an hour ago.\nworker-2 and worker-3 advertise example.com/sensorvfs.\nworker-1, which has the same card, advertises nothing.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the SR-IOV node states and operator pods",
+              true,
+              "The config daemon reports each node it manages in a SriovNetworkNodeState with its sync status and last error, so you see whether worker-1 is managed at all and what went wrong."
+            ],
+            [
+              "Raise numVfs in the SriovNetworkNodePolicy",
+              false,
+              "The other nodes got their VFs from the same policy, so the count is not what stops worker-1."
+            ],
+            [
+              "Reload the network card driver on worker-1",
+              false,
+              "Reloading the driver does not tell you why worker-1 was skipped, and the policy may skip it again."
+            ],
+            [
+              "Edit the SriovNetwork that lists the pool",
+              false,
+              "The SriovNetwork only publishes VFs that already exist; it cannot create them on worker-1."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl -n sriov-network-operator get sriovnetworknodestates\nNAME       SYNC STATUS\nworker-2   Succeeded\nworker-3   Succeeded\n$ kubectl -n sriov-network-operator get pods -o wide\n(config daemon pods on worker-2 and worker-3 only)",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "No config daemon runs on worker-1",
+              true,
+              "The daemon runs only on nodes with the SR-IOV capable label. With no daemon there is no node state and no VFs, and no error either."
+            ],
+            [
+              "SR-IOV is off in worker-1's firmware",
+              false,
+              "A firmware problem shows up as a failed sync with an error from a daemon on that node. No daemon runs there at all."
+            ],
+            [
+              "The nicSelector misses worker-1's card",
+              false,
+              "A selector mismatch also needs a daemon on the node to report it. The daemon is missing."
+            ],
+            [
+              "worker-1 has no free VFs left in the pool",
+              false,
+              "worker-1 never had VFs created; there is nothing to be in use."
+            ]
+          ]
+        },
+        {
+          "evidence": "The cause is confirmed: worker-1 lacks the label\nfeature.node.kubernetes.io/network-sriov.capable=true.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Label worker-1 and let the daemon drain it",
+              true,
+              "The label starts the config daemon on worker-1, which applies the policy. Applying it cordons and drains the node, so do it in a maintenance window."
+            ],
+            [
+              "Set disableDrain to true in the operator config",
+              false,
+              "That changes how the operator updates nodes, not which nodes the daemon runs on."
+            ],
+            [
+              "Add worker-1's name to the SriovNetwork",
+              false,
+              "The SriovNetwork has no node list; the label decides where the daemon runs."
+            ],
+            [
+              "Raise numVfs in the policy for worker-1",
+              false,
+              "A larger count still never reaches a node with no daemon."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Pod That Never Asks for Its Network",
+      "context": "The pod runs with eth0 only. The status annotation Multus wrote on it lists eth0 alone, so the pod never asked for sensor-net.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Pod",
+        "metadata:",
+        "  name: sensor-reader",
+        "  namespace: sensors",
+        "  annotations:",
+        "    k8s.v1.cni.cncf.io/network-status: sensor-net",
+        "spec:",
+        "  containers:",
+        "    - name: reader",
+        "      image: registry.example.org/sensor-reader:1.0"
+      ],
+      "bad": 6,
+      "why": "A pod asks for extra networks with the networks annotation. network-status is the annotation Multus writes back as a report, so setting it asks for nothing.",
+      "fix": "    k8s.v1.cni.cncf.io/networks: sensor-net"
+    },
+    {
+      "title": "A NAD Whose Parent Interface Does Not Exist",
+      "context": "Pods stay in ContainerCreating with error adding container to network sensor-net: Link not found. Every node carries the VLAN 100 parent eth0.100.",
+      "lines": [
+        "{",
+        "  \"cniVersion\": \"1.0.0\",",
+        "  \"name\": \"sensor-net\",",
+        "  \"type\": \"macvlan\",",
+        "  \"master\": \"eth0.200\",",
+        "  \"mode\": \"bridge\",",
+        "  \"mtu\": 1500,",
+        "  \"ipam\": {",
+        "    \"type\": \"whereabouts\",",
+        "    \"range\": \"192.0.2.0/24\"",
+        "  }",
+        "}"
+      ],
+      "bad": 4,
+      "why": "master names the parent interface on the node that macvlan builds net1 on. No node has eth0.200, so the plugin cannot find the link and the pod never starts.",
+      "fix": "  \"master\": \"eth0.100\","
+    },
+    {
+      "title": "A Private Bridge That Joins the Cluster's Own",
+      "context": "This NAD exists to give pods a private bridge of their own, but on this Flannel cluster its pods land on the same bridge as every pod's eth0.",
+      "lines": [
+        "{",
+        "  \"cniVersion\": \"1.0.0\",",
+        "  \"name\": \"local-net\",",
+        "  \"type\": \"bridge\",",
+        "  \"bridge\": \"cni0\",",
+        "  \"mtu\": 1500,",
+        "  \"ipam\": {",
+        "    \"type\": \"whereabouts\",",
+        "    \"range\": \"192.0.2.0/24\"",
+        "  }",
+        "}"
+      ],
+      "bad": 4,
+      "why": "On a Flannel or Canal cluster, cni0 is the bridge the main plugin already uses for eth0. Giving the NAD its own bridge name keeps the second network apart.",
+      "fix": "  \"bridge\": \"br-local\","
+    },
+    {
+      "title": "A Misspelled Whereabouts Range Field",
+      "context": "Pods on sensor-net get addresses from 192.0.2.1 up, inside the block reserved for the VLAN's gateway and switches. Nothing reports an error.",
+      "lines": [
+        "{",
+        "  \"cniVersion\": \"1.0.0\",",
+        "  \"name\": \"sensor-net\",",
+        "  \"type\": \"macvlan\",",
+        "  \"master\": \"eth0.100\",",
+        "  \"mode\": \"bridge\",",
+        "  \"mtu\": 1500,",
+        "  \"ipam\": {",
+        "    \"type\": \"whereabouts\",",
+        "    \"range\": \"192.0.2.0/24\",",
+        "    \"rangeStart\": \"192.0.2.10\",",
+        "    \"range_end\": \"192.0.2.50\"",
+        "  }",
+        "}"
+      ],
+      "bad": 10,
+      "why": "Whereabouts reads range_start. rangeStart is the host-local spelling, and Whereabouts ignores an optional field it does not know, so allocation starts at the bottom of the range.",
+      "fix": "    \"range_start\": \"192.0.2.10\",",
+      "level": "advanced"
+    },
+    {
+      "title": "An Empty Shared Namespace List With Isolation On",
+      "context": "Multus refuses a pod in sensors that names sensors-shared/sensor-vlan100, though every team needs to use the NADs in sensors-shared.",
+      "lines": [
+        "{",
+        "  \"confDir\": \"/host/etc/cni/net.d\",",
+        "  \"cniVersion\": \"1.0.0\",",
+        "  \"logLevel\": \"verbose\",",
+        "  \"namespaceIsolation\": true,",
+        "  \"globalNamespaces\": \"\"",
+        "}"
+      ],
+      "bad": 5,
+      "why": "With namespaceIsolation on, a pod may use NADs only from its own namespace and from those listed in globalNamespaces. An empty list shares nothing, so Multus refuses every cross-namespace reference.",
+      "fix": "  \"globalNamespaces\": \"sensors-shared\"",
+      "level": "advanced"
+    },
+    {
+      "title": "A VF Pool Left in Kernel Mode for a DPDK Workload",
+      "context": "The DPDK application in the pod finds no device under /dev/vfio, though the pod got its VF and shows a net1 interface.",
+      "lines": [
+        "apiVersion: sriovnetwork.openshift.io/v1",
+        "kind: SriovNetworkNodePolicy",
+        "metadata:",
+        "  name: dpdk-vfs",
+        "  namespace: sriov-network-operator",
+        "spec:",
+        "  resourceName: dpdkvfs",
+        "  nodeSelector:",
+        "    feature.node.kubernetes.io/network-sriov.capable: \"true\"",
+        "  numVfs: 4",
+        "  mtu: 1500",
+        "  priority: 90",
+        "  nicSelector:",
+        "    vendor: \"8086\"",
+        "    deviceID: \"1593\"",
+        "    pfNames: [\"ens2f1\"]",
+        "  deviceType: netdevice"
+      ],
+      "bad": 16,
+      "why": "netdevice keeps the VF on the kernel driver, so it appears as net1. DPDK reads packets in user space and needs the VF bound to vfio-pci, which makes it appear under /dev/vfio instead.",
+      "fix": "  deviceType: vfio-pci",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Pod sensor-reader in namespace sensors is stuck in ContainerCreating. Read its events to find the Multus error.",
+      "base": [
+        "kubectl",
+        "describe",
+        "pod",
+        "sensor-reader"
+      ],
+      "flags": [
+        "-n sensors"
+      ],
+      "extras": [
+        "-n default",
+        "logs",
+        "node"
+      ],
+      "why": "describe pod prints the pod's events, where a failed network plugin call shows the text after ERRORED. A pod stuck before it starts has no container logs to read."
+    },
+    {
+      "prompt": "A pod cannot find the NAD sensor-net. List the NADs in every namespace to see where sensor-net lives.",
+      "base": [
+        "kubectl",
+        "get",
+        "network-attachment-definitions"
+      ],
+      "flags": [
+        "-A"
+      ],
+      "extras": [
+        "-n sensors",
+        "pods",
+        "nodes"
+      ],
+      "why": "A NAD belongs to one namespace, so -A shows whether sensor-net is missing, misspelled or living in a namespace the pod does not look in."
+    },
+    {
+      "prompt": "Before creating a macvlan NAD, confirm the VLAN 100 parent on this node is up and tagged with the right VLAN ID.",
+      "tiles": [
+        "ip",
+        "-d",
+        "link",
+        "show",
+        "eth0.100"
+      ],
+      "extras": [
+        "-s",
+        "-4",
+        "neigh"
+      ],
+      "why": "-d adds the detail line vlan protocol 802.1Q id 100, so you see the tag as well as state UP."
+    },
+    {
+      "prompt": "Small pings to a pod's net1 work but transfers stall. From a host on the VLAN, send three 1500-byte packets that must not fragment.",
+      "tiles": [
+        "ping",
+        "-M do",
+        "-s 1472",
+        "-c 3",
+        "198.51.100.101"
+      ],
+      "extras": [
+        "-f",
+        "-W 5",
+        "-s 1500"
+      ],
+      "why": "1472 bytes of data plus 28 bytes of headers fill a 1500-byte MTU, and -M do forbids fragmenting, so no reply or message too long proves an MTU mismatch on the path."
+    },
+    {
+      "prompt": "Before writing a node policy, read how many VFs port ens2f0 can create.",
+      "base": [
+        "cat",
+        "/sys/class/net/ens2f0/device/sriov_totalvfs"
+      ],
+      "flags": [],
+      "extras": [
+        "/sys/class/net/ens2f0/device/numa_node",
+        "lspci",
+        "ls"
+      ],
+      "why": "sriov_totalvfs is the card's maximum for that port. An error means the card or its driver does not support SR-IOV there, so no numVfs value works.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Find the PCI vendor and device IDs of the node's network cards, to fill in the SR-IOV policy's nicSelector.",
+      "base": [
+        "lspci"
+      ],
+      "flags": [
+        "-nn"
+      ],
+      "extras": [
+        "-v",
+        "-k",
+        "-s"
+      ],
+      "why": "-nn prints the numeric IDs in square brackets, such as [8086:1593], which are the vendor and deviceID values the nicSelector matches.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "You applied a node policy. Watch every node's SR-IOV state until each reports Succeeded.",
+      "base": [
+        "kubectl",
+        "get",
+        "sriovnetworknodestates"
+      ],
+      "flags": [
+        "-n sriov-network-operator",
+        "-w"
+      ],
+      "extras": [
+        "describe",
+        "-o yaml",
+        "--all-namespaces"
+      ],
+      "why": "Each node drains and changes in turn, so -w lets you follow the rollout node by node instead of polling.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A pod on sensor-net got an address outside the range you meant. Print the CNI configuration the NAD in sensors hands the plugin.",
+      "base": [
+        "kubectl",
+        "get",
+        "network-attachment-definition",
+        "sensor-net"
+      ],
+      "flags": [
+        "-n sensors",
+        "-o jsonpath='{.spec.config}'"
+      ],
+      "extras": [
+        "describe",
+        "-o wide",
+        "--all-namespaces"
+      ],
+      "why": "spec.config holds the JSON that Multus passes to the plugin, so you read the IPAM field names exactly as the plugin sees them. Whereabouts ignores a block that says rangeStart instead of range_start, without an error.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Two pods on sensor-net report the same net1 address. Show every address Whereabouts has recorded for its ranges, in full.",
+      "base": [
+        "kubectl",
+        "get",
+        "ippools.whereabouts.cni.cncf.io"
+      ],
+      "flags": [
+        "-n kube-system",
+        "-o yaml"
+      ],
+      "extras": [
+        "-n sensors",
+        "describe",
+        "network-attachment-definitions"
+      ],
+      "why": "Whereabouts keeps its allocations in IPPool resources in its own namespace, not the pod's. An address missing from the pool, or held twice, shows a NAD that used per-node IPAM or a range that overlaps another.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A pod receives no multicast. Read its group memberships to see which interface joined.",
+      "tiles": [
+        "kubectl",
+        "-n sensors",
+        "exec",
+        "sensor-reader",
+        "--",
+        "cat",
+        "/proc/net/igmp"
+      ],
+      "extras": [
+        "logs",
+        "describe",
+        "/proc/net/dev"
+      ],
+      "why": "The group must appear under net1. If it appears only under eth0, the application joined with 0.0.0.0 and the join went to the default route.",
+      "level": "advanced"
+    }
+  ]
+}

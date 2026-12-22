@@ -1,0 +1,200 @@
+{
+  "title": "Ansible",
+  "cards": [
+    {
+      "name": "Control Node",
+      "group": "Core Concepts",
+      "answer": "the machine from which you run Ansible, and where every connection starts",
+      "note": "The control node reads the inventory and the playbook locally, then reaches out over SSH to every managed node in a play. Nothing of Ansible's own stays running on the far end between separate runs."
+    },
+    {
+      "name": "Managed Node",
+      "group": "Core Concepts",
+      "answer": "a host Ansible configures over SSH with nothing of its own left running",
+      "note": "A managed node needs only Python and an SSH server, since Ansible copies a small program across, runs it and removes it again. Ansible can still reach a fresh machine with no Python yet, to install one."
+    },
+    {
+      "name": "Module",
+      "group": "Core Concepts",
+      "answer": "one unit of work copied to a host, run there, then removed",
+      "note": "Names are fully qualified, collection first, as in ansible.builtin.copy, so two collections can ship a module with the same short name. The control node reads the module's JSON result, then deletes the copy."
+    },
+    {
+      "name": "Idempotence",
+      "group": "Core Concepts",
+      "answer": "the property that rerunning a correct playbook reports no further changes",
+      "note": "A first run reports changed for each task that did something, while a second run against the same hosts reports ok instead. Idempotence lets a team rerun a playbook at any time to correct drift from a manual change."
+    },
+    {
+      "name": "Become",
+      "group": "Core Concepts",
+      "answer": "privilege escalation that runs one task as another user, usually root",
+      "note": "Ansible uses sudo for privilege escalation by default, and a missing sudo password is a common cause of a failed task. Setting privilege escalation on a single task instead of a whole play limits which steps need elevated rights."
+    },
+    {
+      "name": "Playbook",
+      "group": "Playbook Building Blocks",
+      "answer": "a YAML file describing the end state you want for groups of servers",
+      "note": "It holds one or more plays, each naming its hosts and tasks, such as installing chrony on the web group. Running it a second time should report ok everywhere, because nothing needs changing."
+    },
+    {
+      "name": "Play",
+      "group": "Playbook Building Blocks",
+      "answer": "a list of tasks run together against one chosen set of hosts",
+      "note": "A playbook is one or more plays in sequence, and each play names its own hosts, so one file can configure the database before the web servers. The play also sets shared options such as become and fact gathering."
+    },
+    {
+      "name": "Task",
+      "group": "Playbook Building Blocks",
+      "answer": "one call to a module together with the arguments it needs",
+      "note": "A list of tasks run in order against a set of hosts, forming the body of a play. Saving a task's result with a register lets a later conditional decide whether to act on it."
+    },
+    {
+      "name": "Handler",
+      "group": "Playbook Building Blocks",
+      "answer": "a task that only fires when another task reports a real change",
+      "note": "Repeated notifications collapse into one run at the next flush point, so a service restarts once however many files changed. Handlers are matched by exact name, so a notify that misspells the name finds nothing to run."
+    },
+    {
+      "name": "Template",
+      "group": "Playbook Building Blocks",
+      "answer": "a configuration file holding placeholders that get filled in per host",
+      "note": "Ansible renders templates with the Jinja2 language, so a double brace expression inserts a variable's current value. One such file can produce a different result for every host Ansible writes it to, from the same source."
+    },
+    {
+      "name": "Inventory",
+      "group": "Inventory and Variables",
+      "answer": "the list of managed nodes sorted into groups with variables attached",
+      "note": "A host can belong to more than one group at once, and group level variables keep the inventory file itself short. A plugin can also build the inventory live from a cloud provider instead of a static file."
+    },
+    {
+      "name": "group_vars file",
+      "group": "Inventory and Variables",
+      "answer": "a file of variables Ansible loads automatically for every host in one group",
+      "note": "Naming a group_vars file after a group and placing it beside the inventory is enough for Ansible to find and merge it in. A matching per host file works the same way but applies only to the one named host."
+    },
+    {
+      "name": "Host Pattern",
+      "group": "Inventory and Variables",
+      "answer": "an expression combining groups to choose which hosts a run touches",
+      "note": "Groups can be joined as a union, narrowed to an intersection, or have one excluded from another, each with its own symbol. Checking a host pattern against the inventory first, before running anything, catches a typo before it reaches the wrong hosts."
+    },
+    {
+      "name": "Extra Vars",
+      "group": "Inventory and Variables",
+      "answer": "values passed with a flag on the command line, beating every other source",
+      "note": "Ansible always reads a plain key and value pair passed as extra vars as a string, so a flag meant to be a boolean can fail a later check. Passing a JSON structured value instead keeps numbers and true or false values typed correctly."
+    },
+    {
+      "name": "ansible.builtin.ping",
+      "group": "Ad Hoc Modules",
+      "answer": "checks that a host answers and that its Python interpreter works",
+      "note": "A host that succeeds prints a short success reply, while one that fails prints unreachable or failed instead. Running the ping module first against a new host proves a login and an interpreter exist before anything more complex is tried."
+    },
+    {
+      "name": "ansible.builtin.command",
+      "group": "Ad Hoc Modules",
+      "answer": "runs one command on a host directly, without invoking a remote shell",
+      "note": "A variable value passed to the command module cannot inject an extra command the way it could through a shell, which makes it the safer default. Reach for the shell flavored module instead only when pipes or redirects are needed."
+    },
+    {
+      "name": "ansible.builtin.setup",
+      "group": "Ad Hoc Modules",
+      "answer": "gathers facts about a host, such as its addresses, OS and disks",
+      "note": "Ansible runs the setup module automatically at the start of a play unless you turn off fact gathering for that play. Limiting the module to one named subset instead of everything makes a play noticeably faster on a large inventory."
+    },
+    {
+      "name": "ansible.builtin.reboot",
+      "group": "Ad Hoc Modules",
+      "answer": "restarts hosts and waits for them, all at once if aimed at a whole group",
+      "note": "Running the reboot module against a whole pattern at once restarts every matching host together unless you limit the run to one host at a time. Checking the pattern first with a host listing flag avoids rebooting more machines than intended."
+    },
+    {
+      "name": "Ansible Vault",
+      "group": "Vault and Maintenance",
+      "answer": "encrypts files or single values with a password so secrets can sit in Git",
+      "note": "Anyone who reads the repository without the password sees only scrambled text. Group secrets often live in a file such as group_vars/prod/secrets.yml, which Ansible loads for every host in that group."
+    },
+    {
+      "name": "ansible-vault edit",
+      "group": "Vault and Maintenance",
+      "answer": "opens an encrypted file for changes in place, keeping it encrypted on disk",
+      "note": "Prefer it, or view to read only, over decrypt, which rewrites the file as plain text on disk until someone encrypts it again. The same password that encrypted the file is needed to open it."
+    },
+    {
+      "name": "Check Mode",
+      "group": "Vault and Maintenance",
+      "answer": "a dry run whose preview is only as honest as each module's support for it",
+      "note": "Check Mode's honesty depends on the modules involved, since a plain command or shell task only partly supports Check Mode through specific guard arguments. A clean run under Check Mode does not by itself prove that the real run is also clean."
+    },
+    {
+      "name": "ansible-lint",
+      "group": "Vault and Maintenance",
+      "answer": "checks a project's playbooks and roles for style and safety mistakes",
+      "note": "Named profiles range from a loose minimum through to a strict production level, so a team can tighten the bar over time. Recording every existing finding once lets an older project adopt ansible-lint while only failing on new problems."
+    },
+    {
+      "name": "Collection",
+      "group": "Core Concepts",
+      "answer": "the packaged unit holding modules, roles and plugins under one namespace",
+      "note": "Most functionality beyond the bundled builtin set comes from a collection, installed from a public server by name. Pinning an exact version per project keeps a new release from changing a run without review.",
+      "level": "advanced"
+    },
+    {
+      "name": "Role",
+      "group": "Playbook Building Blocks",
+      "answer": "a reusable bundle of tasks, templates, files and default values",
+      "note": "A role's fixed directory layout lets more than one playbook share the same packaged work instead of repeating it. Values meant to be overridden by a caller belong in the role's defaults, the lowest level of the precedence order.",
+      "level": "advanced"
+    },
+    {
+      "name": "Conditional",
+      "group": "Playbook Building Blocks",
+      "answer": "an expression that decides whether one task runs on a given host",
+      "note": "A value saved from an earlier task by register is the usual thing such an expression tests against. Recent releases require the result to be a true boolean, so a plain string value now fails instead of Ansible reading it loosely.",
+      "level": "advanced"
+    },
+    {
+      "name": "force_handlers",
+      "group": "Playbook Building Blocks",
+      "answer": "runs notified handlers even after a later task fails on that host",
+      "note": "Without it, a failed task stops the play before the flush, and the next run finds the file already correct and notifies nothing. The service then keeps its old configuration until someone restarts it by hand.",
+      "level": "advanced"
+    },
+    {
+      "name": "Role Defaults",
+      "group": "Inventory and Variables",
+      "answer": "starting variable values meant to be overridden by whoever calls the role",
+      "note": "Role defaults sit at the lowest level of the precedence order, so almost anything else set for a host wins over them. A fixed value placed in role vars instead cannot be overridden from the inventory at all.",
+      "level": "advanced"
+    },
+    {
+      "name": "ansible.builtin.raw",
+      "group": "Ad Hoc Modules",
+      "answer": "sends one plain command over SSH needing no Python on the far end",
+      "note": "The raw module is the one module that can reach a bare machine, since every other module needs Python already installed to run. A typical first use installs Python itself so every later module can then work normally.",
+      "level": "advanced"
+    },
+    {
+      "name": "ansible-vault rekey",
+      "group": "Vault and Maintenance",
+      "answer": "replaces the password protecting an already encrypted file with a new one",
+      "note": "Running rekey across many files at once with an old and a new password file suits removing access after someone who knew the old password leaves. Decrypting a file to plain text instead leaves a readable copy on disk until it is removed.",
+      "level": "advanced"
+    },
+    {
+      "name": "Vault ID",
+      "group": "Vault and Maintenance",
+      "answer": "a label paired with a password source, written as label at source",
+      "note": "The label itself travels inside the encrypted file's own header, so a reader can tell which password should open it. Ansible still tries every password it is offered against every file unless a stricter matching setting is turned on.",
+      "level": "advanced"
+    },
+    {
+      "name": "Molecule",
+      "group": "Vault and Maintenance",
+      "answer": "tests a role by converging disposable instances, then verifying and destroying them",
+      "note": "A full Molecule run also includes an idempotence check that fails if applying the role a second time still reports a change. A separate login step lets you inspect one of Molecule's disposable instances by hand while debugging a failure.",
+      "level": "advanced"
+    }
+  ]
+}

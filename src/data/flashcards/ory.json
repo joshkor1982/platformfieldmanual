@@ -1,0 +1,229 @@
+{
+  "title": "Ory",
+  "cards": [
+    {
+      "name": "Kratos",
+      "group": "core components",
+      "answer": "Handles identities, credentials and self-service flows such as login.",
+      "note": "It stores each user as an identity and gives a session cookie once a login succeeds. Its public port, 4433, faces browsers, and its admin port, 4434, must never face the internet."
+    },
+    {
+      "name": "Hydra",
+      "group": "core components",
+      "answer": "Issues OAuth 2.0 and OpenID Connect tokens for other applications.",
+      "note": "Hydra has no user list and no login screen of its own. It sends the browser to your own login app, which checks the user and tells Hydra whom to issue tokens for."
+    },
+    {
+      "name": "Keto",
+      "group": "core components",
+      "answer": "Answers whether a given subject holds a permission on an object.",
+      "note": "Keto stores who relates to what, such as alice can view readme, and answers allowed or denied. A successful login never proves a permission, so an application still asks Keto."
+    },
+    {
+      "name": "Oathkeeper",
+      "group": "core components",
+      "answer": "Proxies requests and enforces identity and access decisions in front of a backend.",
+      "note": "Each rule matches a URL, then checks the session and the permission before the request reaches the backend. The backend must be unreachable directly, or a client can skip every check."
+    },
+    {
+      "name": "Admin API",
+      "group": "core components",
+      "answer": "Creates identities, issues tokens and grants access, with no authentication of its own.",
+      "note": "Anyone who reaches an admin port controls your users, so ports 4434, 4445, 4467 and 4456 stay on loopback or a private network. Prove it with a connection from outside that fails."
+    },
+    {
+      "name": "Identity",
+      "group": "Kratos identity concepts",
+      "answer": "The Kratos record that represents one user account.",
+      "note": "Its fields follow the identity schema, and every app knows the user by its stable id. Other systems store that id, not the email address, so it must never change."
+    },
+    {
+      "name": "Identity schema",
+      "group": "Kratos identity concepts",
+      "answer": "A JSON file listing the fields Kratos stores for every user.",
+      "note": "Kratos refuses to start without one, and it marks which field users sign in with. Users can edit their own fields, so no field in it may ever grant an admin role."
+    },
+    {
+      "name": "Trait",
+      "group": "Kratos identity concepts",
+      "answer": "One field on an identity, such as an email address.",
+      "note": "A user can change their own trait values in account settings, so they are user-supplied data. Granting an admin role from a trait lets any user make themselves an admin."
+    },
+    {
+      "name": "Session",
+      "group": "Kratos identity concepts",
+      "answer": "The Kratos record proving one identity has successfully authenticated.",
+      "note": "After login, a session cookie proves the user signed in, and /sessions/whoami returns the identity behind it. Kratos refuses a missing or expired session."
+    },
+    {
+      "name": "Access token",
+      "group": "Hydra OAuth concepts",
+      "answer": "A signed pass from Hydra that lets another app call your API.",
+      "note": "An app shows the token with each call, and your API checks it before answering. Hydra issues tokens only after your login app says who the user is."
+    },
+    {
+      "name": "Login and consent app",
+      "group": "Hydra OAuth concepts",
+      "answer": "Your own application that shows the sign-in screen and tells Hydra who signed in.",
+      "note": "Hydra has no login screen, so it sends the browser here first. The app checks the user's real session and never accepts a user name only because the browser sent one."
+    },
+    {
+      "name": "Confidential client",
+      "group": "Hydra OAuth concepts",
+      "answer": "An application type, such as a server app, that can keep a secret.",
+      "note": "A server-side web app keeps its secret on the server, where users cannot read it. It proves who it is with that secret when it asks Hydra for tokens."
+    },
+    {
+      "name": "Public client",
+      "group": "Hydra OAuth concepts",
+      "answer": "An application type, such as a browser app, that cannot keep a secret.",
+      "note": "A single-page app or a phone app ships its code to users, so they can read any secret inside it. It uses a one-time proof value called PKCE instead of a secret."
+    },
+    {
+      "name": "Tuple",
+      "group": "Keto and Oathkeeper enforcement",
+      "answer": "One stored fact of who relates to what, such as alice can view readme.",
+      "note": "Keto writes it as Document:readme#view@User:alice: the object, the relation, then the subject. Keto answers every permission question from the set of these it holds."
+    },
+    {
+      "name": "Access rule",
+      "group": "Keto and Oathkeeper enforcement",
+      "answer": "An Oathkeeper entry that matches a method and URL and lists the checks to run.",
+      "note": "A request that matches no rule gets a 404 from Oathkeeper and never reaches the backend. Keep each rule narrow, so it covers only the paths you wrote it for."
+    },
+    {
+      "name": "Authenticator",
+      "group": "Keto and Oathkeeper enforcement",
+      "answer": "An Oathkeeper pipeline stage that answers who is making a request.",
+      "note": "A rule names one by its handler, such as cookie_session, which checks a Kratos session cookie. Knowing who is calling says nothing about what they may do; that is the next stage's job."
+    },
+    {
+      "name": "Authorizer",
+      "group": "Keto and Oathkeeper enforcement",
+      "answer": "An Oathkeeper pipeline stage that answers whether a request may proceed.",
+      "note": "It runs only after the caller is known, and it often asks Keto for the answer. The allow handler lets everything through, so a rule uses it only as a deliberate choice."
+    },
+    {
+      "name": "component never starts after a compose up",
+      "group": "failure modes",
+      "answer": "Read the log of the migration container that exited non-zero, not the blocked service.",
+      "note": "Compose starts kratos only after kratos-migrate exits 0, so the long-running service never ran and has nothing useful to say. The migration log names the cause, often a wrong DSN password or an unreachable database."
+    },
+    {
+      "name": "login loops back to the login page",
+      "group": "failure modes",
+      "answer": "Check that the cookie Domain covers both the login UI host and Kratos.",
+      "note": "A browser returns a cookie only to the hosts its Domain covers, so a cookie scoped to the Kratos host never reaches a UI on a sibling host. Set the cookie domain to the shared parent and serve both over HTTPS."
+    },
+    {
+      "name": "login works but access is denied",
+      "group": "failure modes",
+      "answer": "Run keto check with the exact subject, relation and object the application asks.",
+      "note": "Denied means the tuple is missing or the refusal is correct. Allowed means Keto is fine, and the application, a cache or Oathkeeper is deciding something else."
+    },
+    {
+      "name": "users look like new accounts after a restore",
+      "group": "failure modes",
+      "answer": "Their identity ids changed; never fix login by deleting and recreating identities.",
+      "note": "Every app knows a user by the id in each token, and a recreated identity gets a new id. Keep the records, compare the identity count with the one recorded before the change, and repair through supported admin APIs."
+    },
+    {
+      "name": "DSN",
+      "group": "core components",
+      "answer": "The database connection string that carries a component's own password.",
+      "note": "Kratos, Hydra and Keto each read the DSN environment variable or the dsn configuration key to reach their own database. It contains a password, so it belongs in a protected file or a secret store, never in plain shell history.",
+      "level": "advanced"
+    },
+    {
+      "name": "Flow",
+      "group": "Kratos identity concepts",
+      "answer": "A server-side object holding one self-service action's id and form fields.",
+      "note": "A flow carries an expiry time and a flow id in the Location header, and a browser flow also carries an anti-CSRF token in a Set-Cookie header. The UI must render exactly the fields this flow object provides rather than reusing an earlier response.",
+      "level": "advanced"
+    },
+    {
+      "name": "Courier",
+      "group": "Kratos identity concepts",
+      "answer": "The Kratos component that sends recovery and verification email.",
+      "note": "A running kratos courier watch process does not prove a user receives a message or that its link works through the public Kratos URL. Checking /admin/courier/messages?status=abandoned separately from login success catches a recovery path that stopped working.",
+      "level": "advanced"
+    },
+    {
+      "name": "Login challenge",
+      "group": "Hydra OAuth concepts",
+      "answer": "An opaque id the login app uses to ask about one authorization request.",
+      "note": "The login and consent app fetches it from Hydra's /admin/oauth2/auth/requests/login endpoint and checks the user's real Kratos session before answering. It must never accept an identity because a browser supplied one on its own.",
+      "level": "advanced"
+    },
+    {
+      "name": "Consent challenge",
+      "group": "Hydra OAuth concepts",
+      "answer": "The second opaque id covering which scopes a user approved.",
+      "note": "A consent challenge follows the login challenge in the same authorization request, and the app fetches it from Hydra's /admin/oauth2/auth/requests/consent endpoint once it knows who the user is. The app tells Hydra how to answer it, and Hydra turns that answer into the OAuth tokens it issues.",
+      "level": "advanced"
+    },
+    {
+      "name": "Opaque token",
+      "group": "Hydra OAuth concepts",
+      "answer": "Revocation is instant, but every API call needs Hydra up to introspect it.",
+      "note": "Hydra issues opaque access tokens by default, because strategies.access_token defaults to opaque. An API cannot read anything from the random string, so it calls the introspection endpoint on the Hydra admin API for each check.",
+      "level": "advanced"
+    },
+    {
+      "name": "JWT access token",
+      "group": "Hydra OAuth concepts",
+      "answer": "APIs check it locally and survive a Hydra outage, but revocation waits for expiry.",
+      "note": "Setting strategies.access_token to jwt lets each API validate the signature against the keys Hydra publishes at its JWKS endpoint. The trade is that a revoked token keeps working until it expires, so keep lifetimes short.",
+      "level": "advanced"
+    },
+    {
+      "name": "Namespace",
+      "group": "Keto and Oathkeeper enforcement",
+      "answer": "Groups objects of one type, such as every document.",
+      "note": "Keto's keto.yml declares each namespace, such as Document or User, before you can create or check any tuple inside it. The name must match exactly, so a check against Document fails if the configuration declares Documents.",
+      "level": "advanced"
+    },
+    {
+      "name": "Mutator",
+      "group": "Keto and Oathkeeper enforcement",
+      "answer": "An Oathkeeper pipeline stage that rewrites identity into headers for a backend.",
+      "note": "A mutator runs last in the pipeline, after the authenticator and authorizer stages have identified and authorized the request. A backend that trusts headers a mutator like header sets must also be unreachable directly, or a client can forge them itself.",
+      "level": "advanced"
+    },
+    {
+      "name": "oauth client gets a redirect uri error",
+      "group": "failure modes",
+      "answer": "Compare the URI the client sends with the registered one, character for character.",
+      "note": "Hydra accepts only a redirect URI that matches the registered one exactly, so a trailing slash or a different port makes it refuse. Register the exact URI with the client; a wildcard opens a path for stolen codes.",
+      "level": "advanced"
+    },
+    {
+      "name": "login fails with a csrf error",
+      "group": "failure modes",
+      "answer": "Find why the browser did not send the anti-CSRF cookie, never disable the check.",
+      "note": "Kratos reports security_csrf_violation when the form token arrives without its matching cookie. Usual causes are a different domain, a Secure cookie on plain HTTP, or a script using a browser flow instead of an API flow.",
+      "level": "advanced"
+    },
+    {
+      "name": "oathkeeper returns 404 or 500",
+      "group": "failure modes",
+      "answer": "A 404 means no rule matches; a 500 means overlapping rules or a disabled handler.",
+      "note": "Oathkeeper matches rules by method and URL, and every handler a rule names is disabled until you enable it. The Oathkeeper log gives the reason, including the name of a disabled handler.",
+      "level": "advanced"
+    },
+    {
+      "name": "recovery email never arrives",
+      "group": "failure modes",
+      "answer": "List courier messages by status to see whether they are queued, abandoned or missing.",
+      "note": "Messages stuck in queued mean nothing runs the courier; abandoned ones point at the SMTP settings or relay. No message at all points at the flow or a schema with no trait marked for recovery.",
+      "level": "advanced"
+    },
+    {
+      "name": "every flow is slow at once",
+      "group": "failure modes",
+      "answer": "Count database connections by state, because the shared database is the common factor.",
+      "note": "Login, tokens and permission checks all read the same PostgreSQL, so they slow down together. Many idle in transaction connections point at the pool; few connections with slow answers point at queries or the disk.",
+      "level": "advanced"
+    }
+  ]
+}

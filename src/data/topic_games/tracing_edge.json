@@ -1,0 +1,511 @@
+{
+  "order": [
+    {
+      "title": "Following One Order Across the Broker",
+      "steps": [
+        "The producer starts a span for sending the order",
+        "The producer writes the trace context into the message headers",
+        "The broker delivers the message with its headers unchanged",
+        "The consumer reads the trace context from the headers",
+        "The consumer's span joins the same trace as the producer's span"
+      ],
+      "why": "The producer can only write trace context once its span exists, and the consumer can only read what the broker kept in the headers. The two spans join up only because the IDs travelled inside the message the whole way."
+    },
+    {
+      "title": "An Error Trace Through a Link Outage",
+      "steps": [
+        "The site collector receives the trace's spans from the services",
+        "Tail sampling keeps the trace because one span has an error",
+        "The allowlist strips every field that is not approved to leave",
+        "The link is down, so the trace waits in the queue on disk",
+        "The link comes back and the queue drains to the central store"
+      ],
+      "why": "Sampling can only decide once the spans have arrived, and the allowlist scrubs only the traces sampling kept. The queue exists for the link, so traces wait there last and drain only when the link returns."
+    },
+    {
+      "title": "Finding Why Each Message Starts a New Trace",
+      "steps": [
+        "Notice that the consumer's trace IDs never match the producer's",
+        "Print the incoming headers inside the consumer",
+        "See that the headers arrive empty on every message",
+        "Look at where the producer writes the trace context",
+        "Move that write inside the producer's span and test again"
+      ],
+      "why": "Printing the headers is the cheapest check, and it splits the problem in two: empty headers point upstream at the producer, not at the consumer's reading code. The fix comes last because only the producer check shows which line to move."
+    },
+    {
+      "title": "Choosing Parent or Link for a Consumer Pattern",
+      "steps": [
+        "Ask whether the message came from a trusted organization",
+        "If untrusted, start a new trace and keep only a link to the producer",
+        "If trusted, ask whether one handler processes exactly one message",
+        "If so, use the producer's context as parent",
+        "If a batch, a replay, or a span already in progress, use a link instead of a parent"
+      ],
+      "why": "The trust check comes first because an untrusted sender never becomes a parent, whatever the pattern. Among trusted traffic, only the one message, one handler case earns a parent; a batch cannot have 500 parents and a replay would land inside last month's trace, so they link.",
+      "level": "advanced"
+    },
+    {
+      "title": "Proving a Trace Survives a Link Outage",
+      "steps": [
+        "Stop the central store to cut the link",
+        "Publish messages so the egress pipeline tries to export and fails",
+        "Confirm the exporter's queue size rises and the queue file grows on disk",
+        "Restart the Collector and confirm the queue size is unchanged",
+        "Restore the link and confirm the queue drains to zero",
+        "Read the central store and confirm the traces that queued during the outage arrived"
+      ],
+      "why": "The queue can only grow once there is a failure to queue against, and the restart only proves persistence once something is already sitting in the queue to survive it. Draining and arrival can only be checked once the link is back.",
+      "level": "advanced"
+    },
+    {
+      "title": "A Late Error Span Misses the Link",
+      "steps": [
+        "The producer span reaches the Collector and starts the trace's decision_wait clock",
+        "The message waits in the broker longer than decision_wait",
+        "The decision runs on the producer span alone, which has no error and is not sampled",
+        "The consumer processes the message and fails with an error",
+        "The late error span follows the decision already held and is dropped from the link",
+        "The site store still holds the error span, because the site pipeline does not sample"
+      ],
+      "why": "Tail sampling decides from the spans that arrived before decision_wait ended. A span that arrives after the decision follows it and cannot change it, so an error behind a long broker delay never reaches the central store, while the unsampled site pipeline keeps it.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The Consumer Starts a New Trace for Every Message",
+      "stages": [
+        {
+          "evidence": "A producer publishes orders over NATS and prints each traceparent.\nEvery consumer span starts a brand new trace ID.\nNone match the trace ID the producer printed.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Print the incoming message headers in the consumer",
+              true,
+              "This tells you whether the trace context arrived at the consumer at all, which splits the problem into a producer or hop fault versus a fault in the code that reads it."
+            ],
+            [
+              "Turn sampling up to 100 percent on the producer",
+              false,
+              "Sampling decides which traces are kept, not which span a consumer treats as its parent. The tracer already records every consumer span, but in the wrong trace."
+            ],
+            [
+              "Make the consumer always link instead of parent",
+              false,
+              "That would hide the real break instead of finding why the context never arrived or was never read."
+            ],
+            [
+              "Move the consumer to a different NATS server",
+              false,
+              "The consumer receives every message, so delivery works. The question is whether trace context rides along inside them."
+            ]
+          ]
+        },
+        {
+          "evidence": "Printed headers: empty dict {} on every message.",
+          "ask": "What does this confirm.",
+          "options": [
+            [
+              "The context is lost before the consumer reads it",
+              true,
+              "Empty headers on every message point upstream, at whether the producer wrote anything in the first place or a hop dropped it."
+            ],
+            [
+              "The consumer's code that reads headers is broken",
+              false,
+              "There is nothing in the headers for that code to read. The problem is upstream of reading."
+            ],
+            [
+              "The broker changes the case of the header key",
+              false,
+              "A key under a different case would still print. There is no header here at all."
+            ],
+            [
+              "Only tracestate is missing, traceparent arrived",
+              false,
+              "The headers printed are empty, not partly filled."
+            ]
+          ]
+        },
+        {
+          "evidence": "Producer code: inject(headers), which copies the current span's\ncontext into the headers, runs before the span starts.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Call inject inside the span, after it has started",
+              true,
+              "inject copies the context of the current span. Run before the span starts, there is no span to copy, so it writes nothing into the headers."
+            ],
+            [
+              "Move the orders to a broker with better headers",
+              false,
+              "NATS carries headers fine. inject ran with no current span to read from, which is a code ordering problem."
+            ],
+            [
+              "Raise the sampling rate for the producer span",
+              false,
+              "Sampling controls whether a span is kept for export, not whether a header is written at all."
+            ],
+            [
+              "Write a trace ID by hand into every message's body",
+              false,
+              "This rebuilds trace context by hand instead of fixing the one line where inject needs to run inside the span."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Outage Traces Never Reach the Central Store",
+      "stages": [
+        {
+          "evidence": "The link was down for two hours and is back.\nThe link queue drained to 0 within minutes.\nThe central store shows no traces from the outage window.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Read the error status in the Collector log",
+              true,
+              "A queue that empties without delivering means the exporter dropped batches. The log status tells you whether it gave up on a permanent error or on a retry limit."
+            ],
+            [
+              "Test the link again in case it is still down",
+              false,
+              "A down link keeps the queue full while the exporter retries. An empty queue means the exporter stopped holding the data."
+            ],
+            [
+              "Delete the queue file to force a fresh start",
+              false,
+              "The queue is already empty. Deleting the file only removes evidence and any data that is still waiting."
+            ],
+            [
+              "Double the queue size so less data is lost",
+              false,
+              "The queue never hit its cap. The data left the queue and was not delivered, so a bigger queue changes nothing."
+            ]
+          ]
+        },
+        {
+          "evidence": "Collector log: 'rpc error: code = Unauthenticated,\ndesc = invalid token' for otlp_grpc/central, with a drop message.",
+          "ask": "What does this confirm.",
+          "options": [
+            [
+              "The token was rejected, so batches were dropped",
+              true,
+              "Unauthenticated is a permanent failure. The exporter retries temporary errors, but a rejected token never succeeds, so it drops each batch instead of retrying it."
+            ],
+            [
+              "The central store's TLS certificate is untrusted",
+              false,
+              "A failed TLS handshake usually arrives as Unavailable, which the exporter retries, so the data would still be waiting in the queue."
+            ],
+            [
+              "The queue file on disk has become corrupted",
+              false,
+              "The exporter reached the central endpoint, and the endpoint rejected it. The file is not involved."
+            ],
+            [
+              "Tail sampling dropped the traces during the outage",
+              false,
+              "Tail sampling runs before the queue. These traces reached the queue and left it, so sampling had already kept them."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: the central endpoint rejects the token.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Fix the token, then read the outage at the site store",
+              true,
+              "A fixed token lets new exports succeed. The dropped batches are gone from the link, but the site store kept every span, so the outage is still debuggable at the site."
+            ],
+            [
+              "Make the exporter give up on retries much sooner",
+              false,
+              "That only makes the exporter give up sooner on temporary errors. It does nothing for an error that is never retried."
+            ],
+            [
+              "Point the link exporter at the site store instead",
+              false,
+              "The site store already has every span. The goal is a working path to the central store."
+            ],
+            [
+              "Add more Collector replicas to send the backlog",
+              false,
+              "More replicas would send more batches with the same bad token and drop them too."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Nearly Every Messaging Trace Is Kept as Slow",
+      "stages": [
+        {
+          "evidence": "Only about one order in ten does slow work, yet the link is full.\notelcol_processor_tail_sampling_count_traces_sampled\nshows policy=\"keep-slow\" matching 19 of 20 traces.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Read how the slow-work rule measures duration",
+              true,
+              "A rule that matches far more than the known slow rate is either seeing a real slowdown or measuring the wrong thing. Its definition tells you which."
+            ],
+            [
+              "Lower the percentage kept by the baseline sample",
+              false,
+              "The baseline sample is a separate rule from the slow-work rule. Changing it would not explain why one rule matches almost everything."
+            ],
+            [
+              "Treat it as proof every order is now slow",
+              false,
+              "19 of 20 against a known one in ten is a reason to check the rule before trusting the count."
+            ],
+            [
+              "Turn off the slow-work rule until it calms down",
+              false,
+              "That stops slow work from reaching the central store at all, before you know whether the rule or the orders are at fault."
+            ]
+          ]
+        },
+        {
+          "evidence": "collector.yaml: keep-slow has type: latency, threshold 1000 ms.\nThe latency policy measures the whole trace, from the earliest\nspan start to the latest span end.",
+          "ask": "What does this confirm.",
+          "options": [
+            [
+              "Time spent waiting in the broker counts as slow",
+              true,
+              "For a messaging trace, the clock starts at publish, so a fast order that queued behind a slow one still looks slow to a whole-trace rule."
+            ],
+            [
+              "The rule reads only the producer span's duration",
+              false,
+              "A whole-trace rule reads every span's start and end, not one span alone."
+            ],
+            [
+              "The rule ignores the kind of each span it reads",
+              false,
+              "Span kind does not explain the inflated duration. Which timestamps the rule spans across does."
+            ],
+            [
+              "The rule is broken and has no effect at all",
+              false,
+              "The rule works as written. It matches almost every trace because of what it measures."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: a whole-trace latency rule counting broker wait time.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Test each span's own duration, and alert on lag",
+              true,
+              "An ottl_condition rule on one span's own duration keeps broker wait out of the result, and watching consumer lag on its own catches the separate problem of a slow consumer."
+            ],
+            [
+              "Delete the slow-work rule with no replacement",
+              false,
+              "That loses the ability to keep work that is slow inside a single span, instead of measuring the right thing."
+            ],
+            [
+              "Raise decision_wait to several minutes instead",
+              false,
+              "decision_wait controls how long the Collector waits to decide, not what the latency rule measures once it decides."
+            ],
+            [
+              "Switch the rule to a plain probabilistic sample",
+              false,
+              "A probabilistic rule ignores duration, so it would stop keeping slow work at all."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Central Traces Have No Service Name",
+      "stages": [
+        {
+          "evidence": "The same trace ID read from both stores:\nsite store resource attributes include service.name;\ncentral store resource attributes do not.",
+          "ask": "What do you check first.",
+          "options": [
+            [
+              "Compare resource attribute keys in both stores",
+              true,
+              "Seeing exactly which keys survived tells you whether only service.name went missing or a whole class of attributes did, which points at the egress pipeline."
+            ],
+            [
+              "Publish the same order again for a new trace",
+              false,
+              "A new trace passes through the same egress rules, so they would strip service.name again."
+            ],
+            [
+              "Look for a Collector crash during the export",
+              false,
+              "The trace arrived centrally, missing only one attribute. A crash would lose the trace, not one key."
+            ],
+            [
+              "Check the broker's authentication settings",
+              false,
+              "Who can publish has nothing to do with which attributes an export pipeline keeps."
+            ]
+          ]
+        },
+        {
+          "evidence": "redaction/egress allowed_keys: service.version,\ndeployment.environment.name, site.id, messaging.operation.name,\nerror.type. service.name is not in the list.",
+          "ask": "What does this confirm.",
+          "options": [
+            [
+              "The allowlist strips service.name from the resource",
+              true,
+              "This matches the exact gap: present at the site, absent from the list, absent centrally."
+            ],
+            [
+              "service.name was never set on the service resource",
+              false,
+              "The site store shows it on the same trace, so it was set. It goes missing only on the egress pipeline."
+            ],
+            [
+              "The processor touches span attributes, never resource",
+              false,
+              "This processor applies the list to resource, scope, span and span event attributes, which is why a resource key can be stripped."
+            ],
+            [
+              "The query against the site store shows wrong data",
+              false,
+              "The site store printed service.name correctly. The gap is only in the central copy."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: service.name is absent from allowed_keys.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Add service.name and other needed keys to allowed_keys",
+              true,
+              "Adding the key to the allowlist is what lets it survive redaction on the egress pipeline, while unknown keys still stay at the site."
+            ],
+            [
+              "Set allow_all_keys to true on the egress pipeline",
+              false,
+              "That removes the protection the allowlist exists for, so every future attribute, payload included, leaves by default."
+            ],
+            [
+              "Rename service.name to a different attribute key",
+              false,
+              "Renaming does not put it on the list. Redaction would still strip the new name."
+            ],
+            [
+              "Put the service name into the name of every span",
+              false,
+              "Redaction does not check span names, so this works around the list instead of fixing it, and central queries by service still find nothing."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "An Allowlist That Lets Payload Leave",
+      "context": "A test order with the planted email customer@example.org shows up, email included, in the central store. Only listed keys should leave the site.",
+      "lines": [
+        "redaction/egress:",
+        "  allow_all_keys: true",
+        "  allowed_keys:",
+        "    - service.name",
+        "    - site.id",
+        "    - messaging.system.name",
+        "    - messaging.operation.name",
+        "    - messaging.destination.name",
+        "    - error.type",
+        "  summary: info"
+      ],
+      "bad": 1,
+      "why": "With allow_all_keys: true the processor keeps every key, so the list stops being an allowlist. Set to false, it removes every key not listed, and a new attribute stays at the site until someone approves it.",
+      "fix": "  allow_all_keys: false"
+    },
+    {
+      "title": "An Egress Pipeline That Sends Every Trace",
+      "context": "The central store receives every trace, not only errors, slow work and a sample, and the link queue grows all day. The site pipeline is meant to keep everything; the egress pipeline feeds the link.",
+      "lines": [
+        "service:",
+        "  extensions: [health_check, file_storage/queue]",
+        "  pipelines:",
+        "    traces/site:",
+        "      receivers: [otlp]",
+        "      processors: [memory_limiter]",
+        "      exporters: [otlp_grpc/site_store]",
+        "    traces/egress:",
+        "      receivers: [otlp]",
+        "      processors: [memory_limiter, redaction/egress]",
+        "      exporters: [otlp_grpc/central]"
+      ],
+      "bad": 9,
+      "why": "A processor only runs if the pipeline lists it. The egress pipeline skips tail_sampling, so every trace goes to the link. The site pipeline is meant to keep everything; the egress pipeline is the one that must sample.",
+      "fix": "      processors: [memory_limiter, tail_sampling, redaction/egress]"
+    },
+    {
+      "title": "A Site Store That Forgets Everything on Restart",
+      "context": "The site trace store runs Jaeger with Badger, a database on local disk. It answers queries, and /badger is a named volume, but every trace is gone after the container restarts.",
+      "lines": [
+        "jaeger_storage:",
+        "  backends:",
+        "    site_store:",
+        "      badger:",
+        "        directories:",
+        "          keys: /badger/keys",
+        "          values: /badger/values",
+        "        ephemeral: true",
+        "        ttl:",
+        "          spans: 168h"
+      ],
+      "bad": 7,
+      "why": "ephemeral: true tells Badger to keep its data in memory only, so the directories on the volume are never used. With ephemeral: false Badger writes to /badger, and the traces survive a restart.",
+      "fix": "        ephemeral: false"
+    },
+    {
+      "title": "A Retry Limit That Gives Up During an Outage",
+      "context": "After a two-hour link outage, the central store holds only traces from the last few minutes. The Collector log shows batches dropped after retrying.",
+      "lines": [
+        "otlp_grpc/central:",
+        "  endpoint: central:4317",
+        "  compression: zstd",
+        "  sending_queue:",
+        "    enabled: true",
+        "    storage: file_storage/queue",
+        "    sizer: items",
+        "    queue_size: 500000",
+        "  retry_on_failure:",
+        "    enabled: true",
+        "    initial_interval: 5s",
+        "    max_interval: 60s",
+        "    max_elapsed_time: 300s"
+      ],
+      "bad": 12,
+      "why": "max_elapsed_time caps how long the exporter retries one batch before dropping it. At 300s the exporter throws away every batch older than five minutes. 0s retries temporary failures until the link returns, and the disk queue holds them meanwhile.",
+      "fix": "    max_elapsed_time: 0s",
+      "level": "advanced"
+    },
+    {
+      "title": "An Authorization Block That Erases the Trust Boundary",
+      "context": "The consumer trusts orders.> subjects and restarts traces on partner.orders. A test with the partner's credentials publishes successfully to orders.created.",
+      "lines": [
+        "authorization {",
+        "  users = [",
+        "    {user: orders, password: \"<pw>\", permissions: {",
+        "      publish: [\"orders.>\"], subscribe: [\"_INBOX.>\"]}}",
+        "    {user: partner, password: \"<pw>\", permissions: {",
+        "      publish: [\"orders.>\"], subscribe: [\"_INBOX.>\"]}}",
+        "  ]",
+        "}"
+      ],
+      "bad": 5,
+      "why": "A subject prefix only decides trust if the broker stops outsiders publishing to it. Partner credentials with publish on orders.> can inject messages whose trace context your consumer continues as trusted.",
+      "fix": "      publish: [\"partner.orders\"], subscribe: [\"_INBOX.>\"]}}",
+      "level": "advanced"
+    }
+  ]
+}

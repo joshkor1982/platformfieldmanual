@@ -1,0 +1,260 @@
+{
+  "title": "Pepr",
+  "section": "UDS Stack Games",
+  "blurb": "Actions, the fluent binding API, request helpers, the CLI and the runtime.",
+  "prompt": "What does this do?",
+  "order": 150,
+  "cards": [
+    {
+      "name": "Mutate",
+      "group": "action",
+      "answer": "Changes an object during admission before the API server stores it",
+      "note": "Mutating webhooks run first, and Pepr annotates a changed object with the module and capability that succeeded. Use it to enforce safe defaults rather than to reject requests."
+    },
+    {
+      "name": "Validate",
+      "group": "action",
+      "answer": "Approves or denies an object during admission with a message",
+      "note": "It runs after mutation, so it sees the corrected object. Pepr does not annotate allowed objects, but npx pepr monitor shows each decision."
+    },
+    {
+      "name": "npx pepr init",
+      "group": "cli",
+      "answer": "Scaffolds a new module with a sample capability",
+      "note": "It creates the capabilities folder, package.json, pepr.ts and the HelloPepr example capability. Flags set the name, description, UUID and error behavior up front, and --skip-post-init skips npm install and git init."
+    },
+    {
+      "name": "npx pepr build",
+      "group": "cli",
+      "answer": "Type-checks, bundles and emits deployment manifests for a module",
+      "note": "The TypeScript compiler type-checks the code, then esbuild bundles it into one minified file in dist by default. Use --rbac-mode to choose admin or scoped permissions for the generated controller."
+    },
+    {
+      "name": "npx pepr dev",
+      "group": "cli",
+      "answer": "Runs the controller locally against a k3d cluster for debugging",
+      "note": "It listens on host.k3d.internal by default. It installs resources into the cluster, and the pepr-system namespace and PeprStore CRD remain after the session ends."
+    },
+    {
+      "name": "Pepr module",
+      "group": "runtime",
+      "answer": "A project of capabilities, config and scaffolding built into one controller",
+      "note": "Pepr always bundles it with esbuild before deployment, so imports need no .js extensions. The bundle leaves out pepr and the Kubernetes client, which the controller image supplies."
+    },
+    {
+      "name": "Capability",
+      "group": "runtime",
+      "answer": "A named set of related actions grouped inside a module",
+      "note": "Each lives in its own file under capabilities/. The UDS Core module registers separate capabilities for its operator, its policies, Prometheus and patches."
+    },
+    {
+      "name": "When(a.ConfigMap)",
+      "group": "binding",
+      "answer": "Starts a binding by choosing the kind of object to act on",
+      "note": "The a namespace holds typed models for built-in kinds, and custom resources get generated types. Everything after it narrows which events reach your action."
+    },
+    {
+      "name": "IsCreated()",
+      "group": "binding",
+      "answer": "Matches only brand-new objects at creation time",
+      "note": "Bindings chain a kind, an event, optional filters and then an action. Pair it with Mutate to set defaults only once at creation, and use the combined event when edits must also be checked."
+    },
+    {
+      "name": "IsUpdated()",
+      "group": "binding",
+      "answer": "Matches only changes to objects that already exist",
+      "note": "Use it when a rule cares about edits rather than creation. Adding or removing a finalizer also counts as an update."
+    },
+    {
+      "name": "IsDeleted()",
+      "group": "binding",
+      "answer": "Matches only requests that remove an object",
+      "note": "Admission sees the delete request but not a deletion timestamp on it. For cleanup work after removal, Finalize is usually the better tool."
+    },
+    {
+      "name": "IsCreatedOrUpdated()",
+      "group": "binding",
+      "answer": "Matches both new objects and edits to existing ones",
+      "note": "It is the common choice for policies that must hold for the whole life of an object. A pod spec rule, for example, must not let an edit slip past it."
+    },
+    {
+      "name": "Deny",
+      "group": "request",
+      "answer": "Rejects an admission request with a message and optional code",
+      "note": "The message reaches the user who ran kubectl, so make it say what to fix. A validation must return either this or the approving call."
+    },
+    {
+      "name": "Approve",
+      "group": "request",
+      "answer": "Lets an admission request through, optionally with warnings",
+      "note": "Warnings travel back to the client, such as kubectl, without blocking the request. A validation action returns either this or Deny, so every code path in the callback must end with one of them."
+    },
+    {
+      "name": "SetLabel",
+      "group": "request",
+      "answer": "Attaches a selectable key-value pair to the object in a mutation",
+      "note": "Pepr tracks every change made through these helpers, so the action does not need to return anything. RemoveLabel deletes a key and HasLabel checks for one, which lets an action decide before it changes the object."
+    },
+    {
+      "name": "SetAnnotation",
+      "group": "request",
+      "answer": "Attaches non-selectable metadata to the object in a mutation",
+      "note": "Annotations suit notes for tools and people rather than selection by label selectors. RemoveAnnotation and HasAnnotation are the matching helpers, and the HelloPepr sample sets one beside a label in the same mutation."
+    },
+    {
+      "name": "Watch",
+      "group": "action",
+      "answer": "Runs code after the API server stores an object, without blocking the write or keeping order",
+      "note": "It runs in the watcher controller, so slow work never delays the API server. It is the place for follow-up actions such as server-side applying a ConfigMap after a namespace appears."
+    },
+    {
+      "name": "Reconcile",
+      "group": "action",
+      "answer": "Handles stored-object events one at a time through an ordered queue, for operator logic",
+      "note": "It behaves like Watch but guarantees order, by default one queue per kind. It is the action to build controllers and operators with."
+    },
+    {
+      "name": "InNamespace()",
+      "group": "binding",
+      "answer": "Narrows a binding to objects in one named namespace",
+      "note": "InNamespaceRegex accepts a pattern instead, such as anything ending in -system. Combine it with other filters such as WithName or WithLabel, and every filter in the chain must match."
+    },
+    {
+      "name": "WithName()",
+      "group": "binding",
+      "answer": "Narrows a binding to an object with one exact name",
+      "note": "WithNameRegex is the pattern form of the same filter, for example names starting with pepr. The HelloPepr sample uses the exact form to touch only a ConfigMap named example-1."
+    },
+    {
+      "name": "WithLabel()",
+      "group": "binding",
+      "answer": "Narrows a binding by a metadata key and value; repeatable",
+      "note": "Calling it several times requires every key and value pair to match, such as app=webapp and env=prod together. It is a common way to scope a rule to the workloads that carry an agreed label."
+    },
+    {
+      "name": "npx pepr monitor",
+      "group": "cli",
+      "answer": "Streams validation decisions for one or all modules",
+      "note": "Pass a module UUID to narrow it to one module, or omit it to see every module in the cluster. The UDS CLI offers the same view for UDS Core as uds monitor pepr."
+    },
+    {
+      "name": "npx pepr uuid",
+      "group": "cli",
+      "answer": "Lists module identifiers deployed in the cluster with descriptions",
+      "note": "Each module has a unique ID of up to 36 characters set at init. The ID appears in annotations and resource names, which helps when several modules run."
+    },
+    {
+      "name": "npx pepr deploy",
+      "group": "cli",
+      "answer": "Applies the module to the current cluster, meant for CI rather than production",
+      "note": "It applies the built module straight to the cluster in your current kubeconfig. Production installs go through the generated manifests or a Zarf package instead, so keep this command for CI and quick test clusters."
+    },
+    {
+      "name": "Admission controller",
+      "group": "runtime",
+      "answer": "Serves the mutating and validating webhooks the API server calls",
+      "note": "UDS Core sets its failure policy to Fail, so the API server blocks covered writes while these pods are down. It runs as two pepr-uds-core pods in pepr-system."
+    },
+    {
+      "name": "Watch controller",
+      "group": "runtime",
+      "answer": "Separate deployment that runs the callbacks that react after a write",
+      "note": "Its pods carry a -watcher suffix, such as pepr-uds-core-watcher. Keeping it apart from admission means slow work never delays the API server."
+    },
+    {
+      "name": "--rbac-mode scoped",
+      "group": "runtime",
+      "answer": "Grants only the permissions the module's bindings need",
+      "note": "The service account gets enough permissions for the module's tasks and no more. It is the recommended mode, and missing RBAC is the first thing to check when a scoped module misbehaves."
+    },
+    {
+      "name": "--rbac-mode admin",
+      "group": "runtime",
+      "answer": "Gives the controller full rights over the whole cluster, for demos only",
+      "note": "It is the default so new users can start quickly. Running with full cluster rights breaks least privilege, so never ship it to production."
+    },
+    {
+      "name": "onError: reject",
+      "group": "runtime",
+      "answer": "Blocks covered writes whenever the webhook cannot answer",
+      "note": "The other choices, audit and ignore, map to an Ignore policy that lets requests through. Pick reject when a missed check would be a security gap."
+    },
+    {
+      "name": "Finalize",
+      "group": "action",
+      "answer": "Runs cleanup before a deleted object disappears by holding its deletion open",
+      "note": "Pepr adds the finalizer during mutation, runs your callback on deletion, then removes the finalizer. Use it to clean up external resources tied to the object.",
+      "level": "advanced"
+    },
+    {
+      "name": "OnSchedule",
+      "group": "action",
+      "answer": "Runs code on a repeating interval as an alternative to a CronJob",
+      "note": "It archives schedule information in storage, which is why intervals of 30 seconds or longer work best. It suits small recurring checks that you would otherwise write as a separate CronJob.",
+      "level": "advanced"
+    },
+    {
+      "name": "request.Raw",
+      "group": "request",
+      "answer": "The underlying object the action is inspecting",
+      "note": "Read fields from it, such as request.Raw.data on a ConfigMap. Mutation helpers change the object for you, so you rarely edit it directly.",
+      "level": "advanced"
+    },
+    {
+      "name": "WithDeletionTimestamp()",
+      "group": "binding",
+      "answer": "Matches objects already marked for removal, useful on update events",
+      "note": "It never matches a delete request during admission, because Kubernetes sends no timestamp then. It does match updates such as removing a finalizer.",
+      "level": "advanced"
+    },
+    {
+      "name": "Alias()",
+      "group": "binding",
+      "answer": "Tags an action's log lines with a readable name",
+      "note": "It works with Mutate, Validate and Watch actions and adds the alias to every log line those actions write. A clear alias makes controller logs much easier to search when several actions handle the same kind.",
+      "level": "advanced"
+    },
+    {
+      "name": "npx pepr update",
+      "group": "cli",
+      "answer": "Moves a module to the latest SDK version",
+      "note": "It updates the Pepr SDK and, unless told otherwise, the template files in the module. The docs recommend Renovate or Dependabot for production updates, and --skip-template-update leaves template files alone.",
+      "level": "advanced"
+    },
+    {
+      "name": "npx pepr kfc",
+      "group": "cli",
+      "answer": "Wraps the fluent client, for example to generate types from a CRD",
+      "note": "For example, kfc crd turns a CRD into TypeScript types that a binding can use. Typed custom resources catch field mistakes at build time, which makes Reconcile code safer to write.",
+      "level": "advanced"
+    },
+    {
+      "name": "npx pepr crd generate",
+      "group": "cli",
+      "answer": "Produces CRD manifests from TypeScript definitions in api/",
+      "note": "It reads TypeScript definitions stored in the api folder and writes the CRD manifests from them. crd create scaffolds a new definition first, so the schema and the code that reads it stay in one language.",
+      "level": "advanced"
+    },
+    {
+      "name": "Pepr Store",
+      "group": "runtime",
+      "answer": "Web Storage style key-value data shared across replicas and backed by a CRD",
+      "note": "Every capability gets an instance, and all of them live in one custom resource per module. It suits small shared state, not large data.",
+      "level": "advanced"
+    },
+    {
+      "name": "alwaysIgnore",
+      "group": "runtime",
+      "answer": "Lists namespaces the controllers never act on",
+      "note": "The module config holds separate settings for the admission and watch controllers, each with a list of namespaces. Use it to keep system namespaces out of a module's reach so a bad rule cannot block them.",
+      "level": "advanced"
+    },
+    {
+      "name": "kubernetes-fluent-client",
+      "group": "runtime",
+      "answer": "Typed library used inside actions for calls such as server-side apply",
+      "note": "Actions call it as K8s(kind.ConfigMap).Apply to create or update objects with server-side apply. It is a separate library that Pepr builds on, and npx pepr kfc exposes its command line.",
+      "level": "advanced"
+    }
+  ]
+}

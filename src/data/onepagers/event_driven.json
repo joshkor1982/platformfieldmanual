@@ -1,0 +1,89 @@
+{
+  "title": "Event-Driven Architecture",
+  "one_line": "Event-driven architecture lets a service announce that something happened so every interested service can react, without either one knowing the other exists.",
+  "panels": [
+    {
+      "title": "Events Defined",
+      "diagram": { "kind": "flow", "nodes": ["Order service", "Publishes event", "Broker", "Each consumer acts"] },
+      "bullets": [
+        "An event is a record that something happened, like an order placed.",
+        "A broker, a server in between, gives each consumer its own copy.",
+        "To add a fraud check, add a consumer; the producer never changes."
+      ]
+    },
+    {
+      "title": "Events Versus Calls",
+      "diagram": { "kind": "set", "container": "Two Styles", "nodes": ["Request: waits", "Event: announces"] },
+      "bullets": [
+        "A request waits for an answer, so both sides must be up.",
+        "An event expects no answer, so a slow consumer never stalls anyone.",
+        "Most systems use both: requests come in, results go out as events."
+      ]
+    },
+    {
+      "title": "Ways to Deliver",
+      "diagram": { "kind": "set", "container": "Messaging Models", "nodes": ["Queue", "Pub/sub", "Log", "Latest-value watch"] },
+      "bullets": [
+        "A queue hands each message to exactly one worker.",
+        "Pub/sub copies a message to whoever is listening right now.",
+        "A log keeps ordered history to replay; a watch keeps the newest value."
+      ]
+    },
+    {
+      "title": "Delivery Promises",
+      "diagram": { "kind": "set", "container": "Guarantees", "nodes": ["At most once", "At least once", "Exactly once"] },
+      "bullets": [
+        "At most once never duplicates a message but can lose one.",
+        "At least once retries until acknowledged, so duplicates happen.",
+        "Exactly once holds only inside one system, not end to end."
+      ]
+    },
+    {
+      "title": "Handle Duplicates",
+      "diagram": { "kind": "flow", "nodes": ["Event carries ID", "Check seen IDs", "Skip or process"] },
+      "bullets": [
+        "Give every event a unique ID where you create it.",
+        "The consumer records each ID in the same transaction as its change.",
+        "A repeated event finds its ID recorded and does no harm."
+      ]
+    },
+    {
+      "title": "Order and Freshness",
+      "diagram": { "kind": "set", "container": "Decide Per Stream", "nodes": ["Order per item", "Newest value only", "Every event kept"] },
+      "bullets": [
+        "Events about one item, such as one order, must stay in sequence.",
+        "Route each item's events by its ID so they stay in order.",
+        "A dashboard wants the newest value; a ledger needs every event."
+      ]
+    },
+    {
+      "title": "Events Are Contracts",
+      "diagram": { "kind": "stack", "container": "Event Envelope", "nodes": ["id: 7f3a", "source: /orders", "type: order.placed", "data: {total: 42}"], "note": "Source plus id names one event, so consumers can spot duplicates." },
+      "bullets": [
+        "Consumers you never met read your events, so treat them like an API.",
+        "Only add optional fields; never rename or remove one in place.",
+        "Ship a breaking change as a new event type beside the old."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "flow", "nodes": ["Message fails", "Retries run out", "Dead-letter queue"] },
+      "bullets": [
+        "A dead-letter queue parks a message that keeps failing, so others flow.",
+        "A successful publish never proves any consumer received the event.",
+        "If nothing arrives, first confirm the broker stored the message."
+      ]
+    }
+  ],
+  "nuggets": [
+    "Design for at least once delivery and expect duplicates.",
+    "Store outgoing events in the same transaction as the data change.",
+    "If you need an answer now, call the service directly.",
+    "Give every queue a size or age limit and drop policy.",
+    "Put large payloads in object storage and publish a link.",
+    "A database shared behind events couples services twice over.",
+    "Rising lag, the unread backlog, means consumers cannot keep up.",
+    "Pick the messaging model first and the product second."
+  ],
+  "remember": "Assume every event can arrive twice, late or never, and design for it."
+}

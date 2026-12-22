@@ -1,0 +1,166 @@
+{
+  "title": "Do You Need Kubernetes?",
+  "one_line": "Ten yes or no questions weigh the cost of running Kubernetes against what your system needs, before you adopt it or rule it out.",
+  "panels": [
+    {
+      "title": "The Decision",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Count the cost",
+          "Answer ten",
+          "Pick a tier",
+          "Record it"
+        ]
+      },
+      "bullets": [
+        "Kubernetes runs containers across many machines and replaces failed ones.",
+        "Count what a cluster costs to run before what it offers.",
+        "Record the choice and the event that reopens it."
+      ]
+    },
+    {
+      "title": "Cost of a Cluster",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Upgrades",
+          "Certificates",
+          "Add-ons",
+          "People"
+        ]
+      },
+      "bullets": [
+        "About three minor releases a year, and you cannot skip one.",
+        "A real cluster needs add-ons that you must also run.",
+        "A cluster left unupgraded for a year can lock out its administrators."
+      ]
+    },
+    {
+      "title": "The Alternatives",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Compose",
+          "Ansible",
+          "Nomad",
+          "Managed",
+          "K3s"
+        ]
+      },
+      "bullets": [
+        "Compose or Podman runs a few containers on one host.",
+        "Ansible sets up a few hosts; Nomad places work across many.",
+        "K3s is small certified Kubernetes; a managed service runs it for you."
+      ]
+    },
+    {
+      "title": "Score the Answers",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "0-3: Compose",
+          "4-6: K3s or Nomad",
+          "7-10: Kubernetes"
+        ]
+      },
+      "bullets": [
+        "Zero to three yes: Compose or Podman on one host, or Ansible.",
+        "Four to six: K3s, a managed service or Nomad.",
+        "Seven to ten: Kubernetes is worth evaluating."
+      ]
+    },
+    {
+      "title": "Answers That Override",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "No to 10",
+          "No to 4",
+          "No to 5",
+          "Mandate"
+        ]
+      },
+      "bullets": [
+        "No to 10 outweighs any count; a customer mandate means yes.",
+        "A no to question 4 rules out running the cluster yourself.",
+        "A no to question 5 means each site gets its own setup."
+      ]
+    },
+    {
+      "title": "Sites and Quorum",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Link drops",
+          "Quorum lost",
+          "Deploys freeze"
+        ]
+      },
+      "bullets": [
+        "A cluster needs more than half its members to agree.",
+        "Give each site that must survive an outage its own setup.",
+        "Site C cut off from A and B keeps pods but cannot deploy."
+      ]
+    },
+    {
+      "title": "Signs You Outgrew It",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Placement scripts",
+          "Deploy windows",
+          "Long outages",
+          "Host drift"
+        ]
+      },
+      "bullets": [
+        "Scripts decide which host runs which service.",
+        "A host failure means hours of manual recovery.",
+        "With two or more signs, answer the ten questions again."
+      ]
+    },
+    {
+      "title": "Write It Down",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Context",
+          "Decision",
+          "Consequences",
+          "Revisit"
+        ]
+      },
+      "bullets": [
+        "Keep the record in the repository beside the code.",
+        "Name the measurable event that reopens the decision.",
+        "Example: five services at six flaky sites chose Podman, revisit past ten."
+      ]
+    }
+  ],
+  "core": {
+    "title": "The Ten Questions",
+    "items": [
+      "Do you run more than about ten services?",
+      "Do two or more teams deploy to the same machines?",
+      "Does work at one site need more than three or four machines?",
+      "Do two people have time to run, upgrade and restore a cluster?",
+      "Would each cluster sit inside one site, on a reliable local network?",
+      "Must capacity follow load automatically?",
+      "Do you need rolling deploys and failover between machines?",
+      "Do tenants that must stay isolated share machines?",
+      "Are Kubernetes skills on hand or within reach?",
+      "Can you name a problem Kubernetes solves for you this year?"
+    ],
+    "note": "Count the yes answers; they surface needs, not a validated score."
+  },
+  "nuggets": [
+    "The cost of a cluster never stops after install.",
+    "If the platform eats your week, use a managed control plane.",
+    "An untested restore makes one host a single point of failure.",
+    "Standard tools are easier to hire for than homegrown ones.",
+    "K3s shrinks the install, not the three upgrades a year.",
+    "A simple setup that works is not a problem."
+  ],
+  "remember": "Name the problem Kubernetes solves for you this year, or skip it."
+}

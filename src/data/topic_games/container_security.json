@@ -1,0 +1,578 @@
+{
+  "order": [
+    {
+      "title": "Rebuild an Image When a New Advisory Lands",
+      "steps": [
+        "A new advisory names a package in your base image",
+        "Rebuild the image on the current base digest",
+        "Rescan the new image",
+        "Sign the new image digest",
+        "Point the deployment at the new digest"
+      ],
+      "why": "A rebuild on a fresh base removes the old package, and the rescan proves it before anyone approves the result. The signature belongs to the new digest, so you sign it before you point the deployment at it."
+    },
+    {
+      "title": "Fix a Pod That Crashes After Going Read-Only",
+      "steps": [
+        "Set readOnlyRootFilesystem to true",
+        "The pod crash-loops after the change",
+        "Read the previous container logs to find the failing path",
+        "Mount a small emptyDir at exactly that path",
+        "Redeploy and confirm the pod stays running"
+      ],
+      "why": "The read-only setting turns a write into a Read-only file system error that names the path. Once you know that one path, a scratch volume there fixes it while the rest of the filesystem stays read-only."
+    },
+    {
+      "title": "From Source to a Running, Admitted Pod",
+      "steps": [
+        "Build in a multi-stage Dockerfile on a base pinned by digest",
+        "Write the SBOM and scan the image for findings",
+        "Push the image to the approved registry",
+        "Sign the image digest",
+        "Deploy the image by its digest",
+        "Admission checks the signature before the pod starts",
+        "The pod runs as non-root on a read-only filesystem"
+      ],
+      "why": "You scan before you sign, so you never approve an image that fails the gate, and the registry stores the signature beside the image, so the push comes first. Admission reads that signature back for the exact digest the deployment names before anything runs."
+    },
+    {
+      "title": "Triage a Scan Finding",
+      "steps": [
+        "Decide whether the finding is in the base image or in your own code",
+        "Check whether a fixed version exists",
+        "Check whether your code reaches the vulnerable function",
+        "Set a deadline, with a reason and an expiry, for anything you cannot fix now"
+      ],
+      "why": "A deb, apk or rpm finding belongs to the base, and one rebuild on a newer base digest clears many at once, so that comes first. Taking a released fix is next, reachability needs analysis, and only what is left gets a dated exception."
+    },
+    {
+      "title": "Mirror a Hardened Image Across an Air Gap",
+      "steps": [
+        "Copy the image by digest with every signature, SBOM, and attestation",
+        "Verify the copy before the media leaves the connected site",
+        "Carry the media across the air gap",
+        "Verify the copy again after it lands",
+        "Import the image into the registry on the far side",
+        "Deploy only by digest, with admission policy still default-deny"
+      ],
+      "why": "Verifying on both sides of the gap proves nobody altered the media in transit, and verifying before import keeps a tampered image out of the far registry. Deploying by digest with default-deny keeps an unsigned image that crossed on the same media from running.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Pod Crashes After Going Read-Only",
+      "stages": [
+        {
+          "evidence": "$ kubectl -n hello get pods\nhello-7d9f6-abcde   0/1   CrashLoopBackOff",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Turn readOnlyRootFilesystem off and redeploy",
+              false,
+              "Turning off the control before reading the error throws away the chance to fix the one real path and keep the filesystem read-only everywhere else."
+            ],
+            [
+              "Delete the pod so a fresh copy is pulled",
+              false,
+              "Nothing points at the image contents. The crash appeared only after the filesystem became read-only, and a new pod gets the same setting."
+            ],
+            [
+              "Read the previous container's logs for the error",
+              true,
+              "readOnlyRootFilesystem turns a write into an EROFS error in the application's own logs, and that error names the path that failed."
+            ],
+            [
+              "Raise the pod's memory limit and watch restarts",
+              false,
+              "The status is CrashLoopBackOff, and nothing points at memory. An out-of-memory kill shows OOMKilled as the reason."
+            ]
+          ]
+        },
+        {
+          "evidence": "logs --previous:\nopen /tmp/cache/session.db: read-only\nfile system",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Make the whole root filesystem writable again",
+              false,
+              "That removes the control for every path, not only the one path the application writes to."
+            ],
+            [
+              "Run the container as root to get write access",
+              false,
+              "Root does not lift the read-only setting, and it reopens a far larger risk."
+            ],
+            [
+              "Mount a size-bounded emptyDir at /tmp/cache",
+              true,
+              "A scoped emptyDir gives the one path that writes a place to write, without giving up the read-only control everywhere else."
+            ],
+            [
+              "Remove the health check so the loop stops",
+              false,
+              "Removing the health check hides the crash. The application still cannot write its cache file."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Shell-Less Image Needs Debugging",
+      "stages": [
+        {
+          "evidence": "$ kubectl exec -it hello-abc123 -- sh\nerror: exec: \"sh\": executable file not\nfound in $PATH",
+          "ask": "Decide what you do next.",
+          "options": [
+            [
+              "Rebuild the image with a shell for this session",
+              false,
+              "Adding a shell back gives up the control that removed it, for a problem a temporary debug container already solves."
+            ],
+            [
+              "Attach a debug container that targets the app",
+              true,
+              "Distroless and similar runtime images ship no shell on purpose. A debug container brings the shell and tools without changing the running image."
+            ],
+            [
+              "Delete the pod so its controller recreates it",
+              false,
+              "Recreating the pod produces the same image with the same missing shell."
+            ],
+            [
+              "Check the pod's restart count for a crash",
+              false,
+              "The exec error is about a missing binary, not a crash. The container is running."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl debug hello-abc123 --image=debug:latest\n  --target=hello -- sh\nError: admission denied: Images must come\nfrom registry.example.test/apps/.",
+          "ask": "Decide the cause and the fix.",
+          "options": [
+            [
+              "Turn off the registry policy until the session ends",
+              false,
+              "Turning off the policy opens every pod in the namespace to images from any registry, not only the debug session."
+            ],
+            [
+              "Run the debug session from a different namespace",
+              false,
+              "The target pod lives in this namespace, and the policy still applies to any container added here."
+            ],
+            [
+              "Push the debug image under apps/ and sign its digest",
+              true,
+              "The registry policy covers debug containers too, so a debug image must meet the same rules as any other image: the approved registry and a valid signature."
+            ],
+            [
+              "Point --image at a public Docker Hub image instead",
+              false,
+              "A public image is even further from the approved registry, so it fails the same check."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Scan Reports Hundreds of Findings",
+      "stages": [
+        {
+          "evidence": "$ trivy image hello:1.0.0\n... 240 vulnerabilities found\n(mostly deb packages)",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Count findings by package type to see where they cluster",
+              true,
+              "A large deb or rpm count points at the base image, while a large count of your own dependency type points at your code."
+            ],
+            [
+              "Run a second scanner to see if it reports fewer findings",
+              false,
+              "A high count alone does not point at a scanner fault, and a second tool reads the same packages. Counting by package type tells you where the findings come from."
+            ],
+            [
+              "Treat the findings as scanner noise and ship the image",
+              false,
+              "Hundreds of findings in a base image are often real and fixable by moving to a smaller base."
+            ],
+            [
+              "Raise the severity threshold so fewer findings show up",
+              false,
+              "Raising the threshold hides findings without fixing the cause, which is the image carrying packages it never needed."
+            ]
+          ]
+        },
+        {
+          "evidence": "Vulnerabilities by type: deb 210, gobinary 6",
+          "ask": "Decide the fix.",
+          "options": [
+            [
+              "Gate only on critical findings and ignore the rest",
+              false,
+              "Lowering the bar does not reduce the number of packages carrying findings; it only stops reporting some of them."
+            ],
+            [
+              "Mark every deb finding not affected in a VEX file",
+              false,
+              "A VEX not affected claim needs a real reason per finding. Writing hundreds without checking whether your code reaches them is paperwork, not a fix."
+            ],
+            [
+              "Rebuild it as a multi-stage image on a minimal base",
+              true,
+              "The deb count shows a full OS base shipping packages the service never calls. A multi-stage build on a minimal base removes most of them at once."
+            ],
+            [
+              "Move to another full OS base with fewer findings",
+              false,
+              "Another full OS base still carries hundreds of packages the service never calls."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Admission Denies a Pod as Unsigned",
+      "stages": [
+        {
+          "evidence": "Error from admission webhook:\n\"Images must be signed with the release\nkey.\" detail: no signatures found",
+          "ask": "Decide what you check first.",
+          "options": [
+            [
+              "Check the pod spec's digest with cosign verify",
+              true,
+              "Checking the same digest the pod requests, with the same check admission runs, tells you whether a real signature exists before you suspect the controller."
+            ],
+            [
+              "Delete the admission controller pod and retry",
+              false,
+              "A fresh controller pod does not change whether the digest in the pod spec carries a signature."
+            ],
+            [
+              "Pull the image from an unsigned registry for now",
+              false,
+              "That abandons the control instead of finding out why this image lacks a signature."
+            ],
+            [
+              "Set the image signing policy to Audit for now",
+              false,
+              "Audit mode admits every unsigned pod in the cluster, not only this one, and still tells you nothing about this digest."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ cosign verify --key cosign.pub\n  registry.example.test/apps/hello@sha256:<digest>\nError: no matching signatures\n\nCI log: step 4 signs hello:1.0.0\n        step 6 rebuilds and pushes hello:1.0.0",
+          "ask": "Decide the likely cause.",
+          "options": [
+            [
+              "Step 4 signed a digest that step 6 replaced",
+              true,
+              "A signature belongs to a digest, not a tag. The rebuild in step 6 moved the tag to a new digest that nobody signed."
+            ],
+            [
+              "The cosign.pub file on the workstation is corrupted",
+              false,
+              "A corrupted key fails to parse rather than report no matching signatures for a real digest."
+            ],
+            [
+              "The registry cannot be reached from the workstation",
+              false,
+              "cosign reached the registry and read its signature list; it found none, which is a different failure from being unreachable."
+            ],
+            [
+              "The cosign version is too old to read the signature",
+              false,
+              "A version mismatch reports a parsing or format error, not a clean no matching signatures result."
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Container That Will Not Start",
+      "context": "The pod shows CreateContainerConfigError: container has runAsNonRoot and image has non-numeric user (nonroot), cannot verify user is non-root.",
+      "lines": [
+        "FROM golang:1.27.5-trixie@sha256:<digest> AS build",
+        "WORKDIR /src",
+        "COPY go.mod main.go ./",
+        "RUN CGO_ENABLED=0 go build -o /out/hello .",
+        "",
+        "FROM gcr.io/distroless/static-debian13:nonroot@sha256:<digest>",
+        "COPY --from=build /out/hello /hello",
+        "USER nonroot",
+        "EXPOSE 8080",
+        "ENTRYPOINT [\"/hello\"]"
+      ],
+      "bad": 7,
+      "why": "Kubernetes runAsNonRoot cannot map a user name to a user ID, so the kubelet refuses to start the container. A numeric user lets it verify the container is not root.",
+      "fix": "USER 65532:65532"
+    },
+    {
+      "title": "An Image That Ships Its Compiler",
+      "context": "The service is one static Go binary, yet its final image weighs hundreds of megabytes and a scan lists hundreds of deb findings.",
+      "lines": [
+        "FROM golang:1.27.5-trixie@sha256:<digest> AS build",
+        "WORKDIR /src",
+        "COPY go.mod main.go ./",
+        "RUN CGO_ENABLED=0 go build -o /out/hello .",
+        "",
+        "FROM golang:1.27.5-trixie@sha256:<digest>",
+        "COPY --from=build /out/hello /hello",
+        "USER 65532:65532",
+        "EXPOSE 8080",
+        "ENTRYPOINT [\"/hello\"]"
+      ],
+      "bad": 5,
+      "why": "The second stage is the image that ships, and here it is the full Go toolchain on Debian, so every compiler package rides along. A minimal runtime base such as distroless carries a handful of packages and no shell.",
+      "fix": "FROM gcr.io/distroless/static-debian13:nonroot@sha256:<digest>"
+    },
+    {
+      "title": "A Compose Service With One Control Left Open",
+      "context": "A review flags this service even though it runs as a non-root user and drops every capability, because a setuid binary left in the base, a program that runs with its owner's rights, could still raise its privileges.",
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: hello:1.0.0",
+        "    user: \"65532:65532\"",
+        "    read_only: true",
+        "    cap_drop: [ALL]",
+        "    security_opt:",
+        "      - no-new-privileges:false",
+        "    ports:",
+        "      - \"127.0.0.1:8080:8080\""
+      ],
+      "bad": 7,
+      "why": "no-new-privileges must be true to stop a setuid binary left in the image from raising its privileges. Setting it false removes that one control while leaving everything else intact.",
+      "fix": "      - no-new-privileges:true"
+    },
+    {
+      "title": "A Namespace That Admits More Than Intended",
+      "context": "A pod with no runAsNonRoot setting, whose image runs as root, is admitted into this namespace. The team meant this namespace to accept only non-root pods with every capability dropped.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Namespace",
+        "metadata:",
+        "  name: hello",
+        "  labels:",
+        "    pod-security.kubernetes.io/enforce: baseline",
+        "    pod-security.kubernetes.io/enforce-version: latest",
+        "    images.example.test/policy: enforce"
+      ],
+      "bad": 5,
+      "why": "The baseline profile blocks the most dangerous settings, such as privileged mode, but still admits a pod that runs as root and keeps its default capabilities. Only the restricted profile requires a non-root user and dropped capabilities.",
+      "fix": "    pod-security.kubernetes.io/enforce: restricted",
+      "level": "advanced"
+    },
+    {
+      "title": "An Image Policy an Ephemeral Container Skips",
+      "context": "After you apply this policy, anyone allowed to run kubectl debug can attach an unsigned container from any registry to a protected pod.",
+      "lines": [
+        "apiVersion: policies.kyverno.io/v1",
+        "kind: ImageValidatingPolicy",
+        "metadata:",
+        "  name: signed-by-release-key",
+        "spec:",
+        "  validationActions: [Deny]",
+        "  matchConstraints:",
+        "    resourceRules:",
+        "      - apiGroups: [\"\"]",
+        "        apiVersions: [\"v1\"]",
+        "        operations: [\"CREATE\", \"UPDATE\"]",
+        "        resources: [\"pods\"]"
+      ],
+      "bad": 11,
+      "why": "kubectl debug adds an ephemeral container through the pods/ephemeralcontainers subresource, not a pod create. Without that resource listed, the policy never evaluates a debug container.",
+      "fix": "        resources: [\"pods\", \"pods/ephemeralcontainers\"]",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Save the built image hello:1.0.0 to the file out/hello.tar, so a scanner can read it without the Docker socket.",
+      "base": [
+        "docker",
+        "save",
+        "hello:1.0.0"
+      ],
+      "flags": [
+        "-o out/hello.tar"
+      ],
+      "extras": [
+        "export",
+        "push",
+        "load"
+      ],
+      "why": "docker save writes the image to a file the scanners can read without the Docker socket."
+    },
+    {
+      "prompt": "Scan the image hello:1.0.0 with Trivy and show only its high and critical findings.",
+      "base": [
+        "trivy",
+        "image",
+        "hello:1.0.0"
+      ],
+      "flags": [
+        "--severity HIGH,CRITICAL"
+      ],
+      "extras": [
+        "--severity LOW,MEDIUM",
+        "fs",
+        "scan"
+      ],
+      "why": "trivy image scans a container image, and --severity limits the report to the levels you name. trivy fs scans a folder on disk instead of an image."
+    },
+    {
+      "prompt": "Sign the image at its digest with the private key file cosign.key.",
+      "base": [
+        "cosign",
+        "sign",
+        "registry.example.test/apps/hello@sha256:<digest>"
+      ],
+      "flags": [
+        "--key cosign.key"
+      ],
+      "extras": [
+        "verify",
+        "attest",
+        "--key cosign.pub"
+      ],
+      "why": "The private key signs and the public key cosign.pub only verifies. Signing the digest, not a tag, ties the signature to exact bytes that cannot move."
+    },
+    {
+      "prompt": "With Grype, rescan the stored SBOM file /out/hello.spdx.json, failing only on fixable high or critical findings.",
+      "base": [
+        "grype",
+        "sbom:/out/hello.spdx.json"
+      ],
+      "flags": [
+        "--only-fixed",
+        "--fail-on high"
+      ],
+      "extras": [
+        "--fail-on low",
+        "db",
+        "scan"
+      ],
+      "why": "Rescanning from the SBOM lets a nightly job check an image for new advisories without pulling it again."
+    },
+    {
+      "prompt": "Scan the saved image file for fixable high and critical vulnerabilities, failing the build if it finds any.",
+      "base": [
+        "trivy",
+        "image"
+      ],
+      "flags": [
+        "--input /out/hello.tar",
+        "--severity HIGH,CRITICAL",
+        "--ignore-unfixed",
+        "--exit-code 1"
+      ],
+      "extras": [
+        "scan",
+        "grype",
+        "--only-fixed"
+      ],
+      "why": "--ignore-unfixed keeps the gate from failing on findings with no released fix, and --exit-code 1 makes the pipeline fail only on what it found.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Verify the image signature with the public key, skipping the transparency log check.",
+      "base": [
+        "cosign",
+        "verify",
+        "registry.example.test/apps/hello@sha256:<digest>"
+      ],
+      "flags": [
+        "--key cosign.pub",
+        "--insecure-ignore-tlog"
+      ],
+      "extras": [
+        "sign",
+        "tree",
+        "verify-attestation"
+      ],
+      "why": "You need --insecure-ignore-tlog when the signer used no transparency log, as a disconnected site does.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Attach the SBOM file as a signed SPDX attestation on the image digest.",
+      "base": [
+        "cosign",
+        "attest",
+        "registry.example.test/apps/hello@sha256:<digest>"
+      ],
+      "flags": [
+        "--key cosign.key",
+        "--type spdxjson",
+        "--predicate out/hello.spdx.json"
+      ],
+      "extras": [
+        "sign",
+        "verify-attestation",
+        "--signing-config"
+      ],
+      "why": "An attestation states a specific fact about a digest, signed, so a verifier can prove who produced the SBOM and which digest it describes.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Scan the image from the registry by digest, applying the VEX document vex.json and listing the findings it suppressed.",
+      "base": [
+        "trivy",
+        "image",
+        "registry.example.test/apps/hello@sha256:<digest>"
+      ],
+      "flags": [
+        "--vex vex.json",
+        "--show-suppressed"
+      ],
+      "extras": [
+        "--input /out/hello.tar",
+        "--ignore-unfixed",
+        "grype"
+      ],
+      "why": "A VEX statement names the image by its registry digest. A docker save tarball carries no registry digest, so scanning the tarball never matches the statement and the finding stays.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Copy the image to the far-side registry with every signature, SBOM, and attestation, across architectures.",
+      "base": [
+        "skopeo",
+        "copy",
+        "docker://source-registry.example.test/apps/hello@sha256:<digest>",
+        "docker://registry.example.test/apps/hello@sha256:<digest>"
+      ],
+      "flags": [
+        "--all"
+      ],
+      "extras": [
+        "--remove-signatures",
+        "sync",
+        "docker save"
+      ],
+      "why": "--all copies every architecture in a multi-architecture index and the signatures and attestations stored beside it, not only the image matching the local machine. Copy by digest so the far side gets the exact bytes you verified.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check the build provenance attestation before promoting the image, pinning the workflow identity that signed it.",
+      "base": [
+        "cosign",
+        "verify-attestation",
+        "registry.example.test/apps/hello@sha256:<digest>"
+      ],
+      "flags": [
+        "--type slsaprovenance1",
+        "--certificate-identity https://github.com/example-org/hello/.github/workflows/release.yml@refs/heads/main",
+        "--certificate-oidc-issuer https://token.actions.githubusercontent.com"
+      ],
+      "extras": [
+        "verify",
+        "attest",
+        "--key"
+      ],
+      "why": "A correctly signed provenance document can still describe the wrong builder, so you pin the exact workflow identity, not merely that something signed it.",
+      "level": "advanced"
+    }
+  ]
+}

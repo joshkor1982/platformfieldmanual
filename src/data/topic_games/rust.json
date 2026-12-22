@@ -1,0 +1,385 @@
+{
+  "order": [
+    {
+      "title": "Write and Run Your First Rust Program",
+      "steps": [
+        "Run rustc --version to confirm Rust is installed",
+        "Run cargo new hello to create the project",
+        "Change into the hello folder",
+        "Edit the message that main prints in src/main.rs",
+        "Run cargo run to build and start the program"
+      ],
+      "why": "cargo new makes the folder that holds Cargo.toml and src/main.rs, so you can only enter it and edit the file after it exists. cargo run looks for Cargo.toml in the current folder, so it comes last, from inside the project."
+    },
+    {
+      "title": "Change Code and Build a Binary to Ship",
+      "steps": [
+        "Edit a function in src/main.rs",
+        "Run cargo check and fix each compiler error",
+        "Run cargo test to confirm the behavior still holds",
+        "Run cargo build --release for an optimized binary",
+        "Copy the binary from target/release to the server"
+      ],
+      "why": "Tests can only run on code that compiles, and cargo check is the fastest way to find out whether it does. The release build comes once tests pass, because it is the slowest step and its output is the thing you ship."
+    },
+    {
+      "title": "Reproduce a CI Failure on Your Machine",
+      "steps": [
+        "Open the failed CI job and read its first error",
+        "Find the exact command that step ran in the workflow file",
+        "Run that same command, with every flag, on your machine",
+        "Fix the code until the local run passes",
+        "Push the fix and watch the job pass"
+      ],
+      "why": "A local check proves only the combination you happened to run, so copy the job's exact command, flags included, before you change anything. Once that command fails locally the same way, a local pass is good evidence that CI will pass too."
+    },
+    {
+      "title": "Cargo Resolves and Locks a Dependency Version",
+      "steps": [
+        "cargo add writes a version requirement into Cargo.toml",
+        "Cargo's resolver picks the newest version that satisfies every requirement in the dependency graph",
+        "Cargo records the exact version it chose in Cargo.lock",
+        "You commit Cargo.lock for a binary, so every later build resolves the same versions",
+        "A later build with --locked fails instead of silently updating Cargo.lock if the manifest and the lock file disagree"
+      ],
+      "why": "Cargo.lock can only record a version the resolver has already chosen, and --locked can only refuse a change once a committed lock file exists to compare against. That is how every later build gets the versions you tested.",
+      "level": "advanced"
+    },
+    {
+      "title": "Build on a Host With No Network Access",
+      "steps": [
+        "On a connected machine, run cargo vendor in the package root",
+        "Save the snippet it prints as .cargo/config.toml",
+        "Carry the code, vendor/ and .cargo/config.toml to the disconnected host",
+        "Run cargo build --release --frozen on the disconnected host",
+        "When Cargo.lock changes, rerun cargo vendor on the connected machine and carry vendor/ across again"
+      ],
+      "why": "cargo vendor copies the sources that Cargo.lock names and prints the config that points Cargo at them, so it runs first and on a machine that can download. --frozen then forbids any download, so a vendor/ that is older than Cargo.lock fails the build until you vendor again.",
+      "level": "advanced"
+    },
+    {
+      "title": "From Source to a Running Rust Pod",
+      "steps": [
+        "The builder stage copies Cargo.toml and Cargo.lock and runs cargo build --release --locked",
+        "The runtime stage starts from debian:trixie-slim and copies in only the compiled binary",
+        "Push the finished image to a registry the cluster can reach",
+        "Apply the Deployment and Service manifests",
+        "The readiness probe on /readyz passes, and the Service starts sending the pod traffic",
+        "On shutdown, SIGTERM reaches the process, which finishes in-flight requests and exits"
+      ],
+      "why": "The runtime stage can only copy a binary the builder has produced, and the cluster pulls images from a registry, so the push comes before the manifests. Traffic waits for the readiness probe, and a graceful stop can only happen to a pod that is running.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Program Panics on Bad Input",
+      "stages": [
+        {
+          "evidence": "Started with a port of abc, the program stops with:\nthread 'main' panicked at src/main.rs:6:40:\ncalled `Result::unwrap()` on an `Err` value",
+          "ask": "Choose your first move.",
+          "options": [
+            ["Go to src/main.rs line 6, named in the panic", true, "The panic message gives the file, line and column of the call that failed. Line 6 holds the unwrap that met an Err, so that is where the fix goes."],
+            ["Rebuild with cargo build --release and try again", false, "Release mode changes optimization, not behavior. The same input reaches the same unwrap and panics the same way."],
+            ["Run cargo clippy to find the broken line", false, "The code compiles, and clippy does not flag unwrap by default, so it does not point at this line. The panic message already names it."],
+            ["Add println! lines through main to trace it", false, "Tracing would get there in the end, but the panic message already names the file and line. Reading it costs nothing."]
+          ]
+        },
+        {
+          "evidence": "Line 6 is let port: u16 = arg.parse().unwrap(); inside a function that returns a Result.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Replace .unwrap() with ? to return the error", true, "The question mark operator hands the parse error back to the caller, which can print a clear message instead of crashing. Keep unwrap for true invariants, never for input."],
+            ["Replace .unwrap() with .expect(\"bad port\")", false, "expect still panics on an Err; it only changes the message. The program still crashes on bad input."],
+            ["Replace .unwrap() with .unwrap_or_default()", false, "That turns abc into port 0 without telling anyone, so the program runs with a wrong setting instead of reporting the bad input."],
+            ["Put line 6 inside a try and catch block", false, "Rust has no exceptions and no try and catch. A function that can fail returns a Result, and the caller decides what to do with the error."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Compiler Rejects a Borrow After a Push",
+      "stages": [
+        {
+          "evidence": "cargo build fails:\nerror[E0502]: cannot borrow `tracks` as mutable\nbecause it is also borrowed as immutable",
+          "ask": "Choose your first move.",
+          "options": [
+            ["Clone the vector and push onto the clone", false, "That compiles, but the new value lands in a copy and never reaches tracks, so the program silently loses the push. Find the borrow instead of working around it."],
+            ["Find the later use of the borrow in the notes", true, "E0502 means a shared borrow is still alive at the push. The error's notes mark where the borrow starts and where it is used later, and that later use is what keeps it alive."],
+            ["Wrap the vector in Arc<Mutex<...>> to share it", false, "That pattern is for sharing data across threads. This conflict is one borrow used after a push in one function, with no thread involved."],
+            ["Try a release build with cargo build --release", false, "The borrow check runs in every build profile, and release mode only changes optimization. The error is about the code, not the build settings."]
+          ]
+        },
+        {
+          "evidence": "The shared borrow is read in a println! that comes after the push, and nowhere else in the function.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Move the println! above the push", true, "A borrow lasts until its last use. Reading it before the push, or copying the integer out with let first = tracks[0], means no reference is alive when push may reallocate."],
+            ["Take &mut tracks[0] instead of &tracks[0]", false, "A &mut to the element is still a borrow of tracks alive across the push, and two mutable borrows at once is error E0499 instead of E0502."],
+            ["Declare the binding as let mut first", false, "mut on the binding lets you point first somewhere else, but it is still a shared borrow of tracks that is alive at the push."],
+            ["Wrap the push in an unsafe block", false, "unsafe does not switch off the borrow checker, and the conflict it reports is a real one: push may free the memory first points at."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "All Tasks Stall and Latency Spikes",
+      "stages": [
+        {
+          "evidence": "Every task on the Tokio runtime stalls at once. Latency rises across the whole service, with no single request standing out.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Search the async code for blocking calls", true, "A blocking call such as std::thread::sleep, std::fs or std::net, or a loop that never yields, holds a worker thread, and Tokio's cooperative scheduler cannot take the thread back until the task gives it up."],
+            ["Bounce the process to clear the stall", false, "Stopping and starting the process clears the symptom for a moment without finding what blocked the worker thread, so the same stall returns once the same code path runs again."],
+            ["Add more replicas to spread the load", false, "More copies of the same process copy the same blocking call into more places, rather than removing it."],
+            ["Lower the bound on the mpsc channel", false, "Nothing here points at a channel filling up. The symptom is every task stalling at once, not one channel backing up."]
+          ]
+        },
+        {
+          "evidence": "A log-parsing step inside an async handler calls std::fs::read_to_string directly, with no .await anywhere near it.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Add tokio::task::yield_now().await after the read", false, "Yielding after the read hands the thread back only once the read has finished, so the read still blocks the worker thread for its whole duration."],
+            ["Rewrite the call with std::fs::File::open", false, "That is still synchronous, blocking I/O, with the same effect on the worker thread as the original."],
+            ["Wrap the call in an async block and .await it", false, "An async block runs its synchronous code on the worker thread when it is polled, so the read still blocks that thread. Awaiting does not make blocking code yield."],
+            ["Run the read inside tokio::task::spawn_blocking", true, "spawn_blocking runs the call on a thread pool meant for blocking work, so the async worker thread that every other task depends on stays free."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A Spawned Task Does Not Compile",
+      "stages": [
+        {
+          "evidence": "tokio::spawn fails to compile:\nerror: future cannot be sent\nbetween threads safely\nnote: ... MutexGuard<'_, u32> is not Send",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Find the MutexGuard held across an .await", true, "The note names the exact type that is not Send. A std::sync::MutexGuard held across an .await is the usual reason a future ends up holding one."],
+            ["Add + Send to the function signature", false, "Send is a property of what the future holds at each await point, not something a signature can add on top of a type that lacks it."],
+            ["Switch the program to plain threads", false, "That is a far larger change than the cause calls for, and plain threads have their own locking rules to get right instead."],
+            ["Increase the number of Tokio worker threads", false, "More worker threads changes how many tasks run at once. It does not change whether one future is allowed to move between threads."]
+          ]
+        },
+        {
+          "evidence": "The guard comes from std::sync::Mutex::lock(), and an .await happens before the guard goes out of scope.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Call drop(g) right after the .await", false, "The guard is still alive while the task is suspended at the await, which is the moment the future must be Send. You must drop it before the await."],
+            ["Switch the lock to a std::sync::RwLock instead", false, "Its read and write guards are not Send either, so the future still holds a non-Send value across the await and tokio::spawn rejects it the same way."],
+            ["End the guard's scope before the .await", true, "Once you drop the guard before the await, the future holds no non-Send value while suspended. If the lock must stay held across the await, tokio::sync::Mutex is built for that."],
+            ["Wrap the Mutex in an Arc to share it", false, "The Mutex is already shared through an Arc. Arc lets several tasks own the lock, but the guard that lock() returns is still not Send."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Total That Does Not Add Up",
+      "context": "The program should add up three readings and print the total. cargo check fails with error[E0384]: cannot assign twice to immutable variable total.",
+      "lines": [
+        "fn main() {",
+        "    let readings = vec![3, 5, 8];",
+        "    let total = 0;",
+        "    for r in &readings {",
+        "        total += r;",
+        "    }",
+        "    println!(\"total {total}\");",
+        "}"
+      ],
+      "bad": 2,
+      "why": "Variables in Rust cannot change unless you declare them with let mut. The loop adds to total on every pass, so total must be mutable; the error names the variable, and the fix goes where it is declared.",
+      "fix": "    let mut total = 0;"
+    },
+    {
+      "title": "A Missing File Crashes Instead of Printing an Error",
+      "context": "When app.toml is missing, the program should print cannot read config and exit. Instead it panics: called `Result::unwrap()` on an `Err` value: Os { kind: NotFound }.",
+      "lines": [
+        "use std::fs;",
+        "",
+        "fn read_config(path: &str) -> Result<String, std::io::Error> {",
+        "    let text = fs::read_to_string(path).unwrap();",
+        "    Ok(text)",
+        "}",
+        "",
+        "fn main() {",
+        "    match read_config(\"app.toml\") {",
+        "        Ok(text) => println!(\"{text}\"),",
+        "        Err(e) => eprintln!(\"cannot read config: {e}\"),",
+        "    }",
+        "}"
+      ],
+      "bad": 3,
+      "why": "unwrap turns the missing file into a panic, so main's Err branch never runs. The question mark operator returns the error from read_config instead, and main prints the message you wrote it to print.",
+      "fix": "    let text = fs::read_to_string(path)?;"
+    },
+    {
+      "title": "Memory That Climbs Under a Burst of Clients",
+      "context": "About 200 distinct track IDs arrive. Under a burst from many clients, process memory climbs for minutes, the store task falls behind, and memory never comes back down.",
+      "lines": [
+        "#[tokio::main]",
+        "async fn main() -> anyhow::Result<()> {",
+        "    let listener = TcpListener::bind(\"0.0.0.0:7070\").await?;",
+        "    let (tx, mut rx) = mpsc::unbounded_channel::<Track>();",
+        "    let store = tokio::spawn(async move {",
+        "        let mut tracks = HashMap::new();",
+        "        while let Some(t) = rx.recv().await {",
+        "            tracks.insert(t.id.clone(), t);",
+        "        }",
+        "        tracks",
+        "    });",
+        "    loop {",
+        "        let (socket, _) = listener.accept().await?;",
+        "        tokio::spawn(handle(socket, tx.clone()));",
+        "    }",
+        "}"
+      ],
+      "bad": 3,
+      "why": "An unbounded channel accepts every track the handlers send, so when producers outpace the store task the queue grows without limit. A bounded channel makes send().await wait when it is full, which slows the handlers to the consumer's speed.",
+      "fix": "    let (tx, mut rx) = mpsc::channel::<Track>(1024);"
+    },
+    {
+      "title": "The Service Never Answers From Outside the Container",
+      "context": "The service answers curl calls made from inside the container, but every call from the host gets a refused or reset connection, and Kubernetes probes fail the same way.",
+      "lines": [
+        "use axum::{Router, routing::get};",
+        "",
+        "async fn healthz() -> &'static str {",
+        "    \"ok\"",
+        "}",
+        "",
+        "#[tokio::main]",
+        "async fn main() -> std::io::Result<()> {",
+        "    let app = Router::new().route(\"/healthz\", get(healthz));",
+        "    let listener = tokio::net::TcpListener::bind(\"127.0.0.1:8080\").await?;",
+        "    println!(\"listening on {}\", listener.local_addr()?);",
+        "    axum::serve(listener, app).await",
+        "}"
+      ],
+      "bad": 9,
+      "why": "A service bound to 127.0.0.1 inside a container accepts connections only from inside that same container. Binding 0.0.0.0 listens on every interface, which is what lets port publishing and external probes reach it.",
+      "fix": "    let listener = tokio::net::TcpListener::bind(\"0.0.0.0:8080\").await?;",
+      "level": "advanced"
+    },
+    {
+      "title": "A Thread That Borrows a Vector It May Outlive",
+      "context": "A scratch program should push a value onto a vector from a background thread and print it there. cargo build fails with error[E0373]: the closure may outlive the current function, but it borrows v.",
+      "lines": [
+        "fn main() {",
+        "    let mut v = vec![1];",
+        "    std::thread::spawn(|| {",
+        "        v.push(2);",
+        "        println!(\"{v:?}\");",
+        "    })",
+        "    .join()",
+        "    .unwrap();",
+        "}"
+      ],
+      "bad": 2,
+      "why": "std::thread::spawn requires a closure that may run for the whole program, but this closure only borrows v, which main owns. move hands ownership of v to the closure, so nothing it uses can disappear while the thread runs.",
+      "fix": "    std::thread::spawn(move || {",
+      "level": "advanced"
+    },
+    {
+      "title": "A Pod That Takes 30 Seconds to Stop",
+      "context": "Ctrl-C in a terminal stops the service at once. In Kubernetes, every pod stays Terminating for about 30 seconds and is then killed.",
+      "lines": [
+        "use axum::{Router, routing::get};",
+        "use tokio::signal::unix::{SignalKind, signal};",
+        "",
+        "async fn shutdown_signal() {",
+        "    tokio::signal::ctrl_c().await.expect(\"install Ctrl-C handler\");",
+        "}",
+        "",
+        "#[tokio::main]",
+        "async fn main() -> std::io::Result<()> {",
+        "    let app = Router::new().route(\"/healthz\", get(|| async { \"ok\" }));",
+        "    let listener = tokio::net::TcpListener::bind(\"0.0.0.0:8080\").await?;",
+        "    axum::serve(listener, app)",
+        "        .with_graceful_shutdown(shutdown_signal())",
+        "        .await",
+        "}"
+      ],
+      "bad": 4,
+      "why": "ctrl_c waits only for SIGINT, but Kubernetes and docker stop send SIGTERM. The service runs as PID 1, and Linux does not apply the default terminate action to PID 1, so the signal is ignored until the grace period ends and SIGKILL arrives.",
+      "fix": "    signal(SignalKind::terminate()).expect(\"SIGTERM\").recv().await;",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Confirm Rust is installed and see which compiler version you have.",
+      "base": ["rustc"],
+      "flags": ["--version"],
+      "extras": ["rustup", "cargo", "--list"],
+      "why": "rustc is the Rust compiler, and --version prints its version, so an answer proves the install put it on your PATH."
+    },
+    {
+      "prompt": "Start a Rust project called trackrelay in a folder of its own.",
+      "base": ["cargo", "new", "trackrelay"],
+      "flags": [],
+      "extras": ["run", "add", "build"],
+      "why": "cargo new writes the Cargo.toml manifest and a starting src/main.rs for a binary crate with this name."
+    },
+    {
+      "prompt": "Check that the code compiles without producing a binary, the fast inner-loop command.",
+      "base": ["cargo", "check"],
+      "flags": [],
+      "extras": ["build", "clippy", "test"],
+      "why": "check runs the full type and borrow check and stops before code generation, so it answers whether the code compiles much faster than a full build."
+    },
+    {
+      "prompt": "Build an optimized binary to copy to a server, without running it.",
+      "base": ["cargo", "build"],
+      "flags": ["--release"],
+      "extras": ["run", "check", "test"],
+      "why": "--release turns on optimizations, so the build is slower but the program runs faster. The binary lands in target/release, ready to copy."
+    },
+    {
+      "prompt": "Lint the code, tests included, the way CI does, so any warning fails the run.",
+      "tiles": ["cargo", "clippy", "--all-targets", "-- -D warnings"],
+      "extras": ["fmt", "check", "--fix"],
+      "why": "--all-targets includes tests and examples, and everything after -- goes to clippy itself. -D warnings turns each warning into an error, which is the gate CI runs before a merge."
+    },
+    {
+      "prompt": "Add the tokio crate as a dependency with its full feature set turned on.",
+      "base": ["cargo", "add", "tokio"],
+      "flags": ["--features full"],
+      "extras": ["build", "update", "new"],
+      "why": "--features full turns on every optional Tokio feature, which is what the labs' async server and signal handling need."
+    },
+    {
+      "prompt": "Run only the trackrelay package's tests whose names contain rejects_empty, and show what they print.",
+      "tiles": ["cargo", "test", "-p trackrelay", "rejects_empty", "--", "--nocapture"],
+      "extras": ["--lib", "--skip", "--workspace"],
+      "why": "Arguments before -- go to Cargo and choose what to build and which tests to match; --nocapture goes after it because the test binary reads it. By default the harness hides the output of passing tests.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Show every crate that depends on old-dep, directly or through others, across every platform.",
+      "base": ["cargo", "tree"],
+      "flags": ["-i old-dep", "--target all"],
+      "extras": ["-d", "--depth 1", "-e features"],
+      "why": "-i inverts the dependency tree to show what depends on old-dep, and --target all includes platforms other than the one you are on.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Move the crate old-dep to the exact version 1.2.3 in Cargo.lock.",
+      "base": ["cargo", "update", "old-dep"],
+      "flags": ["--precise 1.2.3"],
+      "extras": ["audit", "add", "tree"],
+      "why": "--precise pins the update to one exact version instead of letting the resolver pick the newest one the manifest's requirement allows.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Build the release binary with no network access and no changes to Cargo.lock, using the one flag that covers both.",
+      "base": ["cargo", "build"],
+      "flags": ["--release", "--frozen"],
+      "extras": ["--locked", "--offline", "vendor"],
+      "why": "--frozen combines --offline and --locked, so on a disconnected host a missing crate fails the build at once instead of Cargo trying to download it or rewrite the lock file.",
+      "level": "advanced"
+    }
+  ]
+}

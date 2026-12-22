@@ -1,0 +1,235 @@
+{
+  "title": "CNCF Landscape",
+  "cards": [
+    {
+      "name": "Sandbox",
+      "group": "Maturity levels",
+      "answer": "An early project the committee finds worth developing on neutral ground",
+      "note": "Sandbox is the entry level for a hosted project, requiring only that the technical committee finds the idea worth pursuing. Sandbox signals nothing about endorsement, production readiness or whether the project will ever reach a higher level."
+    },
+    {
+      "name": "Incubating",
+      "group": "Maturity levels",
+      "answer": "A project with three verified adopters and a security self-assessment",
+      "note": "Incubating needs at least three independent adopters the technical committee verifies, a security self-assessment and a passing security practices badge. Reaching Incubating says nothing about whether the project fits your own environment or workload."
+    },
+    {
+      "name": "Graduated",
+      "group": "Maturity levels",
+      "answer": "A project with verified production use and maintainers from two organizations",
+      "note": "Graduated needs production adopters the technical committee verifies, a third party security review and governance that no single organization controls. Graduated is a signal about adoption and governance, not a statement that the tool is right for you."
+    },
+    {
+      "name": "Archived",
+      "group": "Maturity levels",
+      "answer": "A retired project whose code stays but gets no more support",
+      "note": "The technical oversight committee moves a project here, usually once its maintainers leave, from any level on the ladder. The code remains readable, but nobody is accountable for fixing it or responding to new problems."
+    },
+    {
+      "name": "Hosted project",
+      "group": "Judging a project before adoption",
+      "answer": "Admitted by a TOC vote and placed at a maturity level",
+      "note": "A landscape listing only meets the market map's own inclusion guidelines, with no committee review behind it at all. Hosted status, by contrast, means the technical oversight committee voted to admit the project onto the ladder."
+    },
+    {
+      "name": "Resilient volumes on your own servers",
+      "group": "Default pick by area",
+      "answer": "Longhorn, replicated block storage with a light operating load",
+      "note": "Longhorn manages replicated volumes, snapshots and backups through a clear UI that a small team can learn. RWX volumes go through an NFS layer, which has its own failure modes."
+    },
+    {
+      "name": "Admission policy with no new language to learn",
+      "group": "Default pick by area",
+      "answer": "Kyverno, which writes policy as ordinary Kubernetes resources",
+      "note": "Kyverno validates, mutates and generates resources and verifies image signatures in the same YAML the team already reads. It sits in the admission path, so design for its availability and failure policy."
+    },
+    {
+      "name": "Keep in-cluster TLS from expiring",
+      "group": "Default pick by area",
+      "answer": "cert-manager, which issues and renews certificates and stores them in Secrets",
+      "note": "cert-manager requests each certificate from an Issuer, such as Let's Encrypt or a private CA, and renews it before it expires. Almost every cluster that terminates TLS runs it alongside a policy engine."
+    },
+    {
+      "name": "See what the services on a new cluster are doing",
+      "group": "Default pick by area",
+      "answer": "Prometheus for metrics, plus OpenTelemetry to instrument and carry every signal",
+      "note": "Prometheus scrapes metrics and evaluates alerting rules, and OpenTelemetry gives one API and one wire protocol for traces, metrics and logs. Add Thanos only once you need one query view across clusters."
+    },
+    {
+      "name": "Package an app that several teams install",
+      "group": "Default pick by area",
+      "answer": "Helm, which bundles manifests into versioned charts with upgrade and rollback",
+      "note": "Helm is the common packaging format that almost every other project here uses. It does not reconcile, so pair it with Flux or Argo CD to keep each cluster matching Git."
+    },
+    {
+      "name": "Encrypt pod-to-pod traffic and need nothing else",
+      "group": "Default pick by area",
+      "answer": "Cilium's WireGuard mode, since encryption alone does not justify a mesh",
+      "note": "A mesh pays for its proxies and control plane only when you need several features at once, such as mTLS, retries and traffic shifting. Encryption in transit alone is already within reach of the CNI you run."
+    },
+    {
+      "name": "Two tools fight over one job",
+      "group": "Judging a project before adoption",
+      "answer": "Each team adopted its own tool for a job that needs one owner",
+      "note": "Two policy engines reject the same object, or two schedulers compete for nodes. Name one owner per job, then remove the duplicate whose scope fits the job less well."
+    },
+    {
+      "name": "Broad platform for a narrow need",
+      "group": "Judging a project before adoption",
+      "answer": "Running a whole platform for a small slice of its features",
+      "note": "A full mesh adopted only for encryption in transit, or a developer portal for a dozen services, costs more than it saves. Compare the features you use with the components you run, then move to the narrower tool."
+    },
+    {
+      "name": "A project where one vendor does most of the work",
+      "group": "Judging a project before adoption",
+      "answer": "Not disqualified, but you are trusting that company's roadmap and finances",
+      "note": "Foundation governance and the trademark help if the company steps back, but they do not pay maintainers. Check who else commits to the project before you depend on it."
+    },
+    {
+      "name": "Operator installed a database in minutes",
+      "group": "Judging a project before adoption",
+      "answer": "Installing is solved, but recovery still needs skills and a rehearsal",
+      "note": "A list of backup and restore CRDs shows a recovery interface exists, not that a restore works. Rehearse a restore, a failover and a major upgrade in test, or use a managed service."
+    },
+    {
+      "name": "GitOps adopted by mixed-skill teams through a UI",
+      "group": "Pick for a delivery or runtime need",
+      "answer": "Argo CD, whose web interface is the project's main feature",
+      "note": "The web UI makes drift and sync status visible to people who never touch kubectl. Argo CD renders charts to plain manifests, so helm rollback and helm history do not work on its applications.",
+      "level": "advanced"
+    },
+    {
+      "name": "GitOps for many Helm releases at airgapped sites",
+      "group": "Pick for a delivery or runtime need",
+      "answer": "Flux, whose small controllers keep real Helm releases in each cluster",
+      "note": "Flux reconciles from Git, OCI artifacts or Helm repositories and keeps Helm's own release state, so rollback and history still work. It ships no UI, which suits engineers comfortable with controllers.",
+      "level": "advanced"
+    },
+    {
+      "name": "Scale queue consumers with the queue, down to zero",
+      "group": "Pick for a delivery or runtime need",
+      "answer": "KEDA, which scales workloads from event-source metrics",
+      "note": "KEDA reads queue depth or stream lag through its scalers and manages an HPA for the workload, adding scale to zero. Scaling with the source can move the bottleneck to the next system downstream.",
+      "level": "advanced"
+    },
+    {
+      "name": "Idle HTTP services that should cost nothing at rest",
+      "group": "Pick for a delivery or runtime need",
+      "answer": "Knative, which scales request-driven services to zero and back",
+      "note": "Knative gives each service a URL, revisions and traffic splitting, and scales on incoming requests. Cold starts remain, so keep a minimum replica count on a busy, latency-sensitive service.",
+      "level": "advanced"
+    },
+    {
+      "name": "mTLS, retries and golden metrics for a small team",
+      "group": "Pick for a networking need",
+      "answer": "Linkerd, the minimal mesh that is easiest to run",
+      "note": "Linkerd's small Rust proxy covers mTLS, retries, load balancing and request volume, success rate and latency. Since 2.15, versioned stable builds come from the vendor, so plan where your patched releases come from.",
+      "level": "advanced"
+    },
+    {
+      "name": "Replace ingress-nginx where many teams own routes",
+      "group": "Pick for a networking need",
+      "answer": "Contour, whose HTTPProxy delegation lets each team own part of the routing",
+      "note": "The Kubernetes project retired ingress-nginx in March 2026, and it gets no more security patches. Contour's include-and-delegate model lets a platform team own the root and hand reviewed slices to each team.",
+      "level": "advanced"
+    },
+    {
+      "name": "PostgreSQL with failover run by an operator",
+      "group": "Pick for a data need",
+      "answer": "CloudNativePG, which manages a primary and its streaming replicas",
+      "note": "CloudNativePG handles failover, rolling updates, and backup with point-in-time recovery to object storage. Start new clusters on the Barman Cloud Plugin, since the in-tree backup support is deprecated.",
+      "level": "advanced"
+    },
+    {
+      "name": "MySQL that has outgrown one server",
+      "group": "Pick for a data need",
+      "answer": "Vitess, which shards MySQL behind a routing proxy",
+      "note": "Vitess keeps MySQL compatibility while it spreads data across shards and supports live resharding. You still pick the sharding key, and one database on one server does not need it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Self-hosted Kafka on Kubernetes, already chosen",
+      "group": "Pick for a data need",
+      "answer": "Strimzi, which runs brokers, topics and users through operators",
+      "note": "Without an operator, broker changes, topic setup and certificate rotation fall back to hand-run runbooks. Before upgrading to Kafka 4.0, migrate any ZooKeeper-based cluster to KRaft.",
+      "level": "advanced"
+    },
+    {
+      "name": "Block, file and object storage offered as a service",
+      "group": "Pick for a data need",
+      "answer": "Rook, which runs Ceph on Kubernetes through an operator",
+      "note": "One Ceph cluster serves block, POSIX file and S3-compatible object storage up to petabytes. When it breaks, you debug Ceph itself, so the team needs Ceph skills.",
+      "level": "advanced"
+    },
+    {
+      "name": "One policy language for CI, APIs and admission",
+      "group": "Pick for an observability or security need",
+      "answer": "Open Policy Agent, whose Rego policies run in many systems",
+      "note": "OPA pays for Rego's learning curve when policy reaches beyond Kubernetes or depends on outside data. Inside Kubernetes alone, a YAML-based engine is usually the cheaper choice.",
+      "level": "advanced"
+    },
+    {
+      "name": "Single sign-on for people in an airgapped network",
+      "group": "Pick for an observability or security need",
+      "answer": "Keycloak, a self-hosted identity server for people",
+      "note": "Without a SaaS identity provider, someone must run OIDC, SAML and MFA locally. Keycloak becomes a critical stateful service: when it is down, every login fails.",
+      "level": "advanced"
+    },
+    {
+      "name": "One query view and long retention across clusters",
+      "group": "Pick for an observability or security need",
+      "answer": "Thanos, added to the Prometheus servers that already run in each cluster",
+      "note": "Thanos uploads blocks to object storage and adds a global query layer, so Prometheus keeps running locally. Monitor the compactor, because overlapping blocks can halt compaction.",
+      "level": "advanced"
+    },
+    {
+      "name": "Strict tenant isolation for central metrics",
+      "group": "Pick for an observability or security need",
+      "answer": "Cortex, a central multi-tenant service that Prometheus feeds by remote write",
+      "note": "Cortex suits teams that can staff it like a database service. Test what happens during its outage: servers that keep local storage still alert, while agent-mode collectors have no fallback.",
+      "level": "advanced"
+    },
+    {
+      "name": "Workload identity across VMs, clusters and clouds",
+      "group": "Pick for an observability or security need",
+      "answer": "SPIRE, which attests workloads and issues SPIFFE identities",
+      "note": "Identity from one mesh or one cloud's IAM stops at that platform's edge, while SPIFFE IDs can federate. SPIRE is on the critical path, and keeping its registration entries correct is ongoing work.",
+      "level": "advanced"
+    },
+    {
+      "name": "L7 policy, several clusters and VM workloads",
+      "group": "Pick for a networking need",
+      "answer": "Istio in ambient mode, adding waypoint proxies only where L7 is needed",
+      "note": "Istio has the most traffic and authorization features, and ambient mode moves mTLS into a per-node proxy instead of a sidecar in every pod. It stays the most complex mesh to run, so choose it for features you need.",
+      "level": "advanced"
+    },
+    {
+      "name": "Fail over between clusters with no proxy tier",
+      "group": "Pick for a networking need",
+      "answer": "k8gb, which moves traffic between clusters through DNS alone",
+      "note": "k8gb adds no data-plane infrastructure, which makes it cheap to run on premises. Failover is only as fast as DNS TTLs and caching resolvers allow, and connections already open do not move.",
+      "level": "advanced"
+    },
+    {
+      "name": "Sign images with your organization's own PKI",
+      "group": "Pick for a delivery or runtime need",
+      "answer": "Notary Project, which signs with X.509 chains and supports revocation",
+      "note": "Notation suits organizations that already manage certificates and want CRLs and timestamps instead of keyless identity. Most upstream projects publish cosign signatures, so Notation mostly signs what you build.",
+      "level": "advanced"
+    },
+    {
+      "name": "Updates must cross a mirror you do not control",
+      "group": "Pick for a delivery or runtime need",
+      "answer": "The Update Framework, whose signed roles stop stale or swapped files",
+      "note": "TUF signs root, targets, snapshot and timestamp metadata, so a compromised mirror or a manual transfer cannot serve old or substituted files. If timestamp re-signing breaks, clients stop accepting updates.",
+      "level": "advanced"
+    },
+    {
+      "name": "Level check prints nothing",
+      "group": "Judging a project before adoption",
+      "answer": "The name you searched differs from the exact name in the data file",
+      "note": "Some entries carry a parenthetical abbreviation, such as Open Policy Agent (OPA), and the search is case sensitive. Searching for part of the name while ignoring case reveals the exact spelling the data file uses.",
+      "level": "advanced"
+    }
+  ]
+}
