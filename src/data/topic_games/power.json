@@ -1,0 +1,563 @@
+{
+  "order": [
+    {
+      "title": "Checking Whether a Kit Fits Its Circuit",
+      "steps": [
+        "Measure each device under heavy load with a plug-in power meter",
+        "Add the measured watts of every device for the kit's peak draw",
+        "Work out the current that total draws at the site's voltage",
+        "Compare that current with 80 percent of the breaker's rating"
+      ],
+      "why": "A label shows only a ceiling, so the budget starts from measured draw. Each later number comes from the one before it: the total gives the current, and you can check only the current against the breaker's 80 percent planning limit."
+    },
+    {
+      "title": "Checking Why the UPS Is Beeping",
+      "steps": [
+        "Run upsc rack-ups@localhost ups.status",
+        "Read the flags: OB means on battery, OVER means overloaded",
+        "On OVER, read ups.load to see how far over the limit you are",
+        "Move non-critical devices off the UPS",
+        "Read ups.load again and confirm it sits below about 80 percent"
+      ],
+      "why": "The status flag tells you which problem you have before you touch anything. The load figure measures the overload, and reading it again after the fix proves the load now fits with room left for a startup surge."
+    },
+    {
+      "title": "Shutting Down Workloads, Storage and Network in Order",
+      "steps": [
+        "Workload hosts shut down after a few minutes on battery",
+        "Storage and database hosts shut down once their clients are gone",
+        "The NUT primary, the host cabled to the UPS, shuts down last",
+        "The UPS cuts power, and the network switches go off with it"
+      ],
+      "why": "Stopping what writes data before what stores it means storage never loses a client mid-write. The primary goes last because it tells the UPS to cut power, and the switches stay powered until then so every host still hears the warnings."
+    },
+    {
+      "title": "Starting Back Up After an Outage",
+      "steps": [
+        "Mains returns and the UPS restores power to its outlets",
+        "Network switches come up first",
+        "Storage hosts come up next",
+        "Workload hosts start last, a few at a time"
+      ],
+      "why": "Startup runs in reverse of shutdown. Storage and workloads need the network to reach each other, workloads need their storage, and starting them a few at a time keeps their combined surge from tripping a breaker."
+    },
+    {
+      "title": "The NUT Shutdown Sequence When the UPS Goes Critical",
+      "steps": [
+        "The primary sets the forced shutdown flag on the UPS",
+        "Every secondary sees FSD, logs out of upsd and shuts its host down",
+        "The primary waits up to HOSTSYNC seconds for the secondaries to log out, then shuts itself down",
+        "The primary writes the power-down flag file, and the nutshutdown hook tells the UPS to cut its output after offdelay seconds",
+        "The UPS cuts power to everything it feeds, then restores it after ondelay seconds when mains returns"
+      ],
+      "why": "The primary does not wait for secondaries to finish, only to log out, so the slowest secondary's whole shutdown has to fit inside the primary's own shutdown plus offdelay, or the UPS cuts power while that host is still writing.",
+      "level": "advanced"
+    },
+    {
+      "title": "Rehearsing a Power Failure Before You Trust It",
+      "steps": [
+        "On a lab VM, point ups.conf at the dummy-ups driver and set SHUTDOWNCMD to a logger command",
+        "Edit the status file to OB DISCHRG and watch the upssched timers start",
+        "Edit it to OB DISCHRG LB and watch the primary set FSD and call its shutdown command",
+        "In a maintenance window with current backups, unplug the real UPS from the wall",
+        "Time each host's shutdown and return, and compare the slowest with the low-battery threshold"
+      ],
+      "why": "Each step risks more than the one before: a fake UPS with a harmless shutdown command proves the logic, then on-battery comes before low battery as it does in a real outage, and only a proven chain earns a real unplug. The measured times come last because they only exist after a real test.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The UPS Shows Overload",
+      "stages": [
+        {
+          "evidence": "The UPS beeps continuously and NUT reports OVER. A second\nserver was added to the rack last week, with no change to\nthe power budget.",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "Fit new batteries in the UPS",
+              false,
+              "Overload is about how much load the UPS carries, not battery health. New batteries carry the same excess load."
+            ],
+            [
+              "Unplug the new server to test",
+              false,
+              "That may silence it, but it drops a running server and tells you nothing about how close the rest of the rack already was."
+            ],
+            [
+              "Run a deep battery test now",
+              false,
+              "A deep test drains the battery and leaves little reserve until it recharges. It does not measure the load, and an overloaded UPS on battery shuts off far sooner than its chart says."
+            ],
+            [
+              "Read ups.load with upsc",
+              true,
+              "Overload is a share of the UPS's rated capacity. ups.load gives that percentage, and ups.realpower gives watts where the UPS reports it, so you see how far over you are."
+            ]
+          ]
+        },
+        {
+          "evidence": "ups.load reads 97 percent. ups.realpower is close to the\n900 W rating, though the box says 1500 VA and the load is\nonly about 1,000 VA.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Leave it, since VA has room to spare",
+              false,
+              "The load must fit under both ratings at once. Room on VA does not help when the watt rating is nearly used up."
+            ],
+            [
+              "Move non-critical devices off it",
+              true,
+              "Cheaper units rate far fewer watts than VA. Taking load off, or splitting it onto a second UPS, brings watts back under the limit; aim for about 80 percent of the watt rating to leave room for startup surges and growth."
+            ],
+            [
+              "Lower the low-battery threshold",
+              false,
+              "The threshold decides when hosts shut down on battery. The overload is happening on mains power right now, and the threshold does not change the load."
+            ],
+            [
+              "Put the new server on surge-only",
+              false,
+              "That takes it off the battery, but the server then loses power the instant mains fails, with no clean shutdown."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Hosts Stay Off After Power Returns",
+      "stages": [
+        {
+          "evidence": "Mains came back an hour ago and the UPS reports OL. NUT\nshut every host down cleanly during the outage. Three\nservers are still off.",
+          "ask": "Choose what you look at first.",
+          "options": [
+            [
+              "Press the power buttons, move on",
+              false,
+              "The servers come up, but the next outage leaves them off again, at a site where nobody may be there to press anything."
+            ],
+            [
+              "Read each server's power-on setting",
+              true,
+              "NUT shut these hosts down before the UPS cut power, so only their setting for what to do when power returns decides whether they start. ipmitool chassis status shows it as the Power Restore Policy."
+            ],
+            [
+              "Look for a replace-battery warning",
+              false,
+              "The UPS is on line and powering its outlets. Battery health does not decide whether a server powers on."
+            ],
+            [
+              "Swap the UPS, which seems dead",
+              false,
+              "The UPS reports OL, so its output is on. Nothing yet points at the UPS rather than the servers."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ ipmitool -I lanplus -H 192.0.2.50 -U admin -E chassis status\nPower Restore Policy : previous",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Keep previous; they ran before",
+              false,
+              "NUT turned them off before the power cut, so the previous state is off. That is exactly why they stayed off."
+            ],
+            [
+              "Set always-off and start by hand",
+              false,
+              "That guarantees what went wrong today. A site that recovers on its own needs hosts that start when power returns."
+            ],
+            [
+              "Set always-on on every NUT host",
+              true,
+              "always-on starts the host whenever AC power returns. NUT already shut it down cleanly, so the UPS's power cycle is what brings it back."
+            ],
+            [
+              "Lengthen the UPS restore delay",
+              false,
+              "That delay, ondelay, decides when power returns to the outlets, not whether a server powers on once it does."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Generator Keeps Sending the UPS to Battery",
+      "stages": [
+        {
+          "evidence": "On generator power, the line-interactive UPS switches\nbetween battery and line every minute or two. The battery\ndrains though the generator runs the whole time.",
+          "ask": "Choose what you look at first.",
+          "options": [
+            [
+              "Read input.frequency as it flips",
+              true,
+              "A line-interactive UPS goes to battery when input voltage or frequency leaves its window. Reading the frequency during the switches shows whether the generator is drifting out of it."
+            ],
+            [
+              "Test if the battery is worn",
+              false,
+              "The drain is a result of the switching. A new battery drains the same way under the same switching."
+            ],
+            [
+              "Check the fuel in the generator",
+              false,
+              "The generator keeps running throughout. Running out of fuel stops a generator; it does not cause repeated short switches to battery."
+            ],
+            [
+              "Look for OVER in the UPS status",
+              false,
+              "An overload shows on either source. Switching back and forth while the generator runs points at the input power, not the load."
+            ]
+          ]
+        },
+        {
+          "evidence": "input.frequency swings between 48 and 53 Hz as the\nload changes.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Tighten the UPS acceptance window",
+              false,
+              "A tighter window sends the UPS to battery even more often as the frequency wanders."
+            ],
+            [
+              "Use an online double-conversion UPS",
+              true,
+              "An online UPS converts all input to DC and back, so the load never sees the drift and nothing switches over. A larger or better-regulated generator also helps; a low-sensitivity setting is only a stopgap."
+            ],
+            [
+              "Run the rack straight off the generator",
+              false,
+              "That removes the only thing between the servers and the generator's drift and spikes."
+            ],
+            [
+              "Fit a larger battery in the UPS",
+              false,
+              "A larger battery lasts longer per switch, but the UPS keeps switching and keeps draining it. The cause is the generator's frequency."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Hosts Shut Down as Soon as the UPS Goes to Battery",
+      "stages": [
+        {
+          "evidence": "Mains fails. Within seconds, every host shuts down though\nthe battery was fully charged. NUT logs LB at once. The\nprimary's ups.conf uses ignorelb.",
+          "ask": "Choose what you look at first.",
+          "options": [
+            [
+              "Whether the battery has failed",
+              false,
+              "A failed battery would also show in the charge and runtime readings. Reading those values covers this cause and the more likely ones."
+            ],
+            [
+              "Whether the switch is on battery",
+              false,
+              "A lost switch makes secondaries shut down after DEADTIME, but here the primary itself logged LB at once, so the cause sits at the UPS."
+            ],
+            [
+              "The HOSTSYNC value in upsmon.conf",
+              false,
+              "HOSTSYNC is how long the primary waits for secondaries once shutdown has started. It does not decide when NUT declares low battery."
+            ],
+            [
+              "Compare runtime with runtime.low",
+              true,
+              "With ignorelb, NUT declares low battery the moment battery.runtime drops below battery.runtime.low. If the estimate at this load is already below it, LB comes at once."
+            ]
+          ]
+        },
+        {
+          "evidence": "battery.runtime.low is 600 seconds. battery.runtime reads\n420 seconds at this load, even on line power. The slowest\nhost needs 4 minutes to shut down and offdelay is 180.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Lower battery.runtime.low to 400",
+              false,
+              "You size the threshold from the slowest shutdown plus offdelay plus a margin, about 600 seconds here. At 400 the storage host is still writing when the UPS cuts power."
+            ],
+            [
+              "Remove ignorelb from ups.conf",
+              false,
+              "Many units raise their own low-battery flag too late for a clean shutdown, which is why the threshold exists."
+            ],
+            [
+              "Move load off the UPS or add battery",
+              true,
+              "The UPS cannot carry this load long enough for your shutdown. Less load or more battery raises the runtime; calibrate the estimate first if it looks wrong."
+            ],
+            [
+              "Raise offdelay to 300 seconds",
+              false,
+              "offdelay is how long the UPS waits after the kill-power command. A longer delay raises the runtime your shutdown needs and adds none."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Power Plan That Uses the Whole Breaker",
+      "context": "The plan below says this rack fits its one circuit with room to spare. The site electrician says it does not.",
+      "lines": [
+        "# Power plan for the site rack",
+        "circuit: 120 V, 15 A",
+        "raw_capacity: 1,800 VA",
+        "planning_limit: 1,800 VA",
+        "server_1: 520 W measured",
+        "server_2: 520 W measured",
+        "storage: 420 W measured",
+        "switch: 60 W measured",
+        "router: 20 W measured",
+        "total: 1,540 W, about 1,620 VA at PF 0.95"
+      ],
+      "bad": 3,
+      "why": "Servers are a continuous load, so plan to only 80 percent of the breaker's rating: a 120 V, 15 A circuit plans for 1,440 VA, not its raw 1,800. At about 1,620 VA this rack is over the limit and needs a second circuit or less load.",
+      "fix": "planning_limit: 1,440 VA"
+    },
+    {
+      "title": "A Runtime Alert That Fires Backwards",
+      "context": "UPSRuntimeShort is active all day while the UPS is on line and fully charged, and it stayed silent during last week's outage.",
+      "lines": [
+        "      - alert: UPSRuntimeShort",
+        "        expr: network_ups_tools_battery_runtime > 600",
+        "        for: 2m",
+        "        labels:",
+        "          severity: warning",
+        "        annotations:",
+        "          summary: \"UPS estimates under 10 minutes of runtime\""
+      ],
+      "bad": 1,
+      "why": "The alert's own summary says it fires when runtime drops under 10 minutes, but a greater-than comparison fires exactly backwards: constantly while the battery is healthy and never during the short-runtime condition it is named for.",
+      "fix": "        expr: network_ups_tools_battery_runtime < 600"
+    },
+    {
+      "title": "A Secondary That Never Hears the UPS",
+      "context": "This storage host is a NUT secondary: it has no cable to the UPS and must read the UPS from upsd on the primary at 192.0.2.10. In a rehearsal it never hears the warning and runs until the UPS cuts its power.",
+      "lines": [
+        "# /etc/nut/upsmon.conf on the storage host",
+        "MONITOR rack-ups@localhost 1 upsmon-secondary <secondary-password> secondary",
+        "MINSUPPLIES 1",
+        "SHUTDOWNCMD \"/sbin/shutdown -h +0\"",
+        "NOTIFYFLAG ONBATT SYSLOG+WALL",
+        "NOTIFYFLAG ONLINE SYSLOG+WALL",
+        "NOTIFYFLAG LOWBATT SYSLOG+WALL"
+      ],
+      "bad": 1,
+      "why": "A secondary has no driver and no upsd of its own. It must read the UPS from upsd on the primary across the network, so localhost connects to nothing and the host never sees FSD.",
+      "fix": "MONITOR rack-ups@192.0.2.10 1 upsmon-secondary <secondary-password> secondary"
+    },
+    {
+      "title": "The Cabled Host Never Tells the UPS to Cut Power",
+      "context": "This host is cabled to the UPS. In a rehearsal it reads the UPS correctly, but it never sets FSD for the other hosts, and the UPS never cuts power at the end.",
+      "lines": [
+        "MONITOR rack-ups@localhost 1 upsmon-primary <primary-password> secondary",
+        "MINSUPPLIES 1",
+        "SHUTDOWNCMD \"/sbin/shutdown -h +0\"",
+        "POWERDOWNFLAG \"/etc/killpower\"",
+        "HOSTSYNC 60",
+        "FINALDELAY 5",
+        "NOTIFYFLAG ONBATT SYSLOG+WALL",
+        "NOTIFYFLAG ONLINE SYSLOG+WALL",
+        "NOTIFYFLAG LOWBATT SYSLOG+WALL",
+        "NOTIFYFLAG FSD SYSLOG+WALL",
+        "NOTIFYFLAG REPLBATT SYSLOG+WALL"
+      ],
+      "bad": 0,
+      "why": "The last word on the MONITOR line sets the role. Only a primary sets FSD, waits for secondaries, writes the power-down flag and tells the UPS to cut power; a secondary only watches.",
+      "fix": "MONITOR rack-ups@localhost 1 upsmon-primary <primary-password> primary",
+      "level": "advanced"
+    },
+    {
+      "title": "upsd Will Not Start After Opening It to Secondaries",
+      "context": "upsd ran fine on loopback. To let secondaries on the management network reach it, you added a line, and now the server will not start.",
+      "lines": [
+        "$ cat /etc/nut/upsd.conf",
+        "LISTEN 127.0.0.1 3493",
+        "LISTEN 0.0.0.0 3493",
+        "$ sudo systemctl restart nut-server.service",
+        "Job for nut-server.service failed because the control process",
+        "exited with error code."
+      ],
+      "bad": 2,
+      "why": "The wildcard overlaps the loopback socket already bound to 3493, so that bind fails and upsd exits. Name the primary's management address instead, which also keeps upsd off every other interface.",
+      "fix": "LISTEN 192.0.2.10 3493",
+      "level": "advanced"
+    },
+    {
+      "title": "An Exporter Probe That Queries the UPS Instead of Itself",
+      "context": "The NUT exporter pod restarts in a loop whenever upsd is unreachable for a few seconds, though it serves metrics fine the rest of the time.",
+      "lines": [
+        "image:",
+        "  tag: \"3.3.0\"",
+        "envSecret: null",
+        "env:",
+        "  - name: NUT_EXPORTER_SERVER",
+        "    value: \"192.0.2.10\"",
+        "livenessProbe:",
+        "  httpGet:",
+        "    path: /ups_metrics",
+        "    port: http",
+        "readinessProbe:",
+        "  httpGet:",
+        "    path: /metrics",
+        "    port: http"
+      ],
+      "bad": 8,
+      "why": "The chart's own default probes /ups_metrics, which queries the UPS through upsd. Whenever upsd is briefly unreachable, that probe fails and the pod restarts. Probing the exporter's own /metrics endpoint instead tests the exporter process itself, not the UPS behind it.",
+      "fix": "    path: /metrics",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "You added a server and the UPS now beeps. Read how much of the UPS's capacity the load uses, as a percentage.",
+      "base": [
+        "upsc",
+        "rack-ups@localhost",
+        "ups.load"
+      ],
+      "flags": [],
+      "extras": [
+        "ups.status",
+        "battery.charge",
+        "upscmd"
+      ],
+      "why": "ups.load is the UPS's own measure of how much of its capacity the load uses. Near 100 percent means the next startup surge or added device overloads it."
+    },
+    {
+      "prompt": "Mains failed a few minutes ago. Read how full the UPS battery still is, as a percentage.",
+      "base": [
+        "upsc",
+        "rack-ups@localhost",
+        "battery.charge"
+      ],
+      "flags": [],
+      "extras": [
+        "battery.runtime",
+        "ups.load",
+        "upscmd"
+      ],
+      "why": "battery.charge is the charge left as a percentage. battery.runtime gives the UPS's estimate in seconds instead, the figure NUT compares with your low-battery threshold."
+    },
+    {
+      "prompt": "On a secondary that did not shut down in a rehearsal, read the UPS status from upsd on the primary at 192.0.2.10.",
+      "base": [
+        "upsc",
+        "rack-ups@192.0.2.10",
+        "ups.status"
+      ],
+      "flags": [],
+      "extras": [
+        "rack-ups@localhost",
+        "ups.load",
+        "upscmd"
+      ],
+      "why": "A connection error points at upsd's LISTEN lines or a firewall on TCP 3493. If this works, the fault is in the secondary's login or MONITOR line."
+    },
+    {
+      "prompt": "Before you run a battery test, list which instant commands this UPS and driver support.",
+      "tiles": [
+        "upscmd",
+        "-l",
+        "rack-ups@localhost"
+      ],
+      "extras": [
+        "-u",
+        "test.battery.start.deep",
+        "upsc"
+      ],
+      "why": "Not every UPS and driver supports the same instant commands, so listing them first confirms a command exists before you try to run it."
+    },
+    {
+      "prompt": "After moving the UPS, start a quick battery test as the upsadmin user.",
+      "tiles": [
+        "upscmd",
+        "-u upsadmin",
+        "rack-ups@localhost",
+        "test.battery.start.quick"
+      ],
+      "extras": [
+        "-u upsmon-primary",
+        "test.battery.start.deep",
+        "calibrate.start"
+      ],
+      "why": "upsadmin is the account allowed instant commands. A quick test proves the battery holds the load without draining it the way a deep test does, which belongs in a maintenance window."
+    },
+    {
+      "prompt": "You added a [rack-ups] section to ups.conf. Create the matching driver service before you restart the server.",
+      "base": [
+        "sudo",
+        "upsdrvsvcctl",
+        "resync"
+      ],
+      "flags": [],
+      "extras": [
+        "restart",
+        "nut-scanner",
+        "upsc"
+      ],
+      "why": "NUT runs one driver service per UPS section. resync creates or removes those services to match ups.conf, so a new section has no driver until you run it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Measure the server's real draw instead of trusting its nameplate: read power over IPMI from its BMC at 192.0.2.50 as admin, with the password kept out of shell history.",
+      "tiles": [
+        "ipmitool",
+        "-I lanplus",
+        "-H 192.0.2.50",
+        "-U admin",
+        "-E",
+        "dcmi",
+        "power",
+        "reading"
+      ],
+      "extras": [
+        "-P",
+        "chassis",
+        "sensor"
+      ],
+      "why": "dcmi power reading reports the instantaneous draw in watts, the number a budget needs. -E reads the password from IPMI_PASSWORD instead of the command line.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "NUT shuts this server down before the UPS cuts power. Set it, through its BMC at 192.0.2.50 as admin, to start whenever AC power returns.",
+      "tiles": [
+        "ipmitool",
+        "-I lanplus",
+        "-H 192.0.2.50",
+        "-U admin",
+        "-E",
+        "chassis",
+        "policy",
+        "always-on"
+      ],
+      "extras": [
+        "previous",
+        "always-off",
+        "status"
+      ],
+      "why": "always-on is the restore policy that works with NUT: NUT already shut the host down cleanly before the UPS cut power, so previous would keep it off instead of letting it start again.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Hosts stayed off after an outage. Read the primary's upsmon log from the previous boot to confirm it reached the forced shutdown.",
+      "base": [
+        "journalctl"
+      ],
+      "flags": [
+        "-b -1",
+        "-u nut-monitor.service"
+      ],
+      "extras": [
+        "-f",
+        "-k",
+        "-u nut-driver@rack-ups.service"
+      ],
+      "why": "-b -1 reads the boot before this one, which needs a persistent journal. The last step, commanding the UPS off, runs after the journal stops, so watch the console during the next rehearsal for that part.",
+      "level": "advanced"
+    }
+  ]
+}

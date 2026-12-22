@@ -1,0 +1,225 @@
+{
+  "title": "etcd",
+  "cards": [
+    {
+      "name": "Member",
+      "group": "Core ideas",
+      "answer": "One etcd process with its own data directory, on ports 2379 and 2380",
+      "note": "Members talk to each other on the peer port, 2380, and to clients on the client port, 2379. On Kubernetes only the API server talks to etcd directly, storing every object under /registry/."
+    },
+    {
+      "name": "Quorum",
+      "group": "Core ideas",
+      "answer": "More than half the members, needed to elect a leader or commit a write",
+      "note": "It is floor(n/2) + 1, so three members survive one failure and five survive two. Below quorum the surviving members refuse every write even while each one is healthy."
+    },
+    {
+      "name": "Leader",
+      "group": "Members and leader",
+      "answer": "The one member that every write goes through, chosen by election",
+      "note": "If it fails, the remaining members elect a new one as long as a quorum survives. It also sends regular heartbeats so the followers know it is still alive."
+    },
+    {
+      "name": "Snapshot",
+      "group": "Core ideas",
+      "answer": "A point-in-time copy of the whole keyspace taken from one live member",
+      "note": "It is the only way back from losing quorum with damaged disks, or from a bad write that replicated everywhere. A Kubernetes snapshot holds every Secret, so store it like a root credential."
+    },
+    {
+      "name": "Revision",
+      "group": "Core ideas",
+      "answer": "A cluster-wide counter that goes up by one on every change",
+      "note": "Old values tied to earlier revisions stay on disk until compaction drops the history before a chosen revision. Watchers receive every update to a key tagged with its revision."
+    },
+    {
+      "name": "Write-ahead log",
+      "group": "Core ideas",
+      "answer": "The on-disk record a member appends each change to before applying it",
+      "note": "It is the log file the leader writes each change to first, and the leader commits a write only once a majority of members have it in theirs on disk. That is why a slow disk on the leader delays every write and heartbeat."
+    },
+    {
+      "name": "Four members instead of three",
+      "group": "Members and leader",
+      "answer": "Survives the same single failure but needs one more vote per write",
+      "note": "Quorum for four members is three, so it tolerates one failure, the same as three members. Run three, or five when you must survive two failures."
+    },
+    {
+      "name": "One dead member out of three",
+      "group": "Members and leader",
+      "answer": "A repair: remove it, then add a replacement that copies the data",
+      "note": "The two healthy members still hold quorum and every write, so restoring a snapshot would only throw data away. Remove the dead member before you add its replacement, because a listed member still counts toward the cluster size."
+    },
+    {
+      "name": "Data directory on network storage",
+      "group": "Members and leader",
+      "answer": "Slows every fsync, so the leader misses heartbeats and elections repeat",
+      "note": "etcd fsyncs every log entry before acknowledging it, so keep the 99th percentile under 10 ms. Put the data directory on fast local SSD that no other heavy workload shares."
+    },
+    {
+      "name": "member list -w table",
+      "group": "Everyday commands",
+      "answer": "Shows each member's ID, name, peer URLs and client URLs",
+      "note": "Run it before you replace a member, because removing one needs its ID from the first column. Check the ID twice, since removing a healthy member by mistake costs failure tolerance."
+    },
+    {
+      "name": "endpoint health --cluster",
+      "group": "Everyday commands",
+      "answer": "Asks every member in turn whether it is up and answering",
+      "note": "--cluster reads the member list from the endpoint you gave, then checks each member on that list. Without it, the command checks only the endpoints you named."
+    },
+    {
+      "name": "endpoint status --cluster",
+      "group": "Everyday commands",
+      "answer": "Shows leader, version, DB size, Raft term and index for every member",
+      "note": "Run it first in any triage and expect exactly one true under IS LEADER. With no leader, list the endpoints yourself, because --cluster first asks a member for the list."
+    },
+    {
+      "name": "get --prefix --keys-only",
+      "group": "Everyday commands",
+      "answer": "Prints the names stored under a path, without their values",
+      "note": "Kubernetes keeps its objects under /registry/, such as /registry/pods/default/web. Run it before any delete by prefix, so you read exactly what you are about to remove."
+    },
+    {
+      "name": "alarm list",
+      "group": "Everyday commands",
+      "answer": "Shows whether a member hit the space quota and writes have stopped",
+      "note": "A raised space alarm reads alarm:NOSPACE next to the member ID that crossed the quota. Check it first whenever a write fails with database space exceeded."
+    },
+    {
+      "name": "Compaction",
+      "group": "Free space",
+      "answer": "Marks old revision history free inside the file without shrinking it",
+      "note": "The Kubernetes API server compacts every five minutes by default, so you compact by hand mainly while clearing an alarm. Defragmentation is the separate step that returns the space to the disk."
+    },
+    {
+      "name": "Defragmentation",
+      "group": "Free space",
+      "answer": "Rewrites one member's database file so freed space returns to the disk",
+      "note": "A member blocks reads and writes while it defragments, and the request is not replicated. Run it one member at a time so the others keep serving."
+    },
+    {
+      "name": "Space quota",
+      "group": "Free space",
+      "answer": "The largest size etcd lets a member's database file reach",
+      "note": "It defaults to 2 GiB, and etcd suggests 8 GiB as the most for normal environments. Raising it buys room without freeing anything and needs every member restarted."
+    },
+    {
+      "name": "NOSPACE alarm",
+      "group": "Free space",
+      "answer": "A cluster-wide stop on writes that leaves only reads and deletes working",
+      "note": "Any one member crossing the quota raises it for the whole cluster. Disarming before compacting and defragmenting only brings the alarm straight back."
+    },
+    {
+      "name": "Learner",
+      "group": "Members and leader",
+      "answer": "A new member that copies data but does not vote until promoted",
+      "note": "Adding with --learner keeps a member that is still catching up from counting toward quorum. Watch its RAFT INDEX approach the others, then member promote makes it a voter.",
+      "level": "advanced"
+    },
+    {
+      "name": "Minor version upgrade",
+      "group": "Backup and change",
+      "answer": "One member at a time, one minor version at a time, after a snapshot",
+      "note": "etcd refuses to start on a data directory written by a newer minor version, so putting the old binary back is no rollback. Restore the snapshot you took first, or follow the etcd downgrade guide.",
+      "level": "advanced"
+    },
+    {
+      "name": "Snapshot restore",
+      "group": "Backup and change",
+      "answer": "Builds a fresh data directory with new member and cluster IDs",
+      "note": "Every member restores from the same snapshot at the same time, or you get two clusters that disagree. It discards every write since the snapshot, so it is the last option, not the first.",
+      "level": "advanced"
+    },
+    {
+      "name": "etcdutl",
+      "group": "Backup and change",
+      "answer": "Inspects and restores snapshot files offline, while etcdctl takes them",
+      "note": "etcd v3.6 removed etcdctl snapshot restore and snapshot status. Keep both binaries on hand, and take each snapshot with etcdctl against exactly one endpoint.",
+      "level": "advanced"
+    },
+    {
+      "name": "etcd as a kubeadm static pod",
+      "group": "Backup and change",
+      "answer": "Changed by editing its manifest file, which the kubelet then picks up",
+      "note": "There is no kubectl apply for it, and kubectl fails anyway while etcd is down. Inspect it with crictl, and restart it by moving its manifest out, waiting, and moving it back.",
+      "level": "advanced"
+    },
+    {
+      "name": "NOSPACE that returns within days",
+      "group": "Free space",
+      "answer": "Points at a writer in a loop, such as a controller or an Event flood",
+      "note": "Compaction and defragmentation clear the symptom, not the source. On Kubernetes, find the controller updating one object repeatedly or the component flooding Events.",
+      "level": "advanced"
+    },
+    {
+      "name": "context deadline exceeded",
+      "group": "TLS and access",
+      "answer": "etcdctl got no answer in time, from a bad connection or lost quorum",
+      "note": "The warning line directly above it usually names the real cause, such as connection refused or an x509 error. Check the port, https and TLS flags before you suspect quorum.",
+      "level": "advanced"
+    },
+    {
+      "name": "Raft term",
+      "group": "Reading the cluster",
+      "answer": "Counts elections, so a fast climb means the leader keeps changing",
+      "note": "A member whose term lags its peers has been cut off. Repeated elections usually trace to slow WAL fsync on the leader's disk, and less often to network latency between members.",
+      "level": "advanced"
+    },
+    {
+      "name": "Raft index",
+      "group": "Reading the cluster",
+      "answer": "Counts log entries, so a lagging value marks a member falling behind",
+      "note": "Watching a learner's index approach the others tells you it is ready to promote. A voting member far behind the rest is slow or cut off from its peers.",
+      "level": "advanced"
+    },
+    {
+      "name": "Client certificate",
+      "group": "TLS and access",
+      "answer": "What etcdctl presents on port 2379, needing only the clientAuth usage",
+      "note": "etcdctl sends it with --cert and --key and checks the server with --cacert. An unknown authority error usually means --cacert names the peer CA instead of the client CA.",
+      "level": "advanced"
+    },
+    {
+      "name": "Peer certificate",
+      "group": "TLS and access",
+      "answer": "Needs both serverAuth and clientAuth, because each member is both to its peers",
+      "note": "Peer TLS runs on port 2380 with the --peer-* flags, and etcdctl never presents a peer certificate. Peer and client certificates often come from different CAs on purpose.",
+      "level": "advanced"
+    },
+    {
+      "name": "Serializable read",
+      "group": "Members and leader",
+      "answer": "A faster read that may return stale data from whichever member answers",
+      "note": "By default etcd reads are linearizable, so they observe every write that finished before the read began. Ask for serializable only where a slightly stale answer is acceptable.",
+      "level": "advanced"
+    },
+    {
+      "name": "Clock drift",
+      "group": "Reading the cluster",
+      "answer": "Breaks certificate checks and log correlation but does not cause elections",
+      "note": "etcd logs prober found high clock drift when a peer's clock differs by more than one second. Raft elections run on each member's own timers, so fix time sync for TLS and incident timelines.",
+      "level": "advanced"
+    },
+    {
+      "name": "Partial CA rotation",
+      "group": "TLS and access",
+      "answer": "Breaks peer connections between members while the network itself works",
+      "note": "Members renewed against a new CA reject peers still signed by the old one with bad certificate or unknown authority. On kubeadm, kubeadm certs check-expiration lists the etcd certificates and their dates.",
+      "level": "advanced"
+    },
+    {
+      "name": "hashkv mismatch under load",
+      "group": "Reading the cluster",
+      "answer": "Often only different revisions, so compare again with --rev before suspecting corruption",
+      "note": "Members hash at different moments when writes are heavy, and the HASH REVISION column shows which revision each covers. A mismatch at the same uncompacted revision on healthy members points at corruption.",
+      "level": "advanced"
+    },
+    {
+      "name": "--bump-revision on a Kubernetes restore",
+      "group": "Backup and change",
+      "answer": "Moves revisions forward so controllers reread data instead of trusting stale caches",
+      "note": "Controllers may hold revisions newer than the snapshot, and --mark-compacted ends their old watches. The etcd documentation suggests a bump of one billion, enough for a week-old snapshot.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,258 @@
+{
+  "title": "Networking",
+  "cards": [
+    {
+      "name": "Packet",
+      "group": "core concepts",
+      "answer": "A small piece of data that crosses the network carrying an address.",
+      "note": "A program's data travels as many of these, and each one carries the address it is headed for. Every router on the way reads that address to decide where to send it next."
+    },
+    {
+      "name": "Port",
+      "group": "core concepts",
+      "answer": "A number that picks which program on a machine receives the data.",
+      "note": "A server program listens on an address and one of these numbers, such as 443 for HTTPS. Connection refused means the packet arrived and nothing listened on that number."
+    },
+    {
+      "name": "DNS",
+      "group": "core concepts",
+      "answer": "Turns a name like example.org into an address, like a phone book.",
+      "note": "A program asks it for an address before it can connect to anything by name. When a request works by address and fails by name, the fault sits in this step."
+    },
+    {
+      "name": "Subnet",
+      "group": "core concepts",
+      "answer": "The group of addresses that can reach each other without a router.",
+      "note": "Its size comes from the prefix length, the number of bits that name the network rather than the host. Two addresses in the same one reach each other over the local link; anything outside it needs a router."
+    },
+    {
+      "name": "Default gateway",
+      "group": "core concepts",
+      "answer": "The router that carries everything headed outside the host's own subnet.",
+      "note": "Its route is written 0.0.0.0/0, which matches any destination that no more specific route covers. A host that reaches its own subnet and nothing beyond usually has this router set wrong."
+    },
+    {
+      "name": "Local resolver",
+      "group": "core concepts",
+      "answer": "The service on a host that caches name answers and forwards new questions.",
+      "note": "On many Linux hosts this is systemd-resolved, listening on 127.0.0.53 and forwarding to the DNS servers set for each interface. resolvectl query asks it, while dig skips it and asks a server directly."
+    },
+    {
+      "name": "Listening on 127.0.0.1",
+      "group": "addresses to recognize",
+      "answer": "Accepts connections only from programs running on the same machine.",
+      "note": "127.0.0.1 is the loopback address, part of the 127.0.0.0/8 range a host uses to reach itself. A service bound here passes a local test and never accepts a request from another machine."
+    },
+    {
+      "name": "Listening on 0.0.0.0",
+      "group": "addresses to recognize",
+      "answer": "Accepts connections on every address the host has, so other machines can connect.",
+      "note": "ss -ltn shows 0.0.0.0:443, [::]:443 or *:443 for a service open on every address. If such a service still times out from outside, look at the firewall and the route back."
+    },
+    {
+      "name": "A 169.254 address",
+      "group": "addresses to recognize",
+      "answer": "DHCP got no answer, so the host picked a fallback for itself.",
+      "note": "The range is 169.254.0.0/16, and some hosts give themselves one when their DHCP request goes unanswered, while many Linux servers keep no address at all. Check the DHCP server and the switch port's VLAN, then ask for a new lease."
+    },
+    {
+      "name": "10.0.0.0/8",
+      "group": "addresses to recognize",
+      "answer": "Private space used inside networks, which the public internet never routes.",
+      "note": "The other private blocks are 172.16.0.0/12 and 192.168.0.0/16. A host with one of these addresses reaches the internet only through NAT, which swaps it for a public address."
+    },
+    {
+      "name": "ping",
+      "group": "diagnostic tools",
+      "answer": "Sends small test packets and reports whether replies come back.",
+      "note": "Ping the gateway first, then the target, because the first failure names the layer. Many networks block it, so a failed ping alone does not prove a host is down."
+    },
+    {
+      "name": "ip -br addr",
+      "group": "diagnostic tools",
+      "answer": "Lists every interface with its state and addresses, one line each.",
+      "note": "Read this first when nothing answers: no address, or a 169.254 address, means DHCP failed. UP means the interface is enabled and has a link, and DOWN means it is disabled or has no cable."
+    },
+    {
+      "name": "dig",
+      "group": "diagnostic tools",
+      "answer": "Asks a specific name server directly and shows its answer.",
+      "note": "dig skips the host's local resolver, its cache and any search domains, so it shows exactly what that one server returns. The status line in its output separates a missing name from a server that could not get an answer."
+    },
+    {
+      "name": "nc -zv",
+      "group": "diagnostic tools",
+      "answer": "Tests whether a TCP connection to one port on a host opens.",
+      "note": "Success means the handshake completed, refused means the host answered with nothing listening, and a timeout means something dropped the packet. A silent UDP test proves nothing, because UDP has no handshake."
+    },
+    {
+      "name": "sudo ss -ltnp",
+      "group": "diagnostic tools",
+      "answer": "Lists the programs waiting for TCP connections, with each address and port.",
+      "note": "Without sudo it shows only your own processes, so the owner column stays empty for the rest. The local address column shows whether a service listens on 127.0.0.1 only or on every address."
+    },
+    {
+      "name": "resolvectl query",
+      "group": "diagnostic tools",
+      "answer": "Looks up a name the way the host's own resolver and cache do.",
+      "note": "It goes through the local resolver, with its cache and search domains, as most programs do. Compare its answer with dig against the DNS server to see which side fails."
+    },
+    {
+      "name": "ip route get",
+      "group": "diagnostic tools",
+      "answer": "Shows which gateway, interface and source address the kernel would use.",
+      "note": "It answers directly instead of making you read the whole table and guess which entry wins. The reply names the next router after via, the outgoing interface after dev and the source address after src."
+    },
+    {
+      "name": "tcpdump",
+      "group": "diagnostic tools",
+      "answer": "Records the actual packets crossing one network interface.",
+      "note": "tcpdump settles an argument between what a test reports and what the host sent or received, since nothing else shows what crossed the wire. Its filters can narrow a capture to one host, one port or one protocol before tcpdump writes anything to disk."
+    },
+    {
+      "name": "Firewall",
+      "group": "firewalls and NAT",
+      "answer": "Accepts, drops or rejects each packet according to its rules.",
+      "note": "On Linux the kernel's packet filter does this work, and nftables, firewalld or ufw write its rules. Find out which tool manages a host before you add a rule, or the next reload can erase it."
+    },
+    {
+      "name": "Drop rule",
+      "group": "firewalls and NAT",
+      "answer": "Discards a packet without any reply, so the sender sees a timeout.",
+      "note": "Because nothing comes back, a blocked port looks like a slow failure rather than an error. A capture on the receiving side shows whether the packet arrived at all."
+    },
+    {
+      "name": "Reject rule",
+      "group": "firewalls and NAT",
+      "answer": "Turns a packet away with an error, so the client fails at once.",
+      "note": "The client sees connection refused or no route to host instead of waiting. That quick error is how you tell this rule apart from a drop, which only ever ends in a timeout."
+    },
+    {
+      "name": "NAT",
+      "group": "firewalls and NAT",
+      "answer": "Swaps a private source address for a public one and remembers the swap.",
+      "note": "The remembered mapping lets each reply find its way back to the private host. It lets many private addresses share one public address on the way out to the internet."
+    },
+    {
+      "name": "Connection refused",
+      "group": "failure modes",
+      "answer": "The packet reached the host, and nothing there accepted it on that port.",
+      "note": "The packet reached the target host, which is what separates this from a plain timeout with no reply. The cause is usually no service on that port, a service bound to a different address, or an explicit firewall rejection."
+    },
+    {
+      "name": "Works by IP, fails by name",
+      "group": "failure modes",
+      "answer": "Points at DNS; the network path itself is working.",
+      "note": "Comparing what the local resolver returns against what the configured server returns separates a host-side problem from a server-side one. A resolver cache, a misconfigured search list or a bad nsswitch order are the usual host-side culprits."
+    },
+    {
+      "name": "Connection timed out",
+      "group": "failure modes",
+      "answer": "No reply came back: a drop, a wrong route or a host that is down.",
+      "note": "A firewall that drops packets is the most common cause, so check the path first and then the rules. Unlike a refusal, a timeout does not tell you whether the packet ever arrived."
+    },
+    {
+      "name": "Answers locally, times out remotely",
+      "group": "failure modes",
+      "answer": "Suspect a listener on 127.0.0.1 only, or a firewall dropping outside traffic.",
+      "note": "Read the listen address with ss -ltn first, because it is the cheapest check. If the service listens on 0.0.0.0, look for drop rules and check the route back to the client."
+    },
+    {
+      "name": "Big transfers hang, small ones work",
+      "group": "failure modes",
+      "answer": "A link on the path takes smaller packets, and the warning about it is blocked.",
+      "note": "This is an MTU black hole: a firewall blocks the ICMP message that would tell the sender to send smaller packets. Test with ping -M do -s 1472 and lower the size until one passes."
+    },
+    {
+      "name": "VLAN",
+      "group": "core concepts",
+      "answer": "A separate network sharing the same physical switches as others.",
+      "note": "Two ports in different VLANs cannot reach each other unless a router connects them on purpose. A port placed in the wrong one often shows up as a host that never gets a DHCP answer, because the DHCP server sits on another VLAN.",
+      "level": "advanced"
+    },
+    {
+      "name": "MTU",
+      "group": "core concepts",
+      "answer": "The largest packet a link can carry without splitting it.",
+      "note": "Standard Ethernet allows 1500 bytes, and a tunnel's own headers shrink the usable size below that. A router facing a smaller link sends back an ICMP fragmentation needed message, and when a firewall blocks it, large packets vanish without any error.",
+      "level": "advanced"
+    },
+    {
+      "name": "ARP",
+      "group": "core concepts",
+      "answer": "Finds the hardware address behind an IPv4 address on one link.",
+      "note": "A host asks who holds an address and caches the hardware address it gets back for later frames on that same link. IPv6 does the equivalent job with Neighbor Discovery instead, carried over ICMPv6 rather than its own separate protocol.",
+      "level": "advanced"
+    },
+    {
+      "name": "ethtool",
+      "group": "diagnostic tools",
+      "answer": "Asks a network card's driver what it negotiated.",
+      "note": "ethtool reports the real speed, duplex mode and whether a link is even detected, which a simple up or down state never shows. A port that negotiated far below its rated speed usually points straight at a damaged cable or a bad connector.",
+      "level": "advanced"
+    },
+    {
+      "name": "mtr",
+      "group": "diagnostic tools",
+      "answer": "Traces a path while also measuring loss at every hop.",
+      "note": "Loss that shows up at one middle hop and then disappears again is usually that router limiting its own replies, not a real problem. Loss that starts at a hop and continues all the way to the target is the kind worth chasing.",
+      "level": "advanced"
+    },
+    {
+      "name": "100.64.0.0/10",
+      "group": "addresses to recognize",
+      "answer": "Shared space reserved for internet providers that run their own NAT.",
+      "note": "It is not general private space, and overlay networks such as a mesh VPN borrow it because it rarely collides with an ordinary site LAN. A host whose provider also uses carrier-grade NAT can see the same range on both sides at once.",
+      "level": "advanced"
+    },
+    {
+      "name": "nftables",
+      "group": "firewall and NAT mechanisms",
+      "answer": "The current rule language the Linux kernel's packet filter reads.",
+      "note": "Several separate frontends can write into the same underlying rules, so a change made with one tool can vanish when another reloads its own configuration. Checking which frontend manages a host comes before adding any rule by hand.",
+      "level": "advanced"
+    },
+    {
+      "name": "Conntrack",
+      "group": "firewall and NAT mechanisms",
+      "answer": "A kernel table that remembers each connection's original and translated address.",
+      "note": "Every stateful firewall rule and every NAT rewrite depends on this table to match a reply back to the request that caused it. A table that fills starts silently dropping new connections while existing ones keep working.",
+      "level": "advanced"
+    },
+    {
+      "name": "Masquerade",
+      "group": "firewall and NAT mechanisms",
+      "answer": "Rewrites a packet's source address to the outgoing interface's own address.",
+      "note": "Masquerade lets many private addresses share one public address on the way out, with the kernel remembering the mapping for replies. It belongs to the rule set that runs after the routing decision, not before it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Tunnel up, nothing passes",
+      "group": "failure modes",
+      "answer": "Read each peer's handshake age to split a key problem from a routing one.",
+      "note": "No handshake, or one older than about three minutes while traffic flows, points at keys, the endpoint or blocked UDP. A recent handshake with no traffic points at AllowedIPs or a missing route.",
+      "level": "advanced"
+    },
+    {
+      "name": "Short names with a high ndots",
+      "group": "failure modes",
+      "answer": "Each search suffix is tried first, multiplying lookups and leaking internal names upstream.",
+      "note": "Kubernetes pods get ndots:5 by default, so a name with fewer than five dots runs through every search suffix before the name itself. A trailing dot, as in portal.example.org., marks the name complete and skips the search list.",
+      "level": "advanced"
+    },
+    {
+      "name": "Reverse path filter",
+      "group": "firewall and NAT mechanisms",
+      "answer": "Drops a packet that arrived on the wrong interface for its source.",
+      "note": "Reverse path filter checks that a packet showed up on the same interface the host would use to send a reply back to it. A host with two uplinks and asymmetric routes can trip this filter and drop traffic that is otherwise legitimate.",
+      "level": "advanced"
+    },
+    {
+      "name": "MSS clamping",
+      "group": "firewall and NAT mechanisms",
+      "answer": "Shrinks the largest segment a TCP connection is allowed to send.",
+      "note": "A forwarding host can force every passing TCP connection down to a safe MSS instead of waiting for a sender to discover the limit on its own. MSS clamping works around a path whose smaller-MTU link silently drops oversized packets without reporting anything back.",
+      "level": "advanced"
+    }
+  ]
+}

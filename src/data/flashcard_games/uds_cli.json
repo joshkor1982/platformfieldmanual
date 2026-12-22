@@ -1,0 +1,268 @@
+{
+  "title": "UDS CLI and Bundles",
+  "section": "UDS Stack Games",
+  "blurb": "Bundle keys, overrides and variables, commands, the task runner and the k3d dev stack.",
+  "prompt": "What does this do?",
+  "order": 140,
+  "cards": [
+    {
+      "name": "uds create",
+      "group": "command",
+      "answer": "Builds one bundle archive from uds-bundle.yaml, pulling every package it lists",
+      "note": "It pulls every referenced package and writes a file such as uds-bundle-name-amd64-0.0.1.tar.zst. Add -o with a registry to create straight into OCI."
+    },
+    {
+      "name": "uds deploy",
+      "group": "command",
+      "answer": "Installs a finished bundle, air-gap style, from a tarball or registry",
+      "note": "Without --confirm it shows a summary of packages, overrides and variables first. Use -a to set the architecture when the bundle and cluster do not match."
+    },
+    {
+      "name": "kind: UDSBundle",
+      "group": "bundle",
+      "answer": "Marks the file as a bundle definition rather than a package",
+      "note": "It sits at the top of uds-bundle.yaml beside metadata and packages. The bundle is fully declarative, so the CLI never prompts for optional components at deploy time."
+    },
+    {
+      "name": "packages",
+      "group": "bundle",
+      "answer": "Ordered list of Zarf archives the bundle carries and installs",
+      "note": "Entries deploy in the order you list them, so the init package usually comes first. Each entry names a package and where to get it, by OCI repository or local path."
+    },
+    {
+      "name": "uds-config.yaml",
+      "group": "config",
+      "answer": "File of deploy-time settings that uds deploy reads from the current folder",
+      "note": "Set UDS_CONFIG to point at a file elsewhere. Besides variables it holds options for global CLI settings and a shared section applied to every package."
+    },
+    {
+      "name": "uds remove",
+      "group": "command",
+      "answer": "Uninstalls a deployed bundle and demands an explicit confirm flag",
+      "note": "The command requires --confirm, so a stray command cannot delete a bundle by accident. Use --packages to remove only some packages and leave the rest of the bundle running."
+    },
+    {
+      "name": "uds inspect",
+      "group": "command",
+      "answer": "Shows bundle metadata and can list images, variables or SBOMs",
+      "note": "Use --list-variables to see every setting a deployer can provide, including Zarf variables. --list-images works on a uds-bundle.yaml before you create anything."
+    },
+    {
+      "name": "uds deploy --packages",
+      "group": "command",
+      "answer": "Limits a run to the named entries of the bundle",
+      "note": "By default every package in the bundle deploys in order. Name packages here, with -p for short, to redeploy one piece without touching the rest of the bundle."
+    },
+    {
+      "name": "repository",
+      "group": "bundle",
+      "answer": "OCI location the CLI pulls a package from when it creates the bundle",
+      "note": "Pair it with ref to pin the version, for example ghcr.io/zarf-dev/packages/init at v1.1.0. The CLI pulls the package at create time, so deploy needs no registry access."
+    },
+    {
+      "name": "ref",
+      "group": "bundle",
+      "answer": "Tag of the package version to include",
+      "note": "Pin it to an exact version so the bundle is reproducible. uds dev deploy can override it per package with its own --ref flag while you iterate."
+    },
+    {
+      "name": "path",
+      "group": "bundle",
+      "answer": "Local directory holding a package tarball to include",
+      "note": "Use it for packages you build yourself and have not published to a registry. It is the local counterpart to a repository entry, and the CLI copies the tarball into the bundle at create time."
+    },
+    {
+      "name": "uds publish",
+      "group": "command",
+      "answer": "Pushes a local bundle tarball to a remote registry",
+      "note": "Registry distribution lets another site deploy with an OCI reference. uds pull is its opposite, saving a remote bundle to local disk."
+    },
+    {
+      "name": "uds zarf",
+      "group": "command",
+      "answer": "Runs the package tool built into the CLI, so you need no second binary",
+      "note": "For example, uds zarf tools kubectl get pods -A checks a deployment. One binary on the target carries both the bundle and package tooling."
+    },
+    {
+      "name": "uds monitor pepr",
+      "group": "command",
+      "answer": "Streams policy and operator decisions from the platform controllers",
+      "note": "Narrow it with operator, policies, allowed, denied, failed or mutated. It is the fastest way to see why the cluster rejected or changed a pod."
+    },
+    {
+      "name": "overrides",
+      "group": "config",
+      "answer": "Bundle key that changes a package's chart settings without rebuilding the package",
+      "note": "The keys nest as component, then chart, then values, valuesFiles, variables or namespace. It lets a bundle change a package without rebuilding the package."
+    },
+    {
+      "name": "values (override)",
+      "group": "config",
+      "answer": "Sets fixed Helm settings at a path, winning over any settings files",
+      "note": "Each entry has a path and a value, and the value can be a whole YAML structure. Use it for settings that never change between environments."
+    },
+    {
+      "name": "variables (override)",
+      "group": "config",
+      "answer": "Exposes a chart path as a deploy-time setting with an optional default",
+      "note": "The deployer then sets it per environment without editing the bundle. Add sensitive: true to mask it in output, or type: file to read it from a file."
+    },
+    {
+      "name": "uds run",
+      "group": "runner",
+      "answer": "Executes a named job from a tasks file, the same way on a laptop and in CI",
+      "note": "The runner is a vendored build of maru-runner called UDS Runner. Running it with no task name runs the task called default."
+    },
+    {
+      "name": "tasks.yaml",
+      "group": "runner",
+      "answer": "Default file holding the named jobs and variables for the runner",
+      "note": "Each task has a name, an optional description and a list of actions. Pass -f to run a task from another file instead."
+    },
+    {
+      "name": "task action",
+      "group": "runner",
+      "answer": "Calls another named job, so jobs build on each other",
+      "note": "A task can be a list of other tasks, such as all-the-tasks calling make-build-dir and install-deps. Each named task still runs on its own when you call it directly."
+    },
+    {
+      "name": "includes",
+      "group": "runner",
+      "answer": "Pulls task definitions in from other local files or remote URLs",
+      "note": "Each entry points at a local path or a remote URL, and the imported tasks become callable from this file. It lets several repositories share one set of common tasks instead of copying them."
+    },
+    {
+      "name": "optionalComponents",
+      "group": "bundle",
+      "answer": "Names non-required components to include, since bundles never prompt",
+      "note": "Required components always deploy, so list only the optional ones you want. Forgetting an entry here is a common reason a feature is missing after deploy.",
+      "level": "advanced"
+    },
+    {
+      "name": "timeout",
+      "group": "bundle",
+      "answer": "Caps how long one package deployment may run, such as 10m",
+      "note": "Set it on a package entry when a large package times out during deploy. Run uds logs afterward to read the log of the last operation.",
+      "level": "advanced"
+    },
+    {
+      "name": "publicKey",
+      "group": "bundle",
+      "answer": "Verifies a key-signed package against an embedded PEM key",
+      "note": "You cannot combine it with keylessVerification on the same package. The quickstart uses it for a package signed with a classic cosign key pair.",
+      "level": "advanced"
+    },
+    {
+      "name": "keylessVerification",
+      "group": "bundle",
+      "answer": "Verifies a package by its signer identity regexp and OIDC issuer",
+      "note": "The quickstart pins the official init package to the release workflow identity in the zarf-dev repository. It replaces a public key for packages signed through Sigstore.",
+      "level": "advanced"
+    },
+    {
+      "name": "--set",
+      "group": "config",
+      "answer": "Sets a deploy-time variable on the command line with top precedence",
+      "note": "It overrides both the config file and UDS_ environment variables for that one run. Use it for one-off changes, and keep durable settings in uds-config.yaml so every deploy uses the same values.",
+      "level": "advanced"
+    },
+    {
+      "name": "UDS_ prefix",
+      "group": "config",
+      "answer": "Sets a deploy-time variable from the shell, above the config file",
+      "note": "For example, UDS_UI_COLOR=green sets the ui_color variable, because variable names are case-insensitive. It beats uds-config.yaml but loses to the --set flag, which sits at the top of the precedence order.",
+      "level": "advanced"
+    },
+    {
+      "name": "valuesFiles",
+      "group": "config",
+      "answer": "Supplies a YAML file of chart settings in bulk",
+      "note": "Each file is plain chart values YAML, such as podAnnotations or ui settings. When you list several files, later files win over earlier ones, and static values entries take precedence over every file.",
+      "level": "advanced"
+    },
+    {
+      "name": "exports and imports",
+      "group": "config",
+      "answer": "Passes a variable from one package to a later one in the bundle",
+      "note": "The first package exports a named variable and a later package imports it by name and source package. Next mode drops this and expects values through its config file instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "uds deploy --resume",
+      "group": "command",
+      "answer": "Skips packages already in the cluster and continues with the rest",
+      "note": "It helps after a deploy fails partway through a long bundle, because it does not redeploy finished packages. Run uds logs first to read why the earlier attempt stopped, then fix the cause before resuming.",
+      "level": "advanced"
+    },
+    {
+      "name": "uds dev deploy",
+      "group": "command",
+      "answer": "Creates and installs a bundle in one step with connected-mode behavior",
+      "note": "It is a beta command meant for fast iteration. Use --ref or --flavor to swap package versions without editing the bundle file.",
+      "level": "advanced"
+    },
+    {
+      "name": "setVariables",
+      "group": "runner",
+      "answer": "Captures a command's output into a variable for later steps",
+      "note": "The syntax mirrors Zarf actions, because the runner borrows that model on purpose. For example, a command can decode a base64 string and store it as FOO, which later actions and tasks can then read.",
+      "level": "advanced"
+    },
+    {
+      "name": "UDS_ARCH",
+      "group": "runner",
+      "answer": "Built-in variable giving the target architecture inside tasks",
+      "note": "Use it to pick the right package or image for amd64 or arm64. It saves hard-coding the architecture in shared task files.",
+      "level": "advanced"
+    },
+    {
+      "name": "uds-k3d",
+      "group": "dev",
+      "answer": "Dev-only package that runs a k3d cluster shaped like a UDS environment",
+      "note": "A redeploy overwrites all its data, so never use it for production. Deploy it with uds zarf package deploy and delete it with k3d cluster delete uds.",
+      "level": "advanced"
+    },
+    {
+      "name": "uds.dev",
+      "group": "dev",
+      "answer": "Default local base domain, with operator screens under its admin subdomain",
+      "note": "Apps appear at names such as sso.uds.dev on the tenant side. The dev stack rewrites these names inside the cluster so pods reach the right gateway.",
+      "level": "advanced"
+    },
+    {
+      "name": "MinIO (dev stack)",
+      "group": "dev",
+      "answer": "Provides S3-compatible object storage for local testing",
+      "note": "Loki and Velero need object storage, and this stands in for S3 on a laptop. You set its buckets and users through the upstream chart values.",
+      "level": "advanced"
+    },
+    {
+      "name": "MetalLB (dev stack)",
+      "group": "dev",
+      "answer": "Gives gateway LoadBalancer services routable IPs inside k3d",
+      "note": "By default it computes its address pool from the Docker network. The Istio gateways use LoadBalancer services, which k3d cannot satisfy on its own.",
+      "level": "advanced"
+    },
+    {
+      "name": "NGINX (dev stack)",
+      "group": "dev",
+      "answer": "Routes incoming TLS by server name to the admin or tenant gateway IPs",
+      "note": "It runs as a DaemonSet that reads the SNI of each connection. extraPorts can forward more ports to the tenant gateway when an app needs them.",
+      "level": "advanced"
+    },
+    {
+      "name": "CoreDNS override",
+      "group": "dev",
+      "answer": "Rewrites dev domain names to in-cluster gateway services for pods",
+      "note": "It sends admin subdomains to the admin gateway and the rest to the tenant gateway. Override it with the COREDNS_OVERRIDES variable when you need passthrough or a custom domain.",
+      "level": "advanced"
+    },
+    {
+      "name": "bundle.uds.hcl",
+      "group": "bundle",
+      "answer": "HCL definition file used by the alpha next-generation mode",
+      "note": "The NextMode feature flag enables it, and it adds locals, depends_on ordering and parallel deploys. Legacy uds-bundle.yaml remains the default mode today.",
+      "level": "advanced"
+    }
+  ]
+}

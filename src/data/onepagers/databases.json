@@ -1,0 +1,97 @@
+{
+  "title": "Databases",
+  "one_line": "A database stores the data an application cannot afford to lose, such as orders and accounts, and keeps it correct through crashes and many users writing at once.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["App writes", "Database", "Safe on disk"] },
+      "bullets": [
+        "A plain file breaks if power fails halfway through a write.",
+        "A database promises a saved change survives crashes and power cuts.",
+        "It also stops two users from overwriting each other's changes."
+      ]
+    },
+    {
+      "title": "All or Nothing",
+      "diagram": { "kind": "flow", "nodes": ["Debit account A", "Credit account B", "Commit both"] },
+      "bullets": [
+        "A transaction groups several changes so all happen or none do.",
+        "A money transfer never leaves one account debited and the other not.",
+        "Commit is the moment the whole group becomes permanent."
+      ]
+    },
+    {
+      "title": "Pick the Right Kind",
+      "diagram": { "kind": "set", "nodes": ["Relational", "Key-value", "Document", "Time-series", "Search", "Vector"] },
+      "bullets": [
+        "Name the one need that matters most, then choose the kind.",
+        "Relational databases like PostgreSQL suit linked data that must stay consistent.",
+        "Key-value stores suit caches and sessions, never data you cannot lose."
+      ]
+    },
+    {
+      "title": "The Log Comes First",
+      "diagram": { "kind": "flow", "nodes": ["Change", "Write-ahead log", "Data files later"] },
+      "bullets": [
+        "Every change lands in an append-only log before the main data files.",
+        "After a crash, the database replays that log to a consistent state.",
+        "The same log also feeds copies and backups."
+      ]
+    },
+    {
+      "title": "Copies Keep You Running",
+      "diagram": { "kind": "flow", "nodes": ["Primary", "Stream the log", "Standby copy"] },
+      "bullets": [
+        "One primary server accepts writes and streams its log to standbys.",
+        "If the primary dies, a standby can take over.",
+        "A standby copies mistakes too, so it is not a backup."
+      ]
+    },
+    {
+      "title": "Backups Bring Data Back",
+      "diagram": { "kind": "flow", "nodes": ["Full backup", "Saved log", "Restore to a moment"] },
+      "bullets": [
+        "A backup recovers data after someone deletes or corrupts it.",
+        "Replaying saved log on a backup restores to any chosen minute.",
+        "A backup you never test restoring is only a hope."
+      ]
+    },
+    {
+      "title": "Keeping It Healthy",
+      "diagram": { "kind": "set", "nodes": ["Connection limits", "Cleanup (vacuum)", "Slow queries", "Locks"] },
+      "bullets": [
+        "Each connection costs memory, so a pooler shares a few among many clients.",
+        "Updates leave old row versions behind; vacuum reclaims that space.",
+        "EXPLAIN shows how a slow query runs, for example a full table scan."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Too many clients", "Hung on a lock", "pg_wal fills disk", "Unsafe file copy"] },
+      "bullets": [
+        "sorry, too many clients already: add a pooler such as PgBouncer, not connections.",
+        "A deploy hangs on a lock: look for sessions idle in transaction.",
+        "Disk fills in pg_wal: a stopped standby or failed archiving holds the log."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "pg_isready -h <host> -p 5432", "does": "Check it accepts connections" },
+    { "code": "psql -c \"SHOW max_connections;\"", "does": "Show the connection limit" },
+    { "code": "SELECT pg_cancel_backend(<pid>);", "does": "Cancel one query" },
+    { "code": "SELECT pg_terminate_backend(<pid>);", "does": "End one session" },
+    { "code": "EXPLAIN (ANALYZE, BUFFERS) <query>;", "does": "See how a query runs" },
+    { "code": "VACUUM (VERBOSE, ANALYZE) <table>;", "does": "Reclaim space by hand" },
+    { "code": "pgbackrest --stanza=<s> --type=full backup", "does": "Take a full backup" },
+    { "code": "sqlite3 <db> \".backup '<file>'\"", "does": "Back up SQLite safely" }
+  ],
+  "nuggets": [
+    "Restore to a scratch server first; a restore replaces current data.",
+    "Restoring to a moment needs a backup plus later log.",
+    "An idle open transaction stops vacuum from doing its job.",
+    "Default replication is asynchronous; a failover can lose the last writes.",
+    "If the log disk fills, PostgreSQL shuts down.",
+    "Never copy a live SQLite file; use its backup command."
+  ],
+  "remember": "Replication keeps you running; a tested backup brings your data back."
+}

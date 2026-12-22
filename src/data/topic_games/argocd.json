@@ -1,0 +1,650 @@
+{
+  "order": [
+    {
+      "title": "Syncing an Argo CD Application",
+      "steps": [
+        "Argo CD clones the Git repository the Application names",
+        "It renders the final manifests from the files in that folder",
+        "It compares the rendered manifests with what runs in the cluster",
+        "It reports the Application as Synced or OutOfSync",
+        "On a sync, it applies only the difference to the cluster",
+        "It checks the health of the objects it just applied"
+      ],
+      "why": "Argo CD can only compare once it has the rendered files from Git. It can only apply a difference it has found, and it judges health on the live objects the apply produced."
+    },
+    {
+      "title": "Roll Back a Bad Deploy",
+      "steps": [
+        "Turn off automated sync on the application",
+        "Roll back to the last good entry in the sync history",
+        "Revert the bad commit in your clone of the repository",
+        "Push the revert to the branch the application tracks",
+        "Turn automated sync back on, with prune and self-heal"
+      ],
+      "why": "Argo CD refuses a rollback while automated sync is on, and a rollback changes nothing in Git. You must revert and push the bad commit before automation returns, or automation syncs the bad commit again."
+    },
+    {
+      "title": "Install Argo CD and Sign In the First Time",
+      "steps": [
+        "Create the argocd namespace",
+        "Apply the pinned install manifest with server-side apply",
+        "Wait for every Argo CD Pod to reach Running",
+        "Port-forward the argocd-server Service to local port 8080",
+        "Log in through the port-forward as admin with the generated password",
+        "Change the admin password",
+        "Delete the argocd-initial-admin-secret Secret"
+      ],
+      "why": "Each step needs the one before it: the API server must run before you can tunnel to it, you need a session to change the password, and deleting the Secret before the change would throw away the only working password."
+    },
+    {
+      "title": "Trust a New Private Repository Over SSH",
+      "steps": [
+        "Obtain the Git server's host key fingerprint through an authenticated administrative channel",
+        "Collect the server's host keys into a file with ssh-keyscan",
+        "Print their fingerprints and compare them with the trusted source",
+        "Import the verified file with argocd cert add-ssh",
+        "Add the repository with its SSH URL and private key"
+      ],
+      "why": "ssh-keyscan collects keys without authenticating them, so trusting the file before comparing its fingerprints against a verified source would let an impostor server pass as the real one.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "App Shows OutOfSync Again Right After Every Sync",
+      "stages": [
+        {
+          "evidence": "The application web reports OutOfSync seconds after every successful sync, and never settles.",
+          "ask": "What do you look at first?",
+          "options": [
+            [
+              "Run argocd app diff web to see which fields differ",
+              true,
+              "The diff names the exact field that keeps changing, which narrows the search before you touch anything on the cluster."
+            ],
+            [
+              "Delete the application and create it again from Git",
+              false,
+              "A fresh create renders the same manifests from the same Git folder and hits the same drift."
+            ],
+            [
+              "Sync again with --prune turned on to clean things up",
+              false,
+              "Prune deletes objects that left Git. You do not yet know which field differs, and pruning blind can delete resources you meant to keep."
+            ],
+            [
+              "Open the application controller logs for crash errors",
+              false,
+              "Nothing points to a crash. OutOfSync is a comparison result, and the diff tells you which field is involved much faster than the logs."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ argocd app diff web\nspec.replicas: Git says 2, live says 5\n$ kubectl get hpa -n web\nNAME  REFERENCE       MINPODS  MAXPODS  REPLICAS\nweb   Deployment/web  2        8        5",
+          "ask": "What keeps changing the replica count after each sync?",
+          "options": [
+            [
+              "The autoscaler (HPA) sets replicas to match the load",
+              true,
+              "An HPA, or HorizontalPodAutoscaler, changes the replica count after every apply. Argo CD sets 2 from Git, the HPA moves it to 5, and the diff returns."
+            ],
+            [
+              "Someone edits the Deployment by hand after each sync",
+              false,
+              "A person would not edit it within seconds of every sync. The HPA in the output lists 5 replicas, the same live value the diff shows."
+            ],
+            [
+              "The sync stops partway and leaves the old replicas",
+              false,
+              "Each sync succeeds. The diff shows a field another controller changed, not a half-finished operation."
+            ],
+            [
+              "Git holds an older chart version than the cluster",
+              false,
+              "Nothing in the diff mentions a chart version. Only the replica count differs, and the HPA explains it."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team wants the HPA to keep scaling the Deployment, and Git should stay the source for everything else in it.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Add an ignoreDifferences entry for spec.replicas",
+              true,
+              "ignoreDifferences tells Argo CD to skip that one field when it compares, so the HPA keeps scaling and Git still owns the rest of the Deployment."
+            ],
+            [
+              "Delete the HPA so Git alone sets the replica count",
+              false,
+              "This removes scaling the team wants, instead of telling Argo CD to skip the one field the HPA manages."
+            ],
+            [
+              "Set replicas to 5 in Git to match the live value",
+              false,
+              "The HPA moves the count again as load changes, so the diff returns as soon as it picks 4 or 6."
+            ],
+            [
+              "Turn on self-heal so Argo CD resets replicas to 2",
+              false,
+              "Self-heal would push replicas back to 2 and the HPA would raise them again, so the two keep undoing each other."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The First Sync of a New App Fails",
+      "stages": [
+        {
+          "evidence": "You created the Application web for a new team. Its first sync fails, and argocd app get web shows: namespaces \"web\" not found.",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "Run kubectl get namespace web on the destination",
+              true,
+              "The error names a missing namespace. Checking the destination cluster confirms the cause before you change anything."
+            ],
+            [
+              "Sync again in case the first try timed out early",
+              false,
+              "The error names a missing object, not a timeout. A second sync finds the same missing namespace."
+            ],
+            [
+              "Read the logs of the web Pods for a startup error",
+              false,
+              "The sync failed before it applied anything, so there are no web Pods yet to read logs from."
+            ],
+            [
+              "Roll web back to the previous deploy in history",
+              false,
+              "A new application has no earlier good deploy, so there is nothing to roll back to."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get namespace web\nError from server (NotFound): namespaces \"web\" not found",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Add the CreateNamespace=true sync option, then sync",
+              true,
+              "Argo CD does not create the destination namespace unless asked. With CreateNamespace=true the next sync creates it, then applies the app."
+            ],
+            [
+              "Change the destination to the default namespace",
+              false,
+              "This puts the team's app in a shared area next to unrelated objects, instead of creating the namespace it was meant to have."
+            ],
+            [
+              "Turn on automated sync so it keeps retrying",
+              false,
+              "Automated sync retries the same apply, and each try still finds no namespace."
+            ],
+            [
+              "Turn on prune so the sync can clean up first",
+              false,
+              "Prune deletes objects that left Git. It creates nothing, so the namespace is still missing."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Sync Hangs on a PreSync Hook",
+      "stages": [
+        {
+          "evidence": "The operation phase stays Running. A PreSync hook Job has not completed, and nothing else in the sync applies.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Run argocd app get web --show-operation",
+              true,
+              "This names the specific hook and its current state, which is the fact you need before acting on the stuck sync."
+            ],
+            [
+              "Terminate the operation and sync again",
+              false,
+              "This ends the stuck sync before you learn what the hook was waiting on, and the next sync stops at the same hook."
+            ],
+            [
+              "Delete the application and recreate it",
+              false,
+              "This throws away the whole sync instead of finding what the hook needs."
+            ],
+            [
+              "Sync again with --force to push it on",
+              false,
+              "A second sync does not help a Job that is already running and stuck."
+            ]
+          ]
+        },
+        {
+          "evidence": "The operation names a hook Job called migrate-db. kubectl describe job migrate-db -n web shows it stuck pulling an image.",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "The Job's image reference in Git is wrong",
+              true,
+              "A Job stuck pulling an image, rather than running and failing, points at the reference itself, not at anything the Job does once it starts."
+            ],
+            [
+              "The database the migration needs is down",
+              false,
+              "The Job cannot even start a container, so it has not reached the database yet."
+            ],
+            [
+              "The hook is set to run in the wrong phase",
+              false,
+              "Nothing shown says the phase is wrong, only that the Job itself cannot start."
+            ],
+            [
+              "Argo CD lost connectivity to the cluster",
+              false,
+              "The describe command above worked, which means the cluster answers fine."
+            ]
+          ]
+        },
+        {
+          "evidence": "The image reference in Git has a typo in the tag.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Stop the operation, fix the tag in Git, sync again",
+              true,
+              "The fix goes in Git, the source the next sync renders from, so the same typo does not come back. Terminating first frees the stuck sync."
+            ],
+            [
+              "Patch the Job's image on the cluster so the hook ends",
+              false,
+              "The next sync re-renders from Git and overwrites the patch, so the same typo returns."
+            ],
+            [
+              "Remove the finalizer from the Application object",
+              false,
+              "The finalizer controls deletion cleanup. It has nothing to do with a hook Job stuck on a bad image."
+            ],
+            [
+              "Scale the Job's parallelism up so one pod starts",
+              false,
+              "More parallel attempts at the same bad image reference still fail the same way."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Permission Denied in One Client but Not the Other",
+      "stages": [
+        {
+          "evidence": "A sync action works in the CLI but the UI returns permission denied for the same person.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Run argocd account get-user-info in each client",
+              true,
+              "Both clients read the same RBAC rules, so a difference in result almost always means a difference in which account or SSO group each one is logged in as."
+            ],
+            [
+              "Grant admin to that role in argocd-rbac-cm and retry",
+              false,
+              "This widens access without confirming the cause first."
+            ],
+            [
+              "Restart the argocd-server Pods to reload RBAC",
+              false,
+              "Nothing points to the server being broken. Both clients reach it, with different results."
+            ],
+            [
+              "File a bug report against the Argo CD web UI",
+              false,
+              "The UI and CLI read the same RBAC rules, so the difference is almost certainly the identity, not the client's code."
+            ]
+          ]
+        },
+        {
+          "evidence": "The CLI session is logged in as the local admin account. The UI session is logged in through SSO as a different group.",
+          "ask": "What do you check next?",
+          "options": [
+            [
+              "Run argocd account can-i sync as the SSO user",
+              true,
+              "This tests the specific action against the specific group's policy, instead of guessing at what the policy grants."
+            ],
+            [
+              "Log the UI user out and back in to get a new token",
+              false,
+              "A fresh session still carries the same SSO group and the same policy result."
+            ],
+            [
+              "Give the SSO group the admin role for this week",
+              false,
+              "This skips testing what the policy grants that group today, and temporary admin rights tend to stay."
+            ],
+            [
+              "Move the UI user to a local account like the CLI",
+              false,
+              "This removes SSO instead of fixing the policy for the group that needs the permission."
+            ]
+          ]
+        },
+        {
+          "evidence": "can-i shows the SSO group's role lacks the sync action for this project.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Bind the SSO group to a role that grants sync",
+              true,
+              "Test the edited policy file with argocd admin settings rbac can before it reaches the live ConfigMap, so you know the new line grants what you intend."
+            ],
+            [
+              "Have the user sign in with the local admin account",
+              false,
+              "This sidesteps the SSO group's own policy and does not help any other member of that group."
+            ],
+            [
+              "Grant the sync right on the UI's settings page",
+              false,
+              "The UI has no control for editing RBAC policy. The policy lives in the ConfigMap."
+            ],
+            [
+              "Turn off RBAC for the project until syncs work",
+              false,
+              "This removes protection from the whole project to fix one group's missing permission."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Manual Edit That Stays Live for Days",
+      "context": "Team rule: Git is the only way to change production. An engineer ran kubectl edit on the web Deployment last week. The change is still live, and the app shows only OutOfSync.",
+      "lines": [
+        "spec:",
+        "  project: default",
+        "  source:",
+        "    repoURL: https://git.example.org/org/fleet.git",
+        "    targetRevision: main",
+        "    path: apps/web",
+        "  destination:",
+        "    server: https://kubernetes.default.svc",
+        "    namespace: web",
+        "  syncPolicy:",
+        "    automated:",
+        "      prune: true",
+        "      selfHeal: false"
+      ],
+      "bad": 12,
+      "why": "Automated sync only acts when Git changes. Without self-heal, a change made on the cluster is reported as OutOfSync but left running until the next commit, so the team rule is not enforced.",
+      "fix": "      selfHeal: true"
+    },
+    {
+      "title": "A Deleted File That Keeps Running",
+      "context": "Last week you deleted apps/web/cache.yaml, a Deployment, from Git. The web app synced that commit on its own, but the cache Deployment still runs on the cluster.",
+      "lines": [
+        "apiVersion: argoproj.io/v1alpha1",
+        "kind: Application",
+        "metadata:",
+        "  name: web",
+        "  namespace: argocd",
+        "spec:",
+        "  project: default",
+        "  source:",
+        "    repoURL: https://git.example.org/org/fleet.git",
+        "    targetRevision: main",
+        "    path: apps/web",
+        "  destination:",
+        "    server: https://kubernetes.default.svc",
+        "    namespace: web",
+        "  syncPolicy:",
+        "    automated:",
+        "      prune: false",
+        "      selfHeal: true"
+      ],
+      "bad": 16,
+      "why": "Automated sync applies new and changed files, but it deletes nothing unless prune is on. With prune off, an object removed from Git stays live on the cluster.",
+      "fix": "      prune: true"
+    },
+    {
+      "title": "A Project That Refuses Its Own Team's App",
+      "context": "The web Application belongs to project team-a and deploys to the web namespace. Every sync is refused before anything applies: the destination is not permitted in project team-a.",
+      "lines": [
+        "apiVersion: argoproj.io/v1alpha1",
+        "kind: AppProject",
+        "metadata:",
+        "  name: team-a",
+        "  namespace: argocd",
+        "spec:",
+        "  sourceRepos:",
+        "    - https://git.example.org/org/fleet.git",
+        "  destinations:",
+        "    - server: https://kubernetes.default.svc",
+        "      namespace: api"
+      ],
+      "bad": 10,
+      "why": "A project lists every cluster and namespace its applications may deploy to, and Argo CD refuses any sync outside that list. The project allows api, so the web Application can never deploy until web is listed.",
+      "fix": "      namespace: web"
+    },
+    {
+      "title": "A Policy Copied From the Default Project",
+      "context": "The deploy team's apps live in project web. For a user in sso:deploy-team, argocd account can-i get applications 'web/api' says yes, but can-i sync applications 'web/api' says no.",
+      "lines": [
+        "p, role:readonly, applications, get, web/*, allow",
+        "p, role:deployers, applications, get, web/*, allow",
+        "p, role:deployers, applications, sync, default/*, allow",
+        "p, role:deployers, applications, update, web/*, allow",
+        "g, sso:deploy-team, role:deployers",
+        "g, sso:viewer-team, role:readonly"
+      ],
+      "bad": 2,
+      "why": "The object in an RBAC line is project/application, so default/* grants sync only on apps in the default project. The team's apps are in project web, which no sync line covers.",
+      "fix": "p, role:deployers, applications, sync, web/*, allow",
+      "level": "advanced"
+    },
+    {
+      "title": "A Health Check That Never Turns Healthy",
+      "context": "The custom Widget resource stays Progressing forever, though kubectl shows its Ready condition with status True.",
+      "lines": [
+        "hs = {}",
+        "hs.status = \"Progressing\"",
+        "hs.message = \"Waiting for Ready condition\"",
+        "if obj.status ~= nil and obj.status.conditions ~= nil then",
+        "  for i, condition in ipairs(obj.status.conditions) do",
+        "    if condition.type == \"Ready\" and condition.status == true then",
+        "      hs.status = \"Healthy\"",
+        "      hs.message = condition.message",
+        "    end",
+        "  end",
+        "end",
+        "return hs"
+      ],
+      "bad": 5,
+      "why": "A Kubernetes condition's status is the string \"True\", not a boolean. Lua never treats a string as equal to true, so the check never leaves its default Progressing status.",
+      "fix": "    if condition.type == \"Ready\" and condition.status == \"True\" then",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Show the sync status, health and resources of the one application web.",
+      "base": [
+        "argocd",
+        "app",
+        "get",
+        "web"
+      ],
+      "flags": [],
+      "extras": [
+        "list",
+        "history",
+        "diff"
+      ],
+      "why": "app get shows one application's sync status, health, resources and conditions on one screen, which is the first thing to read when an app looks wrong."
+    },
+    {
+      "prompt": "Before you sync web, see which fields differ between Git and the live cluster.",
+      "base": [
+        "argocd",
+        "app",
+        "diff",
+        "web"
+      ],
+      "flags": [],
+      "extras": [
+        "get",
+        "history",
+        "rollback"
+      ],
+      "why": "app diff prints the difference between what Git renders and what runs, and it exits with 1 when a difference exists, so a script can test it too."
+    },
+    {
+      "prompt": "List the earlier deploys of web, with the IDs you can roll back to.",
+      "base": [
+        "argocd",
+        "app",
+        "history",
+        "web"
+      ],
+      "flags": [],
+      "extras": [
+        "get",
+        "rollback",
+        "list"
+      ],
+      "why": "Every sync records a history entry with its revision, and the ID in this list is what you pass to a rollback."
+    },
+    {
+      "prompt": "Preview what a sync of web would change, without touching the cluster.",
+      "base": [
+        "argocd",
+        "app",
+        "sync",
+        "web"
+      ],
+      "flags": [
+        "--dry-run"
+      ],
+      "extras": [
+        "--force",
+        "--async",
+        "--replace"
+      ],
+      "why": "--dry-run renders and validates the sync but applies nothing, so you read what would change before the real sync."
+    },
+    {
+      "prompt": "Automated sync on web is already off. Roll web back to the deploy with history ID 4.",
+      "base": [
+        "argocd",
+        "app",
+        "rollback",
+        "web",
+        "4"
+      ],
+      "flags": [],
+      "extras": [
+        "history",
+        "sync",
+        "set"
+      ],
+      "why": "rollback re-applies a recorded history entry, which gets the cluster back to a working state while you fix the bad commit in Git."
+    },
+    {
+      "prompt": "Sign in to the Argo CD server at argocd.example.org through your company's single sign-on (SSO).",
+      "base": [
+        "argocd",
+        "login",
+        "argocd.example.org"
+      ],
+      "flags": [
+        "--sso"
+      ],
+      "extras": [
+        "--core",
+        "--username admin",
+        "logout"
+      ],
+      "why": "--sso makes the CLI open a browser for the company sign-in, so you do not use the shared admin password."
+    },
+    {
+      "prompt": "Turn off automated sync on the application web, so a rollback is allowed and nothing re-syncs the bad commit.",
+      "base": [
+        "argocd",
+        "app",
+        "set",
+        "web"
+      ],
+      "flags": [
+        "--sync-policy none"
+      ],
+      "extras": [
+        "--self-heal",
+        "--auto-prune",
+        "rollback"
+      ],
+      "why": "Argo CD refuses a rollback while automated sync is on, and automation would otherwise apply the bad commit again on the next refresh.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Preview a sync of web that deletes resources Git no longer defines, changing nothing yet.",
+      "base": [
+        "argocd",
+        "app",
+        "sync",
+        "web"
+      ],
+      "flags": [
+        "--prune",
+        "--dry-run"
+      ],
+      "extras": [
+        "--force",
+        "--async",
+        "--apply-out-of-sync-only"
+      ],
+      "why": "--prune deletes live resources missing from Git, and --dry-run lists those deletions without making them, so you read the delete list before the real sync.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "In a pipeline step, block until the application web is synced and healthy, and fail after five minutes.",
+      "base": [
+        "argocd",
+        "app",
+        "wait",
+        "web"
+      ],
+      "flags": [
+        "--timeout 300"
+      ],
+      "extras": [
+        "--async",
+        "sync",
+        "--hard-refresh"
+      ],
+      "why": "wait exits nonzero when the timeout runs out, so the pipeline fails on a deploy that never settles instead of guessing how long it takes.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Add a private Git repository over SSH with a private key file.",
+      "base": [
+        "argocd",
+        "repo",
+        "add",
+        "git@git.example.org:org/fleet.git"
+      ],
+      "flags": [
+        "--ssh-private-key-path ~/.ssh/id_ed25519"
+      ],
+      "extras": [
+        "--username",
+        "--password",
+        "repocreds"
+      ],
+      "why": "A repository added over SSH needs the private key path; Argo CD stores the resulting credential as a Secret in the argocd namespace.",
+      "level": "advanced"
+    }
+  ]
+}

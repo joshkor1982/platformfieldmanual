@@ -1,0 +1,377 @@
+{
+  "order": [
+    {
+      "title": "Shipping a New Build Through Harbor",
+      "steps": [
+        "Build the image app:1.4.2 on your machine",
+        "Name it registry.example.org/team/app:1.4.2 with docker tag",
+        "Upload it with docker push",
+        "Read the digest the tag now points at with crane digest",
+        "Put app@sha256:<digest> in the deployment's image line"
+      ],
+      "why": "You need the image before you can name it, and the push reads the Harbor name to know where to send it. Harbor reports the digest only after it stores the image, and the deployment pins that digest so it runs exactly the tested bytes."
+    },
+    {
+      "title": "Giving a CI Pipeline Its Own Push Credential",
+      "steps": [
+        "Create the project the pipeline pushes into",
+        "Create a robot in that project with pull and push for 90 days",
+        "Copy the secret from the response to the create call",
+        "Store the secret in the pipeline's secret settings",
+        "Log in from the pipeline as robot$team+ci-push with --password-stdin"
+      ],
+      "why": "A project robot belongs to a project, so the project has to exist first. Harbor does not store the secret, so you copy it from the create response before the pipeline can log in with it."
+    },
+    {
+      "title": "Getting Disk Space Back After Deleting Old Releases",
+      "steps": [
+        "Delete the old images in the portal",
+        "Run garbage collection as a dry run",
+        "Check the dry-run list against the digests still deployed",
+        "Run garbage collection for real",
+        "Read the free space on the data volume"
+      ],
+      "why": "Deleting an image removes only its name; the layers stay on disk until garbage collection finds nothing uses them. The dry run is the last point where you can still change your mind, and space only comes back after the real run."
+    },
+    {
+      "title": "Taking a Consistent Backup of a Compose Install",
+      "steps": [
+        "Turn read-only mode on through the configuration API",
+        "Stop the containers",
+        "Copy the install directory and the whole data volume",
+        "Start the containers again",
+        "Turn read-only mode off through the configuration API"
+      ],
+      "why": "Read-only mode stops pushes and deletes, so the database and the layers cannot drift apart while you copy them. The API only answers while Harbor runs. The mode survives the restart, so you clear it at the end, or every push keeps failing."
+    },
+    {
+      "title": "The Steps of a Client Pull From Harbor",
+      "steps": [
+        "The client calls the registry and gets 401 with a WWW-Authenticate challenge that names the token realm",
+        "The client sends its username and password or robot secret to the token service at that realm",
+        "Core checks project visibility, membership and permissions, then issues a token for that repository",
+        "The client repeats the request with the token and receives the manifest",
+        "The client fetches each layer the manifest lists, by digest"
+      ],
+      "why": "The client only learns where to get a token from the registry's 401 challenge, and core decides access before any token exists. The manifest names the layers, so the client fetches the layers only after the manifest arrives.",
+      "level": "advanced"
+    },
+    {
+      "title": "Upgrading a Single-Host Install",
+      "steps": [
+        "Stop the old instance with docker compose down",
+        "Move /opt/harbor to /backup and copy /data/database there too",
+        "Unpack the new installer, which creates a fresh /opt/harbor",
+        "Migrate the old harbor.yml with the new prepare image and copy it into the new /opt/harbor",
+        "Run the new install.sh; core migrates the database schema as it starts"
+      ],
+      "why": "The copy of the database is only consistent once the containers stop, and moving the old directory frees the path the new tarball unpacks into. The backup must exist before the new release starts, because schema migration runs forward only and Harbor does not support downgrades.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Pipeline Pull Rejected as Unauthorized",
+      "stages": [
+        {
+          "evidence": "$ docker pull registry.example.org/team/app:1.4.2\nError response from daemon: unauthorized\n\nThe pipeline logs in as robot$team+ci-pull,\ncreated five weeks ago.\nDevelopers pull the same image without trouble.",
+          "ask": "Which lead do you follow first?",
+          "options": [
+            ["Look up the robot's expiry date in the project", true, "Robots expire after 30 days by default, and this one is five weeks old. An expired or disabled robot fails exactly like a wrong password, so its record is the cheapest place to look."],
+            ["Make the project public so anyone can pull", false, "Anonymous pulls would succeed, but every image in the project is now open to anyone, and you still do not know what broke the robot."],
+            ["Add Harbor's CA to the pipeline runner's trust", false, "A missing CA fails with an x509 unknown authority error before any login. This pull reached Harbor, and Harbor refused it as unauthorized."],
+            ["Restart the registry container on the Harbor host", false, "Developers pull from the same registry right now, so the registry process is working."]
+          ]
+        },
+        {
+          "evidence": "\"name\": \"robot$team+ci-pull\",\n\"disabled\": false,\n\"duration\": 30,\n\"expires_at\": two days ago",
+          "ask": "What is the fix?",
+          "options": [
+            ["Create a new robot with a set duration and store its secret", true, "The old robot has passed its expiry, so its secret no longer authenticates. A new robot with a set duration restores the pull and keeps credentials rotating."],
+            ["Create a replacement robot with duration -1 so it never expires", false, "A robot that never expires is never rotated. If its secret leaks, it stays valid until someone notices."],
+            ["Paste the old secret into the pipeline once more", false, "The secret was never wrong; the robot expired. The same secret fails the same way."],
+            ["Grant the old robot push permission as well as pull", false, "Permissions only matter once the login works. Harbor refuses an expired robot before it checks any permission."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Pushes Fail but Pulls Work",
+      "stages": [
+        {
+          "evidence": "$ docker push registry.example.org/team/app:1.5.0\ndenied: The system is in read-only mode.\nAny modification is prohibited.\n\nPulls from every project still work.\nVelero restored the namespace yesterday.",
+          "ask": "What do you look at first?",
+          "options": [
+            ["The read_only flag in systeminfo, as admin", true, "The error names the mode, and both a backup and a Velero restore leave it on. The read_only field confirms it in one call."],
+            ["The pushing account's role in the project", false, "A permission problem answers unauthorized or denied for that account only. This message names a mode that blocks every writer."],
+            ["How much free space is left on the data disk", false, "A full disk does not produce this message, and freeing space does not change the mode."],
+            ["Whether the core container restarted overnight", false, "Harbor stores read_only as a setting, so a restart brings Harbor back in the same mode either way."]
+          ]
+        },
+        {
+          "evidence": "\"read_only\": true\n\nNo backup job is running.",
+          "ask": "What is the fix?",
+          "options": [
+            ["Set read_only to false through the configuration API", true, "A Velero restore brings Harbor back in read-only mode on purpose, and the flag stays on until someone clears it. With no backup running, nothing needs it any more."],
+            ["Restore the namespace from the backup a second time", false, "A second restore comes back in read-only mode too. Nothing points at missing data."],
+            ["Delete and recreate the robot the pipeline pushes with", false, "The mode blocks every writer, administrators included, so the credential is not the cause."],
+            ["Create a fresh project and push the image there", false, "Read-only mode covers the whole instance, so it blocks a new project the same way."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Data Disk Is Full",
+      "stages": [
+        {
+          "evidence": "Pushes fail and the database refuses writes.\n\n$ df -h /data\n/dev/sdb1  500G  500G  0  100%  /data",
+          "ask": "The disk is full. What do you do next?",
+          "options": [
+            ["Measure each directory under /data with du -sh", true, "Each directory has a different safe fix: layers need garbage collection, the database needs an audit log purge, logs need rotation. Knowing which one is full picks the fix."],
+            ["Delete the oldest folders under /data/registry", false, "The database still names the layers you removed, and every pull of them fails with blob unknown from then on."],
+            ["Raise every project's quota so pushes go through", false, "Quotas only cap what projects may store. Raising them lets the disk fill faster."],
+            ["Run docker compose restart to clear temp files", false, "A restart frees no disk space, and the database keeps refusing writes."]
+          ]
+        },
+        {
+          "evidence": "470G  /data/registry\n 18G  /data/database\n  6G  /var/log/harbor\n\nAn admin deleted 200 old images in the\nportal an hour ago. Usage did not move.",
+          "ask": "What is the fix?",
+          "options": [
+            ["Run garbage collection as a dry run, then for real", true, "Deleting an image removes only its name; garbage collection removes the layers nothing uses. Add retention rules afterward so old images stop piling up."],
+            ["Delete another batch of old images in the portal", false, "Deletes in the portal free nothing on disk until garbage collection runs, so usage stays the same."],
+            ["Purge old audit logs from the database with Log Rotation", false, "Audit logs live in the database directory, which is 18G here. The registry directory is the one that filled."],
+            ["Lower the log rotation size for /var/log/harbor", false, "That shrinks /var/log/harbor, which uses 6G. It cannot free the space the registry uses."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Large Push That Fails With 413",
+      "stages": [
+        {
+          "evidence": "$ docker push registry.example.org/team/app:2.0.0\n3f1c2d9e8b7a: Pushing  512MB\nerror parsing HTTP 413 response body:\n<title>413 Request Entity Too Large</title>\n\nHarbor runs from the Helm chart behind an\nnginx ingress. Small images push fine.",
+          "ask": "Where does the 413 come from?",
+          "options": [
+            ["The ingress in front of Harbor", true, "Harbor's own nginx sets client_max_body_size 0, which means no limit, so a 413 has to come from something placed in front of it."],
+            ["The project's storage quota", false, "A quota rejection lands when the client uploads the manifest, after the layers, and the client reports a quota error, not a 413 on one layer."],
+            ["Harbor's own nginx container", false, "With expose.type ingress the chart does not deploy its nginx, and Harbor's nginx sets no body limit anyway."],
+            ["A full registry volume on the node", false, "A full disk fails writes of any size. Small images still push here, so space is not the lead."]
+          ]
+        },
+        {
+          "evidence": "$ kubectl -n harbor get ingress -o yaml | grep proxy-body-size\n(no output)\n\nvalues.yaml:\n  ingress:\n    annotations:\n      nginx.ingress.kubernetes.io/ssl-redirect: \"true\"",
+          "ask": "What is the fix?",
+          "options": [
+            ["Restore the proxy-body-size \"0\" annotation and run helm upgrade", true, "The chart sets that annotation by default. Writing your own annotations block replaced the defaults, so the ingress fell back to its small built-in body limit."],
+            ["Switch expose.type to loadBalancer so clients skip the ingress", false, "That changes how every client reaches Harbor to work around one missing line. The ingress stays broken for anyone who still uses it."],
+            ["Rebuild the image so no single layer is that large", false, "That hides the limit for this image only. The next large layer fails the same way."],
+            ["Turn off TLS on the ingress and run helm upgrade", false, "TLS has nothing to do with body size. The limit is a separate ingress setting."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Deployment That Picked Up Untested Code",
+      "context": "Staging tested app:1.4.2 last week. Yesterday a pipeline pushed 1.4.2 again by mistake, and every pod started since then runs code nobody tested.",
+      "lines": [
+        "apiVersion: apps/v1",
+        "kind: Deployment",
+        "metadata:",
+        "  name: app",
+        "spec:",
+        "  replicas: 3",
+        "  selector:",
+        "    matchLabels:",
+        "      app: app",
+        "  template:",
+        "    metadata:",
+        "      labels:",
+        "        app: app",
+        "    spec:",
+        "      containers:",
+        "        - name: app",
+        "          image: registry.example.org/team/app:1.4.2"
+      ],
+      "bad": 16,
+      "why": "A tag is a movable name, so the second push moved 1.4.2 to new bytes and every new pod pulled them. A digest names the exact tested bytes and cannot move.",
+      "fix": "          image: registry.example.org/team/app@sha256:<digest>"
+    },
+    {
+      "title": "A Backup That Restores Without Any Projects",
+      "context": "A test restore of last night's backup brings Harbor up with no projects, no users and no robots, although every layer file is there.",
+      "lines": [
+        "#!/bin/sh",
+        "set -e",
+        "cfg=https://registry.example.org/api/v2.0/configurations",
+        "hdr='Content-Type: application/json'",
+        "curl -u \"admin:$PW\" -H \"$hdr\" -X PUT \"$cfg\" -d '{\"read_only\":\"true\"}'",
+        "cd /opt/harbor",
+        "sudo docker compose down",
+        "sudo cp -a /opt/harbor /backup/harbor",
+        "sudo cp -a /data/registry /backup/registry",
+        "sudo docker compose up -d",
+        "curl -u \"admin:$PW\" -H \"$hdr\" -X PUT \"$cfg\" -d '{\"read_only\":\"false\"}'"
+      ],
+      "bad": 8,
+      "why": "Projects, users, robots and the map of tags to digests live in the database under /data/database, and this copy takes only the layer storage. Copying the whole data volume takes both, so the names and the layers agree.",
+      "fix": "sudo cp -a /data /backup/data"
+    },
+    {
+      "title": "A CI Robot That Never Rotates",
+      "context": "The team rotates pipeline credentials every 90 days. A security review finds this robot, created eight months ago, still logs in.",
+      "lines": [
+        "{",
+        "  \"name\": \"ci-push\",",
+        "  \"description\": \"CI pushes to team\",",
+        "  \"level\": \"project\",",
+        "  \"duration\": -1,",
+        "  \"permissions\": [",
+        "    {",
+        "      \"kind\": \"project\",",
+        "      \"namespace\": \"team\",",
+        "      \"access\": [",
+        "        {\"resource\": \"repository\", \"action\": \"pull\"},",
+        "        {\"resource\": \"repository\", \"action\": \"push\"}",
+        "      ]",
+        "    }",
+        "  ]",
+        "}"
+      ],
+      "bad": 4,
+      "why": "duration is the robot's lifetime in days, and -1 means it never expires. A leaked secret from a never-expiring robot stays valid forever, so the create call needs the policy's 90 days.",
+      "fix": "  \"duration\": 90,"
+    },
+    {
+      "title": "A Hostname Only the Harbor Host Can Reach",
+      "context": "docker login works on the Harbor host itself. From any other machine, login fails trying to connect to https://localhost/service/token.",
+      "lines": [
+        "hostname: localhost",
+        "https:",
+        "  port: 443",
+        "  certificate: /etc/harbor/ssl/registry.example.org.crt",
+        "  private_key: /etc/harbor/ssl/registry.example.org.key",
+        "harbor_admin_password: <initial-password>",
+        "database:",
+        "  password: <db-password>",
+        "data_volume: /data"
+      ],
+      "bad": 0,
+      "why": "Harbor puts the hostname into the token address it hands to clients. A client follows that address to get its token, and localhost sends every remote client to its own machine.",
+      "fix": "hostname: registry.example.org"
+    },
+    {
+      "title": "A Disconnected Scanner That Keeps Reaching Out",
+      "context": "Harbor runs on a host with no internet access. You copied the Trivy databases into /data/trivy-adapter/trivy/db/ by hand, yet every scan ends in View log and the adapter log shows a failed download from ghcr.io.",
+      "lines": [
+        "hostname: registry.example.org",
+        "data_volume: /data",
+        "trivy:",
+        "  ignore_unfixed: false",
+        "  skip_update: false",
+        "  skip_java_db_update: true",
+        "  offline_scan: true",
+        "jobservice:",
+        "  max_job_workers: 10"
+      ],
+      "bad": 4,
+      "why": "skip_update false tells the adapter to download a fresh vulnerability database before it scans. With no internet the download fails, so the scan fails, even though the copied database sits on disk.",
+      "fix": "  skip_update: true",
+      "level": "advanced"
+    },
+    {
+      "title": "A Node Mirror That Never Reaches the Proxy Cache",
+      "context": "Harbor's proxy cache project dockerhub works with docker pull registry.example.org/dockerhub/library/alpine:3.20. Pods on this node still pull docker.io images straight from Docker Hub, and the project stays empty.",
+      "lines": [
+        "# /etc/containerd/certs.d/docker.io/hosts.toml",
+        "server = \"https://registry-1.docker.io\"",
+        "",
+        "[host.\"https://registry.example.org/v2/dockerhub\"]",
+        "  capabilities = [\"pull\", \"resolve\"]",
+        "  override_path = false"
+      ],
+      "bad": 5,
+      "why": "The mirror URL already holds the /v2/dockerhub path. Without override_path, containerd adds its own /v2 to it, asks Harbor for a path that does not exist, and falls back to the server line, which is Docker Hub.",
+      "fix": "  override_path = true",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Ask Harbor which of its components are healthy, without logging in.",
+      "base": ["curl", "https://registry.example.org/api/v2.0/health"],
+      "flags": [],
+      "extras": ["https://registry.example.org/api/v2.0/systeminfo", "https://registry.example.org/api/v2.0/ping", "-u admin:<password>"],
+      "why": "The health endpoint needs no login and lists each component with its status, where ping only answers Pong. A failed core, database or registry stops every client call, while a failed scanner stops only scans."
+    },
+    {
+      "prompt": "You built app:1.4.2 locally. Give it the name it needs to land in project team on registry.example.org.",
+      "base": ["docker", "tag", "app:1.4.2", "registry.example.org/team/app:1.4.2"],
+      "flags": [],
+      "extras": ["push", "registry.example.org/app:1.4.2", "registry.example.org/team:1.4.2"],
+      "why": "The name is host, project, repository and tag in that order. docker tag uploads nothing; the push reads this name to know where the image goes."
+    },
+    {
+      "prompt": "Upload the image you already named registry.example.org/team/app:1.4.2.",
+      "base": ["docker", "push", "registry.example.org/team/app:1.4.2"],
+      "flags": [],
+      "extras": ["pull", "tag", "registry.example.org/library/app:1.4.2"],
+      "why": "The push sends the image to the project its name holds, here team. The project must already exist, and your account needs Developer or above in it."
+    },
+    {
+      "prompt": "Find which digest the tag 1.4.2 points at right now, without downloading the image.",
+      "base": ["crane", "digest", "registry.example.org/team/app:1.4.2"],
+      "flags": [],
+      "extras": ["pull", "copy", "export"],
+      "why": "A tag can move, so you pin a deployment to the digest. crane asks the registry for it directly, without pulling any layers."
+    },
+    {
+      "prompt": "Pull app from project team by its digest, so you get exactly the tested bytes.",
+      "base": ["docker", "pull", "registry.example.org/team/app@sha256:<digest>"],
+      "flags": [],
+      "extras": ["push", "registry.example.org/team/app:1.4.2", "registry.example.org/team/app:sha256:<digest>"],
+      "why": "An @ joins the repository to its digest, where a colon joins it to a tag. A tag can move after testing; the digest cannot."
+    },
+    {
+      "prompt": "Log in to registry.example.org as the robot robot$team+ci-push, reading its secret from standard input.",
+      "base": ["docker", "login", "registry.example.org"],
+      "flags": ["-u 'robot$team+ci-push'", "--password-stdin"],
+      "extras": ["-u 'robot$team+ci-pull'", "--password", "logout"],
+      "why": "The quotes keep the shell from reading $team as a variable, which would send the wrong username. --password-stdin keeps the secret off the command line and out of shell history."
+    },
+    {
+      "prompt": "Pull alpine:3.20, an official Docker Hub image, through the Harbor proxy cache project named dockerhub.",
+      "base": ["docker", "pull", "registry.example.org/dockerhub/library/alpine:3.20"],
+      "flags": [],
+      "extras": ["registry.example.org/dockerhub/alpine:3.20", "docker.io/library/alpine:3.20", "push"],
+      "why": "You prefix the upstream path with the Harbor host and the proxy project. Official images sit under library/ on Docker Hub, so leaving it out asks the upstream for a repository that does not exist.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "After editing harbor.yml, regenerate the component configuration, keeping the scanner in it.",
+      "base": ["sudo", "./prepare"],
+      "flags": ["--with-trivy"],
+      "extras": ["./install.sh", "migrate", "--force"],
+      "why": "prepare rewrites common/config/ from harbor.yml. Leave out --with-trivy and the scanner drops out of the generated configuration.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Test whether a robot's name and secret authenticate at all, printing only the HTTP status code.",
+      "base": ["curl", "'https://registry.example.org/service/token?service=harbor-registry'"],
+      "flags": ["-s", "-o /dev/null", "-w '%{http_code}\\n'", "-u 'robot$team+ci-push:<secret>'"],
+      "extras": ["/api/v2.0/users/current", "-X POST", "-I"],
+      "why": "A token request with no scope is the check docker login makes. 200 means the credential works; 401 means a wrong secret, a missing robot$ prefix, or a disabled or expired robot.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Preview what a garbage collection run would delete, untagged artifacts included, without deleting anything.",
+      "base": ["curl", "https://registry.example.org/api/v2.0/system/gc/schedule"],
+      "flags": ["-u admin:<password>", "-H 'Content-Type: application/json'", "-X POST", "-d '{\"schedule\":{\"type\":\"Manual\"},\"parameters\":{\"delete_untagged\":true,\"dry_run\":true,\"workers\":1}}'"],
+      "extras": ["-d '{\"parameters\":{\"dry_run\":false}}'", "-X PUT", "/api/v2.0/system/gc"],
+      "why": "delete_untagged also removes old digests a deployment may still pull, and you cannot undo a real run. The dry run lists what would go, so you can check it first.",
+      "level": "advanced"
+    }
+  ]
+}

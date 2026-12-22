@@ -1,0 +1,611 @@
+{
+  "order": [
+    {
+      "title": "Trying Out a Web Server on a Mac",
+      "steps": [
+        "Start the Linux VM with podman machine start",
+        "Pull the image by its full name, docker.io/library/nginx:latest",
+        "Run it in the background with -d -p 8080:80",
+        "Check it with podman ps, then open http://localhost:8080",
+        "Stop the container with podman stop",
+        "Remove the stopped container with podman rm"
+      ],
+      "why": "On a Mac every podman command needs the VM, so it starts first, and you cannot run an image you have not pulled. A running container must stop before podman rm removes it, so stopping comes before removing."
+    },
+    {
+      "title": "Letting Two Containers Find Each Other by Name",
+      "steps": [
+        "Find that getent hosts api, run inside web, prints nothing",
+        "Create a network with podman network create appnet",
+        "Remove both containers and run them again with --network appnet",
+        "Run getent hosts api inside web again and get an address"
+      ],
+      "why": "Names resolve only on a network you create, so the network must exist before the containers can join it. The second lookup proves the fix, and it can only pass once both containers sit on that network."
+    },
+    {
+      "title": "Giving a Host Directory to a Container on an SELinux Host",
+      "steps": [
+        "A container with a plain bind mount gets Permission denied on the directory",
+        "ausearch -m avc shows a recent SELinux denial naming that path",
+        "You run the container again with :Z on the mount",
+        "Podman relabels the host directory recursively as private to that container",
+        "The container can now read and write the directory"
+      ],
+      "why": "SELinux blocks a container from files that are not labeled for container use, even when the host user can read them. The denial in the audit log confirms SELinux is the cause, and the relabel only happens at mount time, so the fix needs a fresh start with the suffix."
+    },
+    {
+      "title": "Removing a Quadlet Service Without Losing Data by Accident",
+      "steps": [
+        "systemctl --user stop web.service, so the container shuts down cleanly",
+        "Remove ~/.config/containers/systemd/web.container",
+        "systemctl --user daemon-reload, which drops web.service",
+        "Decide whether the data is still needed before you run podman volume rm systemd-web-data"
+      ],
+      "why": "The generated service only disappears at the reload after its file is gone, so stopping comes first while systemd still knows the unit. The volume outlives the file on purpose, and removing it deletes the data for good, so it is a separate, last decision.",
+      "level": "advanced"
+    },
+    {
+      "title": "Fixing a Rootless Container With Insufficient UIDs",
+      "steps": [
+        "Check both /etc/subuid and /etc/subgid for a line naming your user",
+        "Grant a subordinate ID range that does not overlap any other user's range",
+        "Stop the user's services, then run podman system migrate to recreate the user namespace",
+        "Check the new mapping with podman unshare cat /proc/self/uid_map",
+        "Start the user's services again"
+      ],
+      "why": "Podman reads the ranges only when it builds the user namespace, so a new grant does nothing until system migrate rebuilds it, and migrate stops every container the user runs. Checking the mapping before you restart proves the fix took.",
+      "level": "advanced"
+    },
+    {
+      "title": "Starting One Rootless Container With No Daemon",
+      "steps": [
+        "You type podman run, or systemd starts a Quadlet-generated service",
+        "podman runs as your user and pulls the image into your own storage if it is missing",
+        "podman starts one conmon process for the container and then exits",
+        "conmon calls the OCI runtime, crun",
+        "crun creates the container in your user namespace, where root inside the container is your own UID",
+        "conmon stays running to watch the container and collect its exit code"
+      ],
+      "why": "podman itself exits after it starts the container, so only conmon stays running to watch it. Nothing in this path is a long-lived root-owned daemon, which is why you hand a host service to systemd instead of to podman's own process.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "An Image Built With sudo Is Missing",
+      "stages": [
+        {
+          "evidence": "$ sudo podman build -t myapp:1.0 .\n...\nSuccessfully tagged localhost/myapp:1.0\n$ podman images | grep myapp\n(no output)",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "sudo podman images, to look in root's store",
+              true,
+              "Running podman with sudo uses a separate, root-owned set of images. Listing that store shows at once whether the build landed there instead of in yours."
+            ],
+            [
+              "df -h, in case the disk filled up",
+              false,
+              "The build printed Successfully tagged, so it finished and stored the image. A full disk would have failed the build, not hidden its result."
+            ],
+            [
+              "podman pull docker.io/library/myapp:1.0",
+              false,
+              "You built the image on this host and never pushed it, so no registry holds it. The question is which local store it went into."
+            ],
+            [
+              "podman system reset, then build it again",
+              false,
+              "system reset deletes every container, image and volume you own. It wipes your data to fix a problem you have not named yet."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo podman images | grep myapp\nlocalhost/myapp  1.0  3f2a9c1d7b44  2 minutes ago  187 MB",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Use sudo for every podman command from now on",
+              false,
+              "That keeps two stores in play and gives up rootless containers, which run as your ordinary user. Build in the store you plan to run from."
+            ],
+            [
+              "Build it again as yourself, without sudo",
+              true,
+              "A rootless build lands in your own store, where your podman run looks. To keep the root copy instead, podman image scp can copy it from root's store into yours."
+            ],
+            [
+              "Copy /var/lib/containers into your home folder",
+              false,
+              "Copying storage folders by hand skips Podman's own records and ID mapping, and can leave both stores damaged."
+            ],
+            [
+              "Add yourself to the docker group, log in again",
+              false,
+              "Podman has no daemon and needs no docker group. The image sits in root's store, and a group change does not alter which store you read."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Cannot Connect to Podman on macOS or Windows",
+      "stages": [
+        {
+          "evidence": "$ podman ps\nCannot connect to Podman.\nPodman worked on this Mac yesterday, before a reboot.",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "A fresh Podman install from the package manager",
+              false,
+              "A reboot does not damage an install that worked yesterday. Installing again skips the cheap check that tells you whether the VM is up."
+            ],
+            [
+              "podman machine list, to see if the VM is up",
+              true,
+              "On a Mac every podman command talks to a Linux VM over SSH. A reboot stops the VM, and a service inside it cannot start a stopped VM, so check its state first."
+            ],
+            [
+              "A new subordinate ID range for your user",
+              false,
+              "Subordinate IDs govern how user IDs map inside the Linux VM. They have no bearing on whether the command can reach the VM at all."
+            ],
+            [
+              "Pull the image again in case it was lost",
+              false,
+              "podman ps lists containers and never touches an image. The command failed before it reached any Podman storage."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ podman machine list\nNAME          VM TYPE  LAST UP\ndev-machine*  libkrun  14 hours ago",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "podman machine rm",
+              false,
+              "Removing the machine deletes every image, container and volume inside it. That is a last resort, after a start and a restart have failed."
+            ],
+            [
+              "podman machine init",
+              false,
+              "init creates a second machine. It does not start the one you already have, and a second VM only adds confusion."
+            ],
+            [
+              "podman machine start",
+              true,
+              "LAST UP shows a time in the past, not Currently running, so the VM is stopped, which is what a reboot does. Starting it brings back the Linux side that every podman command talks to."
+            ],
+            [
+              "podman machine ssh",
+              false,
+              "ssh opens a shell inside a running VM. This one is stopped, so there is nothing to connect to yet."
+            ]
+          ]
+        },
+        {
+          "evidence": "podman machine start reports that dev-machine is already\nrunning, and LAST UP now says Currently running, yet\npodman ps still says Cannot connect to Podman.",
+          "ask": "Choose what you check next.",
+          "options": [
+            [
+              "podman machine rm, then init again",
+              false,
+              "Removing the machine deletes every image, container and volume inside it. That is the last step, after cheaper checks and a restart fail."
+            ],
+            [
+              "podman machine init a second VM",
+              false,
+              "A second machine does not explain why the command cannot reach the one that is running, and it adds another source of confusion."
+            ],
+            [
+              "podman system connection list",
+              true,
+              "The VM is up, yet the command cannot reach it, so it may point at another connection. The Default column shows which one it uses."
+            ],
+            [
+              "sudo loginctl enable-linger",
+              false,
+              "Lingering keeps a Linux user's services running after logout. It does not affect how the Mac reaches the VM."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Containers Cannot Reach Each Other by Name",
+      "stages": [
+        {
+          "evidence": "$ sudo podman run -d --name api quay.io/example/api:1.0\n$ sudo podman run -d --name web quay.io/example/web:1.0\n$ sudo podman exec web getent hosts api\n(no output)",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "Read the web app's logs for a resolver error",
+              false,
+              "getent is the system's own name lookup, not application code. It already failed, so the logs cannot add anything about why."
+            ],
+            [
+              "List the networks web and api are attached to",
+              true,
+              "Containers resolve each other by name only on a network you created. The list shows at once whether both sit on such a network or on the default one."
+            ],
+            [
+              "Ping api's IP address from inside web",
+              false,
+              "A ping by address tests reachability, not names. It can succeed while the name lookup that failed still fails."
+            ],
+            [
+              "Stop and start both containers, then test",
+              false,
+              "A restart keeps the same network settings, so the lookup fails the same way and you lose a minute."
+            ]
+          ]
+        },
+        {
+          "evidence": "Both containers are on the network podman.\n$ sudo podman network inspect podman --format '{{.DNSEnabled}}'\nfalse",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Run both containers rootless instead of with sudo",
+              false,
+              "A rootless container without --network gets its own pasta network, so it cannot resolve other containers by name either."
+            ],
+            [
+              "Add each address to /etc/hosts in the images",
+              false,
+              "Hand-written addresses go stale as soon as a container restarts with a new address, and every new container needs another edit."
+            ],
+            [
+              "Publish a port on each container, use the host",
+              false,
+              "Publishing exposes a port on the host. It gives the containers no shared network on which their names resolve."
+            ],
+            [
+              "Create a network and attach both containers",
+              true,
+              "A network you create has DNS on, so each container's name resolves on it. podman network connect adds a running container without a restart."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Quadlet Service Is Not Found",
+      "stages": [
+        {
+          "evidence": "$ systemctl --user daemon-reload\n$ systemctl --user start web.service\nFailed to start web.service: Unit web.service not found.\n~/.config/containers/systemd/web.container exists.",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "systemctl --user enable web.service",
+              false,
+              "You cannot enable a generated unit; Quadlet applies its [Install] section when it generates the unit. Quadlet never generated this unit at all."
+            ],
+            [
+              "Reboot the host and try the start again",
+              false,
+              "A reboot runs the same generator on the same file. It reproduces the missing unit without telling you why."
+            ],
+            [
+              "Run the generator by hand with --dryrun",
+              true,
+              "The dry run prints each unit Quadlet generates or the exact error that stopped it, which turns a missing unit into a named key."
+            ],
+            [
+              "Write the file again, more carefully",
+              false,
+              "Rewriting from memory can repeat the same mistake and skips the step that names it."
+            ]
+          ]
+        },
+        {
+          "evidence": "The dry run prints:\nconverting \"web.container\": unsupported key\n'PublishPorts' in group 'Container'",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Upgrade Podman, since the key may be too new",
+              false,
+              "A key only a newer release understands is a real cause, but PublishPorts is not a newer key. It is a misspelling of PublishPort."
+            ],
+            [
+              "Move the file to /etc/containers/systemd and use sudo",
+              false,
+              "The system-scope generator parses the file the same way and rejects the same key."
+            ],
+            [
+              "Rename the key to PublishPort, then daemon-reload",
+              true,
+              "The generator named the exact key it rejected. Fixing it and reloading lets Quadlet write web.service this time."
+            ],
+            [
+              "Add WantedBy=multi-user.target to [Install]",
+              false,
+              "The unit does not exist yet because generation failed. Its target matters only after Quadlet generates it."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Rootless Script That Asks for Port 80",
+      "context": "Run as an ordinary user, this script stops with: rootlessport cannot expose privileged port 80.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "podman pull docker.io/library/nginx:1.27",
+        "podman run -d --name site \\",
+        "  -p 80:80 \\",
+        "  -v /srv/site:/usr/share/nginx/html:ro,Z \\",
+        "  docker.io/library/nginx:1.27"
+      ],
+      "bad": 4,
+      "why": "Rootless users cannot open host ports below 1024 by default. Publishing host port 8080 avoids the limit without changing a setting for every user, and a reverse proxy can forward port 80 to it later.",
+      "fix": "  -p 8080:80 \\"
+    },
+    {
+      "title": "A Bind Mount SELinux Will Not Let Through",
+      "context": "On an SELinux host, nginx in this Quadlet container returns 403 for every page. ls -l shows the files are world-readable, and ausearch -m avc shows a recent denial on /srv/site.",
+      "lines": [
+        "[Unit]",
+        "Description=Static site",
+        "",
+        "[Container]",
+        "Image=docker.io/library/nginx:1.27",
+        "PublishPort=8080:80",
+        "Volume=/srv/site:/usr/share/nginx/html:ro",
+        "",
+        "[Install]",
+        "WantedBy=default.target"
+      ],
+      "bad": 6,
+      "why": "File permissions allow the read, but SELinux blocks a container from files that are not labeled for container use. The :Z suffix makes Podman relabel /srv/site as private to this container when it mounts it.",
+      "fix": "Volume=/srv/site:/usr/share/nginx/html:ro,Z"
+    },
+    {
+      "title": "A Health Check That Asks the Wrong Port",
+      "context": "curl http://127.0.0.1:8080/ on the host returns the page, but the container keeps reporting unhealthy.",
+      "lines": [
+        "services:",
+        "  web:",
+        "    image: docker.io/library/nginx:1.27",
+        "    restart: unless-stopped",
+        "    ports:",
+        "      - \"127.0.0.1:8080:80\"",
+        "    healthcheck:",
+        "      test: [\"CMD\", \"curl\", \"--fail\", \"http://localhost:8080/\"]",
+        "      interval: 30s",
+        "      timeout: 5s",
+        "      retries: 3"
+      ],
+      "bad": 7,
+      "why": "The health check runs inside the container's own network namespace, where nginx listens on port 80. Port 8080 exists only on the host side of the ports mapping, so checking :8080 from inside the container asks for a port nothing inside listens on.",
+      "fix": "      test: [\"CMD\", \"curl\", \"--fail\", \"http://localhost/\"]"
+    },
+    {
+      "title": "Auto-Update Never Finds a Newer Image",
+      "context": "A newer image exists in the registry, but the Quadlet service never restarts even with the daily update timer turned on.",
+      "lines": [
+        "[Container]",
+        "Image=web:1.4.0",
+        "PublishPort=8080:8080",
+        "Volume=web-data.volume:/var/lib/data",
+        "Network=app.network",
+        "AutoUpdate=registry",
+        "HealthCmd=/usr/bin/curl -fsS http://localhost:8080/health",
+        "Notify=healthy"
+      ],
+      "bad": 1,
+      "why": "AutoUpdate=registry only works with a fully qualified image reference, so Podman can compare the local digest with one specific registry's copy. A short name like web:1.4.0 leaves Podman nothing certain to compare against, so the unit never updates.",
+      "fix": "Image=quay.io/project/web:1.4.0",
+      "level": "advanced"
+    },
+    {
+      "title": "A Secret Readable by Every Process in the Container",
+      "context": "A security review shows that any process in the app container can print the database password by running env.",
+      "lines": [
+        "[Container]",
+        "Image=quay.io/project/app:1.0",
+        "PublishPort=8080:8080",
+        "Network=app.network",
+        "Secret=db_password,type=env,target=DB_PASSWORD",
+        "Notify=healthy"
+      ],
+      "bad": 4,
+      "why": "type=env puts the password in the container's environment, which every process inside inherits and which shows up in podman inspect. Podman mounts a plain secret as the file /run/secrets/db_password, readable only by what opens that file.",
+      "fix": "Secret=db_password",
+      "level": "advanced"
+    },
+    {
+      "title": "A Container That Cannot Reach a Service on Its Own Host",
+      "context": "This rootless container cannot connect to the API on port 9000 of its own host, 192.0.2.10. Other machines reach that API at the same address.",
+      "lines": [
+        "[Unit]",
+        "Description=Report worker",
+        "",
+        "[Container]",
+        "Image=quay.io/example/worker:2.1",
+        "Environment=API_URL=http://192.0.2.10:9000",
+        "Secret=api_token",
+        "",
+        "[Install]",
+        "WantedBy=default.target"
+      ],
+      "bad": 5,
+      "why": "Rootless containers use pasta, which by default copies the host's address into the container, so 192.0.2.10 points back at the container itself. The name host.containers.internal reaches the host.",
+      "fix": "Environment=API_URL=http://host.containers.internal:9000",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "List every container on this host by name and status, including the ones that have stopped.",
+      "base": [
+        "podman",
+        "ps"
+      ],
+      "flags": [
+        "-a"
+      ],
+      "extras": [
+        "-l",
+        "-q"
+      ],
+      "why": "Without -a, podman ps shows only running containers. -l keeps only the latest one, and -q prints bare IDs with no status."
+    },
+    {
+      "prompt": "Show everything container web has written so far, then keep printing new lines as they arrive.",
+      "base": [
+        "podman",
+        "logs",
+        "web"
+      ],
+      "flags": [
+        "-f"
+      ],
+      "extras": [
+        "--tail=1",
+        "--since=1h",
+        "-l"
+      ],
+      "why": "-f follows the output until you press Ctrl+C. --tail and --since would cut the earlier history the prompt asks for."
+    },
+    {
+      "prompt": "Start docker.io/library/nginx:latest in the background, so port 8080 on the host reaches port 80 inside the container.",
+      "base": [
+        "podman",
+        "run",
+        "docker.io/library/nginx:latest"
+      ],
+      "flags": [
+        "-d",
+        "-p 8080:80"
+      ],
+      "extras": [
+        "-p 80:8080",
+        "-P",
+        "-p 8080:8080"
+      ],
+      "why": "In -p the host port comes first and the container port second. -d returns your terminal at once, and a host port above 1024 works rootless."
+    },
+    {
+      "prompt": "Make a new network called appnet, so containers you attach to it can find each other by name.",
+      "base": [
+        "podman",
+        "network",
+        "create",
+        "appnet"
+      ],
+      "flags": [],
+      "extras": [
+        "connect",
+        "inspect",
+        "ls"
+      ],
+      "why": "Only a network you create has DNS turned on. The default podman network does not, so containers left there cannot find each other by name."
+    },
+    {
+      "prompt": "User deploy's rootless services stop whenever the SSH session ends. Keep them running after logout and at boot.",
+      "base": [
+        "sudo",
+        "loginctl",
+        "enable-linger",
+        "deploy"
+      ],
+      "flags": [],
+      "extras": [
+        "disable-linger",
+        "show-user",
+        "terminate-user"
+      ],
+      "why": "systemd stops a user's services when the last session ends unless lingering is on for that user."
+    },
+    {
+      "prompt": "On a new host, confirm your containers run rootless before you start anything.",
+      "base": [
+        "podman",
+        "info"
+      ],
+      "flags": [
+        "--format '{{.Host.Security.Rootless}}'"
+      ],
+      "extras": [
+        "--format '{{.Host.CgroupsVersion}}'",
+        "--debug",
+        "version"
+      ],
+      "why": "The template prints only the Rootless field, true or false. A false here means every image and container lands in root's store, not yours.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Grant user newuser the subordinate UID range 100000-165535 and the same GID range.",
+      "base": [
+        "sudo",
+        "usermod",
+        "newuser"
+      ],
+      "flags": [
+        "--add-subuids 100000-165535",
+        "--add-subgids 100000-165535"
+      ],
+      "extras": [
+        "--del-subuids 100000-165535",
+        "--add-subuids 0-65535",
+        "-aG podman"
+      ],
+      "why": "Rootless Podman maps the container's other UIDs and GIDs onto these ranges. Pick ranges that overlap no other user's.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "You stopped the user's services after granting a new ID range. Make Podman rebuild the user namespace with it.",
+      "base": [
+        "podman",
+        "system",
+        "migrate"
+      ],
+      "flags": [],
+      "extras": [
+        "reset",
+        "check",
+        "unshare"
+      ],
+      "why": "migrate stops the user's containers and the pause process holding the namespace, so the next start builds it from the new ranges. It does not rewrite ownership of files that already exist.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "web.service is not found after daemon-reload. Make the user Quadlet generator print what it builds, or the exact parse error.",
+      "base": [
+        "/usr/lib/systemd/system-generators/podman-system-generator"
+      ],
+      "flags": [
+        "--user",
+        "--dryrun"
+      ],
+      "extras": [
+        "--force",
+        "daemon-reload",
+        "enable"
+      ],
+      "why": "The dry run shows each generated unit or the key it rejected. Drop --user to check system-scope files.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Before the daily timer runs, see which Quadlet services auto-update would change, without pulling or restarting anything.",
+      "base": [
+        "podman",
+        "auto-update"
+      ],
+      "flags": [
+        "--dry-run"
+      ],
+      "extras": [
+        "--force",
+        "pull",
+        "prune"
+      ],
+      "why": "The preview compares local digests with the registry's and reports what would update. A unit with a short image name never appears, because there is no registry to compare with.",
+      "level": "advanced"
+    }
+  ]
+}

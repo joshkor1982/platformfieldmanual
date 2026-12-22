@@ -1,0 +1,542 @@
+{
+  "order": [
+    {
+      "title": "The Telemetry Data Path From SDK to Backend",
+      "steps": [
+        "The application SDK records a span, holds it in a memory buffer and exports it in batches over OTLP",
+        "A Collector receiver accepts the data",
+        "Collector processors transform, filter or sample it, in pipeline order",
+        "A Collector exporter queues the data and sends it to the backend, retrying on temporary failures",
+        "The backend stores and indexes it, and a query interface reads it"
+      ],
+      "why": "Each hop can report success while a later hop fails, so the steps only prove what they claim in this order: the receiver accepting data says nothing about the exporter forwarding it, and the exporter forwarding it says nothing about the backend being able to return it in a query."
+    },
+    {
+      "title": "Run a First Collector on Your Laptop",
+      "steps": [
+        "Write a configuration with an OTLP receiver, a debug exporter and a traces pipeline that names both",
+        "Check the file with otelcol-contrib validate",
+        "Start the Collector in the foreground with that file",
+        "Send one test span to the receiver on port 4318",
+        "Find the test span's trace ID in the Collector's debug output"
+      ],
+      "why": "The Collector reads its configuration when it starts, so the file has to exist and pass validation first. A span can only arrive once the receiver is listening, and the debug exporter prints what arrives, so the trace ID shows up there only after the span is sent."
+    },
+    {
+      "title": "Add a Real Backend Exporter Without Losing Local Visibility",
+      "steps": [
+        "Keep the working local configuration as a known-good copy",
+        "Add an exporter that matches the backend's protocol, with its token read from the environment",
+        "Add the new exporter to the pipeline beside the debug exporter",
+        "Validate the file, stop the running Collector, and start it with the new file",
+        "Send one synthetic span and find it through the backend's query interface"
+      ],
+      "why": "A component does nothing until the service block names it in a pipeline, so declaring the exporter alone changes nothing; validating before restarting catches a bad configuration while the known-good copy is still available to fall back to."
+    },
+    {
+      "title": "Prove a Synthetic Span Crossed the Pipeline",
+      "steps": [
+        "Generate a payload with a unique trace ID and print it",
+        "Post the payload to the receiver's OTLP HTTP path",
+        "Read the response body, not only the status code, for a partial success count",
+        "Find the trace ID and the span name in the Collector's debug output"
+      ],
+      "why": "There is no trace ID to search for until the payload exists, no response to read until it has been posted, and checking the debug output before that only shows whatever earlier test data happened to be there.",
+      "level": "advanced"
+    },
+    {
+      "title": "Trace a Missing Span Hop by Hop",
+      "steps": [
+        "Confirm the payload is valid OTLP, with hex trace IDs and integer enum fields",
+        "Check otelcol_receiver_accepted_spans to see whether the receiver took the span",
+        "Check whether a processor refused or filtered it, such as a memory_limiter refusal",
+        "Read the Collector log and otelcol_exporter_send_failed_spans for exporter errors",
+        "Confirm the backend accepted the export instead of rejecting it, for example for a bad token",
+        "Widen the query's time window and filters, allowing for clock skew on the span's timestamps"
+      ],
+      "why": "Each check follows the span one hop further along its path, so a check only means something once the hop before it has passed: exporter errors say nothing about a span the receiver never accepted. The query window comes last because a skewed clock can hide a span that every earlier hop delivered.",
+      "level": "advanced"
+    },
+    {
+      "title": "Test Whether Queued Data Survives an Outage",
+      "steps": [
+        "Send a baseline batch and find every event in the backend",
+        "Block the backend with a firewall rule",
+        "Send a second batch and record the receiver responses and exporter errors",
+        "Watch the exporter queue size metric rise to confirm the data is queued",
+        "Restart the Collector with the same storage directory and configuration",
+        "Remove the firewall rule, wait for the queue to drain, and compare event IDs with your record"
+      ],
+      "why": "The baseline has to pass before the outage test means anything, the backend has to be unreachable before a queued batch can prove persistence, and the restart has to happen while the queue still holds data, or the test never exercises the one scenario it exists to check.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Services Cannot Connect to the Collector",
+      "stages": [
+        {
+          "evidence": "SDKs log connection refused or timeouts, and the\nCollector shows no incoming data.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Which address the OTLP receiver listens on",
+              true,
+              "The Collector's receivers default to localhost, so only the same host or container can reach them. Listing what listens, and on which address, shows whether that default is the problem before you touch anything else."
+            ],
+            [
+              "Whether the backend is reachable at all",
+              false,
+              "The symptom is services failing to reach the Collector itself, a hop before the backend. The backend's reachability does not explain why nothing arrives at the Collector in the first place."
+            ],
+            [
+              "Whether the SDK library is current",
+              false,
+              "An old SDK still opens a TCP connection. Connection refused means nothing accepts connections at that address and port, which points at the Collector's listener, not the sender's library."
+            ],
+            [
+              "Whether the service name is set correctly",
+              false,
+              "A wrong service.name would still let the connection succeed and the span arrive, mislabeled. This symptom is about the connection failing outright."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo ss -ltnp | grep -E ':4317|:4318'\nLISTEN 0 4096 127.0.0.1:4318 ...otelcol-contrib",
+          "ask": "What does this show?",
+          "options": [
+            [
+              "The HTTP receiver listens on 127.0.0.1 only",
+              true,
+              "An address of 127.0.0.1 accepts connections only from the same host. Any sender running elsewhere, including another container or pod, gets refused no matter how correctly it is configured."
+            ],
+            [
+              "Another program already holds port 4318 open",
+              false,
+              "The process named on the LISTEN line is otelcol-contrib, so the Collector itself holds the port. The problem is the address it bound, not a port conflict."
+            ],
+            [
+              "The Collector process has stopped running",
+              false,
+              "A LISTEN entry for otelcol-contrib means the process is up and a receiver is bound to a port. A process that was not running would show no line here at all."
+            ],
+            [
+              "The host firewall is blocking port 4318",
+              false,
+              "ss lists the sockets a process opened, not firewall rules. A firewall could also be in the way, but a socket bound to 127.0.0.1 refuses every remote sender on its own, so the bind address is the cause to fix first."
+            ]
+          ]
+        },
+        {
+          "evidence": "Senders run on other pods and containers, each with its\nown OTEL_EXPORTER_OTLP_PROTOCOL set correctly.",
+          "ask": "Which change lets the senders connect?",
+          "options": [
+            [
+              "Set the receiver endpoint to 0.0.0.0:4318",
+              true,
+              "Listening on 0.0.0.0 accepts connections on every address of the container, so correctly configured senders on other pods and containers can now arrive. On Kubernetes, the pod's own IP address, ${env:MY_POD_IP}:4318, does the same job."
+            ],
+            [
+              "Switch every sender's protocol to gRPC",
+              false,
+              "The senders already have a protocol set correctly; the problem shown is the receiver's bind address, not which protocol the senders chose."
+            ],
+            [
+              "Redeploy every sending service with new pods",
+              false,
+              "New sender pods do not change what address the receiver listens on. The same connection attempt fails the same way afterward."
+            ],
+            [
+              "Give the Collector a higher memory limit",
+              false,
+              "Nothing in this symptom points at memory. Senders cannot even open a connection, which a memory limit on already-accepted data does not explain."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Trace Shows Up in Pieces",
+      "stages": [
+        {
+          "evidence": "Each service's spans appear in the backend, but as\nseparate traces, and child spans have no parent.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Whether both services use the same propagator",
+              true,
+              "If the calling and receiving services use different header formats for context, the receiving service cannot read the trace ID the caller sent, the most common cause of a trace splitting into disconnected pieces."
+            ],
+            [
+              "Whether both services sample at the same rate",
+              false,
+              "A sampling mismatch could drop whole traces, but it would not explain spans that do arrive showing up with no parent connection between them."
+            ],
+            [
+              "Whether the Collector's memory limit is too low",
+              false,
+              "A tight memory limit causes refusals under load, not a structurally broken parent-child relationship between spans that both arrived successfully."
+            ],
+            [
+              "Whether the query time window is wide enough",
+              false,
+              "A time window problem would make spans missing outright, not present but disconnected from their expected parent."
+            ]
+          ]
+        },
+        {
+          "evidence": "Service A (the caller): OTEL_PROPAGATORS=b3\nService B (called by A): OTEL_PROPAGATORS=tracecontext,baggage\nHeaders service B logged on a request from A:\n  b3: 4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-1\n  (no traceparent header)",
+          "ask": "What does this show?",
+          "options": [
+            [
+              "A writes a b3 header and B reads only traceparent",
+              true,
+              "A propagator decides which header carries the trace ID. A writes only the b3 header, B looks only for traceparent, finds nothing, and treats the request as the start of a brand new trace."
+            ],
+            [
+              "A proxy between them strips the traceparent header",
+              false,
+              "A stripping proxy would explain a missing traceparent, but A is configured for B3, so it never wrote traceparent in the first place. The b3 header arriving intact shows headers cross the path."
+            ],
+            [
+              "The two services sample traces independently",
+              false,
+              "Sampling decides whether a span is kept, not which header carries trace context between services. This evidence is about a header format mismatch, not a sampling decision."
+            ],
+            [
+              "Service B is not instrumented and cannot join",
+              false,
+              "B already emits its own spans, which is why the pieces appear at all. It is instrumented; it reads a different header than A writes."
+            ]
+          ]
+        },
+        {
+          "evidence": "Both services belong to teams that can change their own\nOTEL_PROPAGATORS setting.",
+          "ask": "Which change joins the trace again?",
+          "options": [
+            [
+              "Set the same OTEL_PROPAGATORS value on both services",
+              true,
+              "Aligning the propagator setting on both sides lets each one read the header format the other writes. Confirming a shared trace ID afterward is the actual proof; seeing spans from each service alone does not show they joined correctly."
+            ],
+            [
+              "Sample 100 percent of traces on both services",
+              false,
+              "Keeping every trace produces more spans, not a shared trace ID between services that never agreed on a header format."
+            ],
+            [
+              "Add a proxy that rewrites b3 into traceparent",
+              false,
+              "Inserting a translation layer solves the immediate symptom, but it adds a new component to maintain. Setting the same propagator on both services removes the mismatch directly."
+            ],
+            [
+              "Have service B drop incoming traceparent headers",
+              false,
+              "Dropping the header would stop service B from ever joining a parent trace, the opposite of what this fix needs."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Queued Data Disappears After a Restart",
+      "stages": [
+        {
+          "evidence": "The Collector restarts for a routine upgrade, and the\nbacklog queued during an earlier outage is gone\nafterward.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Whether the queue is set to keep data on disk",
+              true,
+              "The default queue lives only in memory and never survives a process restart. Only an exporter whose sending_queue names a storage extension keeps its backlog on disk, which matches a backlog vanishing exactly when the process stopped."
+            ],
+            [
+              "Whether the backend took the data before the restart",
+              false,
+              "The backlog existed and was still queued, meaning the backend had not yet accepted it; the question here is why that still-unsent data vanished at restart, not whether the backend took it."
+            ],
+            [
+              "Whether the upgrade changed the Collector version",
+              false,
+              "A version change matters for component compatibility, but an in-memory queue disappears on any restart regardless of whether the binary version changed at all."
+            ],
+            [
+              "Whether the upgrade changed the receiver address",
+              false,
+              "The receiver decides what can arrive from now on. It has no bearing on data that was already sitting in the exporter's queue when the process stopped."
+            ]
+          ]
+        },
+        {
+          "evidence": "exporters:\n  otlp_http/upstream:\n    endpoint: https://otel.example.org:4318\n    sending_queue:\n      enabled: true\n      sizer: requests\n      queue_size: 1000",
+          "ask": "What does this configuration show?",
+          "options": [
+            [
+              "No storage is named, so the queue lives in memory",
+              true,
+              "The sending_queue block enables a queue and sizes it, but never names a storage extension. Without that field, the queue holds its contents only in process memory, which is lost the moment the process stops, by restart or crash alike."
+            ],
+            [
+              "A queue_size of 1000 is too small for the backlog",
+              false,
+              "The capacity number does not explain why data vanished at restart; a persistent queue of the same size would still have its contents waiting on disk after the process restarts."
+            ],
+            [
+              "The exporter endpoint points at the wrong port",
+              false,
+              "Port 4318 is the OTLP over HTTP port, which matches the otlp_http exporter. The backlog existed and was queued before the restart, so the endpoint is not why it vanished."
+            ],
+            [
+              "The sizer should count items, not requests",
+              false,
+              "Which unit the queue counts in does not affect whether its contents live in memory or on disk, the actual reason the backlog disappeared."
+            ]
+          ]
+        },
+        {
+          "evidence": "otelcol-contrib components lists file_storage, so the\nbinary includes it, but the configuration never uses it.",
+          "ask": "What makes the backlog survive the next restart?",
+          "options": [
+            [
+              "Add file_storage on a durable path and name it",
+              true,
+              "Declaring file_storage with an absolute directory on storage that survives a restart, and naming it in sending_queue.storage, switches the exporter from the in-memory queue to a persistent one. A relative path or ephemeral container storage would lose the backlog again."
+            ],
+            [
+              "Raise queue_size so more data fits in memory",
+              false,
+              "A larger in-memory queue still disappears on any restart; this changes how much is lost, not whether anything survives at all."
+            ],
+            [
+              "Turn off retry_on_failure to stop the pile-up",
+              false,
+              "Retries are what give temporarily unreachable data another chance to send; turning them off does not make the queue's contents survive a restart, and would likely cause more data to be dropped outright."
+            ],
+            [
+              "Schedule restarts for when the queue is empty",
+              false,
+              "Timing restarts around an empty queue avoids losing a backlog by coincidence, but does not fix the underlying problem that any backlog present during a restart is lost, which an actual outage will not wait for."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Senders Get Refused Under Load",
+      "stages": [
+        {
+          "evidence": "SDKs log export failures, otelcol_receiver_refused_spans\nclimbs, and the Collector log shows data refused due to\nhigh memory usage.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Whether the exporter queue is near capacity",
+              true,
+              "The memory_limiter usually refuses data because something downstream, most often a slow or unreachable backend, is making the whole pipeline hold more data than usual. Comparing the queue size against its capacity tells you whether the exporter is backed up."
+            ],
+            [
+              "Whether the receiver's OTLP port is reachable",
+              false,
+              "Spans are reaching the receiver and being refused there, which means the port is reachable. An unreachable port would produce connection failures at the sender, not a refusal logged by the Collector's memory limiter."
+            ],
+            [
+              "Whether the SDKs send malformed payloads",
+              false,
+              "A malformed payload would be rejected by the receiver's parsing, with a different error than a memory-based refusal. This refusal is about resource pressure, not payload validity."
+            ],
+            [
+              "Whether the backend's token has expired",
+              false,
+              "An expired token would show up as an exporter error after data left the queue, not as the receiver refusing data before it enters the pipeline at all."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl -s http://127.0.0.1:8888/metrics | grep -E\n'queue_(size|capacity)'\notelcol_exporter_queue_size 980\notelcol_exporter_queue_capacity 1000",
+          "ask": "What does this show?",
+          "options": [
+            [
+              "The exporter queue is nearly full",
+              true,
+              "A queue sitting at 980 out of 1000 is nearly saturated. Data is arriving faster than the exporter can send it onward, so it piles up in memory until the memory_limiter steps in to protect the process."
+            ],
+            [
+              "The queue has plenty of room left",
+              false,
+              "980 out of a capacity of 1000 is 98 percent full, not a comfortable margin. Reading this as spare capacity gets the direction of the evidence backward."
+            ],
+            [
+              "The backend rejected all the data",
+              false,
+              "A rejected batch would be counted as a send failure, not sit in the queue waiting to be sent. A high queue size shows data waiting to go out, not data already refused by the backend."
+            ],
+            [
+              "memory_limiter is unrelated to this",
+              false,
+              "The queue filling up is exactly why the memory_limiter is refusing new data: more queued data held in memory is what pushes the process toward its configured limit."
+            ]
+          ]
+        },
+        {
+          "evidence": "The backend has been intermittently slow for the past\nhour, and the host has spare memory available.",
+          "ask": "What do you do about it?",
+          "options": [
+            [
+              "Fix the backend, then raise limit_mib if memory allows",
+              true,
+              "The slow backend is backing up the queue, so fixing it removes the cause. Raising the memory limit without fixing the backend only delays the same refusal, so raise it only when the host has real memory headroom."
+            ],
+            [
+              "Lower limit_mib so the Collector refuses data sooner",
+              false,
+              "A lower limit makes the Collector refuse data sooner, which does not address the slow backend and discards more telemetry than necessary."
+            ],
+            [
+              "Remove memory_limiter from the pipeline altogether",
+              false,
+              "Removing the one processor that protects the Collector from running out of memory under exactly this kind of backpressure trades a controlled refusal for an uncontrolled crash."
+            ],
+            [
+              "Switch the exporter's queue sizer from requests to bytes",
+              false,
+              "Changing how the queue counts its contents does not address why the backend is slow or shrink the backlog; it only changes the unit the same backlog is measured in."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Pipeline That Still Names a Removed Exporter",
+      "context": "The configuration was edited for an upgrade. Now otelcol-contrib validate fails, reporting that the traces pipeline references an exporter that is not configured.",
+      "lines": [
+        "receivers:",
+        "  otlp:",
+        "    protocols:",
+        "      http:",
+        "        endpoint: 127.0.0.1:4318",
+        "processors:",
+        "  memory_limiter:",
+        "    check_interval: 1s",
+        "    limit_mib: 128",
+        "exporters:",
+        "  debug:",
+        "    verbosity: detailed",
+        "service:",
+        "  pipelines:",
+        "    traces:",
+        "      receivers: [otlp]",
+        "      processors: [memory_limiter]",
+        "      exporters: [logging]"
+      ],
+      "bad": 17,
+      "why": "The logging exporter was removed in Collector v0.111.0 with no alias, and this file already declares its replacement, debug. The pipeline still names logging, and a pipeline can only use components declared above it.",
+      "fix": "      exporters: [debug]"
+    },
+    {
+      "title": "A gRPC Exporter Pointed at the HTTP Port",
+      "context": "The backend serves OTLP over gRPC on its standard port. The receiver accepts every span locally, but nothing reaches the backend, and the Collector log shows a handshake error on every export attempt.",
+      "lines": [
+        "receivers:",
+        "  otlp:",
+        "    protocols:",
+        "      http:",
+        "        endpoint: 0.0.0.0:4318",
+        "processors:",
+        "  memory_limiter:",
+        "    check_interval: 1s",
+        "    limit_mib: 128",
+        "exporters:",
+        "  otlp_grpc/upstream:",
+        "    endpoint: otel.example.org:4318",
+        "service:",
+        "  pipelines:",
+        "    traces:",
+        "      receivers: [otlp]",
+        "      processors: [memory_limiter]",
+        "      exporters: [otlp_grpc/upstream]"
+      ],
+      "bad": 11,
+      "why": "OTLP over gRPC and OTLP over HTTP are different protocols on different default ports. Pointing the otlp_grpc exporter at port 4318, the HTTP port, makes every export attempt a gRPC handshake against a server speaking HTTP, which fails every time.",
+      "fix": "    endpoint: otel.example.org:4317"
+    },
+    {
+      "title": "The Memory Limiter Runs Second",
+      "context": "During a traffic spike the Collector is killed for running out of memory, though memory_limiter is configured and otelcol_receiver_refused_spans never rises.",
+      "lines": [
+        "receivers:",
+        "  otlp: {protocols: {http: {endpoint: 0.0.0.0:4318}}}",
+        "processors:",
+        "  memory_limiter: {check_interval: 1s, limit_mib: 512, spike_limit_mib: 100}",
+        "  tail_sampling:",
+        "    decision_wait: 30s",
+        "    policies:",
+        "      - name: keep-slow",
+        "        type: latency",
+        "        latency: {threshold_ms: 2000}",
+        "exporters:",
+        "  otlp_http/upstream: {endpoint: https://otel.example.org:4318}",
+        "service:",
+        "  pipelines:",
+        "    traces:",
+        "      receivers: [otlp]",
+        "      processors: [tail_sampling, memory_limiter]",
+        "      exporters: [otlp_http/upstream]"
+      ],
+      "bad": 16,
+      "why": "memory_limiter can only refuse data that reaches it. Listed after tail_sampling, it sees spans only after tail_sampling has held them in memory for the 30 second decision window, so that buffer grows unchecked and the receiver never pushes back on senders.",
+      "fix": "      processors: [memory_limiter, tail_sampling]"
+    },
+    {
+      "title": "A Queue Directory That Moves With the Process",
+      "context": "A Collector restarted from a different working directory finds its queue empty, even though file_storage is configured.",
+      "lines": [
+        "extensions:",
+        "  file_storage:",
+        "    directory: otel-queue",
+        "receivers:",
+        "  otlp:",
+        "    protocols:",
+        "      http:",
+        "        endpoint: 0.0.0.0:4318",
+        "exporters:",
+        "  otlp_http/upstream:",
+        "    endpoint: https://otel.example.org:4318",
+        "    sending_queue: {storage: file_storage}",
+        "service:",
+        "  extensions: [file_storage]",
+        "  pipelines:",
+        "    traces:",
+        "      receivers: [otlp]",
+        "      exporters: [otlp_http/upstream]"
+      ],
+      "bad": 2,
+      "why": "A relative directory resolves against whatever working directory the process happens to start from. Starting the Collector from a different directory after a restart points file_storage at an empty path instead of the one holding the real backlog.",
+      "fix": "    directory: /var/lib/otelcol/file_storage"
+    },
+    {
+      "title": "A Server Receiver Verifying Itself",
+      "context": "After an upgrade to v0.167.0 the Collector refuses to start and rejects the OTLP receiver's TLS settings. The receiver is meant to verify client certificates against the internal CA.",
+      "lines": [
+        "receivers:",
+        "  otlp:",
+        "    protocols:",
+        "      http:",
+        "        endpoint: 0.0.0.0:4318",
+        "        tls:",
+        "          cert_file: /etc/otelcol-contrib/server.pem",
+        "          key_file: /etc/otelcol-contrib/server-key.pem",
+        "          ca_file: /etc/otelcol-contrib/ca.pem",
+        "processors:",
+        "  memory_limiter:",
+        "    check_interval: 1s",
+        "    limit_mib: 512"
+      ],
+      "bad": 8,
+      "why": "On a server, ca_file has no effect; the CA that checks client certificates belongs in client_ca_file. v0.167.0 rejects a receiver TLS block that sets ca_file without client_ca_file, so moving the CA to the right field fixes startup and turns on the client check that was intended.",
+      "fix": "          client_ca_file: /etc/otelcol-contrib/ca.pem",
+      "level": "advanced"
+    }
+  ]
+}

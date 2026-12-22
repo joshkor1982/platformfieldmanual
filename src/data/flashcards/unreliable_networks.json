@@ -1,0 +1,258 @@
+{
+  "title": "Unreliable Networks",
+  "cards": [
+    {
+      "name": "Fully down link",
+      "group": "Kinds of trouble",
+      "answer": "No path at all to the far side, for minutes or for weeks",
+      "note": "A remote research station between satellite passes is a typical case. The site has to keep working alone until the path returns."
+    },
+    {
+      "name": "Flapping link",
+      "group": "Kinds of trouble",
+      "answer": "Drops and comes back every few minutes, over and over",
+      "note": "A train passing through tunnels, or a radio link in heavy rain, behaves this way. Every return sets off a wave of reconnects, so retry behaviour matters most here."
+    },
+    {
+      "name": "Slow link",
+      "group": "Kinds of trouble",
+      "answer": "Everything works, but each round trip takes a long time",
+      "note": "A geostationary satellite link to an offshore platform is the classic case, at about 480 ms or more per round trip. Timeouts tuned for an office network fail on it."
+    },
+    {
+      "name": "Narrow link",
+      "group": "Kinds of trouble",
+      "answer": "Little bandwidth, which every flow at the site has to share",
+      "note": "A retail store on a cheap line, or a field crew on a low-rate radio, is a typical case. One big transfer can crowd out alarms and remote shells on it."
+    },
+    {
+      "name": "Site that works alone",
+      "group": "Topology and autonomy",
+      "answer": "Keeps serving its own users from local data while the link is down",
+      "note": "Plan what it does offline for an hour, a day and a week. Data bound for the hub waits in a local queue and catches up when the link returns."
+    },
+    {
+      "name": "Outage queue",
+      "group": "Queues and delivery",
+      "answer": "Holds data bound for the hub on local disk until the link returns",
+      "note": "The site keeps serving its own users meanwhile. When the link comes back, the queue drains oldest first and deletes only what the hub acknowledged."
+    },
+    {
+      "name": "Reconnect storm",
+      "group": "Links and transport",
+      "answer": "Many clients retry on the same fixed timer and swamp the link together",
+      "note": "Every client lost the server at the same moment, so their retries keep arriving in waves. The sign is a connection count that swings every second after the link returns."
+    },
+    {
+      "name": "df -h",
+      "group": "Operations and testing",
+      "answer": "Shows free and used space on every mounted volume, in readable sizes",
+      "note": "Run it first when a site stops writing after a long outage. A volume at 100 percent points at an outage queue that had no size cap."
+    },
+    {
+      "name": "timedatectl",
+      "group": "Time and startup",
+      "answer": "Shows the system clock and whether it has synchronized",
+      "note": "Run it first when TLS fails only at a site. A date far in the past points at the clock, and a correct date points at something else, such as central-only DNS."
+    },
+    {
+      "name": "Satellite round trip",
+      "group": "Links and transport",
+      "answer": "At least about 480 milliseconds, because the signal goes up and down twice",
+      "note": "A geostationary satellite orbits 35,786 km up, and a request and its reply each travel up and down. Ground networks add more, so the lab's satellite profile measures about 600 ms."
+    },
+    {
+      "name": "Bounded outage queue",
+      "group": "Queues and delivery",
+      "answer": "Caps stored data by bytes and age so a long link loss cannot fill the disk",
+      "note": "Many broker defaults set no limit, so a long outage ends in No space left on device for every writer on that volume. Size the cap from write rate, message size and the longest planned outage."
+    },
+    {
+      "name": "Drop order",
+      "group": "Queues and delivery",
+      "answer": "Old telemetry is evicted first, and alarms or transactions are never lost silently",
+      "note": "Decide it before the outage, by class of data, so the cap does what you meant. Count every drop and record the missing time range, so no data vanishes unnoticed."
+    },
+    {
+      "name": "Stable message ID",
+      "group": "Queues and delivery",
+      "answer": "Lets the receiver spot a resend and keep only one copy",
+      "note": "If the acknowledgement is lost, the sender sends a delivered message again. The ID must stay the same on every resend, or the receiver cannot tell the copies apart."
+    },
+    {
+      "name": "Delete after acknowledgement",
+      "group": "Queues and delivery",
+      "answer": "Keeps each item in the local queue until the hub confirms it arrived",
+      "note": "Deleting first loses the item if the link drops before it lands. Deleting after means a crash or a lost acknowledgement can cause a resend, which stable message IDs then absorb."
+    },
+    {
+      "name": "Exponential backoff with full jitter",
+      "group": "Links and transport",
+      "answer": "Wait a random time under a cap that doubles after each failure",
+      "note": "A success resets the cap to its smallest value. In a lab, 50 clients on a fixed one second retry made about 750 attempts during an outage, and jitter cut that to about 230."
+    },
+    {
+      "name": "Timeout sized from the measured link",
+      "group": "Links and transport",
+      "answer": "Several real round trips plus the time to send the largest payload",
+      "note": "A 500 ms timeout fails every request on a 600 ms satellite round trip. On a 256 kbit/s link a 500,000 byte payload alone takes 15.6 seconds to send."
+    },
+    {
+      "name": "Wrong date at boot",
+      "group": "Time and startup",
+      "answer": "Makes every certificate look not yet valid, so TLS connections fail",
+      "note": "Many small boards have no battery-backed clock and start at a default date such as 1970. Every certificate starts after that date, so each one looks not yet valid."
+    },
+    {
+      "name": "Ordering by sequence number",
+      "group": "Time and startup",
+      "answer": "Lines up one source's events correctly even when site clocks drift apart",
+      "note": "Cut-off sites drift differently, and some receivers reject or restamp timestamps that run ahead. A counter that the source raises by one for each event does not depend on any clock."
+    },
+    {
+      "name": "Message envelope",
+      "group": "Queues and delivery",
+      "answer": "Carries ID, source, sequence number and schema version with every record",
+      "note": "Only what is inside a message survives queueing and replay, so context left in topic names is lost. Gaps in a source's sequence numbers show loss without asking anyone."
+    },
+    {
+      "name": "Cluster that votes across sites",
+      "group": "Topology and autonomy",
+      "answer": "Stalls when the link splits it, because the smaller side loses its majority",
+      "note": "A quorum cluster needs most of its members to agree before it elects a leader or accepts a write. Across a link that drops, one side always ends up without that majority."
+    },
+    {
+      "name": "One cluster per site",
+      "group": "Topology and autonomy",
+      "answer": "Lets every location elect its own leader and accept writes while the link is down",
+      "note": "Data moves between the clusters by copying, above the cluster layer. Each one keeps its own vote, so a split link stops nothing locally."
+    },
+    {
+      "name": "Site dials out",
+      "group": "Topology and autonomy",
+      "answer": "Opens the connection itself, because the hub cannot reach in through NAT",
+      "note": "Cellular and satellite sites usually sit behind carrier-grade NAT and accept no inbound connections. Knowing which side opens each connection also tells the firewalls exactly what to allow."
+    },
+    {
+      "name": "Named link profiles",
+      "group": "Operations and testing",
+      "answer": "Reproduce satellite delay, loss, narrow rates and outages on a lab router",
+      "note": "Development networks are fast and always up, so these failures usually appear first at a site. Keep the profiles in the repository and run every important test under each one."
+    },
+    {
+      "name": "Telemetry budget",
+      "group": "Operations and testing",
+      "answer": "Sends sampled metrics and logs below real data, with their own bounded queue",
+      "note": "Collectors tuned for a data center can use much of a narrow link and delay real data after an outage. Keep raw telemetry at the site and send samples and summaries."
+    },
+    {
+      "name": "Drop counters",
+      "group": "Operations and testing",
+      "answer": "Turn data lost at a queue cap or a firewall rule into an alert",
+      "note": "Some brokers drop silently once their queue limit is reached, and a producer may never hear that an access rule refused it. Alert when these counters rise or a listed source goes silent."
+    },
+    {
+      "name": "Startup that needs no central site",
+      "group": "Time and startup",
+      "answer": "Lets every machine boot and serve users while the hub is unreachable",
+      "note": "A boot that calls central-only DNS, a license server or a revocation check fails in every outage. Test it by blocking the central site at the router and rebooting every site machine."
+    },
+    {
+      "name": "ping -M do -s 1472",
+      "group": "Links and transport",
+      "answer": "Sends one full 1500-byte packet that may not be split, to test the path",
+      "note": "The 1472 bytes of payload plus 28 bytes of headers make exactly 1500. If this fails while an ordinary ping works, the path cannot carry full-size packets and large messages hang."
+    },
+    {
+      "name": "Reserved capacity for must-deliver data",
+      "group": "Queues and delivery",
+      "answer": "Keeps room for alarms and transactions after loss-tolerant data has been evicted",
+      "note": "At the cap the site evicts telemetry oldest first, but never drops alarms, transactions or audit records silently. When the reserve fills, the site applies backpressure, refuses new work or enters an agreed degraded mode.",
+      "level": "advanced"
+    },
+    {
+      "name": "Every-value topic",
+      "group": "Data semantics",
+      "answer": "Delivers all of its messages in full, within the capacity reserved in the queue",
+      "note": "Transactions, alarms and audit records lose meaning if any one goes missing. They are the data the reserve in a bounded queue exists to protect.",
+      "level": "advanced"
+    },
+    {
+      "name": "Latest-value topic",
+      "group": "Data semantics",
+      "answer": "Keeps only the newest reading per key, so a returning subscriber sees current state",
+      "note": "Position and status need only the newest reading, so replaying an hour of old values delays the current one. An MQTT retained message or a NATS key-value bucket holds that single value.",
+      "level": "advanced"
+    },
+    {
+      "name": "Live-only topic",
+      "group": "Data semantics",
+      "answer": "Routes high-rate readings to whoever is listening now but never stores them",
+      "note": "High-rate telemetry loses its value within seconds, so queuing it through an outage only delays fresher data. Routing it live keeps it off the disk and out of the drain after the link returns.",
+      "level": "advanced"
+    },
+    {
+      "name": "File chunks with a manifest",
+      "group": "Data semantics",
+      "answer": "Lets a big transfer resume after a drop instead of restarting from zero",
+      "note": "A message bus has no resume point inside one huge message, and a big file blocks every other topic. The manifest lists count, size and SHA-256 so the receiver asks for only the missing chunks.",
+      "level": "advanced"
+    },
+    {
+      "name": "Idle UDP flow behind NAT",
+      "group": "Links and transport",
+      "answer": "Loses its address mapping after about 2 minutes, long before TCP keepalive probes",
+      "note": "RFC 4787 sets 2 minutes as the minimum a NAT keeps an idle UDP mapping, while Linux TCP keepalive first probes after 2 hours. RFC 8085 asks UDP keepalives to wait at least 15 seconds between sends.",
+      "level": "advanced"
+    },
+    {
+      "name": "Shaping below the line rate",
+      "group": "Links and transport",
+      "answer": "Moves the queue onto your own host so control traffic can go first",
+      "note": "Otherwise every flow shares one queue inside the modem, and a bulk sync fills it and stalls alarms and remote shells. The cake queue discipline offers a bandwidth limit and diffserv4 priority tins.",
+      "level": "advanced"
+    },
+    {
+      "name": "Saved clock restored at boot",
+      "group": "Time and startup",
+      "answer": "Sets a plausible date on a board with no battery before networking starts",
+      "note": "Booting at 1970 makes every certificate look not yet valid, and authenticated time needs TLS, which needs the clock. systemd-timesyncd advances the clock to the time saved in its clock file.",
+      "level": "advanced"
+    },
+    {
+      "name": "Startup order with a bypass list",
+      "group": "Time and startup",
+      "answer": "Lets the clock sync before a proxy that needs correct time to check TLS",
+      "note": "A default-deny gateway can block the time source its own proxy depends on. Start DNS rules, the firewall with a short reviewed bypass list, time sync, the proxy, then everything else.",
+      "level": "advanced"
+    },
+    {
+      "name": "Explicit connect endpoints",
+      "group": "Topology and autonomy",
+      "answer": "Replace multicast discovery that a routed link between sites does not carry",
+      "note": "Multicast reaches one network segment, so peers that find each other in the lab miss each other at the site. Zenoh scouts on multicast 224.0.0.224:7446 by default, for example.",
+      "level": "advanced"
+    },
+    {
+      "name": "Offline bundle",
+      "group": "Operations and testing",
+      "answer": "Installs or rebuilds a site with no internet from pinned images and a signed manifest",
+      "note": "Install scripts that download mid-run stall the moment the link is down. Rebuild a test site from nothing on a schedule with the uplink blocked to prove the bundle is complete.",
+      "level": "advanced"
+    },
+    {
+      "name": "Shedding order",
+      "group": "Operations and testing",
+      "answer": "Decides in advance which services stop first when a site runs short",
+      "note": "Without one, people stop services at random under pressure, sometimes the monitoring they need. Demos go first, dashboards next, alerting last, and never the data path or audit.",
+      "level": "advanced"
+    },
+    {
+      "name": "TCP MSS clamp",
+      "group": "Links and transport",
+      "answer": "Rewrites each new connection so its segments fit a tunnel narrower than the interface",
+      "note": "It fixes the stall where ping works but large messages hang because a firewall dropped the ICMP reply. On the router, the rule goes on the FORWARD chain, set to the tunnel MTU minus 40 bytes.",
+      "level": "advanced"
+    }
+  ]
+}

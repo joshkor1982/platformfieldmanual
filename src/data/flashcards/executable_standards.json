@@ -1,0 +1,190 @@
+{
+  "title": "Executable Standards",
+  "cards": [
+    {
+      "name": "Rule",
+      "group": "Core Terms",
+      "answer": "States one requirement a team agrees to follow and check",
+      "note": "A rule only lives in a document until a check protects it, so people follow it only when they remember and agree. The mistake is treating it as enforced when no program verifies it."
+    },
+    {
+      "name": "Check",
+      "group": "Core Terms",
+      "answer": "A program that tests one or more rules and exits nonzero on failure",
+      "note": "A check prints the rule ID and the reason so a developer can look up why the rule exists. A check that never fails on a broken input is not trustworthy enough to gate a change."
+    },
+    {
+      "name": "Gate",
+      "group": "Core Terms",
+      "answer": "A check whose failure stops a change from moving forward",
+      "note": "A failing check only becomes a gate once a required status check blocks the merge until it passes. Without that requirement, a failing check is advice that anyone can ignore."
+    },
+    {
+      "name": "Rule ID",
+      "group": "Core Terms",
+      "answer": "A short stable name for a rule printed in failure messages",
+      "note": "Every blocking rule gets a short stable name such as STD-003 that appears in its failure message. A developer searches that ID to find the reason, the owner, and the check behind it."
+    },
+    {
+      "name": "Deterministic Check",
+      "group": "Check Types",
+      "answer": "Gives the same answer for the same input every time",
+      "note": "Linters, formatters, architecture tests, and secret scanners all behave this way, so a failure means the same thing every run. Teams trust these checks because nobody needs to interpret the result."
+    },
+    {
+      "name": "Local Hooks",
+      "group": "Enforcement Layers",
+      "answer": "Gives fast feedback before a commit exists, but anyone can skip it",
+      "note": "The pre-commit framework and Lefthook run scripts before a commit or a push, catching problems in seconds. Anyone can skip them with a no-verify flag, so every check that matters still runs again in CI."
+    },
+    {
+      "name": "CI Gate",
+      "group": "Enforcement Layers",
+      "answer": "Runs every check on each pull request in a clean environment",
+      "note": "A CI gate runs the exact command developers run locally, in a clean environment, on every pull request and merge queue entry. A local pass then predicts a CI pass, which keeps authors from guessing what failed."
+    },
+    {
+      "name": "Lock",
+      "group": "Core Terms",
+      "answer": "A host setting that makes a gate impossible to skip",
+      "note": "Rulesets, protected branches, and required status checks are locks because only accounts on a bypass list can skip them. An empty bypass list means nobody at all can skip the rules."
+    },
+    {
+      "name": "Override",
+      "group": "Core Terms",
+      "answer": "A recorded approved exception to one rule for one path with an end date",
+      "note": "An override lives in a file reviewed by the rule's owner and always carries an end date for one path. After that date the check stops honoring the override and prints a message naming the expired entry."
+    },
+    {
+      "name": "Types and Schemas",
+      "group": "Check Types",
+      "answer": "Make the mistake impossible to write, the strongest option there is",
+      "note": "A wrong value fails to compile or fails schema validation before any other check has to look for it. Reach for this first, and move down to scanners, policies and judgment only when it cannot express the rule."
+    },
+    {
+      "name": "Policy as Code",
+      "group": "Check Types",
+      "answer": "Evaluates rules written in a policy language against parsed configuration",
+      "note": "Conftest and the Kyverno CLI read parsed files such as workflows or manifests and judge them against named rules. Keeping the rules separate from the code that runs them lets the same rule run in a hook, in CI, and in a cluster."
+    },
+    {
+      "name": "Judgment Check",
+      "group": "Check Types",
+      "answer": "Asks a model or a person to decide what no fixed pattern can",
+      "note": "Also called a semantic check, it comes last among the options, and only after a labeled set of good and bad changes has measured its mistakes. Run it in warn mode first and block only once its error rate holds."
+    },
+    {
+      "name": "Repository Host",
+      "group": "Enforcement Layers",
+      "answer": "Decides what a merge requires through rulesets and protected branches",
+      "note": "GitHub rulesets and GitLab protected branches decide whether a passing check blocks a merge, through required reviews and required status checks. Only accounts on a bypass list can get past these controls."
+    },
+    {
+      "name": "Platform Layer",
+      "group": "Enforcement Layers",
+      "answer": "Enforces rules that code in the repository cannot be trusted with",
+      "note": "Least-privilege identities, network policy, admission control, and signature verification hold even after someone skips or bypasses a repository check. They protect against the code itself, not only against a careless or rushed change."
+    },
+    {
+      "name": "Agent Instruction File",
+      "group": "Judgment Calls",
+      "answer": "A request the model can drop, so the check that runs must hold",
+      "note": "A model reads AGENTS.md as more context, and long sessions can trim it. Keep the file short and point it at scripts/check_all.sh, whose required CI run blocks the merge either way."
+    },
+    {
+      "name": "Picking an Enforcement Step",
+      "group": "Judgment Calls",
+      "answer": "Start from the strongest option and use the first that can express the rule",
+      "note": "Making a mistake impossible beats a check that gives the same answer every time, which beats a policy, which beats a judgment check that needs a labeled set. Each later option costs more to run and is harder to trust."
+    },
+    {
+      "name": "Skipped Gating Job",
+      "group": "Judgment Calls",
+      "answer": "GitHub reports it as Success, so a required check passes without running",
+      "note": "A job skipped by an if: condition counts as a passing required check. Review every if: on a gating job, or make the job always run and decide inside its steps."
+    },
+    {
+      "name": "Base Branch Copy of a Check",
+      "group": "Judgment Calls",
+      "answer": "Runs the version the pull request cannot edit, so a pass proves something",
+      "note": "If CI runs the pull request's own copy, an author or agent can rewrite the check to exit 0 and still pass. Running the base branch's copy as the last step keeps the verdict out of the author's reach."
+    },
+    {
+      "name": "CODEOWNERS",
+      "group": "Repo Protections",
+      "answer": "Names who must review changes to specific paths in a repo",
+      "note": "GitHub reads CODEOWNERS from the pull request's base branch, so a pull request can never change its own required reviewers. The last matching line wins, so the broadest default rule belongs at the top of the file.",
+      "level": "advanced"
+    },
+    {
+      "name": "Push Protection",
+      "group": "Repo Protections",
+      "answer": "Blocks a push that contains a known secret format",
+      "note": "On GitHub push protection is free for public repositories and requires a stated reason to bypass, which the audit log records as an alert. GitLab offers the same idea as secret push protection on its top tier.",
+      "level": "advanced"
+    },
+    {
+      "name": "Gitleaks",
+      "group": "Tools",
+      "answer": "Scans commits and files for secrets such as tokens",
+      "note": "Gitleaks runs as a local hook on staged changes and again in CI over every commit since the base branch, which catches a secret someone deleted later. A match prints the rule, the file, and the line.",
+      "level": "advanced"
+    },
+    {
+      "name": "pre-commit",
+      "group": "Tools",
+      "answer": "Manages hooks from a config file at pinned versions",
+      "note": "A Python tool that downloads each hook at a pinned version and runs it only on the files a commit changed. One install command sets up both the commit hook and the push hook together.",
+      "level": "advanced"
+    },
+    {
+      "name": "Ruleset",
+      "group": "Repo Protections",
+      "answer": "Makes required checks and reviews unavoidable before a merge",
+      "note": "On GitHub a ruleset can require a passing status check, code owner review, and signed commits before anything reaches the default branch. An empty bypass list on the ruleset means nobody at all can skip those rules.",
+      "level": "advanced"
+    },
+    {
+      "name": "Required Status Checks",
+      "group": "Repo Protections",
+      "answer": "Matches checks by name and pins them to one source",
+      "note": "A ruleset pins a check to the app that posted it, so a different tool posting the same name does not satisfy the rule. Renaming the job leaves the required name unmatched and the merge stays blocked.",
+      "level": "advanced"
+    },
+    {
+      "name": "Merge Queue",
+      "group": "Repo Protections",
+      "answer": "Tests a pull request combined with ones ahead before merging",
+      "note": "On GitHub a workflow must listen for the merge_group event for its check to report inside the merge queue at all. Two changes that each pass alone still get tested together before either one reaches the default branch.",
+      "level": "advanced"
+    },
+    {
+      "name": "Conftest",
+      "group": "Tools",
+      "answer": "Runs Open Policy Agent rules against parsed configuration files",
+      "note": "Conftest looks for rules named deny, warn, and violation in the main package and reads them from the policy directory by default. Every policy gets its own tests with a known-good and a known-bad input.",
+      "level": "advanced"
+    },
+    {
+      "name": "Kyverno CLI",
+      "group": "Tools",
+      "answer": "Tests Kubernetes policies against manifests without needing a cluster",
+      "note": "It is the policy as code step for Kubernetes rules, run in a hook or in CI against manifests in the repository. The same policy enforced by admission control then holds at the platform layer.",
+      "level": "advanced"
+    },
+    {
+      "name": "Architecture Test",
+      "group": "Check Types",
+      "answer": "Checks that code respects dependency direction between layers automatically",
+      "note": "Only code under its parent tree can import a Go internal package, and the compiler itself refuses any other import. An architecture test like this removes the mistake instead of merely catching it later in review.",
+      "level": "advanced"
+    },
+    {
+      "name": "Gate Change in Its Own Pull Request",
+      "group": "Judgment Calls",
+      "answer": "Fix a wrong rule first in a separate reviewed change, then rebase",
+      "note": "When one change both needs the gate and edits it, the gate only proves the author wanted a pass. CODEOWNERS alone does not stop an owner approving both together, so a trusted check or an external workflow enforces the split.",
+      "level": "advanced"
+    }
+  ]
+}

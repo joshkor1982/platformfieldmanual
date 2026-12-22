@@ -1,0 +1,128 @@
+{
+  "title": "Platform Build Checklist",
+  "one_line": "An internal developer platform is the shared services that take a team's code from laptop to production, built in a set order with a test at each stage.",
+  "panels": [
+    {
+      "title": "Platforms Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Code on a laptop",
+          "Shared platform",
+          "Running service"
+        ]
+      },
+      "bullets": [
+        "Without one, every product team builds its own servers and pipelines.",
+        "A platform gives all teams the same tested route to production.",
+        "Build it in order, so each part rests on proven parts."
+      ]
+    },
+    {
+      "title": "Decide Before Building",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Where it runs",
+          "Kubernetes or not",
+          "Run or rent"
+        ]
+      },
+      "bullets": [
+        "Where it runs decides what you buy, rent and wait for.",
+        "Name a sponsor, an owning team and one real first service.",
+        "Cloud starts fastest; on premises suits data that must stay on site."
+      ]
+    },
+    {
+      "title": "Trust Comes Early",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Sign-in",
+          "Secrets",
+          "Certificates"
+        ]
+      },
+      "bullets": [
+        "Trust means people sign in, and programs receive passwords and certificates.",
+        "Build it third, right after machines and a place to run.",
+        "Adding it later means changing every part already built."
+      ]
+    },
+    {
+      "title": "One Service First",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Lap one: demo",
+          "Lap two: production"
+        ]
+      },
+      "bullets": [
+        "First, build only the parts one service needs to run.",
+        "Then add what real users need: backups, alerts and policy.",
+        "Each stage has a test; pass it before starting the next."
+      ]
+    },
+    {
+      "title": "Defer Until Needed",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Service mesh",
+          "Portal",
+          "Second cluster",
+          "Tracing"
+        ]
+      },
+      "bullets": [
+        "Every part is something to upgrade, secure and be paged about.",
+        "Add a part when its problem appears, not before.",
+        "A portal earns its place once services outgrow a simple list."
+      ]
+    },
+    {
+      "title": "Common Failures",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Pipelines all differ",
+          "Restore fails",
+          "Cold start stalls"
+        ]
+      },
+      "bullets": [
+        "Every team deploys differently: no shared service template exists yet.",
+        "Backups ran nightly, yet the restore fails: nobody practiced one.",
+        "After a power loss, cluster and registry stall: write a boot order."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Build Order and Tests",
+    "items": [
+      "Before you start: settle decisions, money and slow orders.",
+      "Foundation: machines and network you can rebuild from Git.",
+      "Run: a test service answers requests and keeps a file.",
+      "Trust: people sign in; services get secrets with no human handling.",
+      "Build: each code change becomes a tested package in your own registry.",
+      "Ship: an accepted code change updates what runs; reverting it undoes that.",
+      "See and recover: alerts reach a person, and you time a restore.",
+      "Guard: the platform refuses unsigned packages and programs running as root.",
+      "Open the door: a new developer ships in a day, no ticket."
+    ],
+    "note": "Pass each stage's test before you start the next stage."
+  },
+  "nuggets": [
+    "State the problem in numbers, such as six weeks to production.",
+    "Start the slowest purchase or approval on the first day.",
+    "Two engineers and a lead cover office hours, not nights.",
+    "Running costs recur yearly; estimate three years, not the build.",
+    "Disconnected sites need every image and update carried in.",
+    "A password found in Git means you lacked a secrets store.",
+    "Move one team onto a shared template before the rest.",
+    "Smallest set: a sandbox, one test environment, and production."
+  ],
+  "remember": "Build in order, one service first, and pass each stage's test."
+}

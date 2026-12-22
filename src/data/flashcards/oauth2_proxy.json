@@ -1,0 +1,234 @@
+{
+  "title": "oauth2-proxy",
+  "cards": [
+    {
+      "name": "Identity provider",
+      "group": "core concepts",
+      "answer": "The service that checks passwords and issues tokens after sign-in.",
+      "note": "Keycloak, Okta, Entra ID and Google are examples, and the proxy finds one through its issuer URL. The app never talks to the identity provider directly; only oauth2-proxy trades the code and checks the token on the app's behalf."
+    },
+    {
+      "name": "Session cookie",
+      "group": "core concepts",
+      "answer": "Keeps a visitor signed in, so later requests pass without another login.",
+      "note": "The proxy sets the _oauth2_proxy cookie after a successful login, and it lasts 168 hours by default. It holds the encrypted session itself, or only a small ticket when sessions are kept in Redis."
+    },
+    {
+      "name": "Reverse proxy mode",
+      "group": "core concepts",
+      "answer": "oauth2-proxy sits in the request path and forwards each request to the app.",
+      "note": "One hop handles both the login and passing traffic to the app named in --upstream, the simplest setup for one app. The app then trusts the X-Forwarded-User, X-Forwarded-Email and X-Forwarded-Groups headers the proxy sets."
+    },
+    {
+      "name": "Auth-request mode",
+      "group": "core concepts",
+      "answer": "nginx or Traefik asks the proxy for a yes or no on each request, then forwards traffic itself.",
+      "note": "The gateway calls /oauth2/auth, which answers 202 for a valid session and 401 for none. Identity then arrives in X-Auth-Request headers that the gateway copies onto the request, not in the X-Forwarded family."
+    },
+    {
+      "name": "Authorization code flow",
+      "group": "core concepts",
+      "answer": "The provider hands the browser a short-lived one-time value that the proxy trades for tokens.",
+      "note": "The code is useless without the client secret, which only oauth2-proxy holds, so a stolen code cannot be redeemed by anyone else. Trading it at the provider's token endpoint returns the signed ID token the proxy checks."
+    },
+    {
+      "name": "/oauth2/auth",
+      "group": "endpoints",
+      "answer": "Answers 202 for a valid session and 401 for none.",
+      "note": "nginx auth_request or Traefik forwardAuth calls this path on every request in auth-request mode, instead of forwarding traffic through the proxy directly. The gateway turns a 202 into a pass and a 401 into a redirect to /oauth2/sign_in."
+    },
+    {
+      "name": "/oauth2/sign_out",
+      "group": "endpoints",
+      "answer": "Clears the proxy's own cookies for the current browser session.",
+      "note": "The provider still remembers the user, so the next visit signs them straight back in with no prompt. To end both sessions, send the browser on to the provider's logout page, a host you allow with --whitelist-domain."
+    },
+    {
+      "name": "/ping",
+      "group": "endpoints",
+      "answer": "Returns 200 whenever the process is serving HTTP, for a liveness check.",
+      "note": "A liveness probe uses it to restart a proxy that has stopped answering at all. It says nothing about the session store, which is what the readiness path checks."
+    },
+    {
+      "name": "/ready",
+      "group": "endpoints",
+      "answer": "Returns 200 only when connections the proxy needs, such as Redis, are up.",
+      "note": "A readiness probe uses it to keep traffic away from a proxy that cannot serve sessions yet. With sessions kept in Redis, a Redis outage makes this path fail and nobody can sign in."
+    },
+    {
+      "name": "cookie secret",
+      "group": "settings and flags",
+      "answer": "The key that encrypts and signs every session the proxy hands out.",
+      "note": "It must be 16, 24 or 32 bytes, or the proxy exits at start, and openssl rand -hex 16 always produces a valid one. Rotating it signs every user out at once, so plan the change."
+    },
+    {
+      "name": "email domain check",
+      "group": "settings and flags",
+      "answer": "Admits only users whose address ends in a listed suffix, such as example.org.",
+      "note": "--email-domain=* accepts any signed-in user, and the proxy refuses to start without this setting or an email list. To allow by group, set it to * and add the group rule beside it."
+    },
+    {
+      "name": "allowed group check",
+      "group": "settings and flags",
+      "answer": "Admits only users who belong to a listed team, such as operators, according to the token.",
+      "note": "--allowed-group reads the groups claim, a field the provider writes into the token, so the provider must add it. Names match as exact strings, so a Keycloak path such as /platform-admin must be written the way the token carries it."
+    },
+    {
+      "name": "cookie domain",
+      "group": "settings and flags",
+      "answer": "Decides which host names a signed-in session is sent to.",
+      "note": "It defaults to the request host, so a cookie stolen from one app cannot open another app on a different subdomain. A wide value such as .example.org gives several apps one shared sign-on instead."
+    },
+    {
+      "name": "Moving sessions to Redis",
+      "group": "settings and flags",
+      "answer": "Shrinks the cookie to a ticket and allows a real sign-out, but adds a dependency.",
+      "note": "The session lives on the server, so large sessions no longer split into two cookies and sign-out deletes it. If the store is down nobody can sign in, so run it with persistence and a password."
+    },
+    {
+      "name": "PKCE",
+      "group": "settings and flags",
+      "answer": "Proves the party redeeming a code is the one that requested it.",
+      "note": "--code-challenge-method=S256 turns on PKCE: the proxy sends a hash of a random value when the login starts, then proves it holds that value when it redeems the code. A code intercepted in transit becomes useless to anyone else, since they cannot produce that same random value."
+    },
+    {
+      "name": "X-Forwarded-Email",
+      "group": "identity headers",
+      "answer": "Tells the app the signed-in user's address, such as alice@example.org.",
+      "note": "It belongs to the header family reverse proxy mode sets, alongside X-Forwarded-User and X-Forwarded-Groups. Auth-request mode sets X-Auth-Request-Email instead, and the gateway decides which names reach the app."
+    },
+    {
+      "name": "Header stripping",
+      "group": "identity headers",
+      "answer": "Removes copies a client sends of the identity values the proxy sets itself.",
+      "note": "It is on by default through --skip-auth-strip-headers, which is why an app in reverse proxy mode can trust X-Forwarded-Email. It covers only the names the proxy sets, so headers from the other mode's family still pass through."
+    },
+    {
+      "name": "--trusted-proxy-ip",
+      "group": "identity headers",
+      "answer": "Lists the gateway addresses whose forwarded client details the proxy believes.",
+      "note": "Left unset, the proxy trusts forwarded headers from every source, so a client that reaches it directly can fake its own address. Set it to your gateway's range, such as 172.18.0.0/16, whenever --reverse-proxy is on."
+    },
+    {
+      "name": "One proxy per app",
+      "group": "identity headers",
+      "answer": "Limits a stolen cookie or a wrong allow rule to a single application.",
+      "note": "Each proxy gets its own container, its own client at the provider and its own cookie scoped to one host. A shared proxy in front of several apps lets one mistake or one stolen session reach all of them."
+    },
+    {
+      "name": "proxy exits seconds after start",
+      "group": "failure modes",
+      "answer": "The cookie secret is not 16, 24 or 32 bytes long.",
+      "note": "A value from openssl rand -base64 32 passes only when it happens to contain no plus or slash characters, so it fails at random. openssl rand -hex 16 gives 32 hex characters that always decode to a valid length."
+    },
+    {
+      "name": "gateway connection refused",
+      "group": "failure modes",
+      "answer": "The proxy listens on 127.0.0.1, which nothing outside its container can reach.",
+      "note": "The default --http-address is 127.0.0.1:4180, so nginx or Traefik in another container gets connection refused while the proxy log looks healthy. Set OAUTH2_PROXY_HTTP_ADDRESS=0.0.0.0:4180 and restart."
+    },
+    {
+      "name": "endless redirect loop",
+      "group": "failure modes",
+      "answer": "The browser never sends the session cookie back, so every request looks anonymous.",
+      "note": "The usual reasons are the Secure flag on plain HTTP, or a cookie domain or redirect URL for a different host than the one users browse. The proxy log around the callback usually names which one."
+    },
+    {
+      "name": "login works, then 403",
+      "group": "failure modes",
+      "answer": "The token carries no groups claim, so the group rule cannot match.",
+      "note": "The proxy logs the same AuthFailure line whatever rule failed, so check the token in the provider's preview. No groups claim means the fix is at the provider, a group mapper and the groups scope, not a proxy flag."
+    },
+    {
+      "name": "/oauth2/start",
+      "group": "endpoints",
+      "answer": "Sets a cross-site protection cookie and redirects the browser to sign in.",
+      "note": "It is the entry point a gateway or anonymous browser reaches before any identity check happens. The rd parameter on this same request names where the browser lands once the whole login finishes.",
+      "level": "advanced"
+    },
+    {
+      "name": "/oauth2/callback",
+      "group": "endpoints",
+      "answer": "Exchanges the returned code for tokens and starts the session.",
+      "note": "The IdP redirects the browser here with code and state query parameters, and the proxy checks state against its CSRF cookie before redeeming the code. A mismatch here, or an ID token that fails signature or issuer validation, ends the login before any session cookie is set.",
+      "level": "advanced"
+    },
+    {
+      "name": "/oauth2/userinfo",
+      "group": "endpoints",
+      "answer": "Returns the session's user, email and groups as JSON.",
+      "note": "It reads the session without touching the protected application, so it shows exactly what the allow rules and upstream headers see. It only helps a user who holds a session, since a user rejected at the callback never gets one.",
+      "level": "advanced"
+    },
+    {
+      "name": "cookie refresh",
+      "group": "settings and flags",
+      "answer": "Sets how often the proxy renews tokens at the identity provider.",
+      "note": "--cookie-refresh defaults to 0 (off), so a session lasts only as long as the originally issued tokens and then ends with no chance to extend it. Setting it below --cookie-expire, whose default is 168h, refreshes tokens at the IdP before the session expires.",
+      "level": "advanced"
+    },
+    {
+      "name": "X-Auth-Request-Groups",
+      "group": "identity headers",
+      "answer": "Groups on the /oauth2/auth response, which the gateway copies onto the request.",
+      "note": "The proxy sets it only with --set-xauthrequest, and nginx copies it with auth_request_set or Traefik through authResponseHeaders. In reverse proxy mode the proxy never resets this name, so a client-forged copy passes through and the app must not trust it.",
+      "level": "advanced"
+    },
+    {
+      "name": "--reverse-proxy",
+      "group": "identity headers",
+      "answer": "Accepts X-Forwarded headers and X-Real-IP from a gateway in front.",
+      "note": "Both official gateway integrations need it, so the proxy sees the real client address and original URL. Without --trusted-proxy-ip beside it, any client that reaches the proxy directly can fake those values.",
+      "level": "advanced"
+    },
+    {
+      "name": "Confidential client",
+      "group": "login security",
+      "answer": "A registered application that can keep a secret on a server.",
+      "note": "oauth2-proxy registers as a confidential client with its own client ID and client secret at the IdP, set with --client-id and --client-secret. Give every application its own client and secret instead of sharing one proxy's credentials across several apps.",
+      "level": "advanced"
+    },
+    {
+      "name": "CSRF cookie",
+      "group": "login security",
+      "answer": "Stops another site from hijacking one login attempt.",
+      "note": "The CSRF cookie lives 15 minutes by default (--cookie-csrf-expire) and is checked against the state parameter at /oauth2/callback, confirming the same browser that started the flow is finishing it. Two logins in separate tabs can overwrite one shared cookie; --cookie-csrf-per-request gives each flow its own instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "Issuer URL match",
+      "group": "login security",
+      "answer": "The proxy compares its configured URL with the discovery document's value, character for character.",
+      "note": "A trailing slash or a different host is enough for the proxy to refuse to start with issuer did not match. Copy the issuer field from the discovery document exactly, which for Keycloak has no trailing slash.",
+      "level": "advanced"
+    },
+    {
+      "name": "audience mapper",
+      "group": "login security",
+      "answer": "Adds the client's own ID to the aud claim of the access token.",
+      "note": "Without the mapper, Keycloak leaves the client ID out of the access token's aud claim, and the callback fails with audience from claim aud does not match. On other IdPs, accept the audience they send with --oidc-extra-audience.",
+      "level": "advanced"
+    },
+    {
+      "name": "invalid scope before the IdP login form",
+      "group": "failure modes",
+      "answer": "The proxy requested groups, or another permission set, that this client is not assigned.",
+      "note": "--allowed-group adds the groups scope on its own, so the IdP rejects the request before it shows its form. Create and assign a groups client scope at the IdP, or set --scope to scopes the client allows.",
+      "level": "advanced"
+    },
+    {
+      "name": "unable to obtain CSRF cookie at the callback",
+      "group": "failure modes",
+      "answer": "The browser saw plain HTTP and refused to store anything marked Secure.",
+      "note": "--cookie-secure defaults to true, so a lab served over plain HTTP loses the CSRF cookie before the callback can check state. Serve HTTPS end to end, and set --cookie-secure=false only for a plain-HTTP lab.",
+      "level": "advanced"
+    },
+    {
+      "name": "CSRF token mismatch",
+      "group": "failure modes",
+      "answer": "Two logins started at once and overwrote one shared protection cookie.",
+      "note": "Two open tabs, or a page plus a background request, each start a flow and the second cookie replaces the first. --cookie-csrf-per-request=true gives each flow its own, and --api-route keeps background polling from starting logins.",
+      "level": "advanced"
+    }
+  ]
+}

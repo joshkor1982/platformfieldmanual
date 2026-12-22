@@ -1,0 +1,635 @@
+{
+  "order": [
+    {
+      "title": "Putting a Worker Under KEDA for the First Time",
+      "steps": [
+        "Install KEDA with its Helm chart into the keda namespace",
+        "Confirm the operator, metrics server and webhook pods run in the keda namespace",
+        "Apply a ScaledObject that points at the worker Deployment",
+        "Read READY True on the ScaledObject with kubectl get scaledobject",
+        "Find the HPA KEDA made for it, named keda-hpa-worker"
+      ],
+      "why": "The ScaledObject type and its webhook exist only once KEDA runs, so the install comes first. KEDA builds the HPA only after it accepts the ScaledObject, so READY comes before the HPA shows up."
+    },
+    {
+      "title": "Finding Why a Worker Never Scales, Cheapest Check First",
+      "steps": [
+        "Run kubectl get pods -n keda to confirm KEDA itself runs",
+        "Run kubectl get scaledobject to read READY and ACTIVE",
+        "Run kubectl describe scaledobject to read the reason in its events",
+        "Read the keda-operator log for the exact trigger error"
+      ],
+      "why": "If KEDA is down nothing else matters, so that check comes first. READY and ACTIVE then say which kind of problem it is, the events name the reason, and the operator log gives the full error only when the events are not enough."
+    },
+    {
+      "title": "Removing KEDA Without Stranding Its Objects",
+      "steps": [
+        "Delete every ScaledObject and ScaledJob while the KEDA operator still runs",
+        "The operator finishes its cleanup and clears each object's finalizer",
+        "kubectl get scaledobject,scaledjob -A prints No resources found",
+        "Uninstall the KEDA Helm release"
+      ],
+      "why": "Each KEDA object carries a finalizer that only the running operator clears. Remove KEDA first and the objects hang in Terminating. Deleting a ScaledObject also leaves its workload at the current count, so check for any left at zero."
+    },
+    {
+      "title": "Scaling a Deployment From Zero on Kafka Lag",
+      "steps": [
+        "Apply a ScaledObject that targets the Deployment, with minReplicaCount 0",
+        "KEDA creates an HPA behind the ScaledObject",
+        "KEDA reads the consumer lag from Kafka every 30 seconds",
+        "Lag rises above zero, and KEDA scales the Deployment from zero to one pod",
+        "The HPA reads the lag through KEDA and sets the pod count above one",
+        "Lag stays at zero for the cooldown period, and KEDA scales the Deployment back to zero"
+      ],
+      "why": "The HPA exists from the start but only works between one replica and the maximum. The operator alone crosses the line between zero and one, in both directions, and the cooldown only starts counting once the trigger goes quiet."
+    },
+    {
+      "title": "The Life of a ScaledJob When Work Arrives",
+      "steps": [
+        "KEDA polls the trigger on every pollingInterval",
+        "KEDA computes how many units of work are waiting",
+        "KEDA subtracts the Jobs already running from that number",
+        "KEDA creates one new Job per remaining unit of work, up to maxReplicaCount running at once",
+        "Each Job claims one unit of work, processes it and exits",
+        "KEDA keeps the finished Job for inspection until successfulJobsHistoryLimit is reached"
+      ],
+      "why": "A ScaledJob has no cooldown and no HPA. KEDA only ever adds Jobs for work it has not already covered, which is what keeps a burst from creating far more Jobs than the backlog needs.",
+      "level": "advanced"
+    },
+    {
+      "title": "The Path of a Lag Value to the HPA",
+      "steps": [
+        "The KEDA operator reads the consumer lag from Kafka on its polling interval",
+        "The HPA controller asks the Kubernetes API server for the external metric",
+        "The API aggregation layer forwards that request to the KEDA metrics server",
+        "The metrics server answers with the value the operator last read",
+        "The HPA divides the lag by lagThreshold and sets the Deployment's replica count"
+      ],
+      "why": "The HPA never talks to Kafka. It asks the API server, which forwards to KEDA's metrics server only because that server registered with the aggregation layer, so a broken registration leaves the HPA with no number.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A ScaledObject That Never Scales",
+      "stages": [
+        {
+          "evidence": "$ kubectl get scaledobject -n orders order-processor\nNAME              READY   ACTIVE\norder-processor   False   Unknown",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Describe the ScaledObject and read its events",
+              true,
+              "READY is False, so KEDA rejected or could not read the trigger. kubectl describe scaledobject -n orders order-processor shows the events and conditions that name the exact reason."
+            ],
+            [
+              "Delete the ScaledObject and apply the same file again",
+              false,
+              "Recreating the same definition hits the same rejection or connection failure again."
+            ],
+            [
+              "Scale the order-processor Deployment up by hand",
+              false,
+              "A manual scale works around the symptom instead of explaining why KEDA itself does not act."
+            ],
+            [
+              "Raise maxReplicaCount so KEDA has more room to scale",
+              false,
+              "READY is False before KEDA makes any scaling decision. The maximum only matters once KEDA can read the trigger at all."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl describe scaledobject -n orders order-processor\nWarning  KEDAScalerFailed  could not connect to bootstrap\nserver kafka-bootstrap.kafka.svc.cluster.local:9092",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Fix the bootstrapServers address or the network path to it",
+              true,
+              "The event names the exact connection KEDA could not make. Fixing the address or the network path lets KEDA read the trigger and set READY to True."
+            ],
+            [
+              "Lower lagThreshold so less lag counts as busy",
+              false,
+              "lagThreshold changes how much lag counts as one replica. It has no effect while KEDA cannot reach the broker at all."
+            ],
+            [
+              "Set minReplicaCount to 1 so one pod always runs",
+              false,
+              "A minimum replica count works around activation. It does not fix the connection KEDA cannot make."
+            ],
+            [
+              "Replace the Kafka trigger with a Prometheus trigger",
+              false,
+              "Switching trigger types sidesteps the broker address problem rather than fixing it, and loses the Kafka lag signal the workload needs."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Apply Rejected by the Admission Webhook",
+      "stages": [
+        {
+          "evidence": "$ kubectl apply -f kafka-scaledobject.yaml\nError from server: admission webhook denied the request:\nthe workload 'order-processor' of type 'apps/v1.Deployment'\nis already managed by the hpa 'order-processor'",
+          "ask": "What do you look at first?",
+          "options": [
+            [
+              "List the HPAs in the orders namespace with kubectl get hpa",
+              true,
+              "The error says another HPA already owns this Deployment. Listing the HPAs in the namespace shows which one, and whether it is a plain HPA or one KEDA already created."
+            ],
+            [
+              "Delete the ScaledObject you just tried to apply, then retry",
+              false,
+              "The apply was already rejected, so there is no ScaledObject to delete. This does nothing."
+            ],
+            [
+              "Remove the replicas field from the Deployment and apply again",
+              false,
+              "A fixed replicas field fights a GitOps sync, not the webhook. The error names an HPA that already owns the workload, so the replicas field is not what blocks the apply."
+            ],
+            [
+              "Give the ScaledObject a new name and apply it again",
+              false,
+              "The webhook keys the rule on the target workload, not the ScaledObject's own name. A new name hits the same rejection."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get hpa -n orders\nNAME              REFERENCE\norder-processor   Deployment/order-processor",
+          "ask": "A plain HPA, not one KEDA created, already targets this Deployment. What is the fix?",
+          "options": [
+            [
+              "Delete the old HPA or fold its CPU target into the ScaledObject",
+              true,
+              "One workload can have only one HPA. Removing the old one, or folding its signal into the ScaledObject, leaves exactly one HPA, which lets the apply succeed."
+            ],
+            [
+              "Point the ScaledObject's scaleTargetRef at another Deployment",
+              false,
+              "Pointing at a different Deployment scales the wrong workload instead of fixing the conflict on this one."
+            ],
+            [
+              "Set minReplicaCount to match the old HPA's minimum",
+              false,
+              "Matching a setting on the new object does not remove the old HPA that is still attached to the workload."
+            ],
+            [
+              "Apply the ScaledObject in a different namespace instead",
+              false,
+              "The Deployment and its HPA live in this namespace. Moving the ScaledObject elsewhere would target a different, nonexistent Deployment."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A ScaledObject Stuck Terminating After Delete",
+      "stages": [
+        {
+          "evidence": "$ kubectl delete scaledobject -n orders order-processor\n(hangs)\n$ kubectl get scaledobject -n orders\nNAME              READY\norder-processor   True",
+          "ask": "The delete does not finish. What do you check first?",
+          "options": [
+            [
+              "List the pods in the keda namespace",
+              true,
+              "The object's finalizer waits for the KEDA operator to clean up before the delete can finish. If the operator is not running, that is the whole explanation."
+            ],
+            [
+              "Delete the ScaledObject again with --force",
+              false,
+              "Forcing the delete only removes the object from the API immediately; it does not run the cleanup the finalizer is waiting for."
+            ],
+            [
+              "Restart the Deployment the ScaledObject targets",
+              false,
+              "The Deployment is not what is stuck. The ScaledObject's own finalizer is waiting on the operator."
+            ],
+            [
+              "Search the trigger source for an outage",
+              false,
+              "A trigger outage would show in READY or ACTIVE, not in a delete that never finishes."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get pods -n keda\nNo resources found in keda namespace.",
+          "ask": "KEDA was already uninstalled. What is the fix?",
+          "options": [
+            [
+              "Remove the finalizer by hand with kubectl patch",
+              true,
+              "With no operator left to run the cleanup, removing the finalizer with a merge patch is the only way to let the delete finish. It skips KEDA's own cleanup, including restoring the original replica count."
+            ],
+            [
+              "Bring KEDA back with Helm only to clear this object",
+              false,
+              "That brings back a whole cluster-wide controller to clear one marker. Once KEDA is gone on purpose, the direct patch is the intended fix."
+            ],
+            [
+              "Set minReplicaCount in the spec to the current count",
+              false,
+              "Editing the spec does not touch the finalizer that is blocking the delete."
+            ],
+            [
+              "Wait longer, since the delete finishes on its own",
+              false,
+              "The finalizer waits for a controller that no longer exists. No amount of waiting brings the operator back."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Deployment That Never Scales Back to Zero",
+      "stages": [
+        {
+          "evidence": "order-processor has been idle for an hour.\n$ kubectl get scaledobject -n orders order-processor\nNAME              READY  ACTIVE\norder-processor   True   True",
+          "ask": "ACTIVE is still True long after the work stopped. What do you check first?",
+          "options": [
+            [
+              "Read the trigger's current value, the consumer group's lag",
+              true,
+              "ACTIVE stays True only while the trigger reports activity. If it is still True after work stopped, the metric has not dropped to or below the activation point, and that is the fact to confirm before changing any setting."
+            ],
+            [
+              "Lower cooldownPeriod so the last pod is removed sooner after work",
+              false,
+              "cooldownPeriod only starts counting once the trigger goes inactive. It never starts while ACTIVE stays True, so shortening it changes nothing yet."
+            ],
+            [
+              "Set minReplicaCount to 0 on the ScaledObject and apply it",
+              false,
+              "minReplicaCount already holds whatever you configured. Changing it does not explain why the trigger still reports active work."
+            ],
+            [
+              "Delete the ScaledObject and apply the same file again",
+              false,
+              "Recreating it starts the same read of the same trigger, which still reports the same metric value."
+            ]
+          ]
+        },
+        {
+          "evidence": "Kafka: offsetResetPolicy is latest, and the consumer group order-processor has no committed offset on one partition.",
+          "ask": "What do you do?",
+          "options": [
+            [
+              "Let the consumer commit an offset, or set scaleToZeroOnInvalidOffset",
+              true,
+              "With offsetResetPolicy latest and scaleToZeroOnInvalidOffset false, KEDA reports lag 1 for a partition with no committed offset. That keeps the trigger active until the group commits one, or until you tell KEDA to treat that partition as idle."
+            ],
+            [
+              "Set offsetResetPolicy to earliest so the consumer reads from the start",
+              false,
+              "That field only changes how the scaler calculates lag. It does not change where the application reads, and it must match the application's own reset setting."
+            ],
+            [
+              "Lower cooldownPeriod so the scale to zero happens sooner",
+              false,
+              "The cooldown only counts once the trigger goes inactive. A partition reporting lag 1 keeps it active, so the cooldown never starts."
+            ],
+            [
+              "Delete the HPA keda-hpa-order-processor so KEDA rebuilds it",
+              false,
+              "The HPA follows the metric correctly. KEDA recreates it, and the scaler still reports lag 1 for that partition."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A ScaledObject Pointed at a Deployment That Does Not Exist",
+      "context": "kubectl get deployment -n orders lists one Deployment, order-processor. The ScaledObject below shows READY False, and its events say the scale target was not found.",
+      "lines": [
+        "apiVersion: keda.sh/v1alpha1",
+        "kind: ScaledObject",
+        "metadata:",
+        "  name: order-processor",
+        "  namespace: orders",
+        "spec:",
+        "  scaleTargetRef:",
+        "    name: orders",
+        "  minReplicaCount: 0",
+        "  triggers:",
+        "    - type: kafka",
+        "      metadata:",
+        "        topic: orders",
+        "        consumerGroup: order-processor",
+        "        lagThreshold: \"50\""
+      ],
+      "bad": 7,
+      "why": "scaleTargetRef.name must name a Deployment in the same namespace. orders is the topic and the namespace, not the Deployment, so KEDA finds nothing to scale and sets READY to False.",
+      "fix": "    name: order-processor"
+    },
+    {
+      "title": "A Replica Count That Jumps Back on Every Sync",
+      "context": "KEDA scales the Deployment worker on queue depth. Every few minutes, Argo CD syncs and the replica count snaps back to 3, then KEDA's HPA moves it again.",
+      "lines": [
+        "apiVersion: apps/v1",
+        "kind: Deployment",
+        "metadata:",
+        "  name: worker",
+        "spec:",
+        "  replicas: 3",
+        "  selector:",
+        "    matchLabels:",
+        "      app: worker",
+        "  template:",
+        "    metadata:",
+        "      labels:",
+        "        app: worker"
+      ],
+      "bad": 5,
+      "why": "Once KEDA manages a workload, the HPA it created owns the replica count. A fixed replicas value in Git overwrites the HPA's choice on every sync, so the count fights back and forth.",
+      "fix": "  # replicas removed: the HPA KEDA created owns the count"
+    },
+    {
+      "title": "An API That Never Wakes Up in the Morning",
+      "context": "The API scaled to zero overnight as planned. In the morning, users get errors, the gauge http_requests_in_flight stays at 0 and the API never starts again.",
+      "lines": [
+        "apiVersion: keda.sh/v1alpha1",
+        "kind: ScaledObject",
+        "metadata:",
+        "  name: api",
+        "spec:",
+        "  scaleTargetRef:",
+        "    name: api",
+        "  minReplicaCount: 0",
+        "  triggers:",
+        "    - type: prometheus",
+        "      metadata:",
+        "        serverAddress: http://prometheus.monitoring.svc.cluster.local:9090",
+        "        query: sum(http_requests_in_flight{app=\"api\"})",
+        "        threshold: \"20\""
+      ],
+      "bad": 7,
+      "why": "The gauge comes from the API pods themselves, so at zero replicas no pod serves requests, the gauge never rises and nothing wakes the workload. Scale to zero only on a signal that exists while every pod is stopped, such as a queue.",
+      "fix": "  minReplicaCount: 1"
+    },
+    {
+      "title": "A Worker That Waits for a Pile of Messages Before Starting",
+      "context": "Messages arrive a few at a time all day. The worker stays at zero replicas until about 19 messages wait, starts, drains them and drops back to zero, so most messages wait minutes for a cold start.",
+      "lines": [
+        "apiVersion: keda.sh/v1alpha1",
+        "kind: ScaledObject",
+        "metadata:",
+        "  name: worker",
+        "spec:",
+        "  scaleTargetRef:",
+        "    name: worker",
+        "  minReplicaCount: 0",
+        "  triggers:",
+        "    - type: prometheus",
+        "      metadata:",
+        "        serverAddress: http://prometheus.monitoring.svc.cluster.local:9090",
+        "        query: sum(jobs_queue_depth)",
+        "        threshold: \"20\"",
+        "        activationThreshold: \"19\""
+      ],
+      "bad": 14,
+      "why": "activationThreshold is the value the query must exceed before KEDA wakes the workload from zero, and threshold is the load per replica. Set just under the scaling threshold, it holds the worker at zero until a backlog builds; keep it well below.",
+      "fix": "        activationThreshold: \"0\"",
+      "level": "advanced"
+    },
+    {
+      "title": "A Prometheus Trigger Reading a Gauge as a Counter",
+      "context": "The ScaledObject's Prometheus trigger for http_requests_in_flight, a gauge, returns no useful value, and the HPA never scales sensibly.",
+      "lines": [
+        "apiVersion: keda.sh/v1alpha1",
+        "kind: ScaledObject",
+        "metadata:",
+        "  name: api",
+        "spec:",
+        "  scaleTargetRef:",
+        "    name: api",
+        "  minReplicaCount: 1",
+        "  triggers:",
+        "    - type: prometheus",
+        "      metadata:",
+        "        serverAddress: http://prometheus.monitoring.svc.cluster.local:9090",
+        "        query: sum(rate(http_requests_in_flight{app=\"api\"}[5m]))",
+        "        threshold: \"20\""
+      ],
+      "bad": 12,
+      "why": "rate() is defined for counters, metrics that only go up. http_requests_in_flight is a gauge that moves up and down, so wrapping it in rate() returns a number with no real meaning.",
+      "fix": "        query: sum(http_requests_in_flight{app=\"api\"})",
+      "level": "advanced"
+    },
+    {
+      "title": "A Trigger That Looks for the Wrong Kind of Credential",
+      "context": "Every ScaledObject across namespaces that references prometheus-platform fails to authenticate, even though the ClusterTriggerAuthentication prometheus-platform exists and its Secret is correct.",
+      "lines": [
+        "apiVersion: keda.sh/v1alpha1",
+        "kind: ScaledObject",
+        "metadata:",
+        "  name: api",
+        "  namespace: web",
+        "spec:",
+        "  triggers:",
+        "    - type: prometheus",
+        "      metadata:",
+        "        serverAddress: http://prometheus.monitoring.svc.cluster.local:9090",
+        "        query: sum(http_requests_in_flight{app=\"api\"})",
+        "      authenticationRef:",
+        "        name: prometheus-platform",
+        "        kind: TriggerAuthentication"
+      ],
+      "bad": 13,
+      "why": "With kind set to TriggerAuthentication, KEDA looks for a namespaced TriggerAuthentication named prometheus-platform in this namespace instead of the cluster-scoped one, finds none, and the trigger fails to authenticate.",
+      "fix": "        kind: ClusterTriggerAuthentication",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "You just installed KEDA. Confirm its own pods are running.",
+      "base": [
+        "kubectl",
+        "get",
+        "pods"
+      ],
+      "flags": [
+        "-n keda"
+      ],
+      "extras": [
+        "-n default",
+        "logs",
+        "services"
+      ],
+      "why": "KEDA runs its operator, metrics server and webhook as pods in the keda namespace. If they are not Running, no ScaledObject anywhere can work."
+    },
+    {
+      "prompt": "Show the READY, ACTIVE and FALLBACK columns for the ScaledObject order-processor in the orders namespace.",
+      "base": [
+        "kubectl",
+        "get",
+        "scaledobject",
+        "order-processor"
+      ],
+      "flags": [
+        "-n orders"
+      ],
+      "extras": [
+        "-n keda",
+        "describe",
+        "scaledjob",
+        "-A"
+      ],
+      "why": "get scaledobject prints the READY, ACTIVE and FALLBACK columns in one line, with no extra flag needed."
+    },
+    {
+      "prompt": "READY is False on the ScaledObject order-processor in the orders namespace. Read the events that give the reason.",
+      "base": [
+        "kubectl",
+        "describe",
+        "scaledobject",
+        "order-processor"
+      ],
+      "flags": [
+        "-n orders"
+      ],
+      "extras": [
+        "get",
+        "scaledjob",
+        "-n keda"
+      ],
+      "why": "describe prints the object's conditions and events, which name the trigger or target KEDA could not reach. get shows only the columns."
+    },
+    {
+      "prompt": "Print the last 100 lines of the KEDA operator's log to find a trigger error.",
+      "base": [
+        "kubectl",
+        "logs",
+        "deployment/keda-operator"
+      ],
+      "flags": [
+        "-n keda",
+        "--tail=100"
+      ],
+      "extras": [
+        "-n orders",
+        "--previous",
+        "--tail=10",
+        "describe"
+      ],
+      "why": "The operator logs the exact connection or credential error behind a trigger failure, which the ScaledObject's own events sometimes do not show."
+    },
+    {
+      "prompt": "See the HPA that KEDA created for the ScaledObject order-processor in the orders namespace.",
+      "base": [
+        "kubectl",
+        "get",
+        "hpa",
+        "keda-hpa-order-processor"
+      ],
+      "flags": [
+        "-n orders"
+      ],
+      "extras": [
+        "order-processor",
+        "-n keda",
+        "scaledobject"
+      ],
+      "why": "KEDA names the HPA it creates keda-hpa- plus the ScaledObject's name, in the ScaledObject's own namespace."
+    },
+    {
+      "prompt": "Before you uninstall KEDA, list every ScaledObject and ScaledJob left in the whole cluster.",
+      "base": [
+        "kubectl",
+        "get",
+        "scaledobject,scaledjob"
+      ],
+      "flags": [
+        "-A"
+      ],
+      "extras": [
+        "scaledobject",
+        "-n keda",
+        "describe"
+      ],
+      "why": "Each of these objects carries a finalizer only the running operator clears. The list must be empty before KEDA goes, or the leftovers hang in Terminating."
+    },
+    {
+      "prompt": "You deleted the ScaledObject for order-processor in the orders namespace while it sat at zero, and it stays at zero. Bring it back to one replica.",
+      "base": [
+        "kubectl",
+        "scale",
+        "deployment/order-processor"
+      ],
+      "flags": [
+        "-n orders",
+        "--replicas=1"
+      ],
+      "extras": [
+        "--replicas=0",
+        "-n keda",
+        "annotate"
+      ],
+      "why": "Deleting a ScaledObject leaves the workload at its current replica count unless restoreToOriginalReplicaCount is true. Nothing scales it any more, so you set the count by hand."
+    },
+    {
+      "prompt": "Pause scaling on the ScaledObject order-processor in the orders namespace without deleting it.",
+      "base": [
+        "kubectl",
+        "annotate",
+        "scaledobject",
+        "order-processor",
+        "autoscaling.keda.sh/paused=true"
+      ],
+      "flags": [
+        "-n orders",
+        "--overwrite"
+      ],
+      "extras": [
+        "autoscaling.keda.sh/paused-replicas=2",
+        "delete",
+        "scale",
+        "--all"
+      ],
+      "why": "KEDA checks this annotation before it changes anything, so adding it freezes the current replica count without touching the object itself.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Resume scaling on order-processor in the orders namespace by removing the pause annotation.",
+      "base": [
+        "kubectl",
+        "annotate",
+        "scaledobject",
+        "order-processor",
+        "autoscaling.keda.sh/paused-"
+      ],
+      "flags": [
+        "-n orders"
+      ],
+      "extras": [
+        "autoscaling.keda.sh/paused=false",
+        "--overwrite",
+        "delete",
+        "scale"
+      ],
+      "why": "The trailing dash on the annotation key removes it. KEDA resumes scaling once every pause annotation is gone.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Show whether the external metrics API that the KEDA metrics server registers is available.",
+      "base": [
+        "kubectl",
+        "get",
+        "apiservice",
+        "v1beta1.external.metrics.k8s.io"
+      ],
+      "flags": [],
+      "extras": [
+        "v1beta1.metrics.k8s.io",
+        "crd",
+        "pods"
+      ],
+      "why": "The metrics server must be registered with the API aggregation layer before the HPA controller can read any value KEDA reports.",
+      "level": "advanced"
+    }
+  ]
+}

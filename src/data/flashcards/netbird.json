@@ -1,0 +1,210 @@
+{
+  "title": "NetBird",
+  "cards": [
+    {
+      "name": "Peer",
+      "group": "core components",
+      "answer": "Any machine running the NetBird client, which builds tunnels to others.",
+      "note": "A peer generates the machine's WireGuard key pair, keeps the private key locally, and receives its configuration from management. On Linux a peer creates the wt0 tunnel interface once it connects."
+    },
+    {
+      "name": "Management",
+      "group": "core components",
+      "answer": "Gives each machine its address, keys and the partners it may reach.",
+      "note": "Management assigns overlay addresses, stores groups, policies, DNS and network settings, and sends each peer its network map. Established tunnels may keep working for a while when it is down, so test that in a lab instead of assuming it."
+    },
+    {
+      "name": "Signal",
+      "group": "core components",
+      "answer": "A broker that passes connection offers between two peers.",
+      "note": "Signal stores nothing and carries no peer traffic, since the peers encrypt their messages to each other end to end. Signal's only job is helping two peers find a direct path before the real tunnel exists."
+    },
+    {
+      "name": "Relay",
+      "group": "core components",
+      "answer": "A fallback path used when two peers cannot connect directly.",
+      "note": "Traffic sent through it stays WireGuard encrypted the whole way, so using it is a working path, not a broken one. Current releases use NetBird's own relay instead of the older coturn TURN server some self-hosted setups still run."
+    },
+    {
+      "name": "Sign-in provider",
+      "group": "core components",
+      "answer": "The identity service a person logs in through to enroll a laptop.",
+      "note": "A self-hosted install includes one built in, or an external single sign-on provider can be connected instead. A successful login through the identity provider proves enrollment only, not that any tunnel or application works yet."
+    },
+    {
+      "name": "Group",
+      "group": "mesh and access concepts",
+      "answer": "A label placed on peers that policies and settings target.",
+      "note": "Policies, DNS settings and Networks resources apply to groups such as `operators` or `web-servers` rather than to one machine at a time. Moving a peer between groups is how its reachable destinations change, without touching any individual policy."
+    },
+    {
+      "name": "Policy",
+      "group": "mesh and access concepts",
+      "answer": "A rule letting one group reach another on a protocol and port.",
+      "note": "NetBird denies anything no policy allows, and a new account starts with a Default policy letting `All` reach `All` on every protocol. Policies add together rather than replacing each other, so a narrow one does not cancel that broad Default until you remove it."
+    },
+    {
+      "name": "Setup key",
+      "group": "mesh and access concepts",
+      "answer": "A secret that enrolls a machine without a browser login.",
+      "note": "A one-off key enrolls one machine; a reusable key enrolls many, and the groups attached to it apply to each machine at the moment it runs `netbird up --setup-key-file`. Revoking the key stops further enrollment but does not disconnect machines already enrolled with it."
+    },
+    {
+      "name": "Routing peer",
+      "group": "mesh and access concepts",
+      "answer": "A mesh machine that forwards traffic on to devices without the client.",
+      "note": "Published as a resource behind NetBird's Networks model, it becomes a dependency for everything behind it, so its health now covers forwarding and return traffic, not only enrollment. With several routing peers for one resource, NetBird uses one as primary and fails over rather than balancing load."
+    },
+    {
+      "name": "Mesh VPN",
+      "group": "connectivity concepts",
+      "answer": "A private network where every machine links straight to the others.",
+      "note": "NetBird builds a WireGuard tunnel between each pair of machines that policy allows. Traffic between two peers takes their own tunnel and never passes through a central gateway."
+    },
+    {
+      "name": "Mesh address",
+      "group": "connectivity concepts",
+      "answer": "A private IP from 100.64.0.0/10 that only enrolled peers can reach.",
+      "note": "Every enrolled peer gets one, separate from the address its real network already gives it. Two machines reach each other by this address over a WireGuard tunnel, never through a central gateway in between."
+    },
+    {
+      "name": "Inbound ports a client needs",
+      "group": "connectivity concepts",
+      "answer": "None, since the machine dials out to every NetBird service it uses.",
+      "note": "It reaches management, signal and relay on TCP 443 and STUN over UDP, and uses UDP 51820 locally for WireGuard. If outbound UDP is blocked, peers fall back to the relay over TCP 443 and stay connected, only slower."
+    },
+    {
+      "name": "wt0 interface",
+      "group": "connectivity concepts",
+      "answer": "The Linux network device that carries the tunnel and holds the mesh IP.",
+      "note": "The peer creates it once it connects, so `ip addr show wt0` showing an address from 100.64.0.0/10 means the client is up. Stopping the NetBird service removes it, along with every mesh path through it."
+    },
+    {
+      "name": "connected but the app is silent",
+      "group": "failure modes",
+      "answer": "Nothing listens on the port, or no policy allows it.",
+      "note": "A connected peer proves only the tunnel. On the destination run `ss -ltn` to confirm a service listens, then test with `nc -vz` from the source and read the policies for the two groups."
+    },
+    {
+      "name": "forbidden connection still works",
+      "group": "failure modes",
+      "answer": "The Default All-to-All policy, or another broad one, allows it.",
+      "note": "The usual culprit is the account's Default policy, which lets `All` reach `All` and stays in effect until someone removes it on purpose. Listing every policy whose groups include both peers, rather than editing the host firewall first, finds the real cause."
+    },
+    {
+      "name": "peers connect through a relay",
+      "group": "failure modes",
+      "answer": "Blocked UDP or a strict router stops the direct path.",
+      "note": "The usual causes are blocked outbound UDP on the direct path, symmetric or carrier-grade NAT, or an unreachable STUN service. The connection still works as it is, so this is only worth fixing when latency or relay capacity suffers."
+    },
+    {
+      "name": "two dashboard peers for one machine",
+      "group": "failure modes",
+      "answer": "A reinstall registered a new key and left the old record behind.",
+      "note": "Management sees a new key as a new peer, and the old record stays behind with a frozen last-seen time. Compare peer IDs and last-seen times and delete the stale record, and run `netbird deregister` before you retire a machine to avoid it."
+    },
+    {
+      "name": "a setup key is rejected",
+      "group": "failure modes",
+      "answer": "The key expired, hit its usage limit, was revoked, or was miscopied.",
+      "note": "Check the management URL first, since a key works only against the account that issued it, then the key's expiry, usage limit and revocation state in the dashboard. A miscopied key gives the same error, so compare the file with the dashboard value before you issue a new one."
+    },
+    {
+      "name": "commands fail with permission error",
+      "group": "failure modes",
+      "answer": "Root started the connection, so the command needs sudo or the profile's owner.",
+      "note": "The usual cause is that root started the connection and the command ran without `sudo`, or `sudo netbird profile list --show-owner` shows a different user owns the active profile. Running `sudo netbird profile claim <profile> --owner <user>`, or using `sudo`, fixes it without deleting anything."
+    },
+    {
+      "name": "Profile",
+      "group": "mesh and access concepts",
+      "answer": "One saved connection configuration for a single account.",
+      "note": "A profile holds the management URL, this machine's key for that account and its settings, and the client connects with one profile at a time. Switching runs netbird down, netbird profile select and netbird up, which is how one laptop moves between a test mesh and a production mesh.",
+      "level": "advanced"
+    },
+    {
+      "name": "Posture check",
+      "group": "mesh and access concepts",
+      "answer": "A rule that makes a policy conditional on device properties.",
+      "note": "A posture check can require a minimum client version such as v0.85.0, an operating system version or a location before a policy's access applies. Attaching one before every affected client meets its requirement locks those clients out instead of only the intended ones.",
+      "level": "advanced"
+    },
+    {
+      "name": "ICE",
+      "group": "connectivity concepts",
+      "answer": "The technique peers use to find a direct path to each other.",
+      "note": "Each side gathers candidate addresses, including the public address a STUN server reports back to it. The two sides exchange those candidates through Signal and try them in pairs before falling back to a relay.",
+      "level": "advanced"
+    },
+    {
+      "name": "Masquerading",
+      "group": "connectivity concepts",
+      "answer": "Replaces the source address with the routing peer's own address.",
+      "note": "Because the destination sees the routing peer as the source, the destination network needs no route back to 100.64.0.0/10. Turn it off, on Linux routing peers only, and that network must route replies back through the routing peer, or requests arrive and nothing returns.",
+      "level": "advanced"
+    },
+    {
+      "name": "Nameserver group",
+      "group": "connectivity concepts",
+      "answer": "Names resolvers and the peer groups that query them.",
+      "note": "A nameserver group with match domains, such as `example.com`, handles only those domains and their subdomains, while one without match domains becomes the primary for everything else. A peer with no primary configured keeps using its own original DNS settings.",
+      "level": "advanced"
+    },
+    {
+      "name": "Selecting an exit node",
+      "group": "connectivity concepts",
+      "answer": "Moves all of the machine's internet traffic into the mesh, not only policy traffic.",
+      "note": "An exit node changes the selecting machine's default route, so every outbound connection now depends on that peer. Exit nodes still use the older Network Routes model, so do not mix that recipe with a Networks one.",
+      "level": "advanced"
+    },
+    {
+      "name": "Record connection type before a load test",
+      "group": "connection state fields",
+      "answer": "So a path moving from direct to relayed is not mistaken for a regression.",
+      "note": "netbird status --detail reports P2P or Relayed for each peer, and a relayed path adds a hop and latency. Since v0.85.0, netbird up --force-relay lets you test the relay path on purpose.",
+      "level": "advanced"
+    },
+    {
+      "name": "Relays field",
+      "group": "connection state fields",
+      "answer": "Lists each STUN and relay server and whether this client reaches it.",
+      "note": "In `netbird status --detail` each server shows `Available` when the client can reach it. A STUN server that is not available leaves peers without their public address, so pairs that would connect directly fall back to the relay.",
+      "level": "advanced"
+    },
+    {
+      "name": "Peers count",
+      "group": "connection state fields",
+      "answer": "How many are connected out of how many this machine may reach.",
+      "note": "A number such as `2/3 Connected` can mean one unrelated peer is offline, which says nothing about the peer you care about. Filter with `netbird status --detail --filter-by-names <peer-name>` and read that peer's own state instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "ICE candidate",
+      "group": "connection state fields",
+      "answer": "Shows which kind of address each side used to connect.",
+      "note": "A `host` value points at a plain local address, while other values point at a translated or relayed one. Comparing the `ICE candidate (Local/Remote)` field on both ends of a connection explains why one side calls a path direct and the other does not.",
+      "level": "advanced"
+    },
+    {
+      "name": "Last WireGuard handshake",
+      "group": "connection state fields",
+      "answer": "The time two peers most recently completed a key exchange.",
+      "note": "A recent time means the tunnel is alive now, not merely that it was set up once. A stale time next to a connected status is worth chasing before you trust that status.",
+      "level": "advanced"
+    },
+    {
+      "name": "a name does not resolve",
+      "group": "failure modes",
+      "answer": "The query goes to the wrong resolver or cannot reach the right one.",
+      "note": "Compare `resolvectl query app.example.com` with `dig @192.0.2.53 app.example.com A`: a direct success points at match domains or the host's resolver integration, a direct failure at reachability or the zone. A success over UDP with a failure over `dig +tcp` means the policy lacks TCP 53.",
+      "level": "advanced"
+    },
+    {
+      "name": "client joins the wrong account",
+      "group": "failure modes",
+      "answer": "The active profile belongs to another mesh than the one you meant.",
+      "note": "The client keeps one profile per account, and `netbird up` connects whichever one is active. Run `netbird profile list` to see it, then `netbird down`, `netbird profile select` with the right profile, and `netbird up` again.",
+      "level": "advanced"
+    }
+  ]
+}

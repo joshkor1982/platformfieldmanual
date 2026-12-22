@@ -1,0 +1,580 @@
+{
+  "order": [
+    {
+      "title": "Diagnosing a Failed Run From the CLI, Fastest Path First",
+      "steps": [
+        "List recent runs of the workflow to find the run id",
+        "View the run to see which jobs and steps failed",
+        "Read only the failed step's log, not the whole run",
+        "Decide to re-run only the failed jobs, or fix the cause and push again"
+      ],
+      "why": "The CLI reaches the failing step's log faster than the web interface only when you narrow at each level: the run, then the job, then the step. Reading the whole log instead can mean thousands of lines."
+    },
+    {
+      "title": "One Push Through a CI/CD Pipeline",
+      "steps": [
+        "A push triggers a run",
+        "The build job, on its own runner, compiles the program and uploads the binary as an artifact",
+        "The test job, on a separate runner, downloads that same binary and runs the tests",
+        "If the tests pass on the default branch, the release job runs",
+        "It builds a container image and pushes it to the registry",
+        "It writes the image digest into the deployment manifest in Git",
+        "A GitOps controller in the cluster pulls the manifest and applies it"
+      ],
+      "why": "The pipeline never connects to the cluster itself: it only writes to the registry and to Git, so the GitOps controller is the one thing that touches the cluster, and it only acts after the manifest change lands in Git."
+    },
+    {
+      "title": "Proving a Workflow Change Before It Merges",
+      "steps": [
+        "Edit the workflow file on a branch",
+        "Run actionlint, a workflow file checker, on your machine and fix what it reports",
+        "Push the branch and open a pull request",
+        "The pull request's CI run tests the change, with actionlint as one of its checks",
+        "Merge only after every check passes"
+      ],
+      "why": "Each step catches a mistake earlier and more cheaply than the next: actionlint on your machine costs seconds, a CI run costs a push and a wait, and a broken workflow found after merge breaks every branch that runs it."
+    },
+    {
+      "title": "Getting Cloud Credentials Without a Long-Lived Key",
+      "steps": [
+        "The job grants itself permissions: id-token: write",
+        "The job asks GitHub for a short-lived OIDC token that carries a sub claim",
+        "The cloud's official login action sends that token to the cloud provider",
+        "The cloud compares the sub claim with the role's trust policy",
+        "The cloud returns temporary credentials that expire on their own"
+      ],
+      "why": "No token exists until the job holds the id-token permission, and the cloud grants nothing until its own trust policy accepts the signed claim, so no long-lived key ever has to sit in a secret.",
+      "level": "advanced"
+    },
+    {
+      "title": "Standing Up Self-Hosted Runners With ARC",
+      "steps": [
+        "Install the controller chart and confirm its pod is Running",
+        "Read the controller's service account name in its namespace",
+        "Set that name in the runner scale set's values and install the scale set chart",
+        "The controller starts a listener pod for the new scale set",
+        "A workflow job is queued with runs-on set to the scale set's release name",
+        "A runner pod starts, runs the job and goes away"
+      ],
+      "why": "The scale set chart must name a controller service account that already exists, the listener only appears once a scale set is installed, and with minRunners: 0 no runner pod exists until a matching job is queued.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Job Waits for a Runner and Never Starts",
+      "stages": [
+        {
+          "evidence": "$ gh run view 4821\nbuild   Waiting for a runner to pick up this job\n\nworkflow: runs-on: [self-hosted, linux, arm64]",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "Check the permissions block in the workflow",
+              false,
+              "A job that is still waiting for a runner has not started, so permissions have not come into play. The block only matters once a runner picks the job up."
+            ],
+            [
+              "Cancel the queued job with gh run cancel",
+              false,
+              "Cancelling removes this one queued job and tells you nothing about why no runner took it. The next run waits the same way."
+            ],
+            [
+              "List the runners with their status and labels",
+              true,
+              "A job waits only when no online runner carries every label in runs-on. The runner list shows whether a matching runner exists, is offline, or lacks a label."
+            ],
+            [
+              "Change runs-on to the ubuntu-latest label",
+              false,
+              "A hosted label works around the problem instead of explaining it, and it drops whatever the job needed a self-hosted runner for, such as a private network or arm64 hardware."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ gh api repos/<owner>/<repo>/actions/runners --jq '.runners[] | {name, status, busy, labels: [.labels[].name]}'\n{\"name\":\"arm-01\",\"status\":\"offline\",\"busy\":false,\"labels\":[\"self-hosted\",\"linux\",\"arm64\"]}",
+          "ask": "The only runner with those labels is offline. Choose the fix.",
+          "options": [
+            [
+              "Change the arm64 label to amd64",
+              false,
+              "That asks for a different processor architecture. If the build needs arm64, you trade a job that never starts for one that fails once it does."
+            ],
+            [
+              "Raise the job's timeout-minutes to 60",
+              false,
+              "A timeout limits how long a running job may take. This job has not started, so the timeout never comes into play."
+            ],
+            [
+              "Remove self-hosted from runs-on",
+              false,
+              "The job would land on a GitHub-hosted runner, which lacks the private network or hardware this job needs a self-hosted runner for."
+            ],
+            [
+              "Bring the arm-01 runner back online",
+              true,
+              "The labels already match what the workflow asks for, but no online runner holds them. Start arm-01 again, or register another arm64 runner, and a runner picks up the job."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Secrets Are Empty in a Fork Pull Request",
+      "stages": [
+        {
+          "evidence": "secrets.API_KEY is empty, and the cloud login step fails.\nThis only happens on pull requests; direct pushes to main work.",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "Whether the API_KEY secret was deleted",
+              false,
+              "A deleted secret is empty on every run, not only on pull requests, and pushes to main still work."
+            ],
+            [
+              "Whether the workflow file has a syntax error",
+              false,
+              "A syntax error fails the whole run at once with no jobs. It does not leave one secret empty while the job runs."
+            ],
+            [
+              "Whether the cloud's trust policy allows this repo",
+              false,
+              "The login step never gets that far: it received no secret to send. The cloud's trust policy, its list of who may log in, matters only once a credential reaches the cloud."
+            ],
+            [
+              "Whether the pull request comes from a fork",
+              true,
+              "GitHub withholds secrets and write access from pull_request runs that come from a fork, by design. Confirming the source explains the symptom before you look anywhere else."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ gh pr view 412 --json headRepositoryOwner\n{\"headRepositoryOwner\":{\"login\":\"someone-else\"}}",
+          "ask": "Confirmed: the pull request comes from a fork. Choose the fix.",
+          "options": [
+            [
+              "Switch the workflow trigger to pull_request_target",
+              false,
+              "pull_request_target runs with secrets, so checking out and running the fork's code under it hands an outside contributor your credentials."
+            ],
+            [
+              "Test without secrets; deploy from a later workflow",
+              true,
+              "Untrusted code runs with no credentials. A separate workflow started by workflow_run holds the secrets, and it checks the triggering run's repository, commit and conclusion before it acts."
+            ],
+            [
+              "Store the key as a repository variable instead",
+              false,
+              "GitHub shows a variable's value openly. Variables are for settings such as a region, never for credentials."
+            ],
+            [
+              "Give the contributor write access to the repo",
+              false,
+              "That changes who can push, not what a fork's run receives, and it widens access far beyond what the failing step needs."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Cache Misses Every Run",
+      "stages": [
+        {
+          "evidence": "actions/cache reports a miss on every run, so every run downloads all\ndependencies again. Cargo.lock has not changed in a week.\nThis run's key:     cargo-Linux-a1b2c3d4\nPrevious run's key: cargo-Linux-9f8e7d6c",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "Whether the 10 GB cache allowance is full",
+              false,
+              "A full allowance evicts old entries, but it does not change the key a run computes. Two different keys point at the key itself."
+            ],
+            [
+              "Which files the key expression hashes",
+              true,
+              "A cache hits only on an exact key match, and the key changes every run although Cargo.lock did not. Something else feeds the hash, and the key expression names it."
+            ],
+            [
+              "Whether restore-keys is spelled correctly",
+              false,
+              "restore-keys only helps after the exact key misses. It cannot explain why the exact key differs on every run."
+            ],
+            [
+              "Whether the runner has free disk space",
+              false,
+              "Disk space affects whether a restore fits, not which key the run asks for. The keys already differ before any restore."
+            ]
+          ]
+        },
+        {
+          "evidence": "- run: date > build-info.txt\n- uses: actions/cache@v6\n  with:\n    path: ~/.cargo/registry\n    key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock', 'build-info.txt') }}",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Use a fixed key such as cargo-Linux",
+              false,
+              "A fixed key never changes, so the cache keeps serving old dependencies after Cargo.lock changes. That trades a slow build for a wrong one."
+            ],
+            [
+              "Add restore-keys: cargo-${{ runner.os }}-",
+              false,
+              "A prefix match restores the newest entry, which helps, but every run still misses the exact key and saves a new entry, filling the allowance with copies."
+            ],
+            [
+              "Clear the entries with gh cache delete",
+              false,
+              "Deleting clears what is stored, but the next run still hashes build-info.txt, which holds the current time, so the key changes again."
+            ],
+            [
+              "Drop build-info.txt from the hashFiles call",
+              true,
+              "build-info.txt holds the current time, so its hash differs every run. Cargo.lock changes only when dependencies change, which is when the cache should change too."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Tekton PipelineRun Fails With CouldntGetTask",
+      "stages": [
+        {
+          "evidence": "$ tkn pipelinerun describe ci-run-8\nStatus: Failed\nReason: CouldntGetTask: git-clone",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "kubectl get pods -l tekton.dev/pipelineRun=ci-run-8",
+              false,
+              "CouldntGetTask fails before Tekton creates a pod for that task, so there is no pod to look at."
+            ],
+            [
+              "tkn pipeline list, to confirm the Pipeline exists",
+              false,
+              "Tekton found the Pipeline, since it read its task list. The failure names a Task reference inside it."
+            ],
+            [
+              "tkn task list in the PipelineRun's namespace",
+              true,
+              "A taskRef by name finds a Task only in the PipelineRun's own namespace, so listing the Tasks there shows directly whether git-clone is missing."
+            ],
+            [
+              "Check whether the cluster has CPU free for the task",
+              false,
+              "A resource shortage leaves a pod Pending with a scheduling event. It does not fail the run at once before any pod exists."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ tkn task list -n ci\nNo Tasks found.",
+          "ask": "The namespace has no Tasks at all. Choose the fix.",
+          "options": [
+            [
+              "Install the git-clone Task into the ci namespace",
+              true,
+              "A taskRef by name needs the Task object in the same namespace as the PipelineRun. Installing it there, or running in a namespace that has it, removes the cause."
+            ],
+            [
+              "Re-run with tkn pipeline start ci --last",
+              false,
+              "The new run starts in the same namespace with the same taskRef, so it fails the same way within seconds."
+            ],
+            [
+              "Delete and recreate the Pipeline object",
+              false,
+              "The Pipeline is not what is missing. Recreating it does not put the referenced Task into the namespace."
+            ],
+            [
+              "Grant the service account cluster-admin",
+              false,
+              "The failure is a missing object, not a refused request. Wider RBAC does not make an absent Task appear."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Comment Step Refused by the GitHub API",
+      "context": "The comment step fails with HTTP 403: Resource not accessible by integration. The pull request comes from a branch in the same repository.",
+      "lines": [
+        "permissions:",
+        "  contents: read",
+        "jobs:",
+        "  report:",
+        "    runs-on: ubuntu-latest",
+        "    timeout-minutes: 5",
+        "    permissions:",
+        "      contents: read",
+        "      pull-requests: read",
+        "    steps:",
+        "      - run: gh pr comment \"$PR\" --body 'Build passed'",
+        "        env:",
+        "          GH_TOKEN: ${{ github.token }}",
+        "          PR: ${{ github.event.pull_request.number }}"
+      ],
+      "bad": 8,
+      "why": "GITHUB_TOKEN can do only what the permissions block grants, and a comment is a write. Grant pull-requests: write on this one job and leave the workflow default read-only.",
+      "fix": "      pull-requests: write"
+    },
+    {
+      "title": "A Deploy Job That Ships After Failed Tests",
+      "context": "The tests fail on main, and the deploy job runs anyway and ships the broken build.",
+      "lines": [
+        "jobs:",
+        "  test:",
+        "    runs-on: ubuntu-latest",
+        "    timeout-minutes: 15",
+        "    steps:",
+        "      - uses: actions/checkout@v7",
+        "      - run: npm test",
+        "  deploy:",
+        "    needs: test",
+        "    if: always() && github.ref == 'refs/heads/main'",
+        "    runs-on: ubuntu-latest",
+        "    timeout-minutes: 15",
+        "    steps:",
+        "      - uses: actions/checkout@v7",
+        "      - run: ./deploy.sh"
+      ],
+      "bad": 9,
+      "why": "GitHub skips a job with needs when a needed job fails, but always() in its if overrides that and runs the job after failures too. Keep always() for cleanup and notify steps, never for a deploy.",
+      "fix": "    if: github.ref == 'refs/heads/main'"
+    },
+    {
+      "title": "A Pull Request Title That Runs as Shell Code",
+      "context": "A crafted pull request title runs arbitrary shell commands in a job that only meant to print it.",
+      "lines": [
+        "jobs:",
+        "  comment:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - run: |",
+        "          printf \"Title: %s\\n\" \"${{ github.event.pull_request.title }}\"",
+        "        env:",
+        "          TITLE: ${{ github.event.pull_request.title }}"
+      ],
+      "bad": 5,
+      "why": "GitHub inserts the expression's value into the script text before the shell runs it, so a crafted pull request title becomes shell code at that point. Reading the value from the environment variable TITLE instead keeps the untrusted text as data the shell only prints, never code it runs.",
+      "fix": "          printf \"Title: %s\\n\" \"$TITLE\""
+    },
+    {
+      "title": "A Runner Scale Set That Cannot Find Its Controller",
+      "context": "helm install of the runner scale set chart fails at once with No gha-rs-controller deployment found using label (app.kubernetes.io/part-of=gha-rs-controller).",
+      "lines": [
+        "githubConfigUrl: https://github.com/example-org/example-repo",
+        "githubConfigSecret: arc-runner-token",
+        "minRunners: 0",
+        "maxRunners: 5",
+        "controllerServiceAccount:",
+        "  namespace: arc-systems",
+        "  name: arc-controller"
+      ],
+      "bad": 6,
+      "why": "The chart derives the controller's service account name from its release name as <release>-gha-rs-controller and cannot discover it reliably at template time, so the runner scale set's values must name it exactly. A controller installed under the release name arc has the account arc-gha-rs-controller, not arc-controller.",
+      "fix": "  name: arc-gha-rs-controller",
+      "level": "advanced"
+    },
+    {
+      "title": "A Build Task That Starts Before the Clone",
+      "context": "The build task fails reading source files, because the repository was never cloned into the workspace it reads from.",
+      "lines": [
+        "spec:",
+        "  workspaces:",
+        "    - name: shared",
+        "  tasks:",
+        "    - name: clone",
+        "      taskRef:",
+        "        name: git-clone",
+        "      workspaces:",
+        "        - name: output",
+        "          workspace: shared",
+        "    - name: build",
+        "      runAfter: [clone]",
+        "      taskRef:",
+        "        name: build",
+        "      workspaces:",
+        "        - name: source",
+        "          workspace: output"
+      ],
+      "bad": 16,
+      "why": "A Pipeline's own workspaces are the names declared under spec.workspaces, here only shared. output is the name the git-clone Task uses for its own workspace inside that Task, not a name this Pipeline declares, so the build task's binding must point at shared, the same workspace the clone task binds.",
+      "fix": "          workspace: shared",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "A teammate says ci.yml has been failing all morning. List its 10 most recent runs, passed and failed alike, to see the pattern.",
+      "base": [
+        "gh",
+        "run",
+        "list"
+      ],
+      "flags": [
+        "--workflow ci.yml",
+        "--limit 10"
+      ],
+      "extras": [
+        "--status failure",
+        "--branch main",
+        "--commit HEAD",
+        "watch"
+      ],
+      "why": "--workflow narrows the list to one file, and --limit caps how many runs print."
+    },
+    {
+      "prompt": "Run 4821 failed on a flaky download in one job while the other jobs passed. Re-run only the jobs that failed.",
+      "base": [
+        "gh",
+        "run",
+        "rerun",
+        "4821"
+      ],
+      "flags": [
+        "--failed"
+      ],
+      "extras": [
+        "--log-failed",
+        "watch",
+        "cancel",
+        "view"
+      ],
+      "why": "--failed reruns only the jobs that did not pass, leaving the jobs that already succeeded alone."
+    },
+    {
+      "prompt": "The cache entry cargo-Linux-a1b2c3d4 holds a corrupted dependency download and breaks every build that restores it. Remove that one entry.",
+      "base": [
+        "gh",
+        "cache",
+        "delete",
+        "cargo-Linux-a1b2c3d4"
+      ],
+      "flags": [],
+      "extras": [
+        "--all",
+        "list",
+        "rerun"
+      ],
+      "why": "A bad cache keeps breaking builds until its key changes or it expires, so delete it by its exact key. The next run downloads everything again and saves a clean entry."
+    },
+    {
+      "prompt": "Job 90234 failed and its full log runs to thousands of lines. Print only the steps that failed.",
+      "base": [
+        "gh",
+        "run",
+        "view"
+      ],
+      "flags": [
+        "--job 90234",
+        "--log-failed"
+      ],
+      "extras": [
+        "--verbose",
+        "--log",
+        "rerun",
+        "watch"
+      ],
+      "why": "--job narrows the view to one job, and --log-failed prints only the steps that failed instead of the whole job's log."
+    },
+    {
+      "prompt": "You cancelled run 4821, and it stays in progress because a hung cleanup step runs under if: always(). Stop it now.",
+      "base": [
+        "gh",
+        "run",
+        "cancel",
+        "4821"
+      ],
+      "flags": [
+        "--force"
+      ],
+      "extras": [
+        "--debug",
+        "rerun",
+        "view",
+        "watch"
+      ],
+      "why": "A plain cancel still lets steps marked if: always() finish. --force skips those and stops the run outright.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A PipelineRun in namespace ci failed with CouldntGetTask: git-clone. List the Tasks installed in ci.",
+      "base": [
+        "tkn",
+        "task",
+        "list"
+      ],
+      "flags": [
+        "-n ci"
+      ],
+      "extras": [
+        "pipeline",
+        "pipelinerun",
+        "taskrun",
+        "bundle"
+      ],
+      "why": "task list shows what Tasks a taskRef by name can find in that namespace.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "TaskRun build-run-3 failed somewhere in its steps, and describe says the compile step exited 1. Print only that step's log.",
+      "base": [
+        "tkn",
+        "taskrun",
+        "logs",
+        "build-run-3"
+      ],
+      "flags": [
+        "-s compile"
+      ],
+      "extras": [
+        "--log-failed",
+        "describe",
+        "pipelinerun",
+        "pod"
+      ],
+      "why": "-s narrows the log to one named step's container instead of printing every step in the TaskRun.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "The workflow_dispatch trigger for ci.yml exists only on branch feature-x so far. Start a manual run from that branch with the input environment set to staging.",
+      "base": [
+        "gh",
+        "workflow",
+        "run",
+        "ci.yml"
+      ],
+      "flags": [
+        "--ref feature-x",
+        "--field environment=staging"
+      ],
+      "extras": [
+        "--branch feature-x",
+        "--input environment=staging",
+        "--json"
+      ],
+      "why": "gh workflow run reads the file from the default branch unless you pass --ref, and that copy has no workflow_dispatch yet, so the call fails with HTTP 422 without it. --field sets one input.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Start the pipeline ci with repo-url set to https://git.example.org/org/app.git, bind its workspace shared to the existing claim ci-pvc, and stream the logs as it runs.",
+      "base": [
+        "tkn",
+        "pipeline",
+        "start",
+        "ci"
+      ],
+      "flags": [
+        "--param repo-url=https://git.example.org/org/app.git",
+        "--workspace name=shared,claimName=ci-pvc",
+        "--showlog"
+      ],
+      "extras": [
+        "--use-param-defaults",
+        "--last",
+        "task",
+        "pipelinerun"
+      ],
+      "why": "--param and --workspace supply the pipeline's required input and bind its workspace to a real volume, and --showlog streams the run's output as it happens.",
+      "level": "advanced"
+    }
+  ]
+}

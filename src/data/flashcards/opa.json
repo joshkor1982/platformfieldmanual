@@ -1,0 +1,225 @@
+{
+  "title": "OPA",
+  "cards": [
+    {
+      "name": "Input",
+      "group": "Rego core concepts",
+      "answer": "The JSON document you send with every query for OPA to evaluate.",
+      "note": "data is everything else OPA already knows, including other rules and any reference data loaded with the policy, separate from the input document sent with each query. A test can replace input for one expression using with input as {...}, without a separate input.json file."
+    },
+    {
+      "name": "Decision",
+      "group": "Rego core concepts",
+      "answer": "The value returned after a policy finishes evaluating against some input.",
+      "note": "A complete rule returns one value such as true, and a partial rule returns a set such as the deny messages. The caller acts on one decision and shows the reasons only when the answer is no."
+    },
+    {
+      "name": "Package",
+      "group": "Rego core concepts",
+      "answer": "A namespace for a set of rules, also used to address them.",
+      "note": "Declaring package authz at the top of a file both groups its rules and gives every rule a reachable path, so allow becomes addressable as data.authz.allow. A query later reaches a rule by walking that package path rather than by the file's own name on disk."
+    },
+    {
+      "name": "Rule",
+      "group": "Rego core concepts",
+      "answer": "A named piece of logic in Rego that produces a value.",
+      "note": "allow := false is a complete rule with one value, while deny contains msg if a body is a partial rule producing a set of values. Choosing a complete rule when a caller needs a set of reasons, or the reverse, is a common early mistake."
+    },
+    {
+      "name": "Undefined",
+      "group": "Rego core concepts",
+      "answer": "What a complete rule returns when no body matches and it has no default.",
+      "note": "Undefined is not the same as false, and the REST API shows the gap: an undefined decision returns {} with no result key. A complete rule with no default is undefined when no body matches, but an empty partial set like deny is empty, not undefined."
+    },
+    {
+      "name": "Bundle",
+      "group": "Rego core concepts",
+      "answer": "A compressed archive of policy and data loaded as one unit.",
+      "note": "A server can poll a bundle server on an interval, such as every 60 to 120 seconds, and load a new .tar.gz without a restart. Signing one with a signing key before it ships lets the receiving server verify the signature before loading it, instead of trusting the download blindly."
+    },
+    {
+      "name": "opa eval",
+      "group": "OPA tooling",
+      "answer": "Runs one query against a policy and an input file directly.",
+      "note": "Running opa eval -d authz.rego -i input.json -f pretty 'data.authz.allow' is the fastest way to check what a single rule returns before wiring anything to a real server. Adding --explain=full to the same command shows exactly which expression inside the rule never became true."
+    },
+    {
+      "name": "opa check",
+      "group": "OPA tooling",
+      "answer": "Confirms a policy file parses correctly without evaluating anything in it.",
+      "note": "Because it never runs a query, opa check finishes fast enough to run after every save in an editor without feeling like a chore. It catches a syntax or type mistake early, such as a missing bracket, before a slower opa test run or a real deployment would."
+    },
+    {
+      "name": "opa test",
+      "group": "OPA tooling",
+      "answer": "Runs the policy's unit checks and reports PASS, FAIL, ERROR or SKIPPED for each.",
+      "note": "A rule named test_ passes only when it evaluates to true, and FAIL covers false, undefined, or any other value. Running opa test with --coverage and --threshold 80 names exactly which lines in a policy no test input ever reaches and fails CI below that percentage."
+    },
+    {
+      "name": "opa fmt",
+      "group": "OPA tooling",
+      "answer": "Rewrites a policy file's spacing and layout into one standard form.",
+      "note": "Running opa fmt -l authz.rego lists which files would change without touching anything, which suits a check run in a pipeline. opa fmt -w instead rewrites files in place, the way gofmt rewrites Go."
+    },
+    {
+      "name": "opa build",
+      "group": "OPA tooling",
+      "answer": "Packages a directory of policy and data into one loadable archive.",
+      "note": "Running opa build on a directory with -o bundle.tar.gz packages Rego and data files into the exact .tar.gz shape a bundle server expects to serve and OPA expects to download. Serving that file from any ordinary HTTP server is enough."
+    },
+    {
+      "name": "gator",
+      "group": "OPA tooling",
+      "answer": "Checks Gatekeeper templates and Constraints against sample objects with no cluster.",
+      "note": "gator reads a ConstraintTemplate, a Constraint and sample objects from files and reports violations with no cluster, filling a gap opa test cannot reach since Rego sits inside YAML. Running it in a pipeline before anything touches a real cluster catches a broken rule long before Gatekeeper's admission webhook would."
+    },
+    {
+      "name": "standalone decision service",
+      "group": "server and APIs",
+      "answer": "Runs OPA as its own server that any program can ask over HTTP.",
+      "note": "Nothing about running OPA this way depends on Kubernetes, since the same engine can decide a Terraform plan or a plain API request. Reaching it over an ordinary HTTP call lets many unrelated systems, from a CI gate to an Envoy proxy, share one source of policy decisions."
+    },
+    {
+      "name": "Data API",
+      "group": "server and APIs",
+      "answer": "Reads a rule's current value or evaluates it against sent input.",
+      "note": "A GET under /v1/data/<package>/<rule> reads the document as it is now, while a POST evaluates rules using the body's input field. The path walks the package, so /v1/data/authz/allow reads rule allow in package authz."
+    },
+    {
+      "name": "bundle polling",
+      "group": "server and APIs",
+      "answer": "Checks a remote server on an interval for a newer policy version.",
+      "note": "A download that fails leaves whatever bundle is already loaded in memory untouched, so a brief outage of the bundle server does not stop decisions. Setting persist: true in config.yaml saves each activated version to local disk, letting a restart recover the same policy even while that server stays unreachable."
+    },
+    {
+      "name": "admission controller",
+      "group": "server and APIs",
+      "answer": "A component the API server consults before it stores an object.",
+      "note": "Gatekeeper's webhook can reject an object outright or mutate it on the way in, the hook the API server calls through a ValidatingWebhookConfiguration or MutatingWebhookConfiguration during every matching request. If the webhook times out and validatingWebhookFailurePolicy is Ignore, the API server admits the object without an answer."
+    },
+    {
+      "name": "ConstraintTemplate",
+      "group": "Gatekeeper concepts",
+      "answer": "Holds reusable policy logic and declares the shape of its parameters.",
+      "note": "A platform team writes the Rego once inside a ConstraintTemplate, such as package k8srequiredlabels, and other teams reuse it repeatedly without touching the underlying logic. Applying the template alone enforces nothing, since a separate Constraint object still has to use it against real resources."
+    },
+    {
+      "name": "Constraint",
+      "group": "Gatekeeper concepts",
+      "answer": "One specific use of a template, naming resources and parameter values.",
+      "note": "It is the Constraint object, not the ConstraintTemplate behind it, that names which resources get checked under its match block and parameters. Several Constraints can reuse the same template with different parameter values, such as a different required label name each time."
+    },
+    {
+      "name": "Audit controller",
+      "group": "Gatekeeper concepts",
+      "answer": "Rechecks objects that already exist, every 60 seconds by default.",
+      "note": "Admission alone only catches a bad object the moment it is created or updated, so the Audit controller re-checks every existing object against every Constraint on auditInterval. This catches objects that already existed before a rule was added, regardless of whether enforcementAction is dryrun or deny."
+    },
+    {
+      "name": "enforcementAction",
+      "group": "Gatekeeper concepts",
+      "answer": "Sets whether Gatekeeper rejects a violation, only records it as in dryrun, or warns.",
+      "note": "A Constraint rolled out with enforcementAction: dryrun evaluates and records violations but blocks nothing, letting you review what it would have caught. Switching to deny only after that review, with warn as a third middle option, is the staged way most teams roll out a new rule."
+    },
+    {
+      "name": "default allow := false",
+      "group": "design choices",
+      "answer": "The caller always gets an explicit no instead of an empty result.",
+      "note": "Without a default, a complete rule that no body satisfies is undefined, and the REST API returns {} with no result key. Give defaults to complete decisions only, since a partial set like deny is already empty when nothing matches."
+    },
+    {
+      "name": "deny set behind allow",
+      "group": "design choices",
+      "answer": "The caller learns every reason a request fails, not only the first one.",
+      "note": "Each deny rule adds one message when its check fails, and allow is true only when count(deny) is zero. OPA attaches no meaning to the names allow and deny, so the policy must define that link itself."
+    },
+    {
+      "name": "Loopback-only OPA server",
+      "group": "design choices",
+      "answer": "Only programs on the same host can reach an OPA that has no authentication.",
+      "note": "opa run --server has no authentication by default, so every client that reaches it can change the policy it serves. Before remote clients call it, turn on --authentication and --authorization, serve TLS and restrict the network path."
+    },
+    {
+      "name": "Gatekeeper over Kyverno",
+      "group": "design choices",
+      "answer": "The same Rego can also decide API requests, CI gates and Terraform plans.",
+      "note": "Gatekeeper is a thin Kubernetes layer around the general OPA engine, so skill in Rego carries over to a standalone decision service. Kyverno suits a team that only needs Kubernetes rules and prefers CEL, which reads like a Kubernetes validation rule."
+    },
+    {
+      "name": "Fail as the webhook failure policy",
+      "group": "design choices",
+      "answer": "Nothing unchecked gets in, but a Gatekeeper outage blocks every matching request.",
+      "note": "The chart default, Ignore, admits a request when the webhook does not answer within its 3 second timeout, and audit reports it later. Switch to Fail only when you trust the webhook's availability."
+    },
+    {
+      "name": "decision comes back as {}",
+      "group": "failure modes",
+      "answer": "The rule is undefined for that input, or the URL path names no rule.",
+      "note": "An undefined decision has no result key, so the Data API answers {}. Check that the path matches the package and rule, that the body is wrapped in an input key, and that the rule has a default."
+    },
+    {
+      "name": "no reply from a server inside a container",
+      "group": "failure modes",
+      "answer": "OPA listens on localhost:8181 by default, which a published port cannot reach.",
+      "note": "The Initializing server line in docker compose logs shows addrs localhost:8181 when this is the cause. Adding --addr=0.0.0.0:8181 to opa run makes OPA listen on every interface inside the container."
+    },
+    {
+      "name": "parse error on an older policy",
+      "group": "failure modes",
+      "answer": "The file is Rego v0, and OPA 1.x parses Rego v1 by default.",
+      "note": "Run opa check --v0-compatible first to confirm the file is valid old syntax. Then opa fmt --v0-v1 -w rewrites it with import rego.v1 and the if and contains keywords, and you review the diff."
+    },
+    {
+      "name": "test fails on a rule that looks correct",
+      "group": "failure modes",
+      "answer": "No body matched and there is no default, or the input misspells a field.",
+      "note": "Rego raises no error on a missing key, so a typo quietly makes an expression undefined. Running opa eval with --explain=full on the same input shows which expression never became true."
+    },
+    {
+      "name": "object admitted that should have been denied",
+      "group": "failure modes",
+      "answer": "The webhook timed out under Ignore, or match or enforcementAction let it pass.",
+      "note": "warn would have printed a warning and dryrun records the violation in status, so reading the Constraint narrows it quickly. The webhook logs show whether Gatekeeper saw the request at all."
+    },
+    {
+      "name": "every kubectl apply fails with a webhook error",
+      "group": "failure modes",
+      "answer": "Fail mode is on and the Gatekeeper pods are down or unreachable.",
+      "note": "Check the pods in gatekeeper-system first and fix them if you can. Deleting the validating webhook configuration lets the cluster recover, but it turns off every Gatekeeper check until you redeploy it."
+    },
+    {
+      "name": "violations still listed after a fix",
+      "group": "failure modes",
+      "answer": "Status shows the last audit run, and the next run has not happened yet.",
+      "note": "Audit runs every auditInterval, 60 seconds by default, and does not rerun because you changed an object. Read status.auditTimestamp to see when the last run finished, then wait one interval and look again."
+    },
+    {
+      "name": "Policy API",
+      "group": "server and APIs",
+      "answer": "Adds, replaces or removes a loaded module on a running server.",
+      "note": "A PUT to /v1/policies/<id> loads a module immediately with no restart, but it vanishes the moment the server restarts because OPA writes nothing to disk. Loading policy from a bundle at startup instead survives a restart, which is the usual choice for anything meant to last.",
+      "level": "advanced"
+    },
+    {
+      "name": "match block",
+      "group": "Gatekeeper concepts",
+      "answer": "Decides which specific resources a Constraint gets checked against.",
+      "note": "The match block selects by API kind, by namespace pattern, or by whether the object lives at the cluster level or the namespace level. A rule meant only for namespaced resources needs its scope set deliberately, or it can unexpectedly also catch cluster-level ones.",
+      "level": "advanced"
+    },
+    {
+      "name": "bundle instead of Policy API pushes",
+      "group": "design choices",
+      "answer": "Rules survive a restart and new versions arrive on a timer, with no manual step.",
+      "note": "A module pushed through the Policy API is gone after a restart unless someone pushes it again. A bundle server lets OPA download, check and load each new version itself, and persist: true keeps the last one on disk.",
+      "level": "advanced"
+    },
+    {
+      "name": "SyncSet",
+      "group": "Gatekeeper concepts",
+      "answer": "Tells the engine which object kinds to keep a local copy of.",
+      "note": "A SyncSet, or the older cluster-singleton Config object, tells Gatekeeper which kinds to replicate into data.inventory for Rego to read, such as every Namespace for a uniqueness check. Syncing more kinds than a Constraint reads costs extra memory in every Gatekeeper pod for no benefit.",
+      "level": "advanced"
+    }
+  ]
+}

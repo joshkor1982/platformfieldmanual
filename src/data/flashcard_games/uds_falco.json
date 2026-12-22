@@ -1,0 +1,128 @@
+{
+  "title": "Falco Runtime Security",
+  "section": "UDS Stack Games",
+  "blurb": "Falco parts, rule anatomy, rulesets and the UDS Core settings.",
+  "prompt": "What does this do?",
+  "order": 200,
+  "cards": [
+    {
+      "name": "Falco engine",
+      "group": "components",
+      "answer": "Evaluates the kernel event stream against detections and raises an alert on each match",
+      "note": "UDS Core runs it as a privileged DaemonSet in the falco namespace, one pod per node, so coverage grows with the cluster. Resource use tracks syscall volume, so raise its CPU and memory limits on dense nodes."
+    },
+    {
+      "name": "Rule",
+      "group": "rules",
+      "answer": "Pairs a condition with an output message and a priority to define one detection",
+      "note": "Each entry also carries a desc and tags, such as mitre_execution and T1059 on Terminal shell in container. Names are case-sensitive, so a disable or exception must match the rule: field exactly or it has no effect."
+    },
+    {
+      "name": "Falcosidekick",
+      "group": "components",
+      "answer": "Forwards each alert to destinations such as Loki, Slack, Alertmanager or a SIEM webhook",
+      "note": "UDS Core enables it with two replicas by default and writes events as JSON to the in-cluster Loki gateway. A lost replica can delay or drop alerts, so raise falcosidekick.replicaCount when many outputs show delivery latency."
+    },
+    {
+      "name": "Priority",
+      "group": "rules",
+      "answer": "Grades how severe a detection is, on a scale from emergency down to debug",
+      "note": "Terminal shell in container fires at NOTICE, and each Falcosidekick output has its own minimumpriority filter. A filter set to error drops that test alert, so lower it to debug while testing and raise it afterward."
+    },
+    {
+      "name": "List",
+      "group": "rules",
+      "answer": "Names a reusable set of values, such as shell binaries or trusted image paths",
+      "note": "Override one through overrides.lists with action replace or append, for example replacing trusted_images with your own registry paths. Append adds to the upstream entries, while replace discards them and keeps only yours."
+    },
+    {
+      "name": "Macro",
+      "group": "rules",
+      "answer": "Names a reusable condition fragment, such as spawned_process, that many detections reference",
+      "note": "UDS Core changes one through overrides.macros with action replace or append, for example appending or evt.type=openat to open_write. Invalid condition syntax in one is a common cause of a Falco pod entering CrashLoopBackOff."
+    },
+    {
+      "name": "Stable ruleset",
+      "group": "rulesets",
+      "answer": "Production-grade detections, loaded by default, for common attack patterns",
+      "note": "It covers shell spawns in containers, reads of files such as /etc/shadow, privilege escalation and cryptomining patterns. Find exact names in src/falco/chart/rules/stable-rules.yaml by looking for entries that begin with the rule: key."
+    },
+    {
+      "name": "modern-bpf driver",
+      "group": "components",
+      "answer": "Observes every system call on a node from inside the Linux kernel",
+      "note": "UDS Core sets driver.kind to modern-bpf in the package values, and the Falco pod runs privileged as user 0. Workloads need no sidecar or code change, because one probe per node sees syscalls from every process."
+    },
+    {
+      "name": "Exception",
+      "group": "rules",
+      "answer": "Exempts matching field values from one detection while leaving it switched on",
+      "note": "Each entry has a name plus fields, comps and values, and fields and comps must have the same length. On EKS, a common one exempts EBS and EFS CSI node pods from Mount Launched in Privileged Container."
+    },
+    {
+      "name": "Incubating ruleset",
+      "group": "rulesets",
+      "answer": "Broader detections aimed at more specific use cases, with some robustness guarantee",
+      "note": "Set incubatingRulesEnabled to true in the uds-falco-config chart to load it, and expect more alerts. UDS Core pre-disables three of its detections, including the cloud metadata service checks that fire in AWS and other clouds."
+    },
+    {
+      "name": "Sandbox ruleset",
+      "group": "rulesets",
+      "answer": "Experimental detections for emerging threat patterns, with false positives expected",
+      "note": "Set sandboxRulesEnabled to true in the uds-falco-config chart to load it, and UDS Core pre-disables none of its detections. Review it before production and use disabledRules to silence anything irrelevant to your environment."
+    },
+    {
+      "name": "disabledRules",
+      "group": "rulesets",
+      "answer": "Switches off named detections across every enabled ruleset without editing source files",
+      "note": "UDS Core renders each name with enabled: false into the disable file, and names must match exactly, including case. Use an exception instead when a single workload causes the noise and the detection should stay on elsewhere."
+    },
+    {
+      "name": "falcoctl",
+      "group": "components",
+      "answer": "Installs and keeps following published rule artifacts pulled from an upstream source",
+      "note": "UDS Core sets falcoctl.artifact.install and follow to false, because an air-gapped cluster cannot reach that upstream source. Detections ship inside the package as ConfigMaps instead, so new detections arrive only with a package upgrade."
+    },
+    {
+      "name": "/etc/falco/rules.d files",
+      "group": "components",
+      "answer": "Folder whose extra detections load after the default stable ones, so they can override them",
+      "note": "The sequence in falco.rules_files runs stable, incubating, sandbox, disable, then override. A ruleset left switched off still mounts, as a placeholder file holding only required_engine_version: 0, so the mounts never change shape."
+    },
+    {
+      "name": "Loki event labels",
+      "group": "uds",
+      "answer": "Let Grafana Explore filter detections by severity and rule name using LogQL",
+      "note": "Falcosidekick ships events to Loki by default, so a query such as {rule=\"Terminal shell in container\"} works with no extra setup. Search Grafana Dashboards for Falco Logs to see event counts by priority, rule and time.",
+      "level": "advanced"
+    },
+    {
+      "name": "extraRules",
+      "group": "uds",
+      "answer": "Adds brand-new detections, written as raw YAML, through a bundle override",
+      "note": "An entry carries rule, desc, condition, output, priority and tags, and UDS Core renders it into the override file that loads last. A syntax error sends the Falco pod into CrashLoopBackOff, so read its logs with --previous.",
+      "level": "advanced"
+    },
+    {
+      "name": "additionalNetworkAllow",
+      "group": "uds",
+      "answer": "Opens Package CR egress so the alert forwarder can reach an outside webhook host",
+      "note": "The Falco package denies outside egress by default, so a Slack, Mattermost or Teams webhook without this entry fails silently. It lives in the uds-falco-config chart, while the webhook settings themselves go in the falco chart.",
+      "level": "advanced"
+    },
+    {
+      "name": "udsDefaultDisabledRules",
+      "group": "rulesets",
+      "answer": "Turns off detections that fire on expected platform activity, such as Ztunnel namespace changes",
+      "note": "The values file keeps one list per ruleset, and each list applies only when its ruleset is enabled. Your own disabledRules entries merge with these lists rather than replacing them, and duplicates are removed.",
+      "level": "advanced"
+    },
+    {
+      "name": "CLEANUP_LEGACY_NEUVECTOR",
+      "group": "uds",
+      "answer": "Deletes the previous runtime security namespace and its CRDs during an upgrade deploy",
+      "note": "Set it in uds-config.yaml as the quoted string \"true\", because a bare boolean does not trigger the cleanup. Leave it unset to keep the old provider running beside Falco, managed through its standalone package.",
+      "level": "advanced"
+    }
+  ]
+}

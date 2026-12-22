@@ -1,0 +1,636 @@
+{
+  "order": [
+    {
+      "title": "Running One Ansible Task",
+      "steps": [
+        "The control node opens an SSH connection to the managed node",
+        "Ansible copies a small module program to the managed node",
+        "The module runs on the managed node",
+        "The managed node sends back the JSON result",
+        "Ansible removes the module from the managed node"
+      ],
+      "why": "Ansible installs nothing and leaves nothing running beyond Python and an SSH server, because it copies over every module, runs it once, and removes it."
+    },
+    {
+      "title": "First Run Against New Servers",
+      "steps": [
+        "Write the inventory, putting each server in a group",
+        "Run ansible-inventory --graph to check the groups",
+        "Run the ping module against all hosts to test SSH and Python",
+        "Run the playbook for real",
+        "Read PLAY RECAP for any failed or unreachable count"
+      ],
+      "why": "Every later command reads the inventory, so it comes first, and the graph check needs no connection. Ping proves login and Python before a playbook changes anything, and the recap at the end is where a failed or unreachable host shows up."
+    },
+    {
+      "title": "Change One Setting Safely With a Playbook",
+      "steps": [
+        "Edit the task in the playbook to describe the new state",
+        "Run ansible-playbook site.yml --syntax-check",
+        "Run ansible-playbook site.yml --check --diff to preview the change",
+        "Run ansible-playbook site.yml to apply it",
+        "Run it again and confirm every task reports ok"
+      ],
+      "why": "The syntax check is the cheapest test and contacts no host, and the preview shows each line that would change before anything does. The second real run reporting ok proves the new end state holds."
+    },
+    {
+      "title": "Bring a Fresh Machine Under Management",
+      "steps": [
+        "Add the host to the inventory and record its SSH host key in known_hosts",
+        "Install Python with the raw module while you still log in with a password",
+        "Install your public key with ansible.posix.authorized_key",
+        "Confirm key login and Python both work with the ping module",
+        "Dry run the site playbook against the new host, then run it for real"
+      ],
+      "why": "Every ordinary module needs Python already on the host, and every step after you install the key needs no more passwords, so Python and the key go on first, while the password login still works.",
+      "level": "advanced"
+    },
+    {
+      "title": "Encrypt a Vault Value Without It Reaching Disk or History",
+      "steps": [
+        "Run ansible-vault encrypt_string with --stdin-name",
+        "Type the secret value with no trailing Enter",
+        "Press Ctrl-D twice to end the input",
+        "The command prints an encrypted block starting with the variable name",
+        "Paste the block into the plain YAML file"
+      ],
+      "why": "Reading the value from standard input, not the command line, keeps it out of shell history, and pressing Enter first would add a newline to the secret itself.",
+      "level": "advanced"
+    },
+    {
+      "title": "Variable Precedence, From Weakest to Strongest",
+      "steps": [
+        "Role defaults",
+        "Group vars",
+        "Host vars",
+        "Play vars and vars_files",
+        "Role vars",
+        "Task and block vars",
+        "Extra vars passed with -e"
+      ],
+      "why": "The more specific the source and the closer it sits to the running task, the higher it ranks: a host beats its group, a task beats its play, and the command line beats every file. Role vars sit above the inventory, which is why a value meant to be overridden belongs in role defaults instead.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Host Unreachable Over SSH",
+      "stages": [
+        {
+          "evidence": "$ ansible web1 -i inventory.ini -m ansible.builtin.ping\nweb1 | UNREACHABLE! => ... Failed to connect to the host via ssh",
+          "ask": "What do you run first?",
+          "options": [
+            [
+              "Add -vvvv to the command to see the ssh error",
+              true,
+              "Ansible connects with the system ssh client, so -vvvv shows the exact invocation and the last error lines, which narrows a vague failure to a specific message."
+            ],
+            [
+              "Remove web1 from the inventory and run the rest",
+              false,
+              "This hides the host instead of diagnosing why it cannot connect."
+            ],
+            [
+              "Wait ten minutes in case the network is having a blip",
+              false,
+              "Waiting is a guess with no evidence behind it. The verbose output tells you in seconds what failed."
+            ],
+            [
+              "Reboot web1 and try the same command again",
+              false,
+              "Nothing shown points at the node being unresponsive rather than a credentials or network problem."
+            ]
+          ]
+        },
+        {
+          "evidence": "The -vvvv output ends with: Permission denied (publickey).",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "The wrong remote user or key for this host",
+              true,
+              "A publickey rejection means the server answered and rejected the offered key or user, which points at the inventory's connection variables."
+            ],
+            [
+              "The host's SSH host key changed",
+              false,
+              "That produces a different message: REMOTE HOST IDENTIFICATION HAS CHANGED."
+            ],
+            [
+              "SSH is not running on the host",
+              false,
+              "That would show Connection refused, not a publickey rejection, since the server answered and rejected the key."
+            ],
+            [
+              "A firewall is blocking the connection",
+              false,
+              "A blocked connection times out or is refused before authentication is ever attempted."
+            ]
+          ]
+        },
+        {
+          "evidence": "Plain ssh -i <keyfile> <user>@<address> succeeds by hand, but Ansible still fails the same way.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Set ansible_user and ansible_ssh_private_key_file",
+              true,
+              "Plain SSH working rules out the key and the server. The difference has to be in the connection variables Ansible uses for that host in the inventory."
+            ],
+            [
+              "Upgrade Ansible on the control node to the latest",
+              false,
+              "The connection, not the Ansible version, is where the two methods differ."
+            ],
+            [
+              "Switch the tasks to the raw module, which needs no Python",
+              false,
+              "raw still connects over the same SSH session with the same user and key, so it fails with the same publickey rejection."
+            ],
+            [
+              "Turn off host key checking in ansible.cfg for this host",
+              false,
+              "The error is a key rejection during authentication, not a host identification mismatch, so this setting does not change which key Ansible offers."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Ansible Ignores Settings in ansible.cfg",
+      "stages": [
+        {
+          "evidence": "Ansible asks for -i even with an ansible.cfg in the project directory. A warning reads: Ansible is being run in a world writable directory (/srv/project), ignoring it as an ansible.cfg source.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Run ansible --version and read the config file = line",
+              true,
+              "This line names exactly which file, if any, Ansible loaded, which confirms or rules out the warning as the cause."
+            ],
+            [
+              "Copy ansible.cfg to /etc/ansible/ansible.cfg",
+              false,
+              "This moves the problem rather than fixing it, and a global file changes behavior for every project on the machine."
+            ],
+            [
+              "Open ansible.cfg and look for a syntax error",
+              false,
+              "A syntax error produces a parsing message, not a world-writable warning, so reading the file line by line does not find the cause."
+            ],
+            [
+              "Move every setting into ANSIBLE_ environment variables",
+              false,
+              "This works around the file without fixing why it is ignored, and leaves the same trap for the next run."
+            ]
+          ]
+        },
+        {
+          "evidence": "config file = None. The project directory's permissions show it is writable by every user on the shared machine.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Remove write access for other users, or set ANSIBLE_CONFIG",
+              true,
+              "Ansible refuses a config file in a directory anyone can write to. Fixing the permission, or naming the file by its full path, restores it as a source."
+            ],
+            [
+              "Rename ansible.cfg to .ansible.cfg in the project folder",
+              false,
+              "The rule is about the directory's permissions, not the file's name, so renaming it changes nothing."
+            ],
+            [
+              "Run Ansible as root so it trusts the project file",
+              false,
+              "The world-writable check looks at the directory's permissions for other users, not at which user runs Ansible."
+            ],
+            [
+              "Delete ansible.cfg and rely on the built-in defaults",
+              false,
+              "This throws away the project's settings instead of fixing why Ansible ignored the file."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Configuration Changed but the Service Did Not Restart",
+      "stages": [
+        {
+          "evidence": "Yesterday's run of site.yml changed /etc/app.conf on web1. Today web1's app still runs with the old configuration, and today's run reports the template task as ok. The handler has restarted the app after every earlier change.",
+          "ask": "What do you look at first?",
+          "options": [
+            [
+              "Yesterday's run output for web1",
+              true,
+              "A handler waits for the next flush point, so anything that stopped the play before then on web1 would explain a change with no restart."
+            ],
+            [
+              "Today's run with --check --diff",
+              false,
+              "The file is already correct, so the preview shows no change and says nothing about why yesterday's change was never applied."
+            ],
+            [
+              "Whether notify matches the handler's name",
+              false,
+              "A name mismatch would never restart the app, but this handler has worked after every earlier change."
+            ],
+            [
+              "Restart the app now and move on",
+              false,
+              "That fixes web1 today and teaches you nothing about why the restart was skipped, so it happens again."
+            ]
+          ]
+        },
+        {
+          "evidence": "Yesterday's output shows the template task changed on web1, then a package task failed on web1 and the play stopped for that host.",
+          "ask": "Why did today's run not restart the app either?",
+          "options": [
+            [
+              "The file was already correct, so nothing notified the handler",
+              true,
+              "A handler only fires when a task reports changed. The change happened yesterday, and the notification was lost when the play stopped."
+            ],
+            [
+              "Handlers only run when you pass --force-handlers on the run",
+              false,
+              "Handlers run at every flush on a normal run. The flag only matters when a task fails first."
+            ],
+            [
+              "Today's run skipped web1 and never reached it at all",
+              false,
+              "Today's run reported the template task as ok on web1, so it did reach the host."
+            ],
+            [
+              "Ansible disables a handler on a host after it misses one flush",
+              false,
+              "No such state exists. The handler is fine; nothing notified it."
+            ]
+          ]
+        },
+        {
+          "evidence": "The package task is fixed. The app on web1 still has the old configuration loaded.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Restart the app by hand once, then set force_handlers: true",
+              true,
+              "The ad hoc restart applies the stranded change now, and force_handlers runs notified handlers even when a later task fails, so it cannot strand again."
+            ],
+            [
+              "Add changed_when: true to the template task so it fires",
+              false,
+              "The task then reports changed on every run, so the app restarts every time and the run no longer shows when the file changed."
+            ],
+            [
+              "Replace the handler with a plain restart task after the template",
+              false,
+              "A plain task restarts the app on every run, changed or not, which turns a quiet rerun into an outage."
+            ],
+            [
+              "Delete /etc/app.conf on web1 so the next run writes it again",
+              false,
+              "It forces a restart once but leaves the app with no configuration until the run, and the next failed task strands a change the same way."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "The Helm Task Cannot Find the helm Executable",
+      "stages": [
+        {
+          "evidence": "A kubernetes.core.helm task fails at once with: Failed to find required executable 'helm' in paths: .... helm version works fine in your interactive shell.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Run which helm through Ansible's command module",
+              true,
+              "The module searches the PATH of the Ansible process on the executing host, which can differ from your interactive shell's PATH."
+            ],
+            [
+              "Upgrade the kubernetes.core collection to the latest",
+              false,
+              "Nothing suggests the collection is broken or old. The module cannot locate the helm binary at all."
+            ],
+            [
+              "Add become: true to the helm task so it runs as root",
+              false,
+              "A permission problem shows as Permission denied, not a missing executable."
+            ],
+            [
+              "Downgrade Helm to the version the module expects",
+              false,
+              "No evidence points at a version mismatch, only at whether the executing process can find the binary."
+            ]
+          ]
+        },
+        {
+          "evidence": "which helm from Ansible's command module finds nothing, even though your shell profile adds helm to PATH.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Set binary_path on the task to helm's full path",
+              true,
+              "The task's process never reads your interactive shell profile, so the fix has to reach the executing process directly."
+            ],
+            [
+              "Add helm to your personal shell profile again",
+              false,
+              "The task runs under a different process and PATH than your interactive shell, so editing your own profile never reaches it."
+            ],
+            [
+              "Run the play on another host where helm is installed",
+              false,
+              "The fix is pointing the task at the binary, not moving where it looks for one."
+            ],
+            [
+              "Install the helm diff plugin on the executing host",
+              false,
+              "That plugin covers a separate, documented check-mode gap and has nothing to do with locating the helm executable."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Package Install That Fails Without Root",
+      "context": "On the Debian web hosts, the Install chrony task fails with Permission denied. The SSH user can use sudo, and other plays that install packages work.",
+      "lines": [
+        "- name: Keep time in sync",
+        "  hosts: web",
+        "  tasks:",
+        "    - name: Install chrony",
+        "      ansible.builtin.package:",
+        "        name: chrony",
+        "        state: present",
+        "      become: false",
+        "    - name: Start chrony",
+        "      ansible.builtin.service:",
+        "        name: chrony",
+        "        state: started",
+        "      become: true"
+      ],
+      "bad": 7,
+      "why": "Installing a package writes system files, so the task needs root. become: false runs it as the SSH user, which is why only this task is denied while the service task, which sets become: true, works.",
+      "fix": "      become: true"
+    },
+    {
+      "title": "A Handler That Runs but Changes Nothing",
+      "context": "Every run that changes /etc/app.conf also runs the Restart app handler, which reports ok, and the app keeps running with the old configuration.",
+      "lines": [
+        "- name: Configure the app",
+        "  hosts: web",
+        "  become: true",
+        "  tasks:",
+        "    - name: Write the app configuration",
+        "      ansible.builtin.template:",
+        "        src: app.conf.j2",
+        "        dest: /etc/app.conf",
+        "      notify: Restart app",
+        "",
+        "  handlers:",
+        "    - name: Restart app",
+        "      ansible.builtin.service:",
+        "        name: app",
+        "        state: started"
+      ],
+      "bad": 14,
+      "why": "state: started only makes sure the service is running, and it already is, so the handler reports ok and nothing restarts. state: restarted stops and starts the service, so it reads the new file.",
+      "fix": "        state: restarted"
+    },
+    {
+      "title": "A Variable That Skips One Host",
+      "context": "Connections to db1 fail as the wrong remote user, while web1 and web2 connect fine as deploy.",
+      "lines": [
+        "# inventory.ini",
+        "[web]",
+        "web1 ansible_host=192.0.2.11",
+        "web2 ansible_host=192.0.2.12",
+        "",
+        "[db]",
+        "db1 ansible_host=192.0.2.21",
+        "",
+        "[web:vars]",
+        "ansible_user=deploy"
+      ],
+      "bad": 8,
+      "why": "A vars section named [web:vars] applies ansible_user only to hosts in the web group. db1 is in a different group, so it never inherits the variable. [all:vars] applies to every host regardless of group.",
+      "fix": "[all:vars]"
+    },
+    {
+      "title": "A Bootstrap Play That Fails Before It Installs Python",
+      "context": "bootstrap.yml fails on a brand new host with /usr/bin/python3: not found, before the task that installs Python ever starts.",
+      "lines": [
+        "# bootstrap.yml",
+        "- name: Make new hosts manageable",
+        "  hosts: new",
+        "  gather_facts: true",
+        "  become: true",
+        "  tasks:",
+        "    - name: Install Python when it is missing",
+        "      ansible.builtin.raw: apt-get install -y python3"
+      ],
+      "bad": 3,
+      "why": "Gathering facts is itself a module call that needs Python on the managed node. A brand new host has no Python yet, so fact gathering fails before the task that would install it ever runs.",
+      "fix": "  gather_facts: false",
+      "level": "advanced"
+    },
+    {
+      "title": "A Canary Restart That Fails After an Upgrade",
+      "context": "After an upgrade to ansible-core 2.19, the restart task fails on every host with: Conditionals must have a boolean result. It ran fine on 2.18.",
+      "lines": [
+        "- name: Restart the app on canary hosts",
+        "  hosts: web",
+        "  become: true",
+        "  vars:",
+        "    canary: \"yes\"",
+        "  tasks:",
+        "    - name: Restart the app",
+        "      ansible.builtin.service:",
+        "        name: app",
+        "        state: restarted",
+        "      when: canary"
+      ],
+      "bad": 10,
+      "why": "canary holds the string yes, not a boolean. Since 2.19 a when expression must produce a true boolean, so Ansible rejects the string instead of reading it loosely; the bool filter converts yes to true.",
+      "fix": "      when: canary | bool",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Show the inventory as a group tree, with no connection to any host.",
+      "base": [
+        "ansible-inventory"
+      ],
+      "flags": [
+        "-i inventory.ini",
+        "--graph"
+      ],
+      "extras": [
+        "--list",
+        "--host",
+        "--yaml"
+      ],
+      "why": "--graph prints the group hierarchy without connecting to any host, the fastest way to confirm the inventory parses the way you expect."
+    },
+    {
+      "prompt": "Test connectivity and the remote Python on every host.",
+      "base": [
+        "ansible",
+        "all"
+      ],
+      "flags": [
+        "-i inventory.ini",
+        "-m ansible.builtin.ping"
+      ],
+      "extras": [
+        "-m ansible.builtin.setup",
+        "--check",
+        "-vvvv"
+      ],
+      "why": "ping proves SSH, authentication and the remote Python interpreter all work, in one module call with no side effect."
+    },
+    {
+      "prompt": "Parse the playbook site.yml for syntax errors, without contacting any host.",
+      "base": [
+        "ansible-playbook",
+        "site.yml"
+      ],
+      "flags": [
+        "-i inventory.ini",
+        "--syntax-check"
+      ],
+      "extras": [
+        "--check",
+        "--list-tasks",
+        "--diff"
+      ],
+      "why": "--syntax-check only parses the file. It catches a YAML or module-name mistake before Ansible opens a single connection."
+    },
+    {
+      "prompt": "Preview every line site.yml would change on its hosts, without changing anything.",
+      "base": [
+        "ansible-playbook",
+        "site.yml"
+      ],
+      "flags": [
+        "-i inventory.ini",
+        "--check",
+        "--diff"
+      ],
+      "extras": [
+        "--syntax-check",
+        "--list-hosts",
+        "--step"
+      ],
+      "why": "--check runs the play without making changes and --diff prints each line that would change, so you read the changes before Ansible touches any host."
+    },
+    {
+      "prompt": "Create an encrypted file for the prod group's secrets, opening an editor.",
+      "base": [
+        "ansible-vault",
+        "create",
+        "group_vars/prod/secrets.yml"
+      ],
+      "flags": [],
+      "extras": [
+        "edit",
+        "view",
+        "encrypt"
+      ],
+      "why": "create opens your editor on a brand new file and encrypts it the moment you save, so the plaintext never touches disk unencrypted."
+    },
+    {
+      "prompt": "Check which hosts the pattern web matches, without running anything.",
+      "base": [
+        "ansible",
+        "web"
+      ],
+      "flags": [
+        "-i inventory.ini",
+        "--list-hosts"
+      ],
+      "extras": [
+        "--limit",
+        "--check",
+        "--list-tags"
+      ],
+      "why": "--list-hosts prints the hosts a pattern selects with no connection at all, the safe way to check a pattern before you run anything."
+    },
+    {
+      "prompt": "Run only the tasks tagged deploy or config in site.yml.",
+      "base": [
+        "ansible-playbook",
+        "site.yml"
+      ],
+      "flags": [
+        "-i inventory.ini",
+        "--tags deploy,config"
+      ],
+      "extras": [
+        "--skip-tags",
+        "--list-tags",
+        "--start-at-task"
+      ],
+      "why": "--tags runs only the tasks carrying one of the named tags, letting you apply part of a playbook without touching the rest."
+    },
+    {
+      "prompt": "Install every collection and role the project's requirements file declares.",
+      "base": [
+        "ansible-galaxy",
+        "install"
+      ],
+      "flags": [
+        "-r requirements.yml"
+      ],
+      "extras": [
+        "collection",
+        "role",
+        "--upgrade"
+      ],
+      "why": "ansible-galaxy install, with no collection or role subcommand, installs both the collections and the roles the requirements file names in one step.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Lint the project against the strictest profile.",
+      "base": [
+        "ansible-lint"
+      ],
+      "flags": [
+        "--profile production"
+      ],
+      "extras": [
+        "--fix",
+        "--offline",
+        "-L"
+      ],
+      "why": "Profiles run from min through to production, the strictest. Naming one tells the linter exactly how much to demand.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Someone who knew the vault password has left. Re-encrypt the prod secrets file with a new password, reading both from files.",
+      "base": [
+        "ansible-vault",
+        "rekey",
+        "group_vars/prod/secrets.yml"
+      ],
+      "flags": [
+        "--vault-password-file ~/.vault_pass_old",
+        "--new-vault-password-file ~/.vault_pass_new"
+      ],
+      "extras": [
+        "decrypt",
+        "encrypt",
+        "--ask-vault-pass"
+      ],
+      "why": "rekey swaps the password in place, so no plaintext copy ever reaches disk the way decrypt and encrypt would leave one. Reading both passwords from files lets one command cover many secrets files.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,158 @@
+{
+  "title": "Vitess",
+  "one_line": "Vitess spreads one MySQL database across many servers when a single server can no longer keep up, while your application still talks to it like one MySQL server.",
+  "panels": [
+    {
+      "title": "The Problem Solved",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "One MySQL server",
+          "Runs out of room",
+          "Vitess splits rows"
+        ]
+      },
+      "bullets": [
+        "One MySQL server can take only so many writes and rows.",
+        "Splitting the data by hand means rewriting every query in your app.",
+        "Vitess does the splitting and hides it behind a MySQL-speaking proxy."
+      ]
+    },
+    {
+      "title": "Row Sharding",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Customer ID",
+          "Hashed number",
+          "Owning shard"
+        ]
+      },
+      "bullets": [
+        "A shard is one group of MySQL servers holding part of the rows.",
+        "Vitess hashes one chosen column, like customer_id, into a number.",
+        "Each shard owns a number range, so customer 42 has one home."
+      ]
+    },
+    {
+      "title": "The Parts",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "vtgate router",
+          "Tablets",
+          "Topology map"
+        ]
+      },
+      "bullets": [
+        "vtgate receives every query and sends it to the right shard.",
+        "A tablet is one MySQL server plus a small agent that controls it.",
+        "The topology service is a shared map of which shard lives where."
+      ]
+    },
+    {
+      "title": "A Query's Path",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Application",
+          "vtgate",
+          "Right shard",
+          "Result"
+        ]
+      },
+      "bullets": [
+        "A query that names the split column goes to exactly one shard.",
+        "A query without it goes to every shard, which costs far more.",
+        "Most application queries need no change, because vtgate speaks MySQL."
+      ]
+    },
+    {
+      "title": "Surviving a Failure",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Primary dies",
+          "vtorc notices",
+          "Replica promoted"
+        ]
+      },
+      "bullets": [
+        "Each shard has a primary that takes writes and replicas that copy it.",
+        "vtorc, a watchdog process, promotes a replica when the primary fails.",
+        "The default policy, none, lets an emergency failover lose recent writes."
+      ]
+    },
+    {
+      "title": "Growing Without Downtime",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Copy rows",
+          "Stream changes",
+          "Compare",
+          "Switch traffic"
+        ]
+      },
+      "bullets": [
+        "To add shards, Vitess copies rows, then keeps the copy current.",
+        "A row by row comparison checks the copy before traffic moves.",
+        "Finishing the move deletes the old copy, with no way back."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Every-shard queries",
+          "Lost writes",
+          "Shard lacks primary"
+        ]
+      },
+      "bullets": [
+        "A query that slows as shards grow likely lacks the split column.",
+        "Writes to one shard fail and GetShard shows no primary: check vtorc.",
+        "Choose semi_sync so a replica confirms each write before it commits."
+      ]
+    },
+    {
+      "title": "Good Fits",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Too many writes",
+          "Too much data",
+          "Slow table changes"
+        ]
+      },
+      "bullets": [
+        "Use Vitess when one MySQL primary cannot carry the load or data.",
+        "Try read replicas, connection pooling and query tuning first.",
+        "Its parts cost effort whether or not you ever add a second shard."
+      ]
+    }
+  ],
+  "core": {
+    "title": "First Day Basics",
+    "items": [
+      "Point any MySQL client at vtgate, which listens on port 3306.",
+      "Write one VSchema, a JSON routing file, per keyspace, the logical database.",
+      "In it, name each sharded table's split column and hash function.",
+      "Hand out IDs with a sequence; per-shard AUTO_INCREMENT repeats IDs.",
+      "vtctldclient GetVSchema customer shows the routing in force now.",
+      "ApplyVSchema with --dry-run previews a routing change before saving.",
+      "GetShard customer/-80 names the shard's current primary tablet."
+    ],
+    "note": "Each vtctldclient command also takes --server <vtctld-address>:15999."
+  },
+  "nuggets": [
+    "Shard orders and customers by one column to keep them together.",
+    "EmergencyReparentShard can discard writes; use it only on a dead primary.",
+    "A VDiff still running can show no mismatches yet.",
+    "Changing the routing rules never moves rows already stored.",
+    "Shard names are their number ranges, such as -80 and 80-.",
+    "Back up each shard; a restore overwrites the tablet it targets."
+  ],
+  "remember": "Vitess routes each row by one column, so pick that column with care."
+}

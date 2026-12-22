@@ -1,0 +1,171 @@
+{
+  "title": "containerd",
+  "cards": [
+    {
+      "name": "Image store, or content store",
+      "group": "Pieces of the container pipeline",
+      "answer": "Saves every downloaded layer as plain files on local disk",
+      "note": "Every layer a pull downloads lands here before anything unpacks it into a filesystem a container can use. Garbage collection removes entries here once no image or container still refers to them."
+    },
+    {
+      "name": "Unpacker, or snapshotter",
+      "group": "Pieces of the container pipeline",
+      "answer": "Turns downloaded layers into one filesystem a container can use",
+      "note": "The default one stacks the layers on top of each other rather than copying every file into one flat folder. This step runs after containerd stores the layers and before any container process starts."
+    },
+    {
+      "name": "runc",
+      "group": "Pieces of the container pipeline",
+      "answer": "Asks the Linux kernel to build the isolated container itself",
+      "note": "runc requests the isolation and resource limits a container needs from the kernel, then its short job is done. A shim process sits above runc and keeps the container running after that step finishes."
+    },
+    {
+      "name": "Shim",
+      "group": "Pieces of the container pipeline",
+      "answer": "Keeps a container running and holds its exit status",
+      "note": "The shim sits between the daemon and the running process, and the shim, not the daemon, is the true parent of the container. Restarting the daemon does not stop any already running container, because the shim keeps holding it."
+    },
+    {
+      "name": "kubelet",
+      "group": "Clients",
+      "answer": "The Kubernetes agent on each machine that drives containerd",
+      "note": "It asks containerd to pull images and start pod containers through the CRI. It also removes unused images once disk use reaches 85 percent, which containerd itself does not do."
+    },
+    {
+      "name": "crictl",
+      "group": "Clients",
+      "answer": "Shows pods and containers exactly the way the kubelet sees them",
+      "note": "crictl speaks the same CRI interface the kubelet uses, so on a Kubernetes node it is the first tool to debug with. It reads the k8s.io namespace, so it shows the pods and images Kubernetes runs."
+    },
+    {
+      "name": "nerdctl",
+      "group": "Clients",
+      "answer": "Runs containers with familiar commands outside of Kubernetes",
+      "note": "nerdctl speaks the daemon's native API but wraps it in a command line built to feel like a well-known container tool. Reach for nerdctl when doing everyday container work by hand on a host that has no separate engine installed."
+    },
+    {
+      "name": "ctr",
+      "group": "Clients",
+      "answer": "An unsupported debug client for low-level daemon internals",
+      "note": "ctr ships with containerd and speaks its native API directly, rather than the interface Kubernetes uses. Reach for ctr only when neither crictl nor nerdctl shows what a problem needs."
+    },
+    {
+      "name": "CRI",
+      "group": "Clients",
+      "answer": "The standard way the kubelet talks to any container runtime",
+      "note": "Inside containerd, a built-in plugin named cri serves this interface on the same socket other clients use. If that plugin is turned off, the kubelet gets unknown service runtime.v1.RuntimeService."
+    },
+    {
+      "name": "containerd namespace",
+      "group": "Config and registry concepts",
+      "answer": "A client's own partition of images and containers on one daemon",
+      "note": "Each client sees only what was created inside its own partition, so a listing can look empty when the containers exist. Kubernetes uses k8s.io, Docker uses moby, and ctr and nerdctl use default unless you pass -n."
+    },
+    {
+      "name": "An edit to config.toml",
+      "group": "Config and registry concepts",
+      "answer": "Takes effect only after containerd restarts, while running containers keep going",
+      "note": "containerd reads the file once at startup, so a change does nothing until the service restarts. The shims hold running containers, so the restart does not stop them."
+    },
+    {
+      "name": "Cgroup driver",
+      "group": "Config and registry concepts",
+      "answer": "Decides who creates the kernel resource groups that hold each container",
+      "note": "The cgroupfs driver writes those groups directly, while the systemd driver asks systemd to create them. On a systemd host set SystemdCgroup = true so containerd and the kubelet do not fight over one tree under pressure."
+    },
+    {
+      "name": "Registry mirror",
+      "group": "Config and registry concepts",
+      "answer": "A registry that holds copies of another registry's images",
+      "note": "Pulls try the copy first and fall back to the original only if every copy fails, which reduces load and avoids a public rate limit. For Docker Hub the mirror goes in certs.d/docker.io/hosts.toml."
+    },
+    {
+      "name": "hosts.toml",
+      "group": "Config and registry concepts",
+      "answer": "Per-registry settings for mirrors, certificates and connection order",
+      "note": "Each registry host gets its own folder named exactly for that host, and containerd ignores a misspelled folder name with no error. A change here takes effect on the next pull, with no restart of containerd."
+    },
+    {
+      "name": "Check whether the node already holds an image",
+      "group": "Which command when",
+      "answer": "sudo crictl images, which lists what the kubelet can see",
+      "note": "crictl reads the k8s.io namespace through the CRI, the same view the kubelet has. An image that ctr or nerdctl pulled into the default namespace does not appear there, and the kubelet cannot use it."
+    },
+    {
+      "name": "Test a pull outside Kubernetes",
+      "group": "Which command when",
+      "answer": "sudo crictl pull <image> on the node, which shows the real error",
+      "note": "The kubelet event summarizes the failure, while a pull on the node prints the registry's own error text. Add --username to test a credential apart from the pod's pull secret."
+    },
+    {
+      "name": "Read why a container stopped",
+      "group": "Which command when",
+      "answer": "sudo crictl logs on the container ID that crictl ps -a shows",
+      "note": "crictl ps -a lists stopped containers too, which gives you the ID of the one that exited. The log then shows the last lines the app wrote before it stopped."
+    },
+    {
+      "name": "Free disk space taken by unused images",
+      "group": "Which command when",
+      "answer": "sudo crictl rmi --prune, which removes images no container uses",
+      "note": "It never touches a running container or its log files. If disk keeps climbing with a small image list, look at /var/log/pods instead, because image cleanup does not limit logs."
+    },
+    {
+      "name": "ImagePullBackOff",
+      "group": "Node failure and disk concepts",
+      "answer": "A pod status showing Kubernetes keeps failing to pull its image",
+      "note": "The real cause lives in the node's own attempt to reach a registry, such as a wrong tag, missing credentials or an untrusted certificate. Running crictl pull for the same image on the node prints the registry's real error text."
+    },
+    {
+      "name": "Empty list from ctr on a Kubernetes node",
+      "group": "Node failure and disk concepts",
+      "answer": "The tool looked in the default namespace; repeat it with -n k8s.io",
+      "note": "ctr and nerdctl use the default namespace, while Kubernetes keeps its images and containers in k8s.io. Asking the wrong partition returns an empty list even when pods are running."
+    },
+    {
+      "name": "disabled_plugins",
+      "group": "Node failure and disk concepts",
+      "answer": "A setting that turns off a named part of the daemon",
+      "note": "Docker's containerd.io package ships with disabled_plugins = [\"cri\"], which turns off the part Kubernetes talks to. Delete cri from the list and restart containerd before the node joins a cluster."
+    },
+    {
+      "name": "Image garbage collection",
+      "group": "Node failure and disk concepts",
+      "answer": "The kubelet removes unused images once disk use reaches 85 percent",
+      "note": "The kubelet, not containerd, runs this cleanup, removing the least recently used images until disk use drops to a lower mark. A node that keeps filling up with few images usually has a log or writable layer problem instead."
+    },
+    {
+      "name": "Disk filling with few images",
+      "group": "Node failure and disk concepts",
+      "answer": "Container logs or heavy writes inside containers; check /var/log/pods first",
+      "note": "Image cleanup does not limit logs, which the kubelet keeps under /var/log/pods and rotates by size. Large snapshot folders with few images point at containers writing inside their own filesystem instead of to a volume."
+    },
+    {
+      "name": "Pod sandbox",
+      "group": "Pieces of the container pipeline",
+      "answer": "Holds a pod's containers together inside one shared network space",
+      "note": "A small paused container starts first and owns that shared network namespace, and every other container in the pod then joins it. If the node cannot get that image, no container in the pod can start.",
+      "level": "advanced"
+    },
+    {
+      "name": "List processes when the image has no shell",
+      "group": "Which command when",
+      "answer": "sudo ctr -n k8s.io task ps <container-id>, bypassing the CRI",
+      "note": "crictl exec needs a binary inside the image to run, and a minimal image may ship none. ctr asks containerd for the task's host PIDs directly, so it works on any running container.",
+      "level": "advanced"
+    },
+    {
+      "name": "Pinned sandbox image",
+      "group": "Node failure and disk concepts",
+      "answer": "The fixed reference the daemon uses for every pod's shared container",
+      "note": "Every pod on a node depends on the pinned sandbox image existing before any of its own containers can start. A disconnected node with no route to the usual public source needs that reference pointed at something it can reach.",
+      "level": "advanced"
+    },
+    {
+      "name": "Switching the cgroup driver on a node with pods",
+      "group": "Node failure and disk concepts",
+      "answer": "Can break re-creation of existing pod sandboxes, so drain the node first",
+      "note": "Restarting the kubelet may not repair sandboxes created under the old driver. Set the driver before a node joins a cluster, and change containerd and the kubelet together.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -14,6 +14,8 @@ const { t, link, core } = pageLanguage(Astro.url);
     <nav class="topnav-links" aria-label={t('Site')}>
       <a href={link('/library/')}>{t('Library')}</a>
       <a href={link('/manuals/')}>{t('All Manuals')}</a>
+      <a href={link('/onepagers/')}>One-Pagers</a>
+      <a href={link('/games/')}>Games</a>
       <a href={link('/cli/')}>CLI</a>
       <a href={link('/resources/')}>{t('Cool Resources')}</a>
       <a href={link('/about/')}>{t('About')}</a>
@@ -23,6 +25,18 @@ const { t, link, core } = pageLanguage(Astro.url);
         GitHub
       </a>
     </nav>
+<script is:inline>
+  // Mark the section the reader is in.
+  (function () {
+    var here = location.pathname.replace(/^\/[a-z]{2}(-[a-z]{2})?(?=\/)/, '');
+    var map = { '/flashcards/': '/games/', '/category/': '/library/' };
+    Object.keys(map).forEach(function (k) { if (here.indexOf(k) === 0) here = map[k]; });
+    document.querySelectorAll('.topnav nav a[href]').forEach(function (a) {
+      var path = a.getAttribute('href').replace(/^\/[a-z]{2}(-[a-z]{2})?(?=\/)/, '');
+      if (path !== '/' && path.charAt(0) === '/' && here.indexOf(path) === 0) a.setAttribute('aria-current', 'page');
+    });
+  })();
+</script>
     <div class="topnav-tools">
       <LanguageSelect />
       <div id="themeSeg" class="theme-seg" role="group" aria-label={t('Color theme')}>
@@ -54,6 +68,9 @@ const { t, link, core } = pageLanguage(Astro.url);
     function fit() {
       bar.classList.remove('is-stacked');
       if (links.scrollWidth > links.clientWidth + 1) bar.classList.add('is-stacked');
+      // When the links scroll, the section the reader is in stays in view.
+      var cur = links.querySelector('[aria-current]');
+      if (cur && links.scrollWidth > links.clientWidth + 1) links.scrollLeft = Math.max(0, cur.offsetLeft - links.offsetLeft - (links.clientWidth - cur.offsetWidth) / 2);
       more();
     }
     links.addEventListener('scroll', more, { passive: true });

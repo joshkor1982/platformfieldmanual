@@ -1,0 +1,692 @@
+{
+  "order": [
+    {
+      "title": "Riding Out a Link Outage",
+      "steps": [
+        "The link from the site to the hub goes down",
+        "New data bound for the hub goes into the site's local queue on disk",
+        "The link comes back up",
+        "The site sends the queued data, oldest first",
+        "The hub acknowledges each item it stored",
+        "The site deletes each acknowledged item from its queue"
+      ],
+      "why": "Data queues only because the link is down, and it can be sent only after the link returns. The site deletes an item only after the hub acknowledges it, so nothing is lost if the link drops again mid-drain."
+    },
+    {
+      "title": "Clients Reconnecting With Random Waits",
+      "steps": [
+        "The hub restarts and every client loses it at the same moment",
+        "Each client's next attempt fails, so it doubles its wait cap",
+        "Each client waits a random time under that cap",
+        "The clients retry at different moments instead of all together",
+        "Each client connects and resets its cap"
+      ],
+      "why": "The cap grows from failures, so a failure comes before the wait. The random wait is what pulls the clients apart, and a success resets the cap so the next outage starts with short waits again."
+    },
+    {
+      "title": "Sizing a Timeout for a Satellite Link",
+      "steps": [
+        "Apply the satellite profile to the lab router",
+        "Measure the round trip with ping, about 600 ms",
+        "Set the timeout to several round trips plus the largest payload's send time",
+        "Confirm every request succeeds under the same profile"
+      ],
+      "why": "You compute the timeout from a measurement, so you must impair and measure the link first. The final check proves something only when it runs under the same impairment the timeout was sized for."
+    },
+    {
+      "title": "Bounding an Outage Queue Before It Fills the Disk",
+      "steps": [
+        "Work out a byte and age cap from write rate, message size and the longest planned outage",
+        "Reserve part of that cap for must-deliver data such as alarms",
+        "Queue records on their own volume while the link is down",
+        "At the cap, evict the oldest loss-tolerant telemetry first",
+        "Count each drop, record the missing time range and alert on it"
+      ],
+      "why": "The cap and its reserve must exist before anything is queued, or there is nothing to enforce. Eviction happens only once the cap is reached, and each drop can be counted only after it happens."
+    },
+    {
+      "title": "A Path MTU Black Hole Stalls Large Messages",
+      "steps": [
+        "The site sends full 1500-byte TCP packets marked do not fragment",
+        "A tunnel on the path carries only 1400-byte packets",
+        "The router at the tunnel cannot forward the packet and drops it",
+        "The router sends back ICMP fragmentation needed, and a firewall drops that reply",
+        "The sender never learns to send smaller packets and keeps resending the same size",
+        "Large messages hang with no error, while ping and small messages still work"
+      ],
+      "why": "Each step is caused by the one before. The ICMP reply is the only way the sender learns the path is narrower, so once a firewall drops it the large packets vanish silently, and small packets that fit the tunnel keep working.",
+      "level": "advanced"
+    },
+    {
+      "title": "Starting a Default-Deny Gateway From a Cold Boot",
+      "steps": [
+        "Load the DNS rules",
+        "Start the firewall with its short reviewed bypass list, including the time servers",
+        "Sync the clock through the bypass",
+        "Start the outbound proxy, which validates TLS",
+        "Start everything else, sending its traffic through the proxy"
+      ],
+      "why": "The proxy validates TLS, TLS needs a correct clock, and the time source would sit behind the proxy. Time must sync through the bypass first, which needs the firewall and name resolution up, and only then can the proxy start.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Site Stops Writing After a Long Outage",
+      "stages": [
+        {
+          "evidence": "After a two-day link outage, several services on the site log failed writes. The link came back an hour ago.",
+          "ask": "What is your first move.",
+          "options": [
+            [
+              "Restart the services that are failing to write",
+              false,
+              "If a volume is full, the same writes fail again as soon as the services start. A restart hides the cause without removing it."
+            ],
+            [
+              "Search the services' write code for a new bug",
+              false,
+              "Several unrelated services failing together after a long outage points at something they share, not at one program's logic."
+            ],
+            [
+              "Run df -h to see free space on each volume",
+              true,
+              "Data that could not leave the site during the outage piled up somewhere. A full volume is the cheapest cause to rule in or out, and one command does it."
+            ],
+            [
+              "Raise the log level on the failing services",
+              false,
+              "More log lines do not change whether writes succeed, and they cost space on a volume that may already be full."
+            ]
+          ]
+        },
+        {
+          "evidence": "df -h /spool: tmpfs 8.0M 8.0M 0 100% /spool\nThe outage queue writes to /spool with no configured limit.",
+          "ask": "What does this tell you.",
+          "options": [
+            [
+              "A queue cap is refusing new records on purpose",
+              false,
+              "A cap that refuses records leaves free space behind. This volume is at 100 percent, so nothing capped the queue."
+            ],
+            [
+              "The outage queue had no cap and filled the volume",
+              true,
+              "A queue with no limit grows for as long as the link is down. Once the volume is full, every program that shares it fails, not only the queue."
+            ],
+            [
+              "The services on the site ran out of memory",
+              false,
+              "df reports space on a volume, not memory, and it shows this volume full."
+            ],
+            [
+              "The drain process deleted records too early",
+              false,
+              "Deleting early would free space, not fill it. The volume is full because nothing left it."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: a queue with no limit filled the spool volume during the outage. The queue holds telemetry and alarms.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Give the same unlimited queue a bigger disk",
+              false,
+              "A bigger unlimited queue still fills in a long enough outage. It delays the failure instead of deciding what happens at the limit."
+            ],
+            [
+              "Stop recording any data while the link is down",
+              false,
+              "That throws away the alarms the site most needs to deliver, which a bounded queue with a reserve exists to keep."
+            ],
+            [
+              "Reboot the site machine to free the volume",
+              false,
+              "/spool here lives in memory, so a reboot frees it by throwing away every queued alarm and reading, and the next long outage fills it again."
+            ],
+            [
+              "Cap the queue by bytes and age, keeping alarms",
+              true,
+              "A cap stops the next outage from filling the volume. Dropping old telemetry first and reserving room for alarms decides in advance what goes when the cap is reached."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Link Is Back but Nothing Recovers",
+      "stages": [
+        {
+          "evidence": "The hub broker restarted ten minutes ago and the link is healthy. Site clients are still not exchanging data with it.",
+          "ask": "What is your first move.",
+          "options": [
+            [
+              "Restart all the site clients at the same time",
+              false,
+              "That hides which cause is in play, and restarting every client in the same second can make a reconnect storm worse."
+            ],
+            [
+              "Watch the hub's established connection count",
+              true,
+              "ss -tn state established on the hub shows how many clients are connected. How that count moves over a few seconds separates the causes: swinging, steady with stale data, or empty."
+            ],
+            [
+              "Renew the hub's TLS certificate and reload",
+              false,
+              "Clients were connected before the restart with the same certificate. Nothing shown points at it."
+            ],
+            [
+              "Order more bandwidth for the site's link",
+              false,
+              "Nothing yet shows the link is the limit. Measure what the clients are doing before paying for capacity."
+            ]
+          ]
+        },
+        {
+          "evidence": "The established count jumps to about 50 and falls back near zero every second. The broker log shows the same 50 clients connecting and dropping over and over.",
+          "ask": "What does this tell you.",
+          "options": [
+            [
+              "The clients are connected but showing stale data",
+              false,
+              "Stale data shows up as a steady connection count with old values. Here the count swings every second."
+            ],
+            [
+              "The clients hit their retry limit and gave up",
+              false,
+              "Clients that gave up would be missing from the count. These clients keep appearing every second."
+            ],
+            [
+              "The hub broker is still down and refusing them",
+              false,
+              "New connections arrive every second, so the broker is accepting them."
+            ],
+            [
+              "The clients all retry together on one fixed timer",
+              true,
+              "Every client lost the broker at the same instant and waits the same time, so their retries keep landing together and swamp the link and the broker."
+            ]
+          ]
+        },
+        {
+          "evidence": "Every client retries exactly once per second, forever, with no randomness.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Switch to backoff with a random wait under a cap",
+              true,
+              "A random wait under a cap that doubles after each failure pulls the clients out of step, so their attempts spread out instead of arriving together."
+            ],
+            [
+              "Add a strict connection rate limit on the hub",
+              false,
+              "A rate limit only contains a storm. A fast rejection can make the clients retry even faster."
+            ],
+            [
+              "Raise the hub broker's limit on client connections",
+              false,
+              "The clients still arrive in one wave every second, so the load pattern does not change."
+            ],
+            [
+              "Shorten the retry interval to reconnect sooner",
+              false,
+              "A shorter fixed interval sends the same wave more often, which makes the storm worse."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "TLS Fails Only at the Site",
+      "stages": [
+        {
+          "evidence": "A device at the site booted with the uplink down. Every TLS connection fails with certificate is not yet valid. The same certificates work at the central office.",
+          "ask": "What is your first move.",
+          "options": [
+            [
+              "Issue new certificates for the site device",
+              false,
+              "The certificates already work elsewhere. New ones would fail the same way against the same wrong clock."
+            ],
+            [
+              "Turn off certificate validation for now",
+              false,
+              "That removes the protection TLS gives and hides the cause instead of finding it."
+            ],
+            [
+              "Run timedatectl to read the device's clock",
+              true,
+              "Not yet valid means the device thinks the time is before the certificate's start date. The clock is one command to read and explains the error with no certificate at fault."
+            ],
+            [
+              "Read the TLS service's configuration file",
+              false,
+              "The same service and certificates work at the central office. The error names a date problem, which points at the clock before the configuration."
+            ]
+          ]
+        },
+        {
+          "evidence": "timedatectl: System clock synchronized: no\nUniversal time: Thu 1970-01-01 00:03:11 UTC",
+          "ask": "What does this tell you.",
+          "options": [
+            [
+              "The certificates carry the wrong start date",
+              false,
+              "They work at the central office, and a 1970 clock is before every certificate's start date, so the clock is the problem."
+            ],
+            [
+              "The device started at a default date of 1970",
+              true,
+              "Many small boards have no battery-backed clock and start at 1970 until they sync. Every certificate starts after that, so all of them look not yet valid."
+            ],
+            [
+              "The TLS library on the device is broken",
+              false,
+              "A clock reading 1970 explains the error in full. Nothing points at the library."
+            ],
+            [
+              "The site's DNS server is giving wrong answers",
+              false,
+              "DNS problems cause lookup failures, not certificate date errors. Every clue here is about the clock."
+            ]
+          ]
+        },
+        {
+          "evidence": "The device uses systemd-timesyncd and has no local time source when the uplink is down.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Issue certificates with a 1970 start date",
+              false,
+              "That treats one symptom while the clock stays wrong, which still breaks logs, event order and expiry checks."
+            ],
+            [
+              "Sync time only from the central site over TLS",
+              false,
+              "Authenticated time runs over TLS, which needs a correct clock, and the central site sits behind the link that is down at boot."
+            ],
+            [
+              "Restore the saved clock at boot, sync locally",
+              true,
+              "systemd-timesyncd moves the clock forward to the time it saved, which puts certificates inside their valid window. A local time source such as the site router then corrects the rest without the uplink."
+            ],
+            [
+              "Turn off certificate checks on site devices",
+              false,
+              "That removes the protection TLS exists to give instead of fixing the clock that causes the false rejection."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Small Messages Work, Large Ones Hang",
+      "stages": [
+        {
+          "evidence": "Ping to the hub succeeds. A file transfer to the same host never completes, with no error on either side.",
+          "ask": "What is your first move.",
+          "options": [
+            [
+              "Run ping -M do -s 1472 to the hub host",
+              true,
+              "Ordinary ping uses small packets, so it says nothing about full-size ones. This probe sends one full 1500-byte packet that may not be split, the size that seems to stall."
+            ],
+            [
+              "Restart the application on both ends",
+              false,
+              "Restarting does not change what the path between the hosts carries, so the same packets would stall again."
+            ],
+            [
+              "Lower the sender's retry count to one",
+              false,
+              "Nothing shows the sender retrying too often. The symptom depends on message size, which retries do not explain."
+            ],
+            [
+              "See whether the receiving disk is full",
+              false,
+              "A full disk would fail small writes too. Here only large transfers stall, which points at the path, not storage."
+            ]
+          ]
+        },
+        {
+          "evidence": "ping -M do -s 1472 192.0.2.10: 100% packet loss.\nping -c 4 192.0.2.10: 0% packet loss.",
+          "ask": "What does this tell you.",
+          "options": [
+            [
+              "The link is down between the site and the hub",
+              false,
+              "Ordinary ping succeeds, so the link is up. Only the full-size probe fails."
+            ],
+            [
+              "The timeout is too short for the payload size",
+              false,
+              "A slow link delays large packets but still delivers them. A ping probe has no application timeout and it is lost outright."
+            ],
+            [
+              "Full-size packets die on the path; small ones pass",
+              true,
+              "Full-size packets vanish while small ones pass, with no error returned. That is a path MTU black hole: a narrow hop plus a dropped ICMP fragmentation needed reply."
+            ],
+            [
+              "The receiving service on the hub has crashed",
+              false,
+              "The host's network stack answers ping, not the service, so a crash would not make only large pings fail."
+            ]
+          ]
+        },
+        {
+          "evidence": "The hub side of the path is a tunnel with a 1400-byte MTU. A firewall on the router drops ICMP.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Raise the application timeout to ten minutes",
+              false,
+              "A longer timeout helps a slow transfer that completes. These packets never arrive, so waiting longer changes nothing."
+            ],
+            [
+              "Raise the site interface MTU to 9216 bytes",
+              false,
+              "Jumbo frames make the sender's packets larger, which is the opposite of what a narrower path needs and causes this exact symptom."
+            ],
+            [
+              "Move the transfer from TCP over to plain UDP",
+              false,
+              "A UDP datagram larger than the tunnel is dropped the same way. Changing protocol does not change what size the path carries."
+            ],
+            [
+              "Clamp TCP MSS on the tunnel router, allow ICMP back",
+              true,
+              "The clamp rewrites each new connection so both ends send segments that fit the tunnel. Letting the ICMP reply through restores the warning for traffic the clamp does not cover."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Request Timeout Copied From the Office",
+      "context": "Over the satellite link the measured round trip to the hub is about 600 ms. Every request fails with a timeout, though the hub answers at once in the office.",
+      "lines": [
+        "import asyncio",
+        "import nats",
+        "",
+        "HUB = \"nats://192.0.2.10:4222\"",
+        "TIMEOUT = 0.5  # seconds to wait for each reply",
+        "",
+        "async def main():",
+        "    nc = await nats.connect(HUB)",
+        "    reply = await nc.request(\"status.get\", b\"\", timeout=TIMEOUT)",
+        "    print(reply.data)",
+        "    await nc.close()",
+        "",
+        "asyncio.run(main())"
+      ],
+      "bad": 4,
+      "why": "A reply cannot arrive sooner than one round trip, and this link's round trip is about 0.6 seconds, so a 0.5 second timeout fails every request. Size it from several measured round trips plus the time to send the payload.",
+      "fix": "TIMEOUT = 5  # seconds to wait for each reply"
+    },
+    {
+      "title": "A Backoff That Keeps Every Client in Step",
+      "context": "After the hub restarts, the broker sees all 50 site clients reconnect in the same second, then again together 2, 4 and 8 seconds later.",
+      "lines": [
+        "import random",
+        "",
+        "MAX_WAIT = 30  # seconds",
+        "",
+        "def next_wait(failures):",
+        "    \"\"\"Seconds to wait before the next connection attempt.\"\"\"",
+        "    cap = min(MAX_WAIT, 2 ** failures)",
+        "    return cap",
+        "",
+        "def on_success():",
+        "    global failures",
+        "    failures = 0"
+      ],
+      "bad": 7,
+      "why": "Doubling the wait spaces attempts out, but every client that lost the hub at the same instant computes the same wait, so they stay in one wave. A random wait between zero and the cap pulls the clients apart.",
+      "fix": "    return random.uniform(0, cap)"
+    },
+    {
+      "title": "A Resend That Looks Like a New Message",
+      "context": "After the link returns, the hub stores some records twice. Each record already carries a stable id field, set when it was first queued.",
+      "lines": [
+        "import json",
+        "import uuid",
+        "",
+        "async def publish_record(js, record):",
+        "    \"\"\"Send one queued record; called again if no ack arrives.\"\"\"",
+        "    body = json.dumps(record).encode()",
+        "    msg_id = str(uuid.uuid4())",
+        "    headers = {\"Nats-Msg-Id\": msg_id}",
+        "    return await js.publish(\"site.records\", body, headers=headers)"
+      ],
+      "bad": 6,
+      "why": "A fresh random ID on every call gives a resend a different ID from the first send, so the broker cannot tell it is a repeat. Using the record's own fixed id lets the broker drop the copy.",
+      "fix": "    msg_id = record[\"id\"]"
+    },
+    {
+      "title": "A Spool Script That Drops the Wrong Records First",
+      "context": "The spool policy is: at the cap, drop the oldest telemetry first and keep alarms. Every tenth record is an alarm. After the cap is reached, the kept alarm count falls instead.",
+      "lines": [
+        "def drop_one():",
+        "    files = sorted(os.listdir(SPOOL))  # names sort oldest first",
+        "    victim = next((f for f in files if f.endswith(\"alarm.json\")), files[0])",
+        "    os.remove(os.path.join(SPOOL, victim))",
+        "    dropped[\"alarm\" if victim.endswith(\"alarm.json\") else \"telemetry\"] += 1",
+        "",
+        "for seq in range(count):",
+        "    kind = \"alarm\" if seq % 10 == 0 else \"telemetry\""
+      ],
+      "bad": 2,
+      "why": "The policy is to evict loss-tolerant telemetry before touching must-deliver alarms. Searching for alarm.json first makes the function pick an alarm as the victim whenever one exists, the opposite of that order.",
+      "fix": "    victim = next((f for f in files if f.endswith(\"telemetry.json\")), files[0])"
+    },
+    {
+      "title": "A Lab Setup Script That Routes the Site to Itself",
+      "context": "Containers build and start, and the router can reach the broker, but the site container cannot reach the hub network at all after this script runs.",
+      "lines": [
+        "docker network create --subnet 10.77.1.0/24 unrel-site",
+        "docker network create --subnet 10.77.2.0/24 unrel-hub",
+        "docker run -d --name unrel-router --cap-add NET_ADMIN \\",
+        "  --sysctl net.ipv4.ip_forward=1 --network unrel-site \\",
+        "  --ip 10.77.1.254 unrel-lab:1",
+        "docker network connect --ip 10.77.2.254 unrel-hub unrel-router",
+        "docker exec unrel-router iptables -t nat -A POSTROUTING -o eth1 -j MASQUERADE",
+        "docker run -d --name unrel-broker --network unrel-hub --ip 10.77.2.10 \\",
+        "  --entrypoint sleep nats:2.15.3-alpine 1000000",
+        "docker run -d --name unrel-site --cap-add NET_ADMIN --network unrel-site \\",
+        "  --ip 10.77.1.20 --tmpfs /spool:size=8m unrel-lab:1",
+        "docker exec unrel-site ip route add 10.77.2.0/24 via 10.77.1.20"
+      ],
+      "bad": 11,
+      "why": "The site's route to the hub network has to point at the router's own address on the site network, 10.77.1.254, not at the site container's own address. Routing via itself leaves the site with no path to the hub.",
+      "fix": "docker exec unrel-site ip route add 10.77.2.0/24 via 10.77.1.254",
+      "level": "advanced"
+    },
+    {
+      "title": "An MSS Clamp That Never Applies",
+      "context": "The router's tunnel interface eth1 has an MTU of 1400. After this script runs, large messages from the site still stall, while ping and small messages work.",
+      "lines": [
+        "#!/bin/sh",
+        "# apply-clamp.sh: clamp forwarded TCP connections to the tunnel MTU",
+        "set -eu",
+        "dev=eth1",
+        "mtu=$(cat /sys/class/net/\"$dev\"/mtu)",
+        "mss=$((mtu - 40))",
+        "iptables -t mangle -A INPUT -p tcp --tcp-flags SYN,RST SYN \\",
+        "  -j TCPMSS --set-mss \"$mss\"",
+        "echo \"clamped new connections on $dev to MSS $mss\""
+      ],
+      "bad": 6,
+      "why": "The site-to-hub connections pass through the router, so they cross the FORWARD chain. INPUT sees only traffic addressed to the router itself, so this rule never rewrites the MSS on the connections that stall.",
+      "fix": "iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN \\",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "A site stopped writing after a long outage. Show free space on the /spool volume only, in human-readable sizes.",
+      "base": [
+        "df",
+        "/spool"
+      ],
+      "flags": [
+        "-h"
+      ],
+      "extras": [
+        "du",
+        "/var",
+        "-i"
+      ],
+      "why": "df reports used and free space per volume, and -h prints sizes such as 8.0M instead of raw blocks. A volume at 100 percent points at an outage queue with no cap."
+    },
+    {
+      "prompt": "Measure the round trip to the hub at 192.0.2.10, sending exactly four echo requests.",
+      "base": [
+        "ping",
+        "192.0.2.10"
+      ],
+      "flags": [
+        "-c 4"
+      ],
+      "extras": [
+        "-c 40",
+        "-M do",
+        "-s 1472"
+      ],
+      "why": "-c 4 stops after four requests and prints the minimum, average and maximum round trip. A timeout is then sized from that measurement, not from an office default."
+    },
+    {
+      "prompt": "On the hub, list its open TCP connections with numeric addresses and ports, to see whether the site clients are connected.",
+      "base": [
+        "ss"
+      ],
+      "flags": [
+        "-tn"
+      ],
+      "extras": [
+        "-un",
+        "-tln",
+        "-xn"
+      ],
+      "why": "-t limits the list to TCP and -n prints numbers instead of looking up names, and with no -l ss shows connections, not listening sockets. -u would list UDP and -x local Unix sockets."
+    },
+    {
+      "prompt": "Test whether one full 1500-byte packet, which may not be split, can cross the path to the hub at 192.0.2.10.",
+      "base": [
+        "ping",
+        "192.0.2.10"
+      ],
+      "flags": [
+        "-M do",
+        "-s 1472"
+      ],
+      "extras": [
+        "-s 1500",
+        "-M dont",
+        "-M want"
+      ],
+      "why": "-M do forbids splitting, and 1472 bytes of payload plus 28 bytes of IP and ICMP headers make exactly 1500. Loss here while ordinary ping works means the path cannot carry full-size packets."
+    },
+    {
+      "prompt": "On the hub, use ss to list established TCP connections on its port 4222, with numeric addresses, to see whether clients are connected, swinging or gone.",
+      "base": [
+        "ss",
+        "state",
+        "established",
+        "'( sport = :4222 )'"
+      ],
+      "flags": [
+        "-tn"
+      ],
+      "extras": [
+        "-l",
+        "listening",
+        "-u"
+      ],
+      "why": "-t limits the list to TCP and -n skips name lookups, and state established hides listening sockets. Watching the count over a few seconds separates a reconnect storm from stale data or clients that gave up.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Remove every impairment from the router's eth0, so it behaves like a clean LAN again.",
+      "tiles": [
+        "tc",
+        "qdisc",
+        "del",
+        "dev eth0",
+        "root"
+      ],
+      "extras": [
+        "add",
+        "netem",
+        "dev eth1"
+      ],
+      "why": "Deleting the root queue discipline removes netem and every delay, loss or rate setting with it. The interface falls back to its default queue, with no impairment.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Make the router's eth0 behave like a satellite link: 300 ms of delay and 0.5 percent loss.",
+      "base": [
+        "tc",
+        "qdisc",
+        "add",
+        "dev",
+        "eth0",
+        "root",
+        "netem",
+        "delay 300ms",
+        "loss 0.5%"
+      ],
+      "flags": [],
+      "extras": [
+        "rate 256kbit",
+        "loss 100%",
+        "eth1"
+      ],
+      "why": "netem adds delay and loss to everything the interface sends. Applied on both router interfaces, a round trip sees the delay twice, about 600 ms, which is the satellite figure the lab measures.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "The uplink runs at 1 Mbit/s. Shape eth0 a little below that, at 900 kbit, with cake's four priority tins.",
+      "tiles": [
+        "tc",
+        "qdisc",
+        "add",
+        "dev eth0",
+        "root",
+        "cake",
+        "bandwidth 900kbit",
+        "diffserv4"
+      ],
+      "extras": [
+        "netem",
+        "bandwidth 1mbit",
+        "loss 0.5%"
+      ],
+      "why": "Shaping below the line rate moves the queue from the modem onto your host, where diffserv4 sends control traffic ahead of bulk. Shaped at the full line rate, the modem's own queue still fills first.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "On the tunnel router, clamp new forwarded TCP connections to an MSS of 1360 bytes, to fit a 1400-byte tunnel.",
+      "tiles": [
+        "iptables",
+        "-t mangle",
+        "-A FORWARD",
+        "-p tcp",
+        "--tcp-flags SYN,RST SYN",
+        "-j TCPMSS",
+        "--set-mss 1360"
+      ],
+      "extras": [
+        "-A INPUT",
+        "-j DROP",
+        "--set-mss 1400"
+      ],
+      "why": "Site-to-hub connections pass through the router, so the rule goes on FORWARD. 1360 is the 1400-byte tunnel MTU minus 40 bytes of IPv4 and TCP headers; 1400 would still overflow the tunnel.",
+      "level": "advanced"
+    }
+  ]
+}

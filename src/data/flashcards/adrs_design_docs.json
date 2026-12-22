@@ -1,0 +1,211 @@
+{
+  "title": "ADRs and Design Docs",
+  "cards": [
+    {
+      "name": "Architecture Decision Record",
+      "group": "Core Concepts",
+      "answer": "short file recording one technical decision, its context and its consequences",
+      "note": "An ADR lives in the repository next to the code it explains, so the reason for a strange line of code is one file away. Written down, a constraint can be checked later instead of being guessed at or removed by mistake."
+    },
+    {
+      "name": "Design Doc",
+      "group": "Core Concepts",
+      "answer": "written proposal for a new service, migration or change across many teams",
+      "note": "Require one only for work that is hard to reverse or crosses teams, because a doc demanded for every change makes people stop proposing changes. It explores, while each settled question inside it becomes an ADR."
+    },
+    {
+      "name": "When to write an ADR",
+      "group": "Core Concepts",
+      "answer": "the choice is significant, hard to reverse, cross-team or likely to be questioned",
+      "note": "One of the four is enough: a database or message format counts, a variable name does not. Too few records and the team forgets, too many and nobody reads them."
+    },
+    {
+      "name": "When to skip an ADR",
+      "group": "Core Concepts",
+      "answer": "an accepted decision or coding standard already governs it, or no alternative exists",
+      "note": "A formatter setting covered by the coding standard needs a good commit message, not a new record. Ease of reverting is not the test on its own, since a one-line security change can still need one."
+    },
+    {
+      "name": "Proposed status",
+      "group": "Statuses",
+      "answer": "marks a decision that is still under review and not yet in force",
+      "note": "A file in this state has no binding effect on code or reviews until someone with authority accepts it. Leaving a decision here for months with no deadline is a common way a team loses track of it."
+    },
+    {
+      "name": "Accepted status",
+      "group": "Statuses",
+      "answer": "marks a decision now in force, so code and reviews must follow it",
+      "note": "Once reached, the context, choice and consequences in the file stop changing, and only the status line moves later. A later change of mind gets a brand new record instead of rewriting this one."
+    },
+    {
+      "name": "Rejected status",
+      "group": "Statuses",
+      "answer": "marks a declined proposal kept on file along with the reason it lost",
+      "note": "Keeping the file instead of deleting it stops the same declined idea from returning without any new facts. A reviewer who finds the file later can see exactly what was tried and why it failed."
+    },
+    {
+      "name": "Superseded status",
+      "group": "Statuses",
+      "answer": "marks a decision replaced by a newer record that is now in force",
+      "note": "The old file's status line names the newer record so a reader can follow the chain to whichever one currently holds. Several records can chain this way, and only following the names to the end finds the live decision."
+    },
+    {
+      "name": "Deprecated status",
+      "group": "Statuses",
+      "answer": "marks a decision no longer in force where nothing has replaced it",
+      "note": "Deprecated differs from a superseded record, since here the matter stopped applying, often because its component was removed. One line in the file should explain why the decision no longer holds."
+    },
+    {
+      "name": "Context section",
+      "group": "Document Sections",
+      "answer": "states the problem and the forces on it in neutral facts",
+      "note": "A context section covers technical, organizational and project facts in two to five short paragraphs, written before any option is chosen. A good version can be checked later, while one written as the story of a meeting cannot."
+    },
+    {
+      "name": "Decision section",
+      "group": "Document Sections",
+      "answer": "states the chosen response to the problem as a rule, in active voice",
+      "note": "Store every timestamp in UTC can be checked against the code later. A line such as the team felt UTC might be better cannot be checked, so the old debate comes back."
+    },
+    {
+      "name": "Consequences section",
+      "group": "Document Sections",
+      "answer": "lists everything that follows from the choice, good, bad and neutral",
+      "note": "In the UTC example, every screen must now convert stored times to local time, a cost the team accepts. Naming the cost up front stops a later reader from treating it as a bug."
+    },
+    {
+      "name": "Alternatives Considered",
+      "group": "Document Sections",
+      "answer": "names each option that was rejected and the reason it lost",
+      "note": "Malte Ubl's account of Google practice calls it one of the most important sections, because it shows the author looked past the first idea. Without it, a rejected option resurfaces later as if it were new."
+    },
+    {
+      "name": "Revisit When",
+      "group": "Document Sections",
+      "answer": "names measurable triggers that reopen a decision after it is made",
+      "note": "Good triggers are events someone notices, such as a count crossing a line or a dependency reaching end of life. Where a trigger can be measured, turn it into an automated check instead of a memory."
+    },
+    {
+      "name": "ADR file name",
+      "group": "Tools and Files",
+      "answer": "four-digit number, then the title in lowercase words joined by hyphens",
+      "note": "An example is docs/adr/0007-use-postgres-for-the-registry.md, with one file per decision in one folder. Numbers go in order and are never reused, even for a rejected record."
+    },
+    {
+      "name": "Citing a decision in code",
+      "group": "Tools and Files",
+      "answer": "one-line comment above the surprising line, in a fixed form such as ADR-0003",
+      "note": "A comment saying See ADR-0003 above a pinned image digest sends a reader straight to the reason. One fixed form means a single git grep finds every place that relies on the record."
+    },
+    {
+      "name": "git grep",
+      "group": "Tools and Files",
+      "answer": "command that searches tracked files for every line citing a decision's number",
+      "note": "Using one fixed way of writing a decision's number, such as a dash before its digits, means a single git grep search finds every citation. Reviewers run that search to check whether a change conflicts with a record before approving it."
+    },
+    {
+      "name": "Generated Index",
+      "group": "Tools and Files",
+      "answer": "file of every decision's number, title and status, rebuilt from the files and checked",
+      "note": "check_adrs.py overwrites hand edits on the next run, and CI fails when the committed file differs from what the files produce. If the error returns with no ADR change, someone edited it by hand."
+    },
+    {
+      "name": "Lazy Consensus",
+      "group": "Core Concepts",
+      "answer": "rule where a proposal stands accepted once nobody objects by a set date",
+      "note": "The author states a decision date in the pull request, often about five working days out, and silence by then counts as agreement. Lazy consensus keeps an open question from sitting unresolved for months while nobody pushes it forward.",
+      "level": "advanced"
+    },
+    {
+      "name": "Weighted Table",
+      "group": "Core Concepts",
+      "answer": "used when two or three options are close and the reasoning must be visible",
+      "note": "People then argue with one row instead of with the conclusion. Agree the criteria and weights before anyone scores, because weights set afterward tend to favor the option someone already prefers.",
+      "level": "advanced"
+    },
+    {
+      "name": "Adversarial Review",
+      "group": "Core Concepts",
+      "answer": "short session where reviewers try hard to break a proposed design",
+      "note": "One to three reviewers spend an hour asking where the design fails and which of its claims is false. What changes as a result, including any dropped claim, gets written into the record so nobody relies on it later.",
+      "level": "advanced"
+    },
+    {
+      "name": "Amends link",
+      "group": "Statuses",
+      "answer": "links a partial change both ways while the older decision stays in force",
+      "note": "Use it when a new ADR changes only part of an old one, so the old one keeps its Accepted status. Supersede it instead when the new ADR replaces the whole decision.",
+      "level": "advanced"
+    },
+    {
+      "name": "Non-Goals section",
+      "group": "Document Sections",
+      "answer": "lists things a reader might expect the design to cover but it does not",
+      "note": "A line excluding per-tenant encryption keys tells a reviewer not to block the proposal on that absence. Without a non-goals section, reviewers guess at scope and argue about work the design never promised to do.",
+      "level": "advanced"
+    },
+    {
+      "name": "Decision Drivers",
+      "group": "Document Sections",
+      "answer": "the requirements and constraints that decide which considered option wins",
+      "note": "MADR's template lists this section before Considered Options, so the drivers are fixed before any option is scored against them. The Decision Outcome section later explains why each option won or lost against these same drivers.",
+      "level": "advanced"
+    },
+    {
+      "name": "Confirmation section",
+      "group": "Document Sections",
+      "answer": "names the check or review step that proves code follows the choice",
+      "note": "A confirmation section turns a decision into something verifiable instead of a hope that engineers remember it later. A missing confirmation step is a sign the decision was never enforced in the first place.",
+      "level": "advanced"
+    },
+    {
+      "name": "ADR author role",
+      "group": "Roles and Practice",
+      "answer": "the person closest to the problem who writes and owns the proposal",
+      "note": "The author writes the file as Proposed and carries it through review until the decider rules. AWS guidance calls this person the ADR owner, which is different from being the one who decides.",
+      "level": "advanced"
+    },
+    {
+      "name": "ADR reviewer role",
+      "group": "Roles and Practice",
+      "answer": "a person the decision affects, or one covering a constraint it touches",
+      "note": "Review for this role happens inside the pull request that carries the proposed file, not in a separate meeting by default. A security concern usually gets its own named reviewer beyond the people a change affects directly.",
+      "level": "advanced"
+    },
+    {
+      "name": "ADR decider role",
+      "group": "Roles and Practice",
+      "answer": "one named role who settles the choice, never an entire team at once",
+      "note": "Guidance names this as usually the tech lead inside a team, or the owner of a shared system across several teams. Filling the field with a role instead of a person keeps the record correct after people change jobs.",
+      "level": "advanced"
+    },
+    {
+      "name": "Disagree and Commit",
+      "group": "Roles and Practice",
+      "answer": "rule where objectors speak up, then fully carry out the chosen decision",
+      "note": "Disagree and commit comes from a well known set of leadership principles and applies while a decision is still open for comment. Once the decider rules, nobody slows the result down or works around it afterward.",
+      "level": "advanced"
+    },
+    {
+      "name": "check_adrs.py",
+      "group": "Tools and Files",
+      "answer": "script that checks file names, statuses and supersede links in one folder",
+      "note": "It reads the status from front matter, a status heading or a plain Status: line, so Nygard, MADR and adr-tools files all pass. Its --print-index flag prints the index instead, which CI compares with the committed README.",
+      "level": "advanced"
+    },
+    {
+      "name": "adr-tools",
+      "group": "Tools and Files",
+      "answer": "shell scripts that create numbered decision files and update links on supersession",
+      "note": "adr-tools' newest tagged release dates from 2018 and its last commit from 2020, so it still works but nobody fixes its bugs. The tool marks each new file accepted by default, unlike the house template, which starts a file proposed.",
+      "level": "advanced"
+    },
+    {
+      "name": "ADR workflow job",
+      "group": "Tools and Files",
+      "answer": "automated job that checks the decision folder on every pull request and push",
+      "note": "The workflow job runs with read only permission and a pinned checkout action, and it carries no path filter on purpose. A required check skipped by a path filter stays pending forever on GitHub and blocks the merge instead of passing it.",
+      "level": "advanced"
+    }
+  ]
+}

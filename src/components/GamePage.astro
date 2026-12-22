@@ -1,0 +1,702 @@
+---
+import GamesLogo from './GamesLogo.astro';
+import HeadStars from './HeadStars.astro';
+// One practice game, as a whole page. `game` is { key, kind, title, blurb,
+// lead, round, items, tools? } in the shapes src/data/games.mjs describes; the
+// script below has one renderer for each kind. A renderer draws one item and
+// reports the points earned, and the frame around it keeps the score, the
+// streak and the best round. Everything runs in the browser; nothing leaves the
+// page. `back` is where the All Games buttons go.
+import '../styles/fonts.css';
+import '../styles/pro.css';
+import PageHead from './PageHead.astro';
+import SiteNav from './SiteNav.astro';
+import SiteFooter from './SiteFooter.astro';
+import GameIcon from './GameIcon.astro';
+
+const { game, back = { href: '/games/', label: 'All Games' }, study = [] } = Astro.props;
+---
+<!doctype html>
+<html lang="en" class="pfm" data-theme="light">
+  <head>
+    <PageHead title={`${game.title} | Platform Field Manual`} description={`Practice game: ${game.blurb}`} />
+  </head>
+  <body class="pfm">
+    <SiteNav />
+    <main id="main">
+      <div class="page">
+        <GamesLogo small />
+        <section class="band gm" aria-labelledby="gmHeading" style="padding-top: 8px">
+          <div class="band-head">
+            <GameIcon name={game.kind} />
+            <h1 id="gmHeading">{game.title}</h1>
+            <span class="rule" aria-hidden="true"></span>
+            <HeadStars />
+          </div>
+          <div class="head-actions">
+            <a class="btn btn-small" href={back.href}>{back.label}</a>
+            {study.map((link) => <a class="btn btn-small" href={link.href}>{link.label}</a>)}
+          </div>
+
+          <div class="gm-bar" aria-live="polite">
+            <span id="gmCount"></span>
+            <span id="gmScore"></span>
+            <span id="gmStreak"></span>
+            <span id="gmClock"></span>
+            <span id="gmBest"></span>
+          </div>
+
+          <dialog class="how-box" id="gmHow" aria-labelledby="gmHowTitle">
+            <svg class="tile-stars" viewBox="0 0 46 20" aria-hidden="true"><path d="M33,1 Q33,10 42,10 Q33,10 33,19 Q33,10 24,10 Q33,10 33,1 Z"/><path d="M14,3 Q14,7.5 18.5,7.5 Q14,7.5 14,12 Q14,7.5 9.5,7.5 Q14,7.5 14,3 Z"/></svg>
+            <h2 id="gmHowTitle">How to Play</h2>
+            <ul id="gmHowList"></ul>
+            <form method="dialog"><button class="btn btn-small" autofocus>Got It</button></form>
+          </dialog>
+          <div id="gmPlay" hidden>
+            <div id="gmStage" class="gm-stage"></div>
+            <div class="gm-actions">
+              <button type="button" class="btn gm-primary" id="gmNext" hidden><span>Next</span></button>
+            </div>
+            <div class="gm-leave">
+              <button type="button" class="btn btn-small" id="gmRestart">Start Over</button>
+              <button type="button" class="btn btn-small" id="gmStop">End Round</button>
+              <button type="button" class="btn btn-small" id="gmHelp" aria-haspopup="dialog">Help</button>
+            </div>
+          </div>
+
+          <div id="gmDone" hidden>
+            <div class="gm-result">
+              <p class="gm-grade" id="gmGrade"></p>
+              <h2 id="gmResult"></h2>
+              <p id="gmResultNote"></p>
+              <div id="gmMissed"></div>
+              <div class="gm-actions" id="gmStartBtns"></div>
+              <div class="gm-actions" id="gmEndBtns" hidden>
+                <button type="button" class="btn gm-primary" id="gmTry">Play Again</button>
+                <button type="button" class="btn" id="gmRetry" hidden>Replay the Ones I Missed</button>
+                <a class="btn" href={back.href}>{back.label}</a>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+    <SiteFooter />
+    <script type="application/json" id="gmData" set:html={JSON.stringify(game).replace(/</g, '\\u003c')}></script>
+    <style is:global>
+      /* Right is a blue check, wrong is a red cross. No green. */
+      .gm { --gm-good: #27457a; --gm-bad: var(--accent); }
+      :root[data-theme='dark'] .gm { --gm-good: #f3ead8; }
+      .gm [hidden] { display: none !important; }
+      /* While a round is on, the game takes the room the logo had. */
+      .page:has(#gmPlay:not([hidden])) > .gm-logo { display: none; }
+      .gm-bar { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: .92rem; color: var(--fg-muted); margin: 0 0 1.25rem; }
+      .gm-bar #gmScore { color: var(--fg-strong); font-weight: 600; }
+      .gm-bar #gmBest { color: var(--brand-gold); }
+      .gm-stage { max-width: 50rem; margin: 0 auto; }
+      .gm-stage:focus { outline: none; }
+      .gm-stage h2 { font-size: 1.35rem; margin: 0 0 .5rem; color: var(--fg-strong); }
+      .gm-context, .gm-ask { color: var(--fg-body); margin: 0 0 1rem; }
+      .gm-ask { font-weight: 600; color: var(--fg-strong); }
+      /* How to play opens from the Help key; it is not printed above each question. */
+      .how-box { box-sizing: border-box; padding: 1.2rem 1.4rem 1.1rem; max-width: 26rem; width: calc(100vw - 2rem); border: 2px solid var(--fg-strong); border-radius: 16px 16px 16px 4px; background: var(--bg-raised); color: var(--fg-body); box-shadow: 6px 6px 0 var(--accent); }
+      .how-box::backdrop { background: rgb(8 12 20 / .55); }
+      .how-box h2 { margin: 0 0 .7rem; font: 700 .8rem var(--font-display); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+      .how-box ul { margin: 0 0 1.1rem; padding: 0; list-style: none; display: grid; gap: .5rem; }
+      .how-box li { font-size: .95rem; line-height: 1.45; padding-left: 1.1rem; position: relative; }
+      .how-box li::before { content: ''; position: absolute; left: 0; top: .55em; width: 6px; height: 6px; background: var(--accent); rotate: 45deg; }
+      .how-box .tile-stars { top: 14px; right: 16px; }
+      .gm-hint { color: var(--fg-muted); margin: 0 0 .4rem; font-size: .92rem; }
+      .gm-step { font: 600 .8rem 'IBM Plex Mono', ui-monospace, monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-muted); margin: 1.5rem 0 .4rem; }
+      .gm-panel { background: var(--bg-raised); border: 2px solid var(--fg-strong); border-radius: 16px 16px 16px 6px; box-shadow: 4px 4px 0 var(--accent); }
+
+      /* Code: a manifest to tap line by line, or the output of a command. */
+      .gm-code { overflow-x: auto; padding: .6rem 0; margin: 0 0 1rem; font: .86rem/1.5 'IBM Plex Mono', ui-monospace, monospace; }
+      .gm-code-inner { display: inline-block; min-width: 100%; }
+      @media (max-width: 760px) { .gm-line { white-space: pre-wrap !important; overflow-wrap: anywhere; min-height: 44px; } .gm-evidence { white-space: pre-wrap !important; overflow-wrap: anywhere; } }
+      .gm-line { display: block; width: 100%; text-align: left; white-space: pre; font: inherit; color: var(--fg-body); background: none; border: 0; position: relative; padding: .28rem 2.2rem .28rem .95rem; cursor: pointer; }
+      .gm-line:hover:not(:disabled), .gm-line:focus-visible { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+      .gm-line:disabled { cursor: default; color: var(--fg-body); }
+      .gm-line.is-right { background: color-mix(in srgb, var(--gm-good) 18%, transparent); }
+      .gm-line.is-wrong { background: color-mix(in srgb, var(--gm-bad) 14%, transparent); }
+      .gm-evidence { overflow-x: auto; white-space: pre; padding: .8rem 1rem; margin: 0 0 1rem; font: .84rem/1.5 'IBM Plex Mono', ui-monospace, monospace; color: var(--fg-body); }
+
+      /* Answers to choose from. */
+      .gm-choices { display: grid; gap: .7rem; margin: 0 0 1rem; }
+      .gm-choices.is-grid { grid-template-columns: 1fr 1fr; }
+      .gm-choice { display: flex; gap: .75rem; align-items: flex-start; text-align: left; font: inherit; color: var(--fg-body); background: var(--bg-page); border: 2px solid var(--fg-strong); border-radius: 14px; padding: .8rem 1rem; cursor: pointer; box-shadow: 3px 3px 0 var(--accent); min-height: 3rem; overflow-wrap: anywhere; }
+      .gm-choice.is-mono { font: .86rem/1.45 'IBM Plex Mono', ui-monospace, monospace; }
+      .gm-n { flex: none; font: 600 .85rem/1.6 'IBM Plex Mono', monospace; color: var(--fg-muted); }
+      .gm-choice.is-pressed { transform: translate(3px, 3px); box-shadow: none; }
+      .gm-choice.is-tool { align-items: center; font-weight: 600; color: var(--fg-strong); }
+      .gm-choice:hover:not(:disabled), .gm-choice:focus-visible { transform: translate(-1px,-1px); box-shadow: 5px 5px 0 var(--accent); }
+      .gm-choice:disabled { cursor: default; box-shadow: none; opacity: .6; }
+      .gm-choice.is-right { opacity: 1; border-color: var(--gm-good); background: color-mix(in srgb, var(--gm-good) 16%, var(--bg-page)); }
+      .gm-choice.is-wrong { opacity: 1; border-color: var(--gm-bad); background: color-mix(in srgb, var(--gm-bad) 14%, var(--bg-page)); }
+
+      /* The explanation shown after an answer. */
+      .gm-why { margin: 0 0 1rem; }
+      .gm-why .gm-more { margin: .5rem .6rem .2rem 0; }
+      .gm-why .v { margin: 0 0 .25rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; font-size: .82rem; color: var(--gm-bad); }
+      .gm-why.is-right .v { color: var(--gm-good); }
+      /* The mark: a check for right, a cross for wrong. */
+      .gm-why .v::before, :is(.gm-line, .gm-choice, .gm-order li):is(.is-right, .is-wrong)::after { content: '\2715'; font: 700 1rem/1 system-ui, sans-serif; color: var(--gm-bad); }
+      .gm-why.is-right .v::before, :is(.gm-line, .gm-choice, .gm-order li).is-right::after { content: '\2713'; color: var(--gm-good); }
+      .gm-why .v::before { margin-right: .45rem; }
+      .gm-line:is(.is-right, .is-wrong)::after { position: absolute; right: .8rem; top: .5rem; }
+      :is(.gm-choice, .gm-order li):is(.is-right, .is-wrong)::after { flex: none; margin-left: auto; align-self: center; }
+      .gm-why p { margin: 0 0 .4rem; color: var(--fg-body); }
+      .gm-why code { display: block; overflow-x: auto; white-space: pre; font: .84rem/1.5 'IBM Plex Mono', ui-monospace, monospace; color: var(--fg-strong); padding: .3rem 0; }
+
+      .gm-task { padding: 1.5rem 1.25rem; margin: 0 0 1.25rem; font-size: 1.2rem; font-weight: 600; line-height: 1.4; color: var(--fg-strong); text-align: center; }
+
+      /* Command builder. */
+      .gm-cmd { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; min-height: 4rem; padding: .8rem 1rem; margin: 0 0 1rem; }
+      .gm-cmd .gm-prompt-sign { font: 600 .95rem 'IBM Plex Mono', ui-monospace, monospace; color: var(--fg-muted); }
+      .gm-pool { display: flex; flex-wrap: wrap; gap: .55rem; margin: 0 0 1.25rem; }
+      .gm-tile { font: 600 .88rem 'IBM Plex Mono', ui-monospace, monospace; color: var(--fg-strong); background: var(--bg-page); border: 2px solid var(--fg-strong); border-radius: 10px; padding: .55rem .7rem; min-height: 2.75rem; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
+      .gm-tile:disabled { opacity: .3; cursor: default; }
+      .gm-cmd .gm-tile { background: color-mix(in srgb, var(--accent) 14%, var(--bg-page)); }
+      .gm-row-btns { display: flex; flex-wrap: wrap; gap: .7rem; margin: 0 0 1rem; }
+
+      /* Put it in order. */
+      .gm-order { list-style: none; padding: 0; margin: 0 0 1.25rem; display: grid; gap: .55rem; }
+      .gm-order li { display: flex; align-items: center; gap: .6rem; background: var(--bg-page); border: 2px solid var(--fg-strong); border-radius: 12px; padding: .5rem .6rem .5rem .9rem; color: var(--fg-body); }
+      .gm-order li > span { flex: 1; }
+      .gm-order li.is-right { border-color: var(--gm-good); background: color-mix(in srgb, var(--gm-good) 14%, var(--bg-page)); }
+      .gm-order li.is-wrong { border-color: var(--gm-bad); background: color-mix(in srgb, var(--gm-bad) 12%, var(--bg-page)); }
+      .gm-order .n { flex: none; font: 600 .85rem 'IBM Plex Mono', ui-monospace, monospace; color: var(--fg-muted); }
+      .gm-move { flex: none; width: 2.75rem; height: 2.75rem; font-size: 1.1rem; line-height: 1; color: var(--fg-strong); background: var(--bg-raised); border: 2px solid var(--line-color); border-radius: 10px; cursor: pointer; }
+      .gm-move:disabled { opacity: .3; cursor: default; }
+      .gm-order li > span.gm-moves { flex: none; display: flex; gap: .45rem; }
+
+      .gm-actions { display: flex; flex-wrap: wrap; gap: .8rem; justify-content: center; margin: 1.25rem 0 .5rem; min-height: 3rem; }
+      .gm-leave { display: flex; gap: .8rem; justify-content: center; margin: 1.1rem 0 0; }
+      .gm-primary { background: var(--fg-strong); color: var(--bg-page); }
+      .gm-result { max-width: 46rem; margin: 0 auto; text-align: center; }
+      .gm-grade { margin: 1rem 0 0; font: 700 .95rem 'Chakra Petch', sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--brand-gold); min-height: 1.2em; }
+      .gm-result h2 { font-size: 2rem; line-height: 1.15; margin: .5rem 0; color: var(--fg-strong); }
+      .gm-result h2.is-score { font-size: 3rem; }
+      .gm-missed { text-align: left; margin: 1.25rem 0; border-top: 1px solid var(--line-color); }
+      .gm-missed div { padding: .55rem 0; border-bottom: 1px solid var(--line-color); }
+      .gm-missed b { color: var(--fg-strong); }
+      .gm-missed p { margin: .25rem 0 0; color: var(--fg-muted); font-size: .92rem; }
+      @media (max-width: 560px) {
+        .gm-choices.is-grid { grid-template-columns: 1fr; }
+        .gm-task { font-size: 1.08rem; padding: 1.1rem 1rem; }
+        .gm-result h2.is-score { font-size: 2.3rem; }
+        .gm-cmd { min-height: 6.6rem; align-content: flex-start; }
+        .gm-order li { align-items: stretch; }
+        .gm-order li > span { align-self: center; }
+        .gm-order li > span.gm-moves { flex-direction: column; gap: .3rem; }
+        .gm-leave { flex-wrap: wrap; }
+      }
+      .gm-missed ol { margin: .35rem 0 0; padding-left: 1.3rem; color: var(--fg-body); font-size: .92rem; }
+      .gm-missed li { padding: .1rem 0; }
+    </style>
+    <script is:inline>
+      (function () {
+        var data = JSON.parse(document.getElementById('gmData').textContent);
+        var STORE = 'pfm-games-' + data.key;
+        var $ = function (id) { return document.getElementById(id); };
+        var stage = $('gmStage'), next = $('gmNext');
+        var queue = [], at = 0, score = 0, possible = 0, streak = 0, missed = [], lastSize = 0, replay = false;
+        // An item is basic unless it is marked advanced. A default round plays the basic ones.
+        var isAdv = function (item) { return !!item && !Array.isArray(item) && item.level === 'advanced'; };
+        var BASIC = data.items.filter(function (i) { return !isAdv(i); }), ADV = data.items.filter(isAdv);
+        if (!BASIC.length) { BASIC = ADV; ADV = []; }
+        var clock = { ms: 0, since: 0, timer: 0 };
+        // The round is saved after every answer, so a page reload (the phone
+        // locks, or the site rebuilds) resumes it instead of dealing a new one.
+        var ROUND = STORE + '-round';
+        var index = function (item) { return data.items.indexOf(item); };
+        function save(position) {
+          try {
+            sessionStorage.setItem(ROUND, JSON.stringify({
+              size: lastSize, queue: queue.map(index), at: position, score: score, possible: possible,
+              streak: streak, missed: missed.map(index), ms: clock.ms, replay: replay,
+            }));
+          } catch (e) { /* storage unavailable */ }
+        }
+        function saved() {
+          try { return JSON.parse(sessionStorage.getItem(ROUND) || 'null'); } catch (e) { return null; }
+        }
+        function restore(r) {
+          var items = r.queue.map(function (i) { return data.items[i]; });
+          if (!items.length || items.some(function (i) { return !i; }) || r.at >= items.length) return false;
+          queue = items; at = r.at; score = r.score; possible = r.possible; streak = r.streak; lastSize = r.size || 0;
+          missed = r.missed.map(function (i) { return data.items[i]; }).filter(Boolean);
+          clock.ms = r.ms || 0; replay = !!r.replay;
+          return true;
+        }
+
+        function el(tag, cls, text) {
+          var e = document.createElement(tag);
+          if (cls) e.className = cls;
+          if (text != null) e.textContent = text;
+          return e;
+        }
+        function shuffle(list) {
+          var a = list.slice();
+          for (var i = a.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var t = a[i]; a[i] = a[j]; a[j] = t;
+          }
+          return a;
+        }
+        // A choice carries the key that picks it.
+        function keyed(button, n, text) {
+          var k = el('span', 'gm-n', String(n)); k.setAttribute('aria-hidden', 'true');
+          button.appendChild(k); button.appendChild(el('span', 'gm-choice-text', text));
+        }
+        // Press a control the way a key goes down: show the travel, then act.
+        function press(button) {
+          button.classList.add('is-pressed');
+          setTimeout(function () { button.classList.remove('is-pressed'); button.click(); }, 110);
+        }
+        function why(right, text, code, verdict) {
+          var box = el('div', 'gm-why' + (right ? ' is-right' : ''));
+          box.appendChild(el('p', 'v', verdict || (right ? 'Correct' : 'Not Quite')));
+          if (text) box.appendChild(el('p', '', text));
+          if (code) box.appendChild(el('code', '', code));
+          // Learn More opens the manual at the section this item comes from.
+          var item = queue[at];
+          if (item && item.ref) {
+            var more = el('a', 'btn btn-small gm-more', 'Learn More');
+            more.href = item.ref; more.target = '_blank'; more.rel = 'noopener';
+            box.appendChild(more);
+          }
+          // On a small screen the verdict lands below the fold: bring it into view.
+          setTimeout(function () { if (box.isConnected && box.getBoundingClientRect().bottom > innerHeight) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 60);
+          return box;
+        }
+
+        // The clock is used by the sort game only. It runs while a task waits
+        // for an answer and stops while the player reads an explanation.
+        function clockText() {
+          var ms = clock.ms + (clock.since ? Date.now() - clock.since : 0);
+          return (ms / 1000).toFixed(1) + ' s';
+        }
+        function clockStart() {
+          if (data.kind !== 'sort' || clock.since) return;
+          clock.since = Date.now();
+          clock.timer = setInterval(function () { $('gmClock').textContent = 'Time ' + clockText(); }, 100);
+        }
+        function clockStop() {
+          if (!clock.since) return;
+          clock.ms += Date.now() - clock.since; clock.since = 0;
+          clearInterval(clock.timer);
+          $('gmClock').textContent = 'Time ' + clockText();
+        }
+
+        // What each kind calls one item, and how an item is named in the list
+        // of misses at the end of a round.
+        var UNIT = { fault: 'File', triage: 'Incident', builder: 'Command', sort: 'Task', order: 'Flow' };
+        function label(item) {
+          if (data.kind === 'builder') return [item.prompt, (item.tiles || item.base.concat(item.flags)).join(' ') + '. ' + item.why];
+          if (data.kind === 'sort') return [item[0], item[1] + '. ' + item[2]];
+          if (data.kind === 'fault') return [item.title, item.why];
+          if (data.kind === 'order') return [item.title, item.why, item.steps];
+          return [item.title, 'The best move at each step:', item.stages.map(function (s) {
+            var o = s.options.filter(function (x) { return x[1]; })[0];
+            return o ? o[0] : '';
+          })];
+        }
+
+        var RENDER = {
+          // Find the Fault: tap the one wrong line.
+          fault: function (item, done) {
+            stage.appendChild(el('h2', '', item.title));
+            stage.appendChild(el('p', 'gm-context', item.context));
+            var code = el('div', 'gm-code gm-panel'), inner = el('div', 'gm-code-inner');
+            code.setAttribute('role', 'group'); code.setAttribute('aria-label', 'Lines of the file');
+            item.lines.forEach(function (text, i) {
+              var b = el('button', 'gm-line', text);
+              b.type = 'button';
+              b.addEventListener('click', function () {
+                var right = i === item.bad;
+                Array.prototype.forEach.call(inner.children, function (o, k) {
+                  o.disabled = true;
+                  if (k === item.bad) o.classList.add('is-right');
+                });
+                if (!right) b.classList.add('is-wrong');
+                var box = why(right, item.why, item.fix);
+                box.insertBefore(el('p', '', 'The line should read:'), box.querySelector('code'));
+                stage.appendChild(box);
+                done(right ? 1 : 0, 1);
+              });
+              inner.appendChild(b);
+            });
+            code.appendChild(inner);
+            stage.appendChild(code);
+          },
+
+          // Incident Triage: one stage at a time. A wrong choice explains itself
+          // and stays on the stage; only the first choice of a stage scores.
+          triage: function (item, done) {
+            stage.appendChild(el('h2', '', item.title));
+            var points = 0, n = 0;
+            function show() {
+              var s = item.stages[n], first = true;
+              var head = el('p', 'gm-step', 'Step ' + (n + 1) + ' of ' + item.stages.length);
+              stage.appendChild(head);
+              stage.appendChild(el('pre', 'gm-evidence gm-panel', s.evidence));
+              stage.appendChild(el('p', 'gm-ask', s.ask));
+              var list = el('div', 'gm-choices');
+              var note = el('div');
+              shuffle(s.options).forEach(function (o) {
+                var b = el('button', 'gm-choice' + (/^(kubectl|zarf|uds|helm|flux|npx) /.test(o[0]) ? ' is-mono' : ''));
+                b.type = 'button'; keyed(b, list.children.length + 1, o[0]);
+                b.addEventListener('click', function () {
+                  note.innerHTML = '';
+                  if (o[1]) {
+                    if (first) points++;
+                    Array.prototype.forEach.call(list.children, function (c) { c.disabled = true; });
+                    b.classList.add('is-right');
+                    note.appendChild(why(true, o[2], null, first ? 'Correct' : 'That Is the One'));
+                    n++;
+                    if (n < item.stages.length) {
+                      var go = el('button', 'btn', 'Continue');
+                      go.type = 'button';
+                      go.addEventListener('click', function () { go.remove(); show(); });
+                      note.appendChild(go);
+                      go.focus();
+                    } else done(points, item.stages.length);
+                  } else {
+                    first = false;
+                    b.disabled = true; b.classList.add('is-wrong');
+                    note.appendChild(why(false, o[2], null, 'Not the Best Next Step. Choose Again'));
+                  }
+                });
+                list.appendChild(b);
+              });
+              stage.appendChild(list);
+              stage.appendChild(note);
+              if (n > 0 && head.scrollIntoView) head.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+            show();
+          },
+
+          // Command Builder: tap tiles into the command, then check. The words
+          // must be in order; the flags may sit anywhere after the first word.
+          builder: function (item, done) {
+            stage.appendChild(el('p', 'gm-ask', item.prompt));
+            var cmd = el('div', 'gm-cmd gm-panel'), pool = el('div', 'gm-pool');
+            cmd.setAttribute('aria-label', 'Your command');
+            cmd.appendChild(el('span', 'gm-prompt-sign', '$'));
+            var chosen = [], locked = false;
+            // An item with `tiles` has one exact order (for commands whose flags
+            // must sit in a set place). Otherwise the base words are in order
+            // and the flags may go anywhere after the first word.
+            var answer = item.tiles || item.base.concat(item.flags);
+            shuffle(answer.concat(item.extras)).forEach(function (text) {
+              var t = el('button', 'gm-tile', text);
+              t.type = 'button';
+              t.addEventListener('click', function () {
+                if (locked) return;
+                t.disabled = true;
+                // Keep the keyboard on a live tile: a disabled one would drop focus to the page.
+                var live = Array.prototype.filter.call(pool.children, function (o) { return !o.disabled; });
+                var after = live.filter(function (o) { return t.compareDocumentPosition(o) & 4; })[0] || live[0];
+                var c = el('button', 'gm-tile', text);
+                c.type = 'button';
+                c.setAttribute('aria-label', 'Remove ' + text);
+                c.addEventListener('click', function () {
+                  if (locked) return;
+                  var hadFocus = document.activeElement === c;
+                  chosen.splice(chosen.indexOf(c), 1); c.remove(); t.disabled = false; check.disabled = !chosen.length;
+                  if (hadFocus) t.focus();
+                });
+                chosen.push(c); cmd.appendChild(c); check.disabled = false;
+                (after || check).focus();
+              });
+              pool.appendChild(t);
+            });
+            var row = el('div', 'gm-row-btns');
+            var check = el('button', 'btn gm-primary', 'Check'), clear = el('button', 'btn', 'Clear');
+            check.type = 'button'; clear.type = 'button'; check.disabled = true;
+            clear.addEventListener('click', function () { chosen.slice().forEach(function (c) { c.click(); }); });
+            check.addEventListener('click', function () {
+              if (!chosen.length) return;
+              locked = true;
+              var words = chosen.map(function (c) { return c.textContent; });
+              // Options may sit anywhere after the command: dash flags, and
+              // the plus options of tools such as dig (+short, +trace).
+              var isFlag = function (w) { return w.charAt(0) === '-' || (w.charAt(0) === '+' && w.length > 1); };
+              var plain = function (list) { return list.filter(function (w) { return !isFlag(w); }).join('\n'); };
+              var free = function (list) { return list.filter(isFlag).sort().join('\n'); };
+              var want = item.tiles ? null : item.base.concat(item.flags);
+              var right = item.tiles
+                ? words.join('\n') === item.tiles.join('\n')
+                : words[0] === item.base[0] && plain(words) === plain(want) && free(words) === free(want);
+              row.remove();
+              Array.prototype.forEach.call(pool.children, function (t) { t.disabled = true; });
+              stage.appendChild(why(right, item.why, answer.join(' ')));
+              done(right ? 1 : 0, 1);
+            });
+            row.appendChild(check); row.appendChild(clear);
+            stage.appendChild(cmd); stage.appendChild(pool); stage.appendChild(row);
+          },
+
+          // Which Tool Owns This: one tap, against the clock. A right answer
+          // moves on by itself; a wrong one waits so the reason can be read.
+          sort: function (item, done) {
+            stage.appendChild(el('div', 'gm-task gm-panel', item[0]));
+            var list = el('div', 'gm-choices is-grid');
+            data.tools.forEach(function (tool) {
+              var b = el('button', 'gm-choice is-tool');
+              b.type = 'button'; keyed(b, list.children.length + 1, tool);
+              b.addEventListener('click', function () {
+                clockStop();
+                var right = tool === item[1];
+                Array.prototype.forEach.call(list.children, function (c) {
+                  c.disabled = true;
+                  if (c.textContent === item[1]) c.classList.add('is-right');
+                });
+                if (!right) b.classList.add('is-wrong');
+                stage.appendChild(why(right, item[2]));
+                done(right ? 1 : 0, 1, right ? 900 : 0);
+              });
+              list.appendChild(b);
+            });
+            stage.appendChild(list);
+            clockStart();
+          },
+
+          // Put It in Order: move rows with the arrows, then check once.
+          order: function (item, done) {
+            stage.appendChild(el('h2', '', item.title));
+            var rows = shuffle(item.steps);
+            while (rows.join('\n') === item.steps.join('\n')) rows = shuffle(item.steps);
+            var list = el('ol', 'gm-order'), locked = false;
+            function draw(marks) {
+              list.innerHTML = '';
+              rows.forEach(function (text, i) {
+                var li = el('li', marks ? (text === item.steps[i] ? 'is-right' : 'is-wrong') : '');
+                li.appendChild(el('span', 'n', String(i + 1)));
+                li.appendChild(el('span', '', text));
+                if (!locked) {
+                  var moves = el('span', 'gm-moves');
+                  li.appendChild(moves);
+                  [['\u2191', -1, 'Move up'], ['\u2193', 1, 'Move down']].forEach(function (m) {
+                    var b = el('button', 'gm-move', m[0]);
+                    b.type = 'button';
+                    b.setAttribute('aria-label', m[2] + ': ' + text);
+                    b.disabled = i + m[1] < 0 || i + m[1] >= rows.length;
+                    b.addEventListener('click', function () {
+                      var j = i + m[1], t = rows[i]; rows[i] = rows[j]; rows[j] = t;
+                      draw();
+                      var again = list.children[j].querySelectorAll('.gm-move')[m[1] < 0 ? 0 : 1];
+                      if (again.disabled) again = list.children[j].querySelector('.gm-move:not(:disabled)');
+                      if (again) again.focus();
+                    });
+                    moves.appendChild(b);
+                  });
+                }
+                list.appendChild(li);
+              });
+            }
+            draw();
+            var row = el('div', 'gm-row-btns');
+            var check = el('button', 'btn gm-primary', 'Check the Order');
+            check.type = 'button';
+            check.addEventListener('click', function () {
+              locked = true;
+              var right = rows.join('\n') === item.steps.join('\n');
+              draw(true);
+              row.remove();
+              var placed = rows.filter(function (text, i) { return text === item.steps[i]; }).length;
+              stage.appendChild(why(right, item.why, null, right ? null : 'Not Quite: ' + placed + ' of ' + rows.length + ' in the Right Place'));
+              if (!right) {
+                stage.appendChild(el('p', 'gm-step', 'The Right Order'));
+                var fixed = el('ol', 'gm-order');
+                item.steps.forEach(function (text, i) {
+                  var li = el('li', 'is-right');
+                  li.appendChild(el('span', 'n', String(i + 1)));
+                  li.appendChild(el('span', '', text));
+                  fixed.appendChild(li);
+                });
+                stage.appendChild(fixed);
+              }
+              done(right ? 1 : 0, 1);
+            });
+            row.appendChild(check);
+            stage.appendChild(list); stage.appendChild(row);
+          },
+        };
+
+        function best() {
+          try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { return null; }
+        }
+        function showBest() {
+          var b = best();
+          $('gmBest').textContent = b ? 'Best ' + b.score + ' of ' + b.total : '';
+        }
+        function bar() {
+          $('gmCount').textContent = UNIT[data.kind] + ' ' + Math.min(at + 1, queue.length) + ' of ' + queue.length;
+          $('gmScore').textContent = 'Score ' + score;
+          $('gmStreak').textContent = 'Streak ' + streak;
+        }
+        function show() {
+          stage.innerHTML = '';
+          next.hidden = true;
+          bar();
+          var item = queue[at], reported = false;
+          RENDER[data.kind](item, function (points, max, auto) {
+            if (reported) return;
+            reported = true;
+            score += points; possible += max;
+            if (points === max) streak++; else { streak = 0; missed.push(item); }
+            bar();
+            clockStop(); save(at + 1);
+            next.firstElementChild.textContent = at + 1 < queue.length ? 'Next' : 'See My Score';
+            if (auto) { var here = at; setTimeout(function () { if (at === here && !$('gmPlay').hidden) advance(); }, auto); return; }
+            next.hidden = false;
+            next.focus({ preventScroll: true });
+            // On a phone the Next key lands below the fold: bring it into view.
+            setTimeout(function () { if (!next.hidden && next.getBoundingClientRect().bottom > innerHeight) next.scrollIntoView({ block: 'end', behavior: 'smooth' }); }, 120);
+          });
+          // Focus sits on the stage, not the page, so Tab starts at the first
+          // control and a stray Enter does nothing.
+          stage.tabIndex = -1; stage.focus({ preventScroll: true });
+          if (at > 0) window.scrollTo({ top: $('gmHeading').getBoundingClientRect().top + window.scrollY - 12 });
+        }
+        function advance() {
+          at++;
+          if (at < queue.length) show(); else finish();
+        }
+        // The result screen is saved too, so a reload shows the same result.
+        function finish() {
+          clockStop();
+          var b = best();
+          var isBest = !replay && (!b || score / possible > b.score / b.total || (score / possible === b.score / b.total && possible > b.total));
+          if (isBest) { try { localStorage.setItem(STORE, JSON.stringify({ score: score, total: possible })); } catch (e) { /* private mode */ } }
+          var result = {
+            done: true, score: score, possible: possible, size: lastSize, missed: missed.map(index),
+            note: (data.kind === 'sort' ? 'Time: ' + clockText() + '. ' : '') +
+              (replay ? 'A replay of the ones you missed. It does not change your best round.' : isBest ? 'That is your best round in this game.' : 'Your best is ' + b.score + ' of ' + b.total + '.'),
+          };
+          try { sessionStorage.setItem(ROUND, JSON.stringify(result)); } catch (e) { /* storage unavailable */ }
+          showResult(result);
+          window.scrollTo({ top: 0 });
+        }
+        function showResult(r) {
+          missed = r.missed.map(function (i) { return data.items[i]; }).filter(Boolean);
+          lastSize = r.size || 0;
+          var pct = r.score / r.possible;
+          $('gmResult').textContent = r.score + ' of ' + r.possible + ' (' + Math.round(pct * 100) + '%)';
+          $('gmResult').className = 'is-score';
+          $('gmResultNote').textContent = r.note;
+          $('gmGrade').textContent = pct === 1 ? 'Perfect Round' : pct >= 0.9 ? 'Outstanding' : pct >= 0.7 ? 'Strong Round' : pct >= 0.5 ? 'Getting There' : 'Keep Drilling';
+          var box = $('gmMissed');
+          box.innerHTML = ''; box.className = missed.length ? 'gm-missed' : '';
+          missed.forEach(function (item) {
+            var l = label(item), row = el('div');
+            row.appendChild(el('b', '', l[0]));
+            row.appendChild(el('p', '', l[1]));
+            if (l[2]) { var ol = el('ol'); l[2].forEach(function (t) { ol.appendChild(el('li', '', t)); }); row.appendChild(ol); }
+            box.appendChild(row);
+          });
+          $('gmRetry').hidden = !missed.length;
+          $('gmStartBtns').hidden = true; $('gmEndBtns').hidden = false;
+          $('gmPlay').hidden = true; $('gmDone').hidden = false;
+          $('gmCount').textContent = 'Round finished';
+          $('gmScore').textContent = 'Score ' + r.score;
+          $('gmStreak').textContent = ''; $('gmClock').textContent = '';
+          showBest();
+        }
+        function start(items, again) {
+          replay = !!again;
+          queue = items; at = 0; score = 0; possible = 0; streak = 0; missed = [];
+          clockStop(); clock.ms = 0; $('gmClock').textContent = '';
+          $('gmDone').hidden = true; $('gmPlay').hidden = false;
+          save(0);
+          show();
+        }
+        // A round is a lesson: items play in the order the file gives them,
+        // easy to hard. A short round takes a sample and keeps that order.
+        function lesson(items, size) {
+          if (!(size > 0) || size >= items.length) return items.slice();
+          var keep = shuffle(items.map(function (_, i) { return i; })).slice(0, size).sort(function (a, b) { return a - b; });
+          return keep.map(function (i) { return items[i]; });
+        }
+        // 'adv' is the advanced round; anything else is a round of basic items.
+        function round(size) {
+          lastSize = size;
+          start(size === 'adv' ? ADV.slice() : lesson(BASIC, size));
+        }
+        // The start screen: nothing is dealt until the player starts a round.
+        function showStart() {
+          clockStop(); $('gmClock').textContent = '';
+          try { sessionStorage.removeItem(ROUND); } catch (e) { /* storage unavailable */ }
+          $('gmResult').textContent = 'How It Works';
+          $('gmResult').className = '';
+          $('gmResultNote').textContent = data.lead;
+          $('gmGrade').textContent = '';
+          $('gmMissed').innerHTML = ''; $('gmMissed').className = '';
+          var btns = $('gmStartBtns');
+          btns.innerHTML = '';
+          var sizes = data.round > 0 && BASIC.length > data.round ? [data.round, 0] : [0];
+          if (ADV.length) sizes.push('adv');
+          sizes.forEach(function (size, i) {
+            var b = el('button', 'btn' + (i === 0 ? ' gm-primary' : ''), size === 'adv' ? 'Advanced Round' : size ? 'Play ' + size : sizes[0] ? 'Play All ' + BASIC.length : 'Start');
+            b.type = 'button';
+            b.addEventListener('click', function () { round(size); });
+            btns.appendChild(b);
+          });
+          btns.hidden = false; $('gmEndBtns').hidden = true;
+          $('gmPlay').hidden = true; $('gmDone').hidden = false;
+          var unit = UNIT[data.kind].toLowerCase() + 's';
+          $('gmCount').textContent = ADV.length ? BASIC.length + ' ' + unit + ', easy to hard. ' + ADV.length + ' more in the advanced round.' : BASIC.length + ' ' + unit + ', easy to hard.';
+          $('gmScore').textContent = ''; $('gmStreak').textContent = '';
+          showBest();
+        }
+        // How to play opens from the Help key.
+        var HOW = {
+          fault: ['One line in the file is wrong.', 'Tap the line that causes the symptom.'],
+          triage: ['Read the evidence.', 'Choose the next move.'],
+          builder: ['Tap tiles to build the command.', 'Tap a tile in the command to take it out.', 'Press Check when it is built.'],
+          sort: ['Tap the tool that does the task.', 'The clock runs while you decide.'],
+          order: ['The steps are shuffled.', 'Move them into the right order with the arrows.', 'Press Check the Order.']
+        };
+        (HOW[data.kind] || []).concat(matchMedia('(hover: hover)').matches ? [(data.kind === 'triage' || data.kind === 'sort' ? 'Keys 1 to 4 pick an answer. ' : '') + 'Enter moves to the next one.'] : []).forEach(function (line) { $('gmHowList').appendChild(el('li', '', line)); });
+        $('gmHelp').addEventListener('click', function () { $('gmHow').showModal(); });
+        // A tap outside the box closes it.
+        $('gmHow').addEventListener('click', function (e) { if (e.target === $('gmHow')) $('gmHow').close(); });
+        next.addEventListener('click', advance);
+        $('gmTry').addEventListener('click', function () { round(lastSize); });
+        $('gmRetry').addEventListener('click', function () { start(missed.slice(), true); });
+        $('gmRestart').addEventListener('click', function () { round(lastSize); });
+        // End Round asks once: the first press arms it, the second ends the round.
+        var armed = 0;
+        $('gmStop').addEventListener('click', function () {
+          var b = $('gmStop');
+          if (armed) { clearTimeout(armed); armed = 0; b.textContent = 'End Round'; showStart(); return; }
+          b.textContent = 'Press Again to End';
+          armed = setTimeout(function () { armed = 0; b.textContent = 'End Round'; }, 3000);
+        });
+        document.addEventListener('keydown', function (e) {
+          if (e.metaKey || e.ctrlKey || e.altKey || $('gmHow').open) return;
+          var on = document.activeElement, free = on === document.body || on === stage || on.disabled || !on.isConnected;
+          if (e.key === 'Enter' && free) {
+            var go = !$('gmPlay').hidden ? (!next.hidden ? next : null) : document.querySelector('#gmStartBtns:not([hidden]) .gm-primary, #gmEndBtns:not([hidden]) .gm-primary');
+            if (go) { e.preventDefault(); press(go); }
+          } else if (e.key >= '1' && e.key <= '9' && !$('gmPlay').hidden) {
+            // Only the step on show: earlier steps stay on the stage, answered.
+            var lists = stage.querySelectorAll('.gm-choices');
+            var pickable = lists.length ? lists[lists.length - 1].querySelectorAll('.gm-choice') : [];
+            var b = pickable[Number(e.key) - 1];
+            if (b && !b.disabled) { e.preventDefault(); press(b); }
+          }
+        });
+        // A reload or a Back or Forward move returns to the round as it was.
+        // Arriving by a link starts fresh at the start screen.
+        var nav = (performance.getEntriesByType('navigation')[0] || {}).type;
+        var last = nav === 'reload' || nav === 'back_forward' ? saved() : null;
+        if (last && last.done) showResult(last);
+        else if (last && restore(last)) { $('gmDone').hidden = true; $('gmPlay').hidden = false; show(); }
+        else showStart();
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,254 @@
+{
+  "title": "Go",
+  "cards": [
+    {
+      "name": "go run",
+      "group": "Everyday Commands",
+      "answer": "Compiles the main package and starts it in one step",
+      "note": "Arguments after the package path reach your program, as in go run ./cmd/hello -v. Use it while you work, and make a binary when you want a file to copy to another machine."
+    },
+    {
+      "name": "go build",
+      "group": "Everyday Commands",
+      "answer": "Compiles packages and, with -o, writes a program file you can copy",
+      "note": "With -o bin/hello it writes one file that runs on any machine with the same operating system and CPU. Pointed at every package of the module, it only checks that everything compiles and writes no file."
+    },
+    {
+      "name": "go fmt",
+      "group": "Everyday Commands",
+      "answer": "Rewrites source files into Go's single standard layout",
+      "note": "Go has one formatting style, and review tools and CI treat unformatted code as a failure. Run it on every package before you commit, and gofmt -l lists any file it would still change."
+    },
+    {
+      "name": "go test",
+      "group": "Everyday Commands",
+      "answer": "Compiles each package with its checks, runs them and prints PASS or FAIL",
+      "note": "It runs every function named TestXxx in files that end in _test.go. An unchanged package prints (cached) instead of running again, and -count=1 forces a fresh run."
+    },
+    {
+      "name": "go mod init",
+      "group": "Everyday Commands",
+      "answer": "Starts a new project by writing go.mod with its import path",
+      "note": "Run go mod init example.org/hello once in an empty directory, and every package inside then imports with that prefix. It also writes a go directive that names your Go version."
+    },
+    {
+      "name": "go vet",
+      "group": "Everyday Commands",
+      "answer": "Reports code that compiles but is probably wrong",
+      "note": "It catches what the compiler lets through, such as a Printf format that does not match its arguments or a mutex copied by value. It exits non-zero when it finds something, so it works as a pre-commit and CI gate."
+    },
+    {
+      "name": "go mod tidy",
+      "group": "Everyday Commands",
+      "answer": "Adds requirements your imports need to go.mod and drops ones nothing uses",
+      "note": "It updates go.mod and go.sum to match what the code imports, so run it before every commit. Skipping it after adding an import is the usual cause of missing go.sum entry in CI."
+    },
+    {
+      "name": "package main",
+      "group": "Syntax Basics",
+      "answer": "Marks a folder's code as a runnable program instead of a library",
+      "note": "A program needs this first line and a func main in the same folder. Any other name, such as package track, makes a library that other code imports."
+    },
+    {
+      "name": "func main",
+      "group": "Syntax Basics",
+      "answer": "Where a program starts running; it takes no arguments and returns nothing",
+      "note": "When it returns, the program exits, even if goroutines are still running. Keep it short: call a run function that returns an error, and exit with status 1 when that error is not nil."
+    },
+    {
+      "name": "fmt.Println",
+      "group": "Syntax Basics",
+      "answer": "Prints its arguments separated by spaces, ending with a newline",
+      "note": "fmt.Println(\"hello\", 42) prints hello 42 on its own line. Its cousin fmt.Printf takes a format string with verbs such as %s and %v, and fmt.Sprintf returns the text instead of printing it."
+    },
+    {
+      "name": "x := 10",
+      "group": "Syntax Basics",
+      "answer": "Creates x and sets it to 10, taking the type int from the value",
+      "note": "This short form works only inside a function, and at least one name on the left must be new. Writing := inside an if block makes a second x that hides the first, so use = to change the outer one."
+    },
+    {
+      "name": "var x int",
+      "group": "Syntax Basics",
+      "answer": "Declares x as an int that starts at the zero value 0",
+      "note": "Every type has a zero value: 0 for numbers, an empty string for text, false for bool and nil for maps and pointers. Use var when you want that starting value or need a declaration outside a function."
+    },
+    {
+      "name": "for",
+      "group": "Syntax Basics",
+      "answer": "Go's one loop keyword: counted, while style, endless and range loops",
+      "note": "for i := 0; i < 3; i++ counts, for x < 10 runs while a condition holds, and a bare for loops until break or return. for i, v := range items walks a slice and gives each index and value."
+    },
+    {
+      "name": "defer",
+      "group": "Syntax Basics",
+      "answer": "Schedules a call to run when the surrounding function returns",
+      "note": "Write defer f.Close() right after the error check, so cleanup runs on every return path. Inside a loop it waits for the function to end, not the iteration, so files stay open until the loop finishes."
+    },
+    {
+      "name": "Slice",
+      "group": "Data Types",
+      "answer": "A list of values of one type that can grow, such as []string",
+      "note": "items := []string{\"a\", \"b\"} makes one, append(items, \"c\") adds to it, and len(items) gives its length. items[0] reads the first element, and reading past the end panics with index out of range."
+    },
+    {
+      "name": "Map",
+      "group": "Data Types",
+      "answer": "Key and value pairs looked up by key, such as map[string]int",
+      "note": "Create it with make(map[string]int) before you write to it, because writing to a nil map panics. v, ok := m[key] tells you whether the key exists, and a missing key gives the zero value."
+    },
+    {
+      "name": "Struct",
+      "group": "Data Types",
+      "answer": "A type that groups named fields, such as ID and Lat in a Track",
+      "note": "type Track struct { ID string; Lat float64 } declares one, and Track{ID: \"T1\"} builds a value. Fields you leave out hold their zero value, and t.ID reads one field."
+    },
+    {
+      "name": "Method",
+      "group": "Data Types",
+      "answer": "A function with a receiver, called on a value as s.Put(t)",
+      "note": "func (s *Store) Put(t Track) error declares Put on *Store, and the pointer receiver lets Put change the store you call it on. Go has no classes or inheritance; methods and embedded structs fill that role."
+    },
+    {
+      "name": "Interface",
+      "group": "Data Types",
+      "answer": "A set of methods; any type that has those methods satisfies it",
+      "note": "There is no implements keyword, so *Store satisfies a one-method interface as soon as it has that method. Define small interfaces where you use them, such as io.Reader with its single Read method."
+    },
+    {
+      "name": "Module",
+      "group": "Modules and Packages",
+      "answer": "Your versioned project: a tree of packages with go.mod at its root",
+      "note": "The module path such as example.org/hello is the import prefix for every package inside it. Its go.mod also names the libraries it uses and the minimum Go version it needs."
+    },
+    {
+      "name": "Package",
+      "group": "Modules and Packages",
+      "answer": "One folder of .go files sharing one name, compiled together",
+      "note": "It is the unit of both compilation and visibility, and other code imports it by module path plus folder, such as example.org/hello/internal/track. Only code inside the folder that holds an internal folder can import that internal folder."
+    },
+    {
+      "name": "go.sum",
+      "group": "Modules and Packages",
+      "answer": "A committed file holding a cryptographic hash of every dependency",
+      "note": "On first download the go command checks each module against the public checksum database, so a changed or tampered module fails the build. A Dockerfile that copies go.mod without it fails with missing go.sum entry."
+    },
+    {
+      "name": "Exported Identifier",
+      "group": "Modules and Packages",
+      "answer": "Starts with an uppercase letter, so other packages can use it",
+      "note": "There is no public keyword: Store is visible outside its package and store is not. The same rule covers functions, types, struct fields and methods."
+    },
+    {
+      "name": "if err != nil",
+      "group": "Error Handling",
+      "answer": "Checks whether the last call failed before you use its result",
+      "note": "Functions return an error as their last result instead of throwing an exception. Handle it on the spot, or return it with context such as fmt.Errorf(\"load config: %w\", err)."
+    },
+    {
+      "name": "Wrapping With %w",
+      "group": "Error Handling",
+      "answer": "Adds context to an error while keeping the original reachable",
+      "note": "fmt.Errorf with %w builds a chain, so errors.Is and errors.As still find the original after several layers add their notes. Formatting with %v copies only the text, and the chain stops there."
+    },
+    {
+      "name": "errors.Is",
+      "group": "Error Handling",
+      "answer": "Reports whether a known error value is anywhere in the wrapped chain",
+      "note": "errors.Is(err, ErrNotFound) still matches after several callers wrapped the error with %w. Comparing with == matches only the outermost error, so it fails as soon as anyone adds context."
+    },
+    {
+      "name": "Panic",
+      "group": "Error Handling",
+      "answer": "A crash that unwinds the stack, meant for bugs the program cannot recover from",
+      "note": "Ordinary failures such as a missing file come back as error values instead. Reading past the end of a slice or writing to a nil map panics, which points at a bug to fix."
+    },
+    {
+      "name": "Goroutine",
+      "group": "Concurrency Primitives",
+      "answer": "A function running concurrently, started with the go keyword",
+      "note": "It is cheap to start, but every one needs an owner that knows how it ends. One left blocked with nothing to stop it is a leak that grows memory and goroutine count over days."
+    },
+    {
+      "name": "Channel",
+      "group": "Concurrency Primitives",
+      "answer": "A typed pipe that goroutines use to pass values",
+      "note": "An unbuffered one makes the sender wait for a receiver, while a buffered one accepts values up to its capacity with no receiver waiting. Only the sender closes it, because a send on a closed channel panics."
+    },
+    {
+      "name": "context.Context",
+      "group": "Concurrency Primitives",
+      "answer": "Carries cancellation, deadlines and request scoped values across calls",
+      "note": "Pass it as the first parameter, named ctx, and never store it in a struct. It carries cancellation and values such as a trace ID, never configuration or a database handle."
+    },
+    {
+      "name": "sync.WaitGroup",
+      "group": "Concurrency Primitives",
+      "answer": "Blocks until every goroutine it counts has called Done",
+      "note": "The owner calls Add before starting each goroutine and Wait at the end, and each goroutine calls Done when it finishes. A worker that returns early without calling Done leaves Wait blocked forever."
+    },
+    {
+      "name": "Race Detector",
+      "group": "Testing and Runtime",
+      "answer": "Reports two goroutines touching the same memory with one writing",
+      "note": "Run go test -race in CI so a race fails a test instead of crashing production with concurrent map writes. A clean run covers only the paths the tests exercised, not every path.",
+      "level": "advanced"
+    },
+    {
+      "name": "CGO_ENABLED=0",
+      "group": "Testing and Runtime",
+      "answer": "Builds a static binary with no dependency on any C library",
+      "note": "The result runs on Alpine, distroless or scratch images, as long as you built it for that CPU. With cgo on, the binary needs the glibc loader, and Alpine reports no such file or directory for a file that is plainly there.",
+      "level": "advanced"
+    },
+    {
+      "name": "Sentinel Error",
+      "group": "Error Handling",
+      "answer": "A package level error value that callers test for with errors.Is",
+      "note": "A package declares ErrNotFound once with errors.New, and callers check errors.Is(err, ErrNotFound) instead of comparing with ==. errors.Is walks the wrapped chain, so the check still works after callers add context.",
+      "level": "advanced"
+    },
+    {
+      "name": "select",
+      "group": "Concurrency Primitives",
+      "answer": "Waits on several channel operations and runs whichever is ready",
+      "note": "The standard shape is do the work, or stop when ctx.Done() closes, which gives a blocking loop its exit. When several cases are ready at once it picks one at random.",
+      "level": "advanced"
+    },
+    {
+      "name": "errgroup",
+      "group": "Concurrency Primitives",
+      "answer": "Waits for a group of goroutines and returns the first failure",
+      "note": "When one function fails it cancels the context shared by the rest, so they stop early instead of finishing wasted work. SetLimit caps how many run at once, which bounds a long list of work.",
+      "level": "advanced"
+    },
+    {
+      "name": "errors.As",
+      "group": "Error Handling",
+      "answer": "Finds the first error of a given type in the chain",
+      "note": "It stores the match in the target you pass in so you can read its fields, where errors.Is only answers yes or no. Go 1.26 added errors.AsType, a generic form without the pointer argument.",
+      "level": "advanced"
+    },
+    {
+      "name": "GOMAXPROCS",
+      "group": "Testing and Runtime",
+      "answer": "Caps how many goroutines run Go code at the same moment",
+      "note": "Since Go 1.25, with a go directive of 1.25 or later, it defaults to the container's CPU limit, so a two CPU pod on a 64 core node gets two. Too high a value burns the CPU quota early in each period and the kernel throttles the pod.",
+      "level": "advanced"
+    },
+    {
+      "name": "GOMEMLIMIT",
+      "group": "Testing and Runtime",
+      "answer": "A soft memory ceiling that makes the collector run more often near it",
+      "note": "Set it to about 90 percent of the container's limit, 230MiB for 256 MiB, so the collector works harder before the kernel kills the process. If the live heap alone nears the limit it cannot help, and you need more memory.",
+      "level": "advanced"
+    },
+    {
+      "name": "Typed Nil",
+      "group": "Error Handling",
+      "answer": "A nil pointer returned as an error, which callers see as non-nil",
+      "note": "An interface is nil only when both its type and value are nil, and returning a nil *FieldError fills in the type. The symptom is err != nil being true while the error prints as <nil>, so return a literal nil.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,165 @@
+{
+  "title": "Envoy",
+  "cards": [
+    {
+      "name": "Listener",
+      "group": "Core objects",
+      "answer": "Where clients connect: an address and port with its own filter chain",
+      "note": "Every connection on a listener runs through that listener's filter chain first. The admin interface binds its own port; keep it on 127.0.0.1, because it has no authentication."
+    },
+    {
+      "name": "Route",
+      "group": "Core objects",
+      "answer": "The first entry that matches the request, top to bottom, naming the cluster to use",
+      "note": "Envoy uses the first route whose match succeeds, reading top to bottom. A broad prefix such as / placed above /api/ takes every request meant for the narrower route."
+    },
+    {
+      "name": "Cluster",
+      "group": "Core objects",
+      "answer": "A named group of backend endpoints with its own load balancer",
+      "note": "Its type decides how Envoy finds addresses: STRICT_DNS resolves a hostname continuously, and STATIC takes fixed IPs. Envoy rejects a static file whose route names a cluster that does not exist."
+    },
+    {
+      "name": "Filter chain",
+      "group": "Core objects",
+      "answer": "The ordered processing steps a connection passes through on one listener",
+      "note": "For HTTP the main entry is the HTTP connection manager, which parses requests and applies routes. Adding a transport_socket to the chain entry makes the listener terminate TLS."
+    },
+    {
+      "name": "Static configuration",
+      "group": "Configuration behavior",
+      "answer": "Read once at startup and never watched, so every edit needs a new process",
+      "note": "That is why config_dump can disagree with the file on disk. On Kubernetes, update the ConfigMap and run a rollout restart so new pods read the new file."
+    },
+    {
+      "name": "/server_info",
+      "group": "Admin interface",
+      "answer": "Use it to confirm that a restart or a new image took effect",
+      "note": "It reports the running version and how long the process has been up. An old uptime after a supposed restart means the new process never started."
+    },
+    {
+      "name": "/ready",
+      "group": "Admin interface",
+      "answer": "Use it to confirm every listener is bound and startup has finished",
+      "note": "It answers LIVE only after initialization, not merely while the process runs. Kubernetes probes cannot use it, because the admin port listens on loopback only."
+    },
+    {
+      "name": "/config_dump",
+      "group": "Admin interface",
+      "answer": "Use it when an edit seems to have no effect or a control plane surprised you",
+      "note": "It shows the configuration loaded in memory, which can differ from the file on disk. Read its route configuration to find a missing domain or a misordered route."
+    },
+    {
+      "name": "/clusters",
+      "group": "Admin interface",
+      "answer": "Use it to see each endpoint's health as Envoy sees it right now",
+      "note": "Each endpoint's health_flags line reads healthy or names the reason, such as /failed_active_hc. No health_flags line at all for a cluster means DNS returned no addresses."
+    },
+    {
+      "name": "Admin interface on 0.0.0.0",
+      "group": "Admin interface",
+      "answer": "A security finding, since anyone who reaches it can change live behavior",
+      "note": "The admin interface has no authentication, so keep it on 127.0.0.1 and reach it through kubectl port-forward. Point Kubernetes probes at the listener port instead of widening the admin bind."
+    },
+    {
+      "name": "Circuit breaker",
+      "group": "Protection and change",
+      "answer": "Caps the connections, requests and retries Envoy sends to one cluster",
+      "note": "Defaults of 1024 for connections, pending requests and active requests, and 3 for retries, apply even with no block. Write the values out when you change them so the next reader sees the limit."
+    },
+    {
+      "name": "Outlier detection",
+      "group": "Protection and change",
+      "answer": "Ejects a single endpoint that keeps returning server errors",
+      "note": "By default five consecutive 5xx responses eject it for 30 seconds, and longer on repeat. max_ejection_percent, 10 by default, stops a widespread failure from ejecting every endpoint."
+    },
+    {
+      "name": "xDS",
+      "group": "Protection and change",
+      "answer": "Lets a control plane change routes and clusters on a running Envoy",
+      "note": "It needs no restart, unlike a static file. It fits once hand-distributing static files stops keeping up with how often routing changes."
+    },
+    {
+      "name": "Envoy Gateway",
+      "group": "Protection and change",
+      "answer": "A control plane that turns Kubernetes route objects, such as HTTPRoute, into proxy config",
+      "note": "Choose it when application teams own routing through Kubernetes resources that change throughout the day. Keep plain Envoy for a few proxies whose configuration changes on your schedule."
+    },
+    {
+      "name": "Weighted clusters",
+      "group": "Configuration behavior",
+      "answer": "Splits one route's traffic across backend groups in proportion to numbers you list, like 90 and 10",
+      "note": "Envoy divides each weight by their sum, so 90 and 10 give a 90/10 split without the deprecated total_weight field. Watch both clusters' counters before shifting more weight to a canary."
+    },
+    {
+      "name": "Active health check",
+      "group": "Configuration behavior",
+      "answer": "Probes each endpoint on a timer and pulls repeat failures out of rotation",
+      "note": "In the example, Envoy requests /healthz every 10 seconds, marks an endpoint unhealthy after 3 failures and healthy after 2 successes. A path the backend does not serve marks every endpoint unhealthy."
+    },
+    {
+      "name": "Panic threshold",
+      "group": "Configuration behavior",
+      "answer": "Below 50 percent healthy, Envoy balances across every endpoint, unhealthy ones included",
+      "note": "That keeps some requests succeeding when health checks fail across the board, so failed checks alone rarely produce UH. Set healthy_panic_threshold to 0 or fail_traffic_on_panic when a service must fail closed."
+    },
+    {
+      "name": "NR",
+      "group": "Response flags",
+      "answer": "No virtual host or route matched the request, so Envoy answered 404",
+      "note": "A Host header missing from every domains list is a common cause, and so is a missing or extra trailing slash. Read the loaded route configuration in the order Envoy evaluates it."
+    },
+    {
+      "name": "UH",
+      "group": "Response flags",
+      "answer": "The cluster had no healthy endpoint left to send the request to",
+      "note": "With the default panic threshold, failed health checks alone rarely produce it. Read /clusters, and if no health_flags line appears, fix the DNS record rather than the proxy."
+    },
+    {
+      "name": "UF",
+      "group": "Response flags",
+      "answer": "Envoy chose an endpoint but could not open a connection to it",
+      "note": "The address or port is wrong, nothing listens there, or a firewall blocks Envoy. The last field of the default access log line names the endpoint address it tried."
+    },
+    {
+      "name": "UO",
+      "group": "Response flags",
+      "answer": "The request hit a circuit breaker limit and failed at once",
+      "note": "The backend may be fine while only the cap is too low. A rising upstream_rq_pending_overflow or upstream_cx_overflow count names which limit to raise."
+    },
+    {
+      "name": "UT",
+      "group": "Response flags",
+      "answer": "The route timeout, 15 seconds by default, expired before the backend answered",
+      "note": "If the backend is slow by design, such as a report, raise timeout on that route only. If it is not, fix the backend, because a longer timeout only hides the problem."
+    },
+    {
+      "name": "Virtual host",
+      "group": "Core objects",
+      "answer": "Groups routes by the domain the request names, and no match means a 404",
+      "note": "Envoy picks the virtual host whose domains entry matches the Host header, and \"*\" matches any host. Only then does it read that virtual host's routes in order.",
+      "level": "advanced"
+    },
+    {
+      "name": "Hot restart",
+      "group": "Protection and change",
+      "answer": "Avoids a listening gap on a bare host when the static file changes",
+      "note": "A new process takes over the sockets while the old one drains, but existing connections do not move. On Kubernetes a rolling update already avoids the gap, so skip hot restart there.",
+      "level": "advanced"
+    },
+    {
+      "name": "/stats/prometheus",
+      "group": "Admin interface",
+      "answer": "Use it to read counters, such as circuit breaker overflows, per cluster",
+      "note": "Every metric carries the cluster name as a label, so a grep on envoy_cluster_name isolates one cluster. A Prometheus server scrapes the same endpoint with no separate exporter.",
+      "level": "advanced"
+    },
+    {
+      "name": "STRICT_DNS on a normal Service",
+      "group": "Configuration behavior",
+      "answer": "Gives one endpoint, so Envoy cannot balance, check or eject single pods",
+      "note": "A normal Service name resolves to one ClusterIP, and kube-proxy picks the pod behind it. Point the cluster at a headless Service instead, whose DNS answer lists every ready pod IP.",
+      "level": "advanced"
+    }
+  ]
+}

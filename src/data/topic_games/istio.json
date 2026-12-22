@@ -1,0 +1,693 @@
+{
+  "order": [
+    {
+      "title": "Enrolling a Namespace in Sidecar Mode",
+      "steps": [
+        "Label the namespace istio-injection=enabled",
+        "Restart the Deployments so Kubernetes recreates their pods",
+        "Istio adds the istio-proxy container to each new pod at creation",
+        "The pod shows 2/2 in READY instead of 1/1"
+      ],
+      "why": "Injection happens only at pod creation, so you set the label and recreate the pods before any of them carry a proxy."
+    },
+    {
+      "title": "Moving a Mesh From PERMISSIVE to STRICT Without Breaking Callers",
+      "steps": [
+        "The mesh starts in PERMISSIVE mode, accepting both plaintext and mTLS",
+        "You enroll workloads into the mesh one at a time",
+        "You confirm that every caller of a destination is enrolled",
+        "You apply a STRICT PeerAuthentication to that destination",
+        "STRICT rejects any plaintext connection that still arrives"
+      ],
+      "why": "PERMISSIVE exists so you can enroll workloads gradually. Applying STRICT before you enroll every caller turns ordinary traffic into connection resets."
+    },
+    {
+      "title": "Turning On Default Deny Without an Outage",
+      "steps": [
+        "List which callers need to reach the service",
+        "Write an allow policy for each of those callers",
+        "Apply the allow policies",
+        "Apply the empty allow-nothing policy to the namespace",
+        "Send a request from a caller with no allow rule and expect a refusal"
+      ],
+      "why": "An empty policy blocks every request in its namespace, so the allow rules must already be in place when it lands. The test means something only once both apply: the mesh refuses a caller with no rule while the listed callers keep working."
+    },
+    {
+      "title": "One Request Crossing the Mesh in Sidecar Mode",
+      "steps": [
+        "Each sidecar first fetches its configuration and certificate from istiod",
+        "Pod A's sidecar looks up the route for the outgoing request",
+        "The proxy opens a mutual TLS connection to pod B's sidecar, presenting its certificate",
+        "Pod B's sidecar enforces any AuthorizationPolicy for the caller's identity",
+        "The request reaches the application container"
+      ],
+      "why": "The proxies carry the connection and the identity check, so the application on either end never has to build TLS or read a certificate itself."
+    },
+    {
+      "title": "A Request Crossing the Ambient Mesh Through a Waypoint",
+      "steps": [
+        "Pod A sends a plain request, with no proxy inside the pod",
+        "The ztunnel on pod A's node captures the connection",
+        "ztunnel carries it in an HBONE mTLS tunnel to the service's waypoint",
+        "The waypoint applies the method and path rule attached with targetRefs",
+        "The destination pod's ztunnel checks that the caller is the waypoint's identity",
+        "The request reaches pod B"
+      ],
+      "why": "ztunnel reads only L4, so the L7 decision happens in the waypoint. Because the waypoint forwards the call, the destination's ztunnel sees the waypoint's identity rather than pod A's.",
+      "level": "advanced"
+    },
+    {
+      "title": "Upgrading Istio With a Canary Revision",
+      "steps": [
+        "Install the new control plane under a revision name, beside the old one",
+        "Point a tag at the new revision",
+        "Relabel the namespace to follow that tag",
+        "Restart the namespace's workloads so their proxies connect to the new revision",
+        "Confirm every proxy now shows the new revision",
+        "Uninstall the old control plane"
+      ],
+      "why": "Running both control planes side by side lets you move one namespace at a time and confirm each one before you remove the old revision.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Pod Has No istio-proxy Container",
+      "stages": [
+        {
+          "evidence": "$ kubectl get pods -n prod\nNAME          READY   STATUS\napp-7f9c-x2k  1/1     Running\n\nThe namespace prod runs in sidecar mode.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "kubectl get namespace prod -L istio-injection",
+              true,
+              "1/1 instead of 2/2 means the pod has no injected proxy. The injection webhook reads the namespace's labels when Kubernetes creates a pod."
+            ],
+            [
+              "kubectl logs deploy/istiod -n istio-system",
+              false,
+              "A pod with no proxy never talked to istiod, so its logs say nothing about this pod. The webhook decides injection at pod creation, from the namespace labels."
+            ],
+            [
+              "kubectl get peerauthentication -n prod",
+              false,
+              "PeerAuthentication decides whether a workload accepts plaintext. It has no say in whether a pod gets a proxy."
+            ],
+            [
+              "istioctl proxy-config route app-7f9c-x2k.prod",
+              false,
+              "proxy-config reads a proxy's settings, and this pod has no proxy to read."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get namespace prod -L istio-injection\nNAME   ISTIO-INJECTION\nprod   <none>",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Label prod istio-injection=enabled, then restart its pods",
+              true,
+              "The label is missing, so the webhook never had a reason to add a proxy. Setting it and recreating the pods completes enrollment."
+            ],
+            [
+              "Restart the deployment's pods and leave the labels alone",
+              false,
+              "Injection depends on the namespace label when a pod is created. A restart with no label produces another pod with no proxy."
+            ],
+            [
+              "Add the istio-proxy container to the pod spec by hand",
+              false,
+              "The webhook builds that container with the right image, settings and certificate. A hand-written copy drifts from what istiod expects and hides the missing label."
+            ],
+            [
+              "Apply a STRICT PeerAuthentication to namespace prod",
+              false,
+              "A pod with no proxy cannot do mTLS at all. STRICT would make its calls fail before you fix the real gap."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Connections Reset After Enabling STRICT",
+      "stages": [
+        {
+          "evidence": "Right after a STRICT PeerAuthentication is applied, calls to app\nfrom the batch and reports services fail with connection resets.\nCalls from frontend still succeed.",
+          "ask": "Where do you start?",
+          "options": [
+            [
+              "List every PeerAuthentication in the cluster",
+              true,
+              "The failures began with a policy change, so confirming which policy changed and which namespace it covers comes before any fix."
+            ],
+            [
+              "Roll back the batch and reports applications",
+              false,
+              "Neither client changed. The failures started with the policy change on the mesh side."
+            ],
+            [
+              "Turn off mTLS for every namespace in the mesh",
+              false,
+              "That removes protection from every enrolled workload only to fix callers that never joined the mesh."
+            ],
+            [
+              "Restart the app pods that receive the calls",
+              false,
+              "A restart does not change what the clients send or what STRICT accepts."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get namespace -L istio-injection,istio.io/rev,istio.io/dataplane-mode\nNAME      ISTIO-INJECTION   REV      DATAPLANE-MODE\nprod      enabled\nbatch\nreports",
+          "ask": "What explains the resets?",
+          "options": [
+            [
+              "batch and reports have no proxy, so they send plaintext",
+              true,
+              "Neither namespace carries a mesh label, so their pods have no proxy to do mTLS with. STRICT refuses the plaintext they send, and frontend, which is enrolled, still gets through."
+            ],
+            [
+              "The mesh certificates for batch and reports expired",
+              false,
+              "An unenrolled client has no proxy and never received a mesh certificate, so there is nothing to expire."
+            ],
+            [
+              "The DestinationRule for app is missing a subset",
+              false,
+              "A missing subset produces 503 responses with no endpoints, not a connection reset, and it would hit frontend too."
+            ],
+            [
+              "batch and reports need a waypoint in front of them",
+              false,
+              "Waypoints add route rules in ambient mode. They do not let a caller with no proxy speak mTLS."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get peerauthentication -A\nNAMESPACE  NAME     MODE\nprod       default  STRICT",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Set PERMISSIVE, enroll batch and reports, then STRICT again",
+              true,
+              "PERMISSIVE lets the plaintext calls through again while you enroll the two callers. Once they have proxies, STRICT can return without breaking them."
+            ],
+            [
+              "Delete the STRICT policy and leave prod PERMISSIVE for good",
+              false,
+              "Calls work again, but app accepts plaintext from anyone forever, which is what STRICT was meant to stop."
+            ],
+            [
+              "Add an AuthorizationPolicy that allows batch and reports",
+              false,
+              "STRICT refuses the plaintext connection before any authorization rule runs, and a caller with no proxy has no identity to allow."
+            ],
+            [
+              "Restart batch and reports so they pick up certificates",
+              false,
+              "With no mesh label on their namespaces, a restart brings them back with no proxy and no certificate."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Calls Between Services Return 503",
+      "stages": [
+        {
+          "evidence": "Service frontend gets 503 responses calling service app.\nBoth pods show Running and Ready.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "istioctl proxy-status",
+              true,
+              "A STALE or missing proxy would mean the client never received current routes. Checking sync first rules the control plane connection in or out in one command."
+            ],
+            [
+              "Scale up the app Deployment",
+              false,
+              "Nothing so far points at capacity, and both pods are Ready. This is a guess with no evidence behind it."
+            ],
+            [
+              "Recreate the app Service",
+              false,
+              "Nothing suggests the Service object itself is broken, and this does not follow from anything checked yet."
+            ],
+            [
+              "Add a new VirtualService",
+              false,
+              "Adding configuration before reading the existing setup adds a second source of confusion on top of the first."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ istioctl proxy-status\nfrontend-7d9c.prod   SYNCED\n$ istioctl analyze -A\nNo validation errors found.",
+          "ask": "Sync and analysis are both clean. What next?",
+          "options": [
+            [
+              "List the endpoints the client proxy holds for app",
+              true,
+              "A synced proxy with clean configuration can still point at a destination with no pods behind it. The endpoint list answers that in one command."
+            ],
+            [
+              "Restart istiod to resend the configuration",
+              false,
+              "The proxy is already SYNCED, so istiod delivered the current settings and nothing points at the control plane."
+            ],
+            [
+              "Read the response flags in the client's access log",
+              false,
+              "Access logs are off by default and the flags help later. The endpoint list answers sooner whether the proxy has anywhere to send the request."
+            ],
+            [
+              "Apply allow-nothing in prod to test authorization",
+              false,
+              "An authorization denial returns 403, not 503, and a new deny policy mid-investigation cuts off live traffic."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ istioctl proxy-config endpoint frontend-7d9c.prod --cluster \"outbound|80||app.prod.svc.cluster.local\"\n(no endpoints)",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "A subset's labels match no pod, or no pod is ready",
+              true,
+              "Zero endpoints for the destination is what a subset with the wrong labels, or a set of unready pods, produces. Fix the subset labels or the failing pods."
+            ],
+            [
+              "The client proxy is out of sync with istiod",
+              false,
+              "proxy-status already showed SYNCED for this proxy."
+            ],
+            [
+              "A NetworkPolicy blocks the traffic to app",
+              false,
+              "A blocked connection would still show an endpoint that the proxy tries and fails to reach, not an empty endpoint list."
+            ],
+            [
+              "The VirtualService has no catch-all rule at the end",
+              false,
+              "A missing catch-all gives 404 with the NR, no route, flag. This symptom is an empty endpoint list for a route that did match."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "An Ambient Policy With Paths or Methods Blocks Everything or Nothing",
+      "stages": [
+        {
+          "evidence": "An AuthorizationPolicy with methods and paths, in\nambient mode, blocks every request to the service.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "istioctl waypoint list -n prod",
+              true,
+              "ztunnel cannot read methods or paths, so whether a waypoint exists decides whether anything enforces the policy's L7 fields."
+            ],
+            [
+              "Widen the policy's selector to all pods",
+              false,
+              "A broader selector does not address whether anything enforces the L7 fields in the first place."
+            ],
+            [
+              "Switch PeerAuthentication to PERMISSIVE",
+              false,
+              "mTLS mode has no bearing on whether anything reads the L7 fields in an authorization rule."
+            ],
+            [
+              "Delete the policy to restore traffic",
+              false,
+              "That removes the control instead of finding why it behaves this way."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ istioctl waypoint list -n prod\n(no waypoints)",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "ztunnel skips rules that name methods or paths",
+              true,
+              "With no waypoint only ztunnel enforces the policy, and it skips any rule it cannot read at L4. For an ALLOW rule that leaves nothing allowed, so it fails closed."
+            ],
+            [
+              "The policy's YAML has a syntax error in its rules",
+              false,
+              "Nothing here points at a parse failure. The policy applied; ztunnel cannot enforce its L7 part without a waypoint."
+            ],
+            [
+              "The service account name in the policy is wrong",
+              false,
+              "A wrong principal causes a mismatch for one caller, not a blanket deny driven by missing L7 support."
+            ],
+            [
+              "The policy needs an explicit DENY action to work",
+              false,
+              "ztunnel skips a DENY rule with only methods or paths too, which lets all traffic through instead."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ istioctl waypoint list -n prod\n(no waypoints)\n\nThe rule must keep allowing GET only.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Deploy a waypoint and attach the policy with targetRefs",
+              true,
+              "The waypoint reads methods and paths, and targetRefs attaches the policy to the Service so the waypoint in front of it enforces the rule."
+            ],
+            [
+              "Rewrite the rule as a DENY on every other method",
+              false,
+              "ztunnel skips a DENY rule that names only methods too, so it fails open and lets every method through."
+            ],
+            [
+              "Drop methods and paths and allow the caller only",
+              false,
+              "That works at L4 but lets the caller use every method and path, which the rule exists to prevent."
+            ],
+            [
+              "Set the PeerAuthentication in prod to STRICT",
+              false,
+              "STRICT controls plaintext, not which methods a caller may use. The L7 fields still go unread."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Namespace Whose Pods Never Get a Proxy",
+      "context": "The team wants the shop namespace in sidecar mode, but every pod there shows READY 1/1, even after a rollout restart.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Namespace",
+        "metadata:",
+        "  name: shop",
+        "  labels:",
+        "    team: shop",
+        "    istio-injection: disabled"
+      ],
+      "bad": 6,
+      "why": "The webhook adds a proxy only in namespaces labeled istio-injection=enabled, and disabled tells it to skip every pod. Restarting cannot help until the label says enabled.",
+      "fix": "    istio-injection: enabled"
+    },
+    {
+      "title": "A PeerAuthentication Scoped to the Whole Mesh by Mistake",
+      "context": "The team intended to require mTLS only for the prod namespace, but every namespace in the mesh now rejects plaintext at once.",
+      "lines": [
+        "apiVersion: security.istio.io/v1",
+        "kind: PeerAuthentication",
+        "metadata:",
+        "  name: default",
+        "  namespace: istio-system",
+        "spec:",
+        "  mtls:",
+        "    mode: STRICT"
+      ],
+      "bad": 4,
+      "why": "istio-system is the mesh's root namespace, so a PeerAuthentication placed there applies mesh-wide. Scoping it to prod instead limits the STRICT requirement to that one namespace.",
+      "fix": "  namespace: prod"
+    },
+    {
+      "title": "A Route Rule That Catches Every Request",
+      "context": "The team wants only requests under /api to go to version 2. Since this change, every request, including the home page, reaches version 2.",
+      "lines": [
+        "apiVersion: networking.istio.io/v1",
+        "kind: VirtualService",
+        "metadata:",
+        "  name: app",
+        "spec:",
+        "  hosts: [\"app.prod.svc.cluster.local\"]",
+        "  http:",
+        "    - match:",
+        "        - uri:",
+        "            prefix: /",
+        "      route:",
+        "        - destination:",
+        "            host: app.prod.svc.cluster.local",
+        "            subset: v2",
+        "    - route:",
+        "        - destination:",
+        "            host: app.prod.svc.cluster.local",
+        "            subset: v1"
+      ],
+      "bad": 9,
+      "why": "The first matching rule wins, and the prefix / matches every path. The rule meant for /api therefore takes all traffic, and the catch-all below it never runs.",
+      "fix": "            prefix: /api"
+    },
+    {
+      "title": "A DestinationRule Subset That Matches No Pod",
+      "context": "The version 2 pods carry the label version: v2. Requests routed to subset v2 get 503 responses, and the client proxy holds zero endpoints for that subset.",
+      "lines": [
+        "apiVersion: networking.istio.io/v1",
+        "kind: DestinationRule",
+        "metadata:",
+        "  name: app",
+        "  namespace: prod",
+        "spec:",
+        "  host: app.prod.svc.cluster.local",
+        "  subsets:",
+        "    - name: v1",
+        "      labels:",
+        "        version: v1",
+        "    - name: v2",
+        "      labels:",
+        "        version: v3"
+      ],
+      "bad": 13,
+      "why": "A subset's labels must match the labels on its pods. The v2 subset's pods carry version: v2, so a subset labeled version: v3 matches no pod and has no endpoints.",
+      "fix": "        version: v2"
+    },
+    {
+      "title": "A Principal Written for the Wrong Namespace",
+      "context": "The frontend Deployment runs in namespace web under service account frontend. Its GET calls to app in prod get 403 RBAC: access denied, though frontend is in the mesh with a valid certificate.",
+      "lines": [
+        "apiVersion: security.istio.io/v1",
+        "kind: AuthorizationPolicy",
+        "metadata:",
+        "  name: allow-frontend",
+        "  namespace: prod",
+        "spec:",
+        "  selector:",
+        "    matchLabels:",
+        "      app: app",
+        "  action: ALLOW",
+        "  rules:",
+        "    - from:",
+        "        - source:",
+        "            principals:",
+        "              - cluster.local/ns/prod/sa/frontend",
+        "      to:",
+        "        - operation:",
+        "            methods: [\"GET\"]"
+      ],
+      "bad": 14,
+      "why": "A mesh identity carries the caller's own namespace as well as its service account. Written with prod, the destination's namespace, the rule names an identity no caller holds, so the policy denies the request.",
+      "fix": "              - cluster.local/ns/web/sa/frontend"
+    },
+    {
+      "title": "A Gateway Selector That Matches No Proxy",
+      "context": "The Gateway applies without error, but no ingress gateway proxy ever picks up its configuration.",
+      "lines": [
+        "apiVersion: networking.istio.io/v1",
+        "kind: Gateway",
+        "metadata:",
+        "  name: public-gw",
+        "  namespace: prod",
+        "spec:",
+        "  selector:",
+        "    istio: ingress-gateway",
+        "  servers:",
+        "    - port:",
+        "        number: 443",
+        "        name: https",
+        "        protocol: HTTPS",
+        "      tls:",
+        "        mode: SIMPLE",
+        "        credentialName: public-cert",
+        "      hosts:",
+        "        - app.example.org"
+      ],
+      "bad": 7,
+      "why": "The selector must match the labels the default profile's ingress gateway pods carry, istio: ingressgateway with no hyphen. A selector that matches no pod leaves the Gateway with no proxy enforcing it.",
+      "fix": "    istio: ingressgateway",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Enroll the namespace prod in sidecar mode so its new pods get a proxy.",
+      "base": [
+        "kubectl",
+        "label",
+        "namespace",
+        "prod",
+        "istio-injection=enabled"
+      ],
+      "flags": [],
+      "extras": [
+        "istio-injection=disabled",
+        "istio.io/dataplane-mode=ambient",
+        "annotate"
+      ],
+      "why": "The webhook adds istio-proxy only to pods created in a namespace with this label, so set it before you restart the workloads. The ambient label enrolls the other mode, with no proxy in the pod."
+    },
+    {
+      "prompt": "List every proxy in the mesh and whether it holds the latest settings from istiod.",
+      "base": [
+        "istioctl",
+        "proxy-status"
+      ],
+      "flags": [],
+      "extras": [
+        "proxy-config",
+        "analyze",
+        "version"
+      ],
+      "why": "SYNCED means the proxy accepted the latest configuration, and STALE is where you start debugging at istiod instead of the proxy."
+    },
+    {
+      "prompt": "Check every namespace in the cluster for configuration mistakes before they cause an outage.",
+      "base": [
+        "istioctl",
+        "analyze"
+      ],
+      "flags": [
+        "-A"
+      ],
+      "extras": [
+        "-n",
+        "--use-kube=false",
+        "proxy-status"
+      ],
+      "why": "-A analyzes every namespace instead of only the current one, which is what catches a mistake like a route pointing at a subset nothing defines. -n would limit the check to one namespace."
+    },
+    {
+      "prompt": "Before you install Istio, check that the cluster is ready for it.",
+      "base": [
+        "istioctl",
+        "x",
+        "precheck"
+      ],
+      "flags": [],
+      "extras": [
+        "install",
+        "analyze",
+        "version"
+      ],
+      "why": "precheck looks for problems in the cluster before you change it, so you catch them before an install or upgrade runs."
+    },
+    {
+      "prompt": "Get a summary of everything that affects the pod frontend-7d9c in namespace prod: its Services, routes and policies.",
+      "base": [
+        "istioctl",
+        "x",
+        "describe",
+        "pod",
+        "frontend-7d9c.prod"
+      ],
+      "flags": [],
+      "extras": [
+        "proxy-status",
+        "check-inject",
+        "frontend-7d9c"
+      ],
+      "why": "describe pod gathers what applies to one pod in one view. Name the pod as <pod>.<ns>, here frontend-7d9c.prod, so istioctl knows which namespace to look in."
+    },
+    {
+      "prompt": "In sidecar mode, read the route table that the proxy in pod frontend-7d9c in prod received.",
+      "base": [
+        "istioctl",
+        "proxy-config",
+        "route",
+        "frontend-7d9c.prod"
+      ],
+      "flags": [],
+      "extras": [
+        "endpoint",
+        "secret",
+        "proxy-status"
+      ],
+      "why": "proxy-config reads what one proxy holds, which can differ from what you applied. route shows its route table, where endpoint and secret show its destinations and certificates."
+    },
+    {
+      "prompt": "In ambient mode, see which workloads ztunnel has captured and which still send plain TCP.",
+      "base": [
+        "istioctl",
+        "ztunnel-config",
+        "workloads"
+      ],
+      "flags": [],
+      "extras": [
+        "proxy-config",
+        "proxy-status",
+        "waypoint"
+      ],
+      "why": "The PROTOCOL column shows HBONE for workloads ztunnel captures and carries over mTLS, and TCP for the rest. A workload listed as TCP is not in the mesh, so a STRICT policy would reject its calls."
+    },
+    {
+      "prompt": "Show the endpoints behind the outbound cluster for app.prod.svc.cluster.local on port 80, as seen by the pod frontend-7d9c in prod.",
+      "base": [
+        "istioctl",
+        "proxy-config",
+        "endpoint",
+        "frontend-7d9c.prod"
+      ],
+      "flags": [
+        "--cluster \"outbound|80||app.prod.svc.cluster.local\""
+      ],
+      "extras": [
+        "cluster",
+        "route",
+        "secret"
+      ],
+      "why": "Zero endpoints here usually means a DestinationRule subset that matches no pod, or every destination pod failing readiness.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Deploy a waypoint for the prod namespace and enroll the namespace in it in one step.",
+      "base": [
+        "istioctl",
+        "waypoint",
+        "apply"
+      ],
+      "flags": [
+        "-n prod",
+        "--enroll-namespace",
+        "--wait"
+      ],
+      "extras": [
+        "--name",
+        "delete",
+        "list"
+      ],
+      "why": "--enroll-namespace both deploys the waypoint and labels the namespace to use it, which is what gives ambient workloads there L7 features.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Point the tag prod-stable at revision 1-32-1, replacing whatever it pointed at before.",
+      "base": [
+        "istioctl",
+        "tag",
+        "set",
+        "prod-stable"
+      ],
+      "flags": [
+        "--revision 1-32-1",
+        "--overwrite"
+      ],
+      "extras": [
+        "list",
+        "install",
+        "uninstall"
+      ],
+      "why": "Moving the tag, instead of relabeling every namespace, is what lets a namespace that follows the tag pick up the new revision at its next restart.",
+      "level": "advanced"
+    }
+  ]
+}

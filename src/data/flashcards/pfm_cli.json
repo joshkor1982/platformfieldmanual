@@ -1,0 +1,183 @@
+{
+  "title": "PFM CLI",
+  "cards": [
+    {
+      "name": "Manual",
+      "group": "core concepts",
+      "answer": "A single tool or topic covered on its own, such as Kubernetes.",
+      "note": "Every manual, such as Kubernetes or Git, is packed inside the one pfm file, so nothing downloads separately. Shelves such as Networking group related manuals together."
+    },
+    {
+      "name": "Shelf",
+      "group": "core concepts",
+      "answer": "A group of related manuals gathered under one shared category.",
+      "note": "Each shelf, such as Networking, holds several related manuals. Pressing 3 lists every shelf, so you can browse by broad subject instead of searching."
+    },
+    {
+      "name": "Blank",
+      "group": "core concepts",
+      "answer": "A placeholder name inside angle brackets that you replace with a real value.",
+      "note": "The fill in the blanks step prompts for each blank, such as <namespace>, one at a time before it shows the finished line. For a value that needs a space or shell syntax, edit the line in the full command editor instead and quote it there."
+    },
+    {
+      "name": "Problem",
+      "group": "core concepts",
+      "answer": "One entry describing a symptom, its cause and its working fix.",
+      "note": "Each problem comes straight from a manual's own Failure Modes and Fixes section: what you see, why, and the fix. Searching with words that describe a failure, such as image will not pull, puts a matching problem above the everyday commands."
+    },
+    {
+      "name": "Caution",
+      "group": "core concepts",
+      "answer": "A warning naming exactly what a command can destroy or break.",
+      "note": "Read it on the check-the-line screen before you press enter. Telling a coding agent to report any caution before it runs that command keeps the same safeguard when no person is at the keyboard."
+    },
+    {
+      "name": "Everyday command",
+      "group": "core concepts",
+      "answer": "A short, common command labeled plainly with what it does.",
+      "note": "It is short, common and labeled with what it does, unlike the much larger set of every command the manuals mention. Pressing a in the command list switches between everyday commands and all of them."
+    },
+    {
+      "name": "Search",
+      "group": "finding and reading",
+      "answer": "Finds matching commands and manual text from a plain typed question.",
+      "note": "Press s and type a question such as undo last commit; search understands common synonyms and forgives a typing slip, so you never need exact wording. Results reorder live as you type more words, with the best match always first."
+    },
+    {
+      "name": "Filter",
+      "group": "finding and reading",
+      "answer": "Narrows a displayed list down to rows containing every typed word.",
+      "note": "Pressing / in any list keeps only the rows containing every word you type, cutting a long list down to what matters right now. Pressing esc after typing clears it, restoring every hidden row without changing the underlying list."
+    },
+    {
+      "name": "Contents key",
+      "group": "finding and reading",
+      "answer": "Lists every section name inside the manual currently open on screen.",
+      "note": "Pressing i while reading a manual lists every section name in that manual, so jumping to a section skips scrolling through it by hand. pfm contents kubernetes prints the same listing from a shell for scripts to call."
+    },
+    {
+      "name": "Go-to-manual key",
+      "group": "finding and reading",
+      "answer": "Jumps straight to one named manual by typing a short name.",
+      "note": "Pressing : and typing a short name, such as :k8s for Kubernetes, jumps straight to that manual without a full title. Pressing tab completes a partial typed name right from the same prompt."
+    },
+    {
+      "name": "Fill in the blanks step",
+      "group": "running commands",
+      "answer": "Prompts individually for each placeholder value a chosen command needs.",
+      "note": "It is the first of the three run steps and asks for each blank, such as <namespace>, one at a time. Only a simple value belongs in a blank; you edit anything that needs shell syntax in the next step."
+    },
+    {
+      "name": "Check the line step",
+      "group": "running commands",
+      "answer": "Shows the finished command, its working directory and any attached caution.",
+      "note": "It is the second of the three run steps and shows the finished command, its working directory and any caution. Nothing runs until you press enter here."
+    },
+    {
+      "name": "Confirmation step",
+      "group": "running commands",
+      "answer": "Asks for a typed word before running a changed or risky line.",
+      "note": "The confirmation step appears only when the command carries a caution, or when you edited the finished line by hand in the check the line step. Typing yes and pressing enter again runs the command, while esc cancels and leaves the machine untouched."
+    },
+    {
+      "name": "What a run command acts on",
+      "group": "running commands",
+      "answer": "Whatever your machine is signed in to, with your own tools and files.",
+      "note": "pfm runs the line as if you typed it, so a kubectl command hits the current context. Run kubectl config current-context before a cluster command to see which cluster that is."
+    },
+    {
+      "name": "A cd inside a run command",
+      "group": "running commands",
+      "answer": "Lasts only until that command ends, because each run gets a fresh shell.",
+      "note": "Every r or R command starts in the directory where you opened pfm. Use the shell pane, opened with F2 or Ctrl+G, when you need a directory or variable to persist."
+    },
+    {
+      "name": "pfm search",
+      "group": "shell subcommands",
+      "answer": "Prints matching commands and manual pages for given words from a shell.",
+      "note": "pfm search rotate certificates prints matching commands and pages instead of opening the full-screen view that bare pfm opens. pfm search prints the best 20 matches by default, with --all showing every remaining match."
+    },
+    {
+      "name": "pfm commands",
+      "group": "shell subcommands",
+      "answer": "Prints only the matching commands for given words, leaving manual pages out.",
+      "note": "pfm commands rollout restart narrows a search to runnable commands alone, leaving manual prose out of the result. Piping the --json form of pfm commands into jq, as in jq -r '.[0].command', pulls out one exact command's text."
+    },
+    {
+      "name": "pfm problems",
+      "group": "shell subcommands",
+      "answer": "Prints the fix for a failure described in a few typed words.",
+      "note": "pfm problems image will not pull searches a manual's own Failure Modes and Fixes section instead of descriptive prose or runnable commands. A coding agent reaching for pfm problems before guessing at a fix from memory is the intended everyday use."
+    },
+    {
+      "name": "pfm show",
+      "group": "shell subcommands",
+      "answer": "Prints one whole manual, or one named section of that manual.",
+      "note": "pfm show kubernetes --section \"Pod Stuck Terminating\" prints only that section, skipping the rest of a long manual. Piping pfm show helm into less is the usual way to read a longer manual one screen at a time."
+    },
+    {
+      "name": "Structured output",
+      "group": "shell subcommands",
+      "answer": "Machine-readable results carrying a command's manual, section and any caution.",
+      "note": "Adding --json to search, commands, problems, tools, contents or show returns each result's manual, section and any caution, so a script can parse the output. Piping that JSON into jq, as in jq -r '.[0].command', pulls out one exact field a tool needs."
+    },
+    {
+      "name": "pfm is not found",
+      "group": "failure modes",
+      "answer": "The file is not in a PATH directory, or the shell predates the move.",
+      "note": "echo \"$PATH\" shows which directories the shell searches. Move the file into one and open a new terminal, or run it by its path, such as ./pfm."
+    },
+    {
+      "name": "cannot execute binary file",
+      "group": "failure modes",
+      "answer": "The file is built for another processor; match the download to uname -m.",
+      "note": "arm64 and aarch64 need the ARM file, while x86_64 needs the Intel or amd64 one. The same mismatch shows on a Mac as bad CPU type."
+    },
+    {
+      "name": "macos will not open it",
+      "group": "failure modes",
+      "answer": "The browser marked the download, so fetch it with curl or allow it.",
+      "note": "Apple has not notarized pfm, and macOS checks files a browser marked. A copy downloaded with curl carries no mark, and System Settings, Privacy & Security can allow a marked one."
+    },
+    {
+      "name": "browsing needs a terminal",
+      "group": "failure modes",
+      "answer": "Bare pfm needs a screen, so scripts must call search, commands or show.",
+      "note": "A script or pipe has nowhere to draw the full-screen view, so pfm refuses instead of writing screen codes into a file. The printing subcommands also take --json for scripts that parse results."
+    },
+    {
+      "name": "a command fails when you run it",
+      "group": "failure modes",
+      "answer": "Read the tool's own output above the exit status, because pfm only ran it.",
+      "note": "The failure belongs to the tool, not to pfm. Check in order that the tool is installed, every example value was changed, you are signed in to the right place, and files such as values.yaml sit where you started pfm."
+    },
+    {
+      "name": "Links key",
+      "group": "finding and reading",
+      "answer": "Shows every other manual that the open manual references.",
+      "note": "Pressing l while reading a manual shows every other manual that manual references, so you move between related topics without returning to search. The links key saves guessing a related manual's exact name and typing it with the go-to-manual key.",
+      "level": "advanced"
+    },
+    {
+      "name": "Shell pane",
+      "group": "running commands",
+      "answer": "A live shell that opens right below the manual you are reading.",
+      "note": "Pressing F2 or Ctrl+G on macOS and Linux opens the shell pane below the manual, keeping its own directory, variables and output when you switch away and back. Typing exit, the same as any ordinary terminal session, closes the pane for good.",
+      "level": "advanced"
+    },
+    {
+      "name": "Exit status",
+      "group": "shell subcommands",
+      "answer": "A number a script reads back to learn what a lookup found.",
+      "note": "0 means something matched, 1 means nothing matched, and 2 means a mistake in the command, such as an unknown manual. A script branching on this number reacts correctly without parsing any printed text.",
+      "level": "advanced"
+    },
+    {
+      "name": "the copied command does not paste",
+      "group": "failure modes",
+      "answer": "No clipboard helper on Linux, or a terminal that ignores the clipboard request.",
+      "note": "On Linux, install wl-copy, xclip or xsel. Without one, and over SSH, pfm asks the terminal to set the clipboard, which inside tmux needs tmux set -s set-clipboard on.",
+      "level": "advanced"
+    }
+  ]
+}

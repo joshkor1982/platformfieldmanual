@@ -1,0 +1,280 @@
+{
+  "order": [
+    {
+      "title": "Consolidating Existing Tools by Expand and Contract",
+      "steps": [
+        "Expand: take over the operation and cost of the teams' existing tools",
+        "Build: add the capabilities the platform still lacks for those teams",
+        "Migrate: move teams to the platform one at a time",
+        "Contract: retire each old tool once nobody uses it"
+      ],
+      "why": "The platform team has a direct reason to finish only once it already pays for the old tools. Retiring a tool before the last team moves off it removes that team's only working path."
+    },
+    {
+      "title": "One Pass of a Reconcile Loop",
+      "steps": [
+        "Observe the actual state by querying the real system",
+        "Compare it with the declared desired state",
+        "Act only on the difference, never on the whole declaration",
+        "Record status so a human or another loop can tell converged from stuck",
+        "Run again on a timer or event, plus a periodic full resync in case an event was lost"
+      ],
+      "why": "Each step depends on what the one before it found: you cannot compare state you never observed, act on a difference you never computed, or know whether the next run is needed without a recorded status."
+    },
+    {
+      "title": "Rolling Out a New Gate Without Breaking Teams",
+      "steps": [
+        "Announce the gate, what it checks and the date it starts to block",
+        "Turn it on in warning mode, so failing changes still pass with a warning",
+        "Contact every team still warning and record exception requests",
+        "Block changes that fail it on the announced date",
+        "Close each exception on its end date, helping those teams fix the findings"
+      ],
+      "why": "Blocking before warning gives teams no path to a fix and sends them around the platform. The warning period shows who still fails, so you know the exception requests before the block, and each exception then ends on its own date."
+    },
+    {
+      "title": "Closing a Dependency Cycle on the Recovery Path",
+      "steps": [
+        "Notice the system you need to fix depends on something that itself depends on it",
+        "Draw the dependency graph of the recovery path and mark the cycle",
+        "Reach the system right now through a path outside the cycle, such as out-of-band management",
+        "Afterward, add a static fallback or a bootstrap procedure that breaks the cycle for good",
+        "Rehearse the recovery with both ends of the cycle down, to prove the break holds"
+      ],
+      "why": "You cannot find a path outside the cycle until you know where the cycle is, and the immediate fix only gets you in today. The static fallback stops it happening again. Only a rehearsal with both ends down proves the fallback, because the cycle hides while either end is up.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Teams Build Their Own Version of a Capability You Offer",
+      "stages": [
+        {
+          "evidence": "The platform offers a deploy template with scanning and rollback\nbuilt in. Three of eight teams still ship with their own scripts,\nand two more teams wrote new scripts this quarter.",
+          "ask": "Choose what you do first.",
+          "options": [
+            [
+              "Make the template mandatory for every team",
+              false,
+              "A mandate hides the reason teams left. They work around it in secret, and you lose the one signal that showed where the path falls short."
+            ],
+            [
+              "Have two teams show you their workaround",
+              true,
+              "The most common cause is a golden path slower than going around it, then distrust, then teams that never heard of it. Watching the workaround, then timing the same job on the golden path, tells you which one you face."
+            ],
+            [
+              "Add features to make the template attractive",
+              false,
+              "New features are a guess at what teams want. If the path loses on speed or trust, more features change neither."
+            ],
+            [
+              "Post a template reminder in every team channel",
+              false,
+              "A reminder fixes discovery only, and these teams may know the template well. You do not yet know why they left."
+            ]
+          ]
+        },
+        {
+          "evidence": "Both teams know the template. Their scripts deploy in 4 minutes.\nThe golden path takes 25, mostly waiting on a hand approval\nthat runs before every environment.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Rewrite the template's documentation",
+              false,
+              "The teams already know the template, so discovery is not the cause. Better documents leave the path just as slow."
+            ],
+            [
+              "Block deploys from outside the template",
+              false,
+              "The path stays six times slower, so teams look for a new way around it and stop telling you. That is a mandate's failure mode."
+            ],
+            [
+              "Ask teams to accept the slower path",
+              false,
+              "Teams choose the easiest route. Asking them to choose the slow one keeps the gap open and spends goodwill the platform needs."
+            ],
+            [
+              "Make the hand approval step faster",
+              true,
+              "Where the golden path loses, fix that step first. Once the supported route is also the fastest, teams return by choice and their exits mean something again."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "An Upgrade Erased a Site's Configuration",
+      "stages": [
+        {
+          "evidence": "After a routine platform upgrade, one site's operator\nreports its custom alert thresholds and local certificates\nare gone.",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "Whether the operator mistyped the threshold file",
+              false,
+              "A typo produces a wrong value, not a value that disappears the moment an upgrade runs."
+            ],
+            [
+              "Whether the certificates expired on their own",
+              false,
+              "Expiry shows as a certificate error at its own scheduled time, not as files vanishing in step with an upgrade."
+            ],
+            [
+              "Whether the site lost its network link mid-upgrade",
+              false,
+              "A lost link shows as a failed or partial upgrade, not as a clean upgrade followed by missing local files."
+            ],
+            [
+              "Whether the upgrade writes the site's own files",
+              true,
+              "Local settings that vanish with an upgrade mean the shared software every site gets and the site's own settings live in the same files. List what the upgrade writes and compare it with the site's paths; any overlap confirms it."
+            ]
+          ]
+        },
+        {
+          "evidence": "The upgrade's file list includes config/alerts.yaml and\ncerts/site.pem, the same paths the operator used for local\nsettings.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Restore, then move site files out of the upgrade's path",
+              true,
+              "The restore brings the site back today. Moving the site's own state where upgrades never write, and testing that an upgrade leaves a configured machine unchanged, stops the next loss."
+            ],
+            [
+              "Have the operator re-enter settings after each upgrade",
+              false,
+              "That accepts data loss as routine, and every reissued certificate replaces trust other systems may have pinned to the old one."
+            ],
+            [
+              "Roll out future upgrades one site at a time",
+              false,
+              "A slower rollout reaches the same overlap in the end. It delays the damage without separating the two kinds of file."
+            ],
+            [
+              "Keep that site on its current version for good",
+              false,
+              "One site left behind for good trades this failure for an unpatched site, and the file overlap that caused the loss stays."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Same Drift Comes Back After Every Run",
+      "stages": [
+        {
+          "evidence": "A clean apply runs at 10:00. A dry run at 10:02 already shows\nspec.replicas different again. Nobody touched the system in between.",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "Whether the declaration file has a syntax error",
+              false,
+              "A syntax error fails the apply itself. It does not produce a clean apply followed by a field that changes back."
+            ],
+            [
+              "Whether someone mistyped the last declaration edit",
+              false,
+              "Drift returned with nobody acting between the apply and the dry run, which rules out a one-time human edit."
+            ],
+            [
+              "Which other controller or process also writes that field",
+              true,
+              "Drift that returns within minutes with nobody acting means something else writes the field on its own schedule. Finding that second writer narrows the cause."
+            ],
+            [
+              "Whether the apply ran with the right credentials",
+              false,
+              "Wrong credentials make the apply fail outright. They do not let it succeed and then show the field drifting back."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get deployment web -n web -o yaml --show-managed-fields\nmanagedFields:\n- manager: cluster-autoscaler\n  fields: {spec.replicas: {}}\n- manager: argocd-controller\n  fields: {spec.replicas: {}}",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Make the GitOps controller reconcile more often",
+              false,
+              "Reconciling more often only makes the two writers fight more often. It does not decide which one owns the field."
+            ],
+            [
+              "Drop replicas from Git, or tell the tool to ignore it",
+              true,
+              "Two managers claim spec.replicas. Leaving the field to the one that owns it, the autoscaler, stops the GitOps tool from undoing it on every run."
+            ],
+            [
+              "Remove the autoscaler and set the replica count by hand",
+              false,
+              "That gives up automatic scaling to fix a problem that an ownership change solves, and the service can no longer follow its load."
+            ],
+            [
+              "Raise the replica count in the declaration",
+              false,
+              "A higher number in Git is still a number the autoscaler changes, so the two writers keep fighting over the field."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Access Still Works After You Revoked It",
+      "stages": [
+        {
+          "evidence": "A contractor's access grant was removed from the declaration\na week ago, in a clean apply. Today their old credential\nstill authenticates against one internal service.",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "Whether you committed and applied the removal",
+              false,
+              "The removal already applied cleanly a week ago. The question is why the credential still works somewhere, not whether the removal ran."
+            ],
+            [
+              "Where else convergence placed the credential",
+              true,
+              "A clean apply at the issuer does not prove the credential is gone everywhere it was placed. Searching every host and store that convergence writes to finds the surviving copy."
+            ],
+            [
+              "Whether the contractor's account still exists",
+              false,
+              "The account is a different thing from a credential already placed on a service. Removing it does not touch the copy that service holds."
+            ],
+            [
+              "Whether the audit log recorded the removal",
+              false,
+              "An audit entry shows someone attempted the removal, not that every place that verifies the credential has stopped accepting it."
+            ]
+          ]
+        },
+        {
+          "evidence": "The surviving credential is accepted by a service that checks\nit against its own local cache, refreshed once a day, not\nagainst the issuing authority on every request.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Wait for the daily cache refresh to drop it",
+              false,
+              "The credential stays valid for up to a day after you know it should not, with no proof the refresh even handles a removal."
+            ],
+            [
+              "Apply the removal from the declaration again",
+              false,
+              "The removal already applied cleanly. Applying it again never reaches the service's own cache, which is the cause."
+            ],
+            [
+              "Revoke it at each service that verifies it locally",
+              true,
+              "A service that checks its own cache never asks the issuer, so revocation has to reach every verifier directly. Then prove each verifier rejects an old copy, and rotate the secret if someone may have taken it."
+            ],
+            [
+              "Shut down the service that holds the stale cache",
+              false,
+              "That removes the service's whole function to fix one credential, and other verifiers with caches may still accept it."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ]
+}

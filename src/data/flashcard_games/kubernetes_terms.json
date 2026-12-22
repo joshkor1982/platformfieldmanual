@@ -1,0 +1,383 @@
+{
+  "title": "Kubernetes Terms",
+  "blurb": "Resources, control plane parts and scheduling terms.",
+  "prompt": "What does this do?",
+  "order": 20,
+  "cards": [
+    {
+      "name": "Pod",
+      "group": "workload",
+      "answer": "The smallest deployable unit: one or more containers sharing a network and volumes",
+      "note": "A Pod's containers share one network namespace and IP address, so they reach each other over localhost and coordinate through shared volumes. You almost never create a bare Pod directly in production; a Deployment or other controller manages it for you."
+    },
+    {
+      "name": "Deployment",
+      "group": "workload",
+      "answer": "Keeps a set of identical stateless Pods running and rolls out changes to them",
+      "note": "A Deployment manages ReplicaSets underneath it, creating a new one for each rolling update so it can roll back to the previous ReplicaSet if something breaks. It is the default choice for stateless workloads, where StatefulSet and DaemonSet cover the cases it does not fit."
+    },
+    {
+      "name": "Namespace",
+      "group": "config",
+      "answer": "Divides one cluster into separate scopes for names, access and quotas",
+      "note": "A Namespace gives a logical boundary for names, RBAC and quotas, but it does not isolate network traffic or node resources on its own; that still needs a NetworkPolicy and proper scheduling constraints. Cluster-scoped objects such as Nodes and PersistentVolumes live outside any namespace entirely."
+    },
+    {
+      "name": "ConfigMap",
+      "group": "config",
+      "answer": "Holds non-secret settings that Pods read as files or environment variables",
+      "note": "A Pod can mount a ConfigMap as files, read it as environment variables or fetch it through the API, and the Pod usually needs a restart to see a changed value. Never put anything sensitive in a ConfigMap, because the cluster stores it as plain text that anyone with read access can see."
+    },
+    {
+      "name": "Secret",
+      "group": "config",
+      "answer": "Holds sensitive values such as passwords and keys for Pods to read",
+      "note": "A Secret stores its data base64 encoded, not encrypted, so anyone with API read access can decode the contents unless you configure encryption at rest for etcd. Several Secret types exist, such as docker-registry and tls, and each type shapes the structure of the data."
+    },
+    {
+      "name": "ClusterIP Service",
+      "group": "network",
+      "answer": "Gives a set of Pods one stable virtual address reachable only inside the cluster",
+      "note": "A ClusterIP Service gets one virtual IP that kube-proxy load balances across the Pods matching its selector, and that IP stays stable even as Pods come and go. It is the default Service type, and only clients inside the cluster can reach it."
+    },
+    {
+      "name": "kubelet",
+      "group": "control plane",
+      "answer": "The agent on each node that starts containers and reports their health",
+      "note": "The kubelet on each node talks to the container runtime to start and stop containers, runs probes, and reports node and Pod status to the API server. If a node's kubelet stops reporting, the node controller marks it NotReady and Kubernetes reschedules its Pods."
+    },
+    {
+      "name": "kube-apiserver",
+      "group": "control plane",
+      "answer": "The front door of the cluster: validates and serves every API request",
+      "note": "kube-apiserver is the only control plane component that talks to etcd directly, and every other piece, including kubectl, the scheduler and controllers, reads and writes state only through its REST API. It also runs admission webhooks and authentication and authorization checks before it persists anything."
+    },
+    {
+      "name": "etcd",
+      "group": "control plane",
+      "answer": "The database that holds all cluster state",
+      "note": "etcd is the single source of truth for cluster state, and losing it without a backup means losing the cluster's configuration, not one component's data. A regular etcd snapshot and a tested restore form the real disaster recovery plan for a cluster."
+    },
+    {
+      "name": "kube-scheduler",
+      "group": "control plane",
+      "answer": "Picks a node for each Pod that has none yet",
+      "note": "kube-scheduler filters out nodes that cannot run a Pod, then scores the rest to pick the best fit, considering resource requests, taints, affinity and other constraints. A Pod stays Pending with no node assigned until the scheduler finds one node that satisfies every hard constraint."
+    },
+    {
+      "name": "Container runtime",
+      "group": "control plane",
+      "answer": "The software on a node that pulls images and starts the app processes, such as containerd",
+      "note": "The container runtime, such as containerd or CRI-O, is the layer the kubelet calls through the Container Runtime Interface to pull images and start processes. Kubernetes has no built-in way to run a container; it depends on a CRI-compliant runtime on every node."
+    },
+    {
+      "name": "ReplicaSet",
+      "group": "workload",
+      "answer": "Keeps a fixed number of Pod copies running; a Deployment owns it",
+      "note": "A ReplicaSet watches for Pods matching its label selector and creates or deletes Pods until the count matches its spec. Editing a Deployment's Pod template creates a brand new ReplicaSet behind the scenes rather than changing the existing one."
+    },
+    {
+      "name": "Ingress",
+      "group": "network",
+      "answer": "Routes outside HTTP traffic to Services by host name and path",
+      "note": "An Ingress resource only describes routing rules; an Ingress controller, such as NGINX or Contour, is the separate piece of software that reads those rules and configures a proxy. Without a controller installed and running, creating an Ingress object does nothing at all."
+    },
+    {
+      "name": "Job",
+      "group": "workload",
+      "answer": "Runs Pods until a set number of them finish successfully",
+      "note": "A Job keeps retrying its Pod template until it reaches the number of successful completions you asked for, tracking failures separately from successes. Unlike a Deployment, it expects its Pods to exit, and it rejects a restartPolicy of Always."
+    },
+    {
+      "name": "CronJob",
+      "group": "workload",
+      "answer": "Creates Jobs on a repeating schedule",
+      "note": "A CronJob uses cron syntax to decide when to create the next Job, and it keeps a history of recent completed and failed Jobs. A slow or stuck previous run can still overlap the next scheduled one unless you set concurrencyPolicy to forbid it."
+    },
+    {
+      "name": "DaemonSet",
+      "group": "workload",
+      "answer": "Runs one copy of a Pod on every node, or on every matching node",
+      "note": "A DaemonSet automatically adds a Pod to any new node that joins the cluster and removes it when the node leaves, without anyone editing a replica count. It is the standard pattern for node-level agents like log forwarders, CNI plugins and monitoring exporters."
+    },
+    {
+      "name": "Pending",
+      "group": "health",
+      "answer": "Pod status meaning the scheduler has not chosen a node for it yet",
+      "note": "The scheduler could not find a node that fits the Pod's requests, or a volume claim it needs is not bound. kubectl describe pod shows the reason in a FailedScheduling event."
+    },
+    {
+      "name": "CrashLoopBackOff",
+      "group": "health",
+      "answer": "Status of a container that keeps exiting while the kubelet restarts it after growing delays",
+      "note": "The app starts and then exits, so the kubelet waits longer before each new attempt. kubectl logs with --previous shows the output of the run that crashed."
+    },
+    {
+      "name": "ImagePullBackOff",
+      "group": "health",
+      "answer": "Status shown when a node keeps failing to download the software a container needs",
+      "note": "The usual causes are a wrong image name or tag, or a registry that refuses access. kubectl describe pod shows the exact error from the registry in its events."
+    },
+    {
+      "name": "Liveness probe",
+      "group": "health",
+      "answer": "Restarts a container when its check keeps failing",
+      "note": "A failing liveness probe tells the kubelet a container is stuck in a way it cannot recover from, so the kubelet kills and restarts it. A wrong initial delay or timeout is a classic reason the kubelet restarts a healthy, slow-starting app in a loop."
+    },
+    {
+      "name": "Readiness probe",
+      "group": "health",
+      "answer": "Removes a Pod from Service traffic while its check fails",
+      "note": "A failing readiness probe only pulls a Pod out of a Service's EndpointSlice so it stops getting new traffic; the kubelet does not restart it. This suits a Pod that is temporarily busy or still warming a cache, where liveness would wrongly restart it."
+    },
+    {
+      "name": "Resource request",
+      "group": "scheduling",
+      "answer": "The amount of CPU or memory the scheduler reserves for a container",
+      "note": "The scheduler uses a resource request to decide if a node has room for a Pod, and the request sets the Pod's QoS class. Kubernetes guarantees a container its requested CPU and memory, but the container can land on a node where not every container fits at its full limit."
+    },
+    {
+      "name": "Resource limit",
+      "group": "scheduling",
+      "answer": "The most CPU or memory a container may use before it is throttled or killed",
+      "note": "A resource limit caps what a container may use at runtime; the kernel OOM kills a container that goes over its memory limit and only throttles one that goes over its CPU limit. If you set limits without requests, Kubernetes sets each request equal to its limit."
+    },
+    {
+      "name": "PersistentVolumeClaim",
+      "group": "storage",
+      "answer": "A request for storage of a given size and access mode",
+      "note": "A PersistentVolumeClaim is how a Pod asks for storage, specifying a size and access mode that Kubernetes binds to a matching PersistentVolume. Deleting the Pod that uses a PersistentVolumeClaim does not delete the claim or its volume unless the reclaim policy says otherwise."
+    },
+    {
+      "name": "PersistentVolume",
+      "group": "storage",
+      "answer": "A piece of storage in the cluster, provisioned by an admin or a driver",
+      "note": "A PersistentVolume is a cluster-wide storage resource that exists independently of any Pod and keeps the lifecycle of the underlying disk separate from whatever claims it. An admin can provision one ahead of time, or a StorageClass's dynamic provisioner can create one on demand."
+    },
+    {
+      "name": "StorageClass",
+      "group": "storage",
+      "answer": "Describes a kind of storage so the cluster can create volumes on demand",
+      "note": "A StorageClass names a provisioner, such as a cloud disk driver, and its parameters, so a PersistentVolumeClaim naming the class gets a volume on demand. Clusters often mark one StorageClass default, so claims naming no class still get dynamically provisioned storage."
+    },
+    {
+      "name": "emptyDir volume",
+      "group": "storage",
+      "answer": "Scratch space that lives as long as the Pod and that its containers share",
+      "note": "The kubelet creates an emptyDir volume empty when a Pod starts and deletes it when the Pod leaves the node, which suits scratch space or a cache that the Pod's containers share. Setting its medium to Memory backs it with tmpfs, which is faster but counts against the Pod's memory."
+    },
+    {
+      "name": "ServiceAccount",
+      "group": "config",
+      "answer": "The identity a Pod uses when it talks to the API server",
+      "note": "Every Pod runs as some ServiceAccount, defaulting to the namespace's default if none is named, and current Kubernetes mounts its token as a short-lived, auto-rotating volume. RBAC bindings grant it permissions the same way they grant a human user permissions."
+    },
+    {
+      "name": "Role",
+      "group": "config",
+      "answer": "Lists permitted actions on resources inside one namespace",
+      "note": "A Role lists which verbs, like get, list or delete, a subject may use on which resource kinds, but only within the namespace that holds the Role. It has no effect on its own until a RoleBinding attaches it to a subject."
+    },
+    {
+      "name": "RoleBinding",
+      "group": "config",
+      "answer": "Grants the permissions of a Role to users, groups or service accounts",
+      "note": "A RoleBinding connects a Role or ClusterRole to users, groups or ServiceAccounts, and it is itself scoped to one namespace even when it references a ClusterRole. Binding a ClusterRole through many RoleBindings reuses one role's rules across namespaces without copying it."
+    },
+    {
+      "name": "NodePort Service",
+      "group": "network",
+      "answer": "Opens the same port on every node and forwards it to a set of Pods",
+      "note": "A NodePort Service opens the same port, by default in the 30000 to 32767 range, on every node and forwards traffic to the backing Pods. It suits quick testing or clusters with no cloud load balancer; elsewhere LoadBalancer is the usual choice."
+    },
+    {
+      "name": "LoadBalancer Service",
+      "group": "network",
+      "answer": "Asks the environment for an external load balancer in front of a set of Pods",
+      "note": "A LoadBalancer Service asks the cloud provider's controller to provision an external load balancer and point it at the Service, and it still gets a NodePort and ClusterIP underneath. Without a cloud integration or MetalLB-style controller present, the external IP field stays pending forever."
+    },
+    {
+      "name": "StatefulSet",
+      "group": "workload",
+      "answer": "Runs Pods with stable names and their own persistent storage, in order",
+      "note": "Each Pod in a StatefulSet gets a stable, predictable name and its own PersistentVolumeClaim that follows it through restarts and rescheduling. The controller creates, scales and deletes its Pods one at a time in order, which matters for clustered databases that care about startup sequence."
+    },
+    {
+      "name": "NetworkPolicy",
+      "group": "network",
+      "answer": "Limits which Pods and addresses may connect to a set of Pods",
+      "note": "A NetworkPolicy is deny by default for any traffic direction it selects once a policy targets a Pod, and policies are additive rather than conflicting. It only takes effect if the cluster's CNI plugin enforces NetworkPolicy, which not every plugin does."
+    },
+    {
+      "name": "CoreDNS",
+      "group": "network",
+      "answer": "Resolves Service and Pod names inside the cluster",
+      "note": "CoreDNS runs as cluster Pods that answer DNS lookups for Service and Pod names, following a predictable naming pattern such as servicename.namespace.svc.cluster.local. Every Pod's resolv.conf points at CoreDNS's own ClusterIP Service by default, so a CoreDNS outage breaks name lookups in every Pod."
+    },
+    {
+      "name": "kube-controller-manager",
+      "group": "control plane",
+      "answer": "Runs the loops that move actual state toward desired state",
+      "note": "kube-controller-manager runs many separate control loops in one process, including the node, replication, endpoint and service account controllers, each watching the API server and reacting to drift. Running these in one binary simplifies cluster operation, though cloud-controller-manager runs the cloud-specific loops separately."
+    },
+    {
+      "name": "HorizontalPodAutoscaler",
+      "group": "scheduling",
+      "answer": "Changes the number of Pod copies to follow CPU or another metric",
+      "note": "An HPA polls the metrics server and adjusts a Deployment's replica count to keep an observed metric, by default CPU, near its target. It changes how many Pod copies run; it never changes the CPU or memory given to one Pod, which a VerticalPodAutoscaler does."
+    },
+    {
+      "name": "PodDisruptionBudget",
+      "group": "scheduling",
+      "answer": "Limits how many Pods of an app may be down at once during voluntary disruption",
+      "note": "A PodDisruptionBudget sets a minAvailable or maxUnavailable bound that a voluntary action, like a node drain, must respect, but it cannot stop an involuntary disruption such as a crash. Ignoring it during planned maintenance is a common cause of an outage during a routine upgrade."
+    },
+    {
+      "name": "Init container",
+      "group": "workload",
+      "answer": "Runs to completion before the main app processes of a Pod start",
+      "note": "Init containers run one after another to completion before any main container starts, and if one fails the Pod restarts from the first init container again. They are the standard place to wait for a dependency or seed a shared volume before the app starts.",
+      "level": "advanced"
+    },
+    {
+      "name": "Sidecar container",
+      "group": "workload",
+      "answer": "Runs beside the main app for the whole life of the Pod to support it",
+      "note": "A sidecar is an init container with restartPolicy set to Always, which starts it first and keeps it running for the Pod's whole life. It became stable in Kubernetes 1.33, and common uses include log shippers and service mesh proxies that support the main container.",
+      "level": "advanced"
+    },
+    {
+      "name": "Startup probe",
+      "group": "health",
+      "answer": "Holds off the other checks until a slow container has started",
+      "note": "A startup probe suspends liveness and readiness checks until it succeeds once, protecting a slow starter, such as one loading a large dataset, from an impatient liveness probe. Once it succeeds, it stops, and the normal probes take over for the container's life.",
+      "level": "advanced"
+    },
+    {
+      "name": "Headless Service",
+      "group": "network",
+      "answer": "Returns the Pod addresses themselves through DNS, with no virtual address",
+      "note": "You create a Headless Service by setting clusterIP to None, so a DNS lookup on its name returns the individual Pod IPs directly instead of one virtual IP. StatefulSets rely on this to give each Pod its own stable, resolvable DNS name.",
+      "level": "advanced"
+    },
+    {
+      "name": "ClusterRole",
+      "group": "config",
+      "answer": "Lists permitted actions on resources across the whole cluster",
+      "note": "A ClusterRole works like a Role but has no namespace boundary, so it can grant permission cluster-wide or serve as one shared rule set across namespaces through many RoleBindings. It is also the only way to grant permission on cluster-scoped resources such as Nodes.",
+      "level": "advanced"
+    },
+    {
+      "name": "SecurityContext",
+      "group": "config",
+      "answer": "Sets the user, privileges and kernel capabilities a container runs with",
+      "note": "You can set SecurityContext at the Pod level, where fields like fsGroup apply to every container, or at the container level, where runAsNonRoot and capability drops override Pod defaults. Dropping capabilities and refusing root are among the first things a hardening review checks.",
+      "level": "advanced"
+    },
+    {
+      "name": "Taint",
+      "group": "scheduling",
+      "answer": "Marks a node so that Pods stay off it unless they accept the mark",
+      "note": "You set a taint on a node with an effect of NoSchedule, PreferNoSchedule or NoExecute, and NoExecute can evict Pods already running there that do not tolerate it. Control plane nodes carry a taint by default to keep ordinary workload Pods off them.",
+      "level": "advanced"
+    },
+    {
+      "name": "Toleration",
+      "group": "scheduling",
+      "answer": "Lets the scheduler place a Pod on a node that carries a matching mark",
+      "note": "A toleration on a Pod must match a taint's key, value and effect for the Pod to land on, or stay on, that node. It does not attract a Pod there; it only removes the taint as a reason to avoid it, so affinity still decides preference.",
+      "level": "advanced"
+    },
+    {
+      "name": "Node affinity",
+      "group": "scheduling",
+      "answer": "Attracts a Pod to machines whose labels match a rule",
+      "note": "Node affinity comes in a hard requiredDuringScheduling form the scheduler must satisfy and a soft preferredDuringScheduling form it only tries to satisfy, both matched against node labels. Pod affinity and anti-affinity work the same way but match labels on other Pods instead of nodes.",
+      "level": "advanced"
+    },
+    {
+      "name": "EndpointSlice",
+      "group": "network",
+      "answer": "Lists the addresses of the Pods that currently back a Service",
+      "note": "EndpointSlice replaced the older single Endpoints object by splitting a Service's backend addresses across multiple smaller objects, which scales far better once a Service backs thousands of Pods. kube-proxy and other consumers read EndpointSlices rather than watching one object that keeps growing.",
+      "level": "advanced"
+    },
+    {
+      "name": "kube-proxy",
+      "group": "network",
+      "answer": "Programs each node so that Service addresses reach the right Pods",
+      "note": "kube-proxy runs on every node and programs iptables or IPVS rules so traffic sent to a Service's virtual IP reaches a real backing Pod. Cilium and some other CNI plugins can replace kube-proxy entirely by handling that job in eBPF.",
+      "level": "advanced"
+    },
+    {
+      "name": "CNI plugin",
+      "group": "network",
+      "answer": "Gives each Pod its network interface and address",
+      "note": "The container runtime calls a CNI plugin when a Pod starts or stops, and the plugin wires up the Pod's network interface and address. Kubernetes has no built-in Pod networking; without one installed, nodes stay NotReady and new Pods stay Pending.",
+      "level": "advanced"
+    },
+    {
+      "name": "Gateway API",
+      "group": "network",
+      "answer": "The newer routing API that splits listeners from routes across roles",
+      "note": "Gateway API splits infrastructure, cluster and application concerns into separate resource kinds, such as GatewayClass, Gateway and HTTPRoute, instead of one Ingress annotation. Gateway, GatewayClass and HTTPRoute reached general availability in version 1.0, and it is the long-term successor to Ingress, not an overnight replacement.",
+      "level": "advanced"
+    },
+    {
+      "name": "ResourceQuota",
+      "group": "config",
+      "answer": "Caps the total resources and object counts a namespace may use",
+      "note": "A ResourceQuota caps the total CPU, memory, storage or object count a namespace may use, and the API server rejects a new object that would push a tracked total over the limit. A quota on CPU or memory forces every new Pod there to set requests for them, unless a LimitRange supplies defaults.",
+      "level": "advanced"
+    },
+    {
+      "name": "LimitRange",
+      "group": "config",
+      "answer": "Sets default and allowed resource requests and limits per container in a namespace",
+      "note": "A LimitRange sets default resource requests and limits for containers that do not specify their own, and it can also enforce a minimum and maximum per container. It commonly works alongside a ResourceQuota, which caps the namespace total rather than any one container.",
+      "level": "advanced"
+    },
+    {
+      "name": "PriorityClass",
+      "group": "scheduling",
+      "answer": "Ranks Pods so that more important ones can evict less important ones",
+      "note": "A PriorityClass assigns a numeric priority to Pods, and when the cluster is full the scheduler can preempt, meaning evict, a lower priority Pod for a higher priority one. System components get reserved priority classes far above the range open to application Pods.",
+      "level": "advanced"
+    },
+    {
+      "name": "Static Pod",
+      "group": "workload",
+      "answer": "A Pod the kubelet starts from a file on the node, with no API server involved",
+      "note": "The kubelet reads a static Pod's manifest from a local file on the node and runs it without the API server scheduling it. It also mirrors a read-only copy into the API server so kubectl can see it, but not edit it.",
+      "level": "advanced"
+    },
+    {
+      "name": "CustomResourceDefinition",
+      "group": "extension",
+      "answer": "Adds a new resource type to the API",
+      "note": "A CustomResourceDefinition registers a new resource kind with the API server, with schema validation, versioning and storage, so kubectl and RBAC treat it like a built-in kind. A CRD alone stores data; a controller must watch it to act on that data.",
+      "level": "advanced"
+    },
+    {
+      "name": "Operator",
+      "group": "extension",
+      "answer": "A controller that manages an application through its own resource type",
+      "note": "An Operator is a controller paired with a CustomResourceDefinition that encodes the operational knowledge for running one app, such as how to back up a database. It automates day two tasks, like upgrades and recovery, that a plain Deployment cannot express on its own.",
+      "level": "advanced"
+    },
+    {
+      "name": "Admission webhook",
+      "group": "extension",
+      "answer": "Checks or changes an API request before the API server stores the object",
+      "note": "An admission webhook runs after authentication and authorization but before the API server stores an object, and it comes in a mutating form that can change the object and a validating form that can only accept or reject it. Mutating webhooks always run before validating ones.",
+      "level": "advanced"
+    },
+    {
+      "name": "Finalizer",
+      "group": "extension",
+      "answer": "Blocks deletion of an object until a controller has cleaned up",
+      "note": "A finalizer is a string on an object's metadata that tells the API server to hold it Terminating until the controller that added it finishes cleanup. A namespace or PersistentVolume stuck in Terminating almost always has a finalizer whose owning controller is gone.",
+      "level": "advanced"
+    }
+  ]
+}

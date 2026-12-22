@@ -1,0 +1,188 @@
+{
+  "title": "Argo CD",
+  "cards": [
+    {
+      "name": "Application",
+      "group": "Core Concepts",
+      "answer": "the object pairing one source repository or chart with one destination cluster and namespace",
+      "note": "An Application lives by default in the same namespace Argo CD itself runs in, and production usually defines Applications as plain YAML kept in Git. Syncing an Application clones the source, renders the manifests and applies whatever differs from what is live."
+    },
+    {
+      "name": "Sync Status",
+      "group": "Core Concepts",
+      "answer": "reports whether the live cluster currently matches what Git describes",
+      "note": "Sync Status reads synced when the live cluster matches Git and out of sync the moment the two disagree. A controller recomputes Sync Status on a timer and immediately whenever a push notification arrives from the Git server."
+    },
+    {
+      "name": "Application Health",
+      "group": "Core Concepts",
+      "answer": "says whether the objects a sync created are working correctly",
+      "note": "A deployment can report as synced yet still show trouble underneath it, for example because its pods keep crashing. Reading resource status in order, from unhealthy objects down to what the controller did, finds the real cause fastest."
+    },
+    {
+      "name": "AppProject",
+      "group": "Core Concepts",
+      "answer": "limits which repositories, clusters, namespaces and kinds its applications may use",
+      "note": "Every application belongs to exactly one AppProject, and the built in default project allows everything with no restriction at all. Beyond repositories and destinations an AppProject also carries roles for automation and windows that permit or deny syncing by time."
+    },
+    {
+      "name": "Resources Finalizer",
+      "group": "Core Concepts",
+      "answer": "makes a deleted Application remove the resources it manages before it goes",
+      "note": "Without it, kubectl delete removes only the Application and leaves its resources running, unmanaged. Stripping it from a stuck Application releases the object but strands everything it deployed."
+    },
+    {
+      "name": "Healthy state",
+      "group": "Health States",
+      "answer": "the resource is ready and serving traffic or work normally",
+      "note": "Synced only says the live objects match Git, while this state says they work. A Deployment can be fully synced and still never reach it because its Pods keep crashing."
+    },
+    {
+      "name": "Degraded state",
+      "group": "Health States",
+      "answer": "the resource failed or missed its own progress deadline",
+      "note": "A degraded state covers both a failure and a resource that ran out of time against its own progress deadline. Finding which specific resource is degraded first is the fastest way into the real cause of an unhealthy application."
+    },
+    {
+      "name": "Progressing state",
+      "group": "Health States",
+      "answer": "the resource has not settled yet but is still actively moving toward a healthy state",
+      "note": "A rollout that is partway through starting new pods typically sits in a progressing state rather than in a finished one. Left in that state past its own deadline, a resource that never settles then flips over into a failing state instead."
+    },
+    {
+      "name": "Suspended state",
+      "group": "Health States",
+      "answer": "the resource is paused on purpose, such as a stopped scheduled job",
+      "note": "A CronJob a team paused on purpose shows this state, and it is not a failure. Treating it like a degraded resource sends you chasing a problem that was never there."
+    },
+    {
+      "name": "Unknown state",
+      "group": "Health States",
+      "answer": "the health check failed to run or returned no status at all",
+      "note": "An unknown state shows up when a health check either never ran for that kind of resource or ran and returned nothing usable back. Custom resources are the usual case, and the fix is teaching Argo CD a check for that specific kind."
+    },
+    {
+      "name": "Automated Sync",
+      "group": "Sync Mechanics",
+      "answer": "applies each new Git commit to the cluster without anyone starting it by hand",
+      "note": "Without it, a change in Git waits until someone presses sync in the UI or runs the command. Prune and self-heal are separate switches on top of it, and both start off."
+    },
+    {
+      "name": "Prune",
+      "group": "Sync Mechanics",
+      "answer": "lets a sync delete live objects that were removed from Git",
+      "note": "Turning prune on as part of automated sync means deleting a file from Git is enough to remove the matching object from the cluster. Running a sync with prune by hand first through a dry run shows exactly what would be deleted."
+    },
+    {
+      "name": "Self-Heal",
+      "group": "Sync Mechanics",
+      "answer": "lets Argo CD revert a manual change made directly on the cluster",
+      "note": "Without it, a manual kubectl edit shows the application as OutOfSync and stays live until the next sync. Self-heal and prune are both off by default, so a team turns them on deliberately."
+    },
+    {
+      "name": "Sync Window",
+      "group": "Sync Mechanics",
+      "answer": "a time range in a project during which syncs are allowed or denied",
+      "note": "A project can carry several sync windows, each naming a time range during which syncing is either allowed or denied. A sync refused with no obvious cause is often blocked by a sync window rather than by a real error."
+    },
+    {
+      "name": "ignoreDifferences",
+      "group": "Sync Mechanics",
+      "answer": "skips one field another controller owns, such as replicas an autoscaler sets",
+      "note": "Without it, an autoscaled Deployment reports OutOfSync after every sync, and self-heal fights the autoscaler. Ignore only that field, so Git stays the source for the rest of the object."
+    },
+    {
+      "name": "argocd app get",
+      "group": "CLI Commands",
+      "answer": "shows one application's sync status, health, resources and conditions",
+      "note": "Run it first when an application looks wrong, since one screen shows whether the cluster matches Git and whether the deployed objects work. The list command shows the same two columns for every application at once."
+    },
+    {
+      "name": "argocd app diff",
+      "group": "CLI Commands",
+      "answer": "shows exactly what differs between the rendered target and the live cluster",
+      "note": "Reading the diff output before a sync shows what is about to change, and reading it afterward reveals drift nobody put through Git. The command's exit code alone, zero for no difference and nonzero otherwise, is steady enough to use as a pipeline gate."
+    },
+    {
+      "name": "argocd app sync",
+      "group": "CLI Commands",
+      "answer": "applies the rendered manifests for one application to its destination",
+      "note": "Combined with a dry run flag first, the command previews exactly what would change before anything touches the live cluster. Narrowing the sync to one named resource instead of the whole application limits the blast radius of a single risky change."
+    },
+    {
+      "name": "argocd app history",
+      "group": "CLI Commands",
+      "answer": "lists the earlier deploys of one application with their IDs and Git revisions",
+      "note": "Every sync records an entry with the Git revision it applied. Read this list to pick the ID you pass to a rollback when a deploy goes bad."
+    },
+    {
+      "name": "argocd app rollback",
+      "group": "CLI Commands",
+      "answer": "re-applies an earlier history entry, and Argo CD refuses it while automated sync is on",
+      "note": "Picking a specific entry from the recorded history returns the cluster to exactly that earlier revision while the real fix still waits in Git. Automated sync has to be turned off first, since Argo CD refuses rollback while it is enabled."
+    },
+    {
+      "name": "argocd-server",
+      "group": "Argo CD Components",
+      "answer": "serves the web interface, the command line tool and the API itself",
+      "note": "The command line tool and the browser interface both reach Argo CD only through argocd-server over the network. A first install has no trusted certificate for argocd-server yet, so a port forward is the usual way to reach it.",
+      "level": "advanced"
+    },
+    {
+      "name": "argocd-repo-server",
+      "group": "Argo CD Components",
+      "answer": "clones repositories and renders their manifests for the controller to compare",
+      "note": "The repo server is the only component that talks to Git, fetching the source and turning plain YAML, charts or overlays into finished manifests. Restarting the repo server clears its local clones but leaves the separate rendered manifest cache in the shared store untouched.",
+      "level": "advanced"
+    },
+    {
+      "name": "argocd-application-controller",
+      "group": "Argo CD Components",
+      "answer": "compares rendered manifests with the live cluster, then syncs and assesses health",
+      "note": "The application controller is the one place where the decision to sync or to mark a resource degraded gets made. The application controller's own logs are the first place to look when a sync or a health result does not match expectations.",
+      "level": "advanced"
+    },
+    {
+      "name": "Argo CD Redis",
+      "group": "Argo CD Components",
+      "answer": "an in memory cache that holds rendered manifests for reuse",
+      "note": "Storing rendered output in Redis means a later comparison can reuse a manifest instead of asking the repository to render it again. A hard refresh throws the cached copy away and renders the source from scratch instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "ApplicationSet Controller",
+      "group": "Argo CD Components",
+      "answer": "generates many applications at once from one template and a generator",
+      "note": "An ApplicationSet's generator can be as simple as a list of clusters or as dynamic as the open pull requests on a repository. One application comes out for every single input the generator produces, without anyone writing each one by hand.",
+      "level": "advanced"
+    },
+    {
+      "name": "Hard Refresh",
+      "group": "Sync Mechanics",
+      "answer": "discards the cached rendered manifests and renders the source again from scratch",
+      "note": "Use a hard refresh when the diff still shows an old render after a change outside Git, such as an edited plugin or chart dependency. An ordinary refresh reuses the cache whenever the Git revision has not moved.",
+      "level": "advanced"
+    },
+    {
+      "name": "PreSync Hook",
+      "group": "Sync Mechanics",
+      "answer": "a resource that runs before the main apply during a sync",
+      "note": "A PreSync Hook is usually a Job carrying a special annotation that marks which phase of a sync it should run in. Nothing else in that sync proceeds until a hook occupying this earlier phase finishes, or someone stops it deliberately.",
+      "level": "advanced"
+    },
+    {
+      "name": "argocd app wait",
+      "group": "CLI Commands",
+      "answer": "blocks in a script until an application reaches synced and healthy",
+      "note": "A script can block on the wait command with its own timeout in seconds, so a pipeline step waits for a real result instead of guessing how long a deploy takes. The command exits with a nonzero status once that timeout runs out without success.",
+      "level": "advanced"
+    },
+    {
+      "name": "argocd cluster add",
+      "group": "CLI Commands",
+      "answer": "registers another cluster as a deploy destination using a chosen context",
+      "note": "Behind the scenes the command creates an argocd-manager service account on the target cluster and binds it to an admin-level ClusterRole. The cluster running Argo CD already works as a destination and never needs this step.",
+      "level": "advanced"
+    }
+  ]
+}

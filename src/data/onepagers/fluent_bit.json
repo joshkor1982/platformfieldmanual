@@ -1,0 +1,97 @@
+{
+  "title": "Fluent Bit",
+  "one_line": "Fluent Bit is a small agent that reads logs where programs write them and ships them to a central store you can search.",
+  "panels": [
+    {
+      "title": "Logs That Vanish",
+      "diagram": { "kind": "flow", "nodes": ["Programs log", "Fluent Bit reads", "Central store", "You search"] },
+      "bullets": [
+        "Log files vanish when they rotate or the machine is replaced.",
+        "Fluent Bit copies logs to one central place you can search.",
+        "Applications do not change; it reads what they already write."
+      ]
+    },
+    {
+      "title": "One Copy per Node",
+      "diagram": { "kind": "set", "container": "Placement", "nodes": ["One per node", "Agent on a host"] },
+      "bullets": [
+        "On Kubernetes, one copy runs on every node, called a DaemonSet.",
+        "Each copy reads the container log files on its own node.",
+        "On a plain server, it runs as a small standalone agent."
+      ]
+    },
+    {
+      "title": "The Pipeline",
+      "diagram": { "kind": "flow", "nodes": ["Input", "Parser", "Filter", "Output"] },
+      "bullets": [
+        "An input reads data in, such as new lines in a file.",
+        "A parser splits a text line into fields like time and message.",
+        "A filter adds detail, and an output sends the record to storage."
+      ]
+    },
+    {
+      "title": "Tags Pick the Path",
+      "diagram": { "kind": "flow", "nodes": ["Input sets tag", "Pattern matches", "Output chosen"] },
+      "bullets": [
+        "Every record carries a tag, a short dotted name like app.test.",
+        "Filters and outputs act only on records whose tag matches.",
+        "A record whose tag matches no output never reaches storage."
+      ]
+    },
+    {
+      "title": "Add Pod Details",
+      "diagram": { "kind": "flow", "nodes": ["Log file name", "Ask Kubernetes", "Pod name added"] },
+      "bullets": [
+        "A raw container log line does not say which app wrote it.",
+        "The Kubernetes filter reads the file name to find the pod.",
+        "A line gains pod_name checkout-7f9d8-abcde and namespace_name shop."
+      ]
+    },
+    {
+      "title": "Read Without Gaps",
+      "diagram": { "kind": "flow", "nodes": ["Read new lines", "Save position", "Resume on restart"] },
+      "bullets": [
+        "The tail input reads new lines as programs append them.",
+        "A small position file records how far each log was read.",
+        "Without it, a restart resends old lines or skips new ones."
+      ]
+    },
+    {
+      "title": "Buffering Through Outages",
+      "diagram": { "kind": "set", "container": "Where Records Wait", "nodes": ["Memory", "Disk", "Ring buffer"] },
+      "bullets": [
+        "Memory buffering is fast but loses unsent logs in a crash.",
+        "Disk buffering survives a restart at the cost of disk writes.",
+        "A ring buffer keeps reading but drops the oldest logs when full."
+      ]
+    },
+    {
+      "title": "Retries and Limits",
+      "diagram": { "kind": "flow", "nodes": ["Send fails", "Wait longer", "Retry", "Give up at limit"] },
+      "bullets": [
+        "A failed send retries later, waiting longer each time.",
+        "By default Fluent Bit discards a chunk after one failed retry.",
+        "Set a disk limit per output so an outage cannot fill the disk."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "fluent-bit --dry-run -c fluent-bit.yaml", "does": "Check a config file" },
+    { "code": "kubectl get pods -n logging -o wide", "does": "Find each node's agent" },
+    { "code": "kubectl logs -n logging <pod-name> --tail=20", "does": "Read one agent's log" },
+    { "code": "curl -s http://127.0.0.1:2020/api/v1/health", "does": "Check the agent is healthy" },
+    { "code": "curl -s http://127.0.0.1:2020/api/v1/metrics", "does": "See output errors, retries" },
+    { "code": "curl -s http://127.0.0.1:2020/api/v1/storage", "does": "See buffered chunks" }
+  ],
+  "nuggets": [
+    "A saved read position proves reading, never delivery.",
+    "Logs stopped arriving: read errors, retries and dropped_records in metrics.",
+    "Set retry_limit: no_limits and a disk limit to ride out outages.",
+    "Size the disk limit from log rate times outage length.",
+    "A multiline parser joins a stack trace into one record.",
+    "A memory limit pauses the input instead of crashing the agent.",
+    "The health endpoint answers only after you turn on health_check.",
+    "Need traces and metrics too: one OpenTelemetry Collector covers all three."
+  ],
+  "remember": "A saved read position proves logs were read, never that they arrived."
+}

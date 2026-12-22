@@ -1,0 +1,592 @@
+{
+  "order": [
+    {
+      "title": "First Sign-In on a New Laptop",
+      "steps": [
+        "Run az login and approve the sign-in in the browser",
+        "Run az account list --output table to see your subscriptions",
+        "Run az account set --subscription <id> to pick the one you need",
+        "Run az account show to confirm the active subscription",
+        "Run az group list to see the resource groups in it"
+      ],
+      "why": "One sign-in can see many subscriptions, so you list them, pick one, and confirm the choice before you look at what is inside. Every later command acts in that active subscription."
+    },
+    {
+      "title": "Deploy a Template With a Preview First",
+      "steps": [
+        "Run az account show to confirm the subscription",
+        "Run az deployment group what-if against rg-web with the template",
+        "Read every create, modify and delete in the list",
+        "Run az deployment group create with the same template",
+        "List the resources in rg-web to check the result"
+      ],
+      "why": "The preview only means something in the right subscription, and reading it before the real deploy is the point of running it. An empty what-if list is still not proof that nothing changes, so you check the result afterward."
+    },
+    {
+      "title": "Tear Down a Lab Resource Group",
+      "steps": [
+        "Confirm the active subscription with az account show",
+        "List everything in rg-lab with az resource list",
+        "Check that nothing in the list is still needed",
+        "Delete the group with az group delete --name rg-lab",
+        "Run az group list to confirm rg-lab is gone"
+      ],
+      "why": "Deleting a resource group deletes everything inside it, and most resource types have no recycle bin. You confirm where you are and read what is there before the one step you cannot undo."
+    },
+    {
+      "title": "From Typed Command to API Call",
+      "steps": [
+        "az resolves its settings: flags, then AZURE_ environment variables, then the config file",
+        "az takes an access token from the token cache, asking Microsoft Entra ID for a new one if it expired",
+        "az sends an HTTPS request with that token to the right endpoint of the active cloud",
+        "The JSON reply is filtered by --query and printed in the --output format",
+        "az exits with a status code your script can test"
+      ],
+      "why": "Settings are resolved before any token is touched, and the exit code is the last thing produced, so a script checking the exit code reads the outcome of everything that came before it, not only the network call.",
+      "level": "advanced"
+    },
+    {
+      "title": "Sign In to a Pipeline With No Stored Key",
+      "steps": [
+        "Create a federated credential on the app registration naming the issuer and subject it trusts",
+        "The CI job requests a short-lived OIDC token from its own platform",
+        "az exchanges that token for an Azure access token",
+        "The pipeline calls Azure with that token, with nothing long-lived to leak"
+      ],
+      "why": "Creating the federated credential first tells Azure to trust the token before the pipeline ever presents one, so there is never a moment where a stored secret has to stand in for it.",
+      "level": "advanced"
+    },
+    {
+      "title": "Configuration Setting Precedence, Highest First",
+      "steps": [
+        "A parameter on the command line",
+        "An environment variable named AZURE_{SECTION}_{NAME}",
+        "A local file from az config set --local",
+        "The global file in the configuration folder",
+        "The built-in default"
+      ],
+      "why": "az stops at the first source that answers, so a flag on the command line always beats a value set globally, and a local project file can quietly override a global default you forgot about.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Every Command Says to Run az login",
+      "stages": [
+        {
+          "evidence": "You signed in with az login this morning. In a new terminal, every command fails with: Please run 'az login' to setup account.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Which config folder this terminal reads from",
+              true,
+              "The message means this shell's config folder holds no account. A terminal with AZURE_CONFIG_DIR set to another folder starts signed out, even after a sign-in elsewhere."
+            ],
+            [
+              "Whether your password expired since this morning",
+              false,
+              "An expired password fails at sign-in. This shell is not trying to sign in at all; it finds no saved sign-in in its folder."
+            ],
+            [
+              "The Azure status page for an outage this morning",
+              false,
+              "The error comes from your own machine before any request is sent. An outage would fail with a network or service error."
+            ],
+            [
+              "Whether the CLI needs an upgrade to a newer release",
+              false,
+              "Nothing about the version changed between the two terminals. The message means this folder holds no account."
+            ]
+          ]
+        },
+        {
+          "evidence": "echo \"${AZURE_CONFIG_DIR:-$HOME/.azure}\" prints $HOME/.azure-prod in the new terminal. Your morning sign-in used $HOME/.azure.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Run az login here, so the prod folder gets a sign-in",
+              true,
+              "Each config folder keeps its own sign-in. This terminal points at a separate prod folder on purpose, so it needs its own az login, and dev and prod stay apart."
+            ],
+            [
+              "Copy ~/.azure over the prod folder to share the sign-in",
+              false,
+              "The folder holds tokens in plain text on Linux and macOS, and copying it mixes dev and prod, the thing separate folders exist to prevent."
+            ],
+            [
+              "Run az account set to the production subscription",
+              false,
+              "account set needs a sign-in in this folder first. With no account saved here, it fails the same way."
+            ],
+            [
+              "Run az logout in the morning terminal and retry",
+              false,
+              "Signing out of the other folder does nothing for this one, which never had a sign-in."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Storage Command Says the Request Is Not Authorized",
+      "stages": [
+        {
+          "evidence": "A storage command with --auth-mode login fails with AuthorizationPermissionMismatch, although the caller owns the storage account.",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "The identity has no data role on the storage account",
+              true,
+              "Owner is a management role: it can manage the account but not read its blobs. --auth-mode login checks for a data role."
+            ],
+            [
+              "The storage account name in the command is misspelled",
+              false,
+              "A wrong name gives a not-found error, not an authorization mismatch on a real account."
+            ],
+            [
+              "The blob container named in the command does not exist",
+              false,
+              "A missing container also gives a different, explicit not-found error."
+            ],
+            [
+              "The account key was rotated and the old one revoked",
+              false,
+              "--auth-mode login does not use the account key at all, so a key rotation does not explain this."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team needs this identity to read and write blobs going forward.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Grant Storage Blob Data Contributor to the identity",
+              true,
+              "This is the data role --auth-mode login checks for. The assignment takes a few minutes to apply, so wait before you retry."
+            ],
+            [
+              "Grant Contributor on the storage account as well",
+              false,
+              "Contributor, like Owner, manages the account but grants no data role, so the same error returns."
+            ],
+            [
+              "Use the storage account key instead of --auth-mode login",
+              false,
+              "This works around the access model instead of granting the role the identity needs in the first place."
+            ],
+            [
+              "Recreate the storage account under the same owner",
+              false,
+              "A fresh account under the same ownership hits the identical missing data-role problem."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Script That Used a User Account Now Fails Sign-In",
+      "stages": [
+        {
+          "evidence": "A nightly cleanup script has run az login --username with a stored password for months. Tonight it fails with AADSTS50076.",
+          "ask": "What changed?",
+          "options": [
+            [
+              "Mandatory MFA now covers the account the script uses",
+              true,
+              "AADSTS50076 means the sign-in needs MFA. The password flow cannot answer an MFA prompt, so any script that signs in as a person breaks once MFA is mandatory for that account."
+            ],
+            [
+              "The stored password in the script was mistyped",
+              false,
+              "The same password worked for months, and a wrong password returns a different error. AADSTS50076 is a request for MFA, not a rejected password."
+            ],
+            [
+              "The subscription the script targets was deleted",
+              false,
+              "A missing subscription fails after sign-in, with a message naming the subscription. This fails at the sign-in itself."
+            ],
+            [
+              "The CLI on the host is too old and needs an upgrade",
+              false,
+              "The CLI got far enough to receive an answer from Microsoft Entra ID. The answer is about how the account signs in, not about the program."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team confirms MFA is now required for this account.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Move the script to a service principal or managed identity",
+              true,
+              "Service principals and managed identities are not people, so the MFA requirement for users does not apply to them. The script keeps running unattended, and the person's password leaves it."
+            ],
+            [
+              "Keep the password sign-in and add a retry loop around it",
+              false,
+              "Every retry asks for MFA again and fails the same way. The sign-in method is the problem, so retrying it changes nothing."
+            ],
+            [
+              "Ask an admin to exempt the script's user account from MFA",
+              false,
+              "This weakens the account's own protection instead of moving the script off a person's credentials, which is the real fix."
+            ],
+            [
+              "Switch the script's sign-in to the device code flow",
+              false,
+              "The device code flow is still an interactive, person sign-in. It does not solve a script that must run unattended."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A VM Is Running but SSH Times Out",
+      "stages": [
+        {
+          "evidence": "A VM shows as running, but SSH to it hangs and then times out.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "The boot log, with az vm boot-diagnostics",
+              true,
+              "Working from the inside out starts with the boot log, which rules out a VM that never finished starting before anything about the network matters."
+            ],
+            [
+              "Your laptop's SSH client configuration",
+              false,
+              "A client problem fails the same way for every VM, and SSH to other VMs works. Start with the VM itself: a guest that never finished booting never starts SSH."
+            ],
+            [
+              "The subscription's vCPU quota in that region",
+              false,
+              "The VM is already running, so a quota limit on creating it is not relevant here."
+            ],
+            [
+              "Whether the image is still supported",
+              false,
+              "An unsupported image does not produce a running VM that then times out on SSH. This does not match the symptom."
+            ]
+          ]
+        },
+        {
+          "evidence": "The boot log shows a normal boot with no errors.",
+          "ask": "What do you check next?",
+          "options": [
+            [
+              "Whether sshd is active, with az vm run-command",
+              true,
+              "Asking the VM directly is the next step after the boot log, and it tells you whether the guest itself is fine."
+            ],
+            [
+              "Recreate the VM from its image to rule out the guest",
+              false,
+              "A normal boot means the guest is not the proven problem yet. Recreating it skips the next real check."
+            ],
+            [
+              "Resize the VM to a larger size and try again",
+              false,
+              "Nothing about a timed-out connection points at the VM being undersized."
+            ],
+            [
+              "Reset the SSH key on the VM and try again",
+              false,
+              "A timeout, not a rejected key, is the symptom. A key problem gives a different, explicit authentication failure."
+            ]
+          ]
+        },
+        {
+          "evidence": "Run Command confirms the SSH daemon is active, so the guest is fine.",
+          "ask": "What do you check now?",
+          "options": [
+            [
+              "The effective NSG rules and routes on its interface",
+              true,
+              "With the guest ruled out, the remaining layer in the inside-out order is the network: the rules and routes that apply to the interface."
+            ],
+            [
+              "The VM's managed identity and the roles it holds",
+              false,
+              "An identity problem affects what the VM can call, not whether network traffic reaches it."
+            ],
+            [
+              "The access tier of the VM's boot diagnostics storage",
+              false,
+              "A storage tier decides price and read speed for stored data. It has nothing to do with whether network traffic reaches the VM."
+            ],
+            [
+              "The resource provider registration for the VM's image",
+              false,
+              "The VM already exists and is running. Provider registration only matters at create time."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "An SSH Rule Open to the Whole Internet",
+      "context": "Within minutes of creating this rule, port 22 on every VM in the subnet is being scanned from random addresses on the internet.",
+      "lines": [
+        "az network nsg rule create \\",
+        "  --resource-group rg-lab \\",
+        "  --nsg-name nsg-vms \\",
+        "  --name allow-ssh-admin \\",
+        "  --priority 100 \\",
+        "  --direction Inbound \\",
+        "  --access Allow \\",
+        "  --protocol Tcp \\",
+        "  --source-address-prefixes Internet \\",
+        "  --destination-port-ranges 22"
+      ],
+      "bad": 8,
+      "why": "Internet matches traffic from anywhere, which is exactly what gets port 22 scanned within minutes. The source should be one administrator address, not the whole internet.",
+      "fix": "  --source-address-prefixes 203.0.113.10/32 \\"
+    },
+    {
+      "title": "A Subscription Guard With Inverted Logic",
+      "context": "The script refuses to run in the one subscription it was meant for, and happily continues everywhere else, including subscriptions nobody approved.",
+      "lines": [
+        "expected=\"<subscription-id>\"",
+        "actual=\"$(az account show --query id --output tsv)\"",
+        "if [ \"$actual\" == \"$expected\" ]; then",
+        "  echo \"refusing to run: active subscription is $actual\" >&2",
+        "  exit 1",
+        "fi"
+      ],
+      "bad": 2,
+      "why": "The guard is supposed to stop the script when the active subscription is not the expected one. Testing for equality instead inverts the check, so it blocks the correct subscription and lets every wrong one through.",
+      "fix": "if [ \"$actual\" != \"$expected\" ]; then"
+    },
+    {
+      "title": "A Subscription ID Saved With Its Quotes",
+      "context": "The last line fails with: The subscription of '\"<subscription-id>\"' doesn't exist in cloud 'AzureCloud'. The ID in the message is wrapped in an extra pair of double quotes.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "# remember the active subscription for later commands",
+        "sub_id=\"$(az account show --query id --output json)\"",
+        "echo \"using subscription $sub_id\" >&2",
+        "az group list --subscription \"$sub_id\" --output table"
+      ],
+      "bad": 3,
+      "why": "JSON output prints a string with its double quotes, so the variable holds the quotes as part of the ID. tsv prints the bare value, which is why scripts use it to fill variables.",
+      "fix": "sub_id=\"$(az account show --query id --output tsv)\""
+    },
+    {
+      "title": "A CI Setting That Leaves Extension Installs On",
+      "context": "A pipeline step runs an extension command with no prior az extension add, downloading code at run time that was never tested, even though the comment says installs are locked down.",
+      "lines": [
+        "# CI image build step: lock down extension installs",
+        "[extension]",
+        "use_dynamic_install = yes",
+        "",
+        "[core]",
+        "collect_telemetry = false"
+      ],
+      "bad": 2,
+      "why": "With no terminal attached, as in most CI jobs, a missing extension installs automatically unless use_dynamic_install is set to no. yes leaves dynamic install on, exactly the run-time download the comment claims is turned off.",
+      "fix": "use_dynamic_install = no",
+      "level": "advanced"
+    },
+    {
+      "title": "A Federated Credential Subject Missing Its Ref Prefix",
+      "context": "az ad app federated-credential create accepts the file, but GitHub Actions jobs on main still fail to exchange their token for Azure credentials.",
+      "lines": [
+        "{",
+        "  \"name\": \"gh-deploy-main\",",
+        "  \"issuer\": \"https://token.actions.githubusercontent.com\",",
+        "  \"subject\": \"repo:example-org/web:main\",",
+        "  \"audiences\": [\"api://AzureADTokenExchange\"]",
+        "}"
+      ],
+      "bad": 3,
+      "why": "The subject for a branch must be the exact form repo:<org>/<repo>:ref:refs/heads/<branch>. A plain branch name with no ref:refs/heads/ prefix does not match the token's real subject claim, so Azure never trusts it.",
+      "fix": "  \"subject\": \"repo:example-org/web:ref:refs/heads/main\",",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Show which subscription and tenant your commands use, before running anything else.",
+      "base": [
+        "az",
+        "account",
+        "show"
+      ],
+      "flags": [],
+      "extras": [
+        "account list",
+        "config get",
+        "version"
+      ],
+      "why": "az account show prints the active subscription, its ID and tenant, and who is signed in. The costliest az mistake is a correct command run against the wrong subscription."
+    },
+    {
+      "prompt": "Sign in to Azure over SSH with no browser available.",
+      "base": [
+        "az",
+        "login"
+      ],
+      "flags": [
+        "--use-device-code"
+      ],
+      "extras": [
+        "--identity",
+        "--tenant",
+        "logout"
+      ],
+      "why": "When no browser can open, the device code flow prints a code to enter on another device instead."
+    },
+    {
+      "prompt": "Change the active subscription for every later command in this configuration folder.",
+      "base": [
+        "az",
+        "account",
+        "set"
+      ],
+      "flags": [
+        "--subscription <subscription-id>"
+      ],
+      "extras": [
+        "--tenant",
+        "account show",
+        "account list"
+      ],
+      "why": "This persists on disk and affects every terminal sharing the same configuration folder, including a script running at the same moment."
+    },
+    {
+      "prompt": "Create a resource group named rg-lab in the westeurope location.",
+      "base": [
+        "az",
+        "group",
+        "create"
+      ],
+      "flags": [
+        "--name rg-lab",
+        "--location westeurope"
+      ],
+      "extras": [
+        "--region westeurope",
+        "group list",
+        "group show"
+      ],
+      "why": "az names the place with --location, not --region. Creating the group first gives every lab resource one place to live, so one delete removes them all later."
+    },
+    {
+      "prompt": "The lab is finished. Delete the resource group rg-lab and everything inside it.",
+      "base": [
+        "az",
+        "group",
+        "delete"
+      ],
+      "flags": [
+        "--name rg-lab"
+      ],
+      "extras": [
+        "resource delete",
+        "group show",
+        "--location rg-lab"
+      ],
+      "why": "Deleting a resource group deletes everything inside it, and most resource types have no recycle bin, so run az account show first."
+    },
+    {
+      "prompt": "Preview what a template deployment would change, without changing anything.",
+      "base": [
+        "az",
+        "deployment",
+        "group",
+        "what-if"
+      ],
+      "flags": [
+        "--resource-group rg-web",
+        "--template-file main.bicep"
+      ],
+      "extras": [
+        "--confirm-with-what-if",
+        "deployment group create",
+        "deployment group validate"
+      ],
+      "why": "what-if asks Resource Manager to compare the template against what exists and print each change, before anything is applied.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Sign in as the VM's own user-assigned managed identity, by client ID.",
+      "base": [
+        "az",
+        "login"
+      ],
+      "flags": [
+        "--identity",
+        "--client-id <client-id>"
+      ],
+      "extras": [
+        "--object-id",
+        "--resource-id",
+        "--tenant"
+      ],
+      "why": "A user-assigned identity has to be named. Without a selector, az would use the system-assigned identity instead.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Wait for a VM started with --no-wait to finish being created.",
+      "base": [
+        "az",
+        "vm",
+        "wait"
+      ],
+      "flags": [
+        "--resource-group rg-web",
+        "--name vm-web-01",
+        "--created",
+        "--timeout 1200"
+      ],
+      "extras": [
+        "--updated",
+        "vm start",
+        "vm show"
+      ],
+      "why": "wait polls on a fixed interval until the state you name is reached, so a script does not have to guess how long the create needs.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Call a REST endpoint az has no command for yet, sending the active sign-in.",
+      "base": [
+        "az",
+        "rest"
+      ],
+      "flags": [
+        "--method get",
+        "--url \"/subscriptions/{subscriptionId}/resourcegroups?api-version=2021-04-01\""
+      ],
+      "extras": [
+        "--body",
+        "--resource",
+        "account get-access-token"
+      ],
+      "why": "New features often reach the REST API before they get their own command. A URL that starts with / goes to the active cloud's Resource Manager endpoint, and the quotes keep zsh from treating ? as a pattern.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Switch to Azure Government before signing in there.",
+      "base": [
+        "az",
+        "cloud",
+        "set"
+      ],
+      "flags": [
+        "--name AzureUSGovernment"
+      ],
+      "extras": [
+        "cloud list",
+        "cloud show",
+        "login"
+      ],
+      "why": "Tokens from one cloud do not work in another, so the cloud has to be set, and signed in to again, before anything succeeds there.",
+      "level": "advanced"
+    }
+  ]
+}

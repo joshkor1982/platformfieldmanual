@@ -1,0 +1,216 @@
+{
+  "title": "Keycloak and Identity in UDS",
+  "section": "UDS Stack Games",
+  "blurb": "Keycloak nouns, OIDC and SAML flows and tokens, and the UDS identity settings.",
+  "prompt": "What does this do?",
+  "order": 160,
+  "cards": [
+    {
+      "name": "Realm",
+      "group": "noun",
+      "answer": "A complete identity domain with its own users, apps and settings",
+      "note": "One Keycloak server hosts many of them. UDS Core imports one named uds and points every platform and app client at it."
+    },
+    {
+      "name": "Client",
+      "group": "noun",
+      "answer": "An application registered to use the identity domain, with redirect URIs",
+      "note": "A client is either confidential, holding a secret, or public, relying on PKCE instead. Its client scopes and protocol mappers decide which claims its tokens carry, so most token problems trace back to client settings."
+    },
+    {
+      "name": "Access token",
+      "group": "protocol",
+      "answer": "Short-lived bearer credential that APIs validate on every request",
+      "note": "APIs check its signature and claims locally rather than asking Keycloak on every call. UDS sets its lifespan to 60 seconds by default, which limits the damage if one leaks."
+    },
+    {
+      "name": "ID token",
+      "group": "protocol",
+      "answer": "Proof of login plus profile claims meant for the app, never for APIs",
+      "note": "It is a signed JWT the client validates against the realm keys. Sending it to an API as a bearer credential is a common mistake."
+    },
+    {
+      "name": "Refresh token",
+      "group": "protocol",
+      "answer": "Long-lived credential the app sends only to the login server to get fresh short-lived ones",
+      "note": "It lets a session continue after the short-lived access token expires, without a new login. Session idle and maximum lifetime settings limit how long it keeps working, so a quiet browser tab eventually signs out."
+    },
+    {
+      "name": "Group",
+      "group": "noun",
+      "answer": "A set of users whose membership can grant access and appear in tokens",
+      "note": "Group paths start with a slash, like /UDS Core/Admin, and a mapper can place them into tokens. Package resources gate apps by group with groups.anyOf, which checks membership during browser sign-in."
+    },
+    {
+      "name": "Role",
+      "group": "noun",
+      "answer": "A permission label asserted in tokens for apps to check",
+      "note": "Roles appear in token claims such as realm_access, where apps can read and check them. The fullScopeAllowed client setting controls whether a token carries every role the user holds or only the ones the client needs."
+    },
+    {
+      "name": "OIDC",
+      "group": "protocol",
+      "answer": "Identity layer on OAuth 2.0 that adds a signed login token",
+      "note": "It is the default protocol for UDS clients, set as openid-connect in the sso block. Discovery and JWT signing keys let validators check tokens without calling the server."
+    },
+    {
+      "name": "SAML",
+      "group": "protocol",
+      "answer": "XML-based sign-on standard used for many enterprise and AWS integrations",
+      "note": "A Package sso entry can choose saml instead of openid-connect as its protocol. UDS ships custom SAML mappers that turn group and user attributes into AWS tags, and Google can act as a SAML provider."
+    },
+    {
+      "name": "Authorization code flow",
+      "group": "protocol",
+      "answer": "Browser login that redirects to the server, then trades a one-time value for tokens",
+      "note": "The app sends the user to the identity server and later trades the code for tokens. It is the default for every interactive login."
+    },
+    {
+      "name": "Identity provider",
+      "group": "noun",
+      "answer": "An upstream login source the server brokers, such as another OIDC system",
+      "note": "UDS Core documents Google SAML and Azure AD connections. The realm brokers the login, so apps still trust only the uds realm."
+    },
+    {
+      "name": "Protocol mapper",
+      "group": "noun",
+      "answer": "A rule that places a claim, such as groups or audience, into a token",
+      "note": "A missing audience is usually a missing mapper, not a validator bug. Fix the mapper on the client or scope rather than loosening the API."
+    },
+    {
+      "name": "iss claim",
+      "group": "protocol",
+      "answer": "Names the realm that issued a token; validators reject any other",
+      "note": "In UDS it looks like https://sso.example.test/realms/uds, the realm URL. A mismatch, for example after a domain change, is a classic cause of tokens that look valid but fail validation."
+    },
+    {
+      "name": "uds realm",
+      "group": "uds",
+      "answer": "The identity domain UDS Core imports at first start for platform and app sign-in",
+      "note": "Its initial settings come from realmInitEnv values during the first import at deploy time. Changing those values later does not alter a running realm, so plan login, password and session settings before the first deploy."
+    },
+    {
+      "name": "Authservice",
+      "group": "uds",
+      "answer": "Runs the browser login flow at the mesh edge for protected apps",
+      "note": "The operator wires it up from the Package resource, so the app needs no login code. It suits legacy and off-the-shelf apps, and platform-owned login can reduce app mistakes."
+    },
+    {
+      "name": "/UDS Core/Admin",
+      "group": "uds",
+      "answer": "Platform operators' group with full rights in Grafana, the Keycloak console and Alertmanager",
+      "note": "UDS Core creates it as part of the realm, so platform tools can rely on it from the start. Membership unlocks admin tools such as Grafana admin and the Keycloak console, so keep it to platform operators."
+    },
+    {
+      "name": "/UDS Core/Auditor",
+      "group": "uds",
+      "answer": "Read-only platform group for Grafana viewing and log browsing",
+      "note": "UDS Core creates it beside the admin group, and Grafana maps it to a viewer role. It gives people oversight of dashboards and logs without the right to change platform settings."
+    },
+    {
+      "name": "Client scope",
+      "group": "noun",
+      "answer": "A reusable bundle of mappers and role grants shared across apps",
+      "note": "Default scopes always apply to a client and optional ones apply only when the client requests them. UDS ships a client policy that limits which scopes and mappers operator-managed clients may use, as a security hardening step.",
+      "level": "advanced"
+    },
+    {
+      "name": "User federation",
+      "group": "noun",
+      "answer": "An external directory like LDAP that the server reads in place of local accounts",
+      "note": "The realm reads users from the directory instead of owning them. Use it when an organization already keeps people in Active Directory.",
+      "level": "advanced"
+    },
+    {
+      "name": "Authentication flow",
+      "group": "noun",
+      "answer": "The configurable pipeline of login steps such as password, OTP or x509",
+      "note": "UDS turns steps on or off with variables such as X509_AUTH_ENABLED and OTP_ENABLED. Disabling username and password login also removes credential reset and user registration from the login page.",
+      "level": "advanced"
+    },
+    {
+      "name": "PKCE",
+      "group": "protocol",
+      "answer": "Adds a one-time verifier so a stolen login code is useless",
+      "note": "The code travels through the browser, so an attacker could steal it. Treat it as mandatory for public clients such as single-page and native apps.",
+      "level": "advanced"
+    },
+    {
+      "name": "Client credentials grant",
+      "group": "protocol",
+      "answer": "Machine login where a service trades its own secret for an access token",
+      "note": "There is no user and no browser, and Keycloak models it as the client's service account. In UDS it is how machine callers reach Authservice-protected apps.",
+      "level": "advanced"
+    },
+    {
+      "name": "aud claim",
+      "group": "protocol",
+      "answer": "Names the intended recipient of a token, built from scopes and mappers",
+      "note": "A fresh Keycloak token may not name your API as its audience at all. The fix is an audience mapper on the client or a client scope, not turning the audience check off in the validator.",
+      "level": "advanced"
+    },
+    {
+      "name": ".well-known/openid-configuration",
+      "group": "protocol",
+      "answer": "Discovery document publishing endpoints and signing keys for validators",
+      "note": "Every realm serves one at its own path. UDS uptime probes hit the uds realm's copy to check that sign-in is alive.",
+      "level": "advanced"
+    },
+    {
+      "name": "Device authorization grant",
+      "group": "protocol",
+      "answer": "Login for machines with no browser, using a short code approved on another computer",
+      "note": "The device shows a short code and a URL, then polls the token endpoint until a human approves on another machine. Keycloak enables it per client, and UDS Core documents it for command-line logins.",
+      "level": "advanced"
+    },
+    {
+      "name": "OTP_ENABLED",
+      "group": "uds",
+      "answer": "Requires a one-time passcode after username and password login",
+      "note": "It is on by default for username and password logins. WEBAUTHN_ENABLED requires a hardware key or passkey instead, and X509_MFA_ENABLED adds a second factor even after smart card login.",
+      "level": "advanced"
+    },
+    {
+      "name": "X509_AUTH_ENABLED",
+      "group": "uds",
+      "answer": "Toggles smart card certificate login, the main DoD sign-in path",
+      "note": "It is on by default, and the truststore carries DoD CA certificates. Revocation checks use OCSP by default, which needs a reachable responder.",
+      "level": "advanced"
+    },
+    {
+      "name": "SSO_SESSION_IDLE_TIMEOUT",
+      "group": "uds",
+      "answer": "Ends a login after 600 seconds without activity by default",
+      "note": "It is a realm setting applied at first import. SSO_SESSION_MAX_LIFESPAN caps total session length at 36000 seconds regardless of activity, so tune both together to match your security policy.",
+      "level": "advanced"
+    },
+    {
+      "name": "realmInitEnv",
+      "group": "uds",
+      "answer": "Settings applied only at the first realm import, not on a running cluster",
+      "note": "Examples include EMAIL_AS_USERNAME, PASSWORD_POLICY and the session timeouts. Because they apply only at the first import, changing them on a running cluster means editing the live realm or following the documented upgrade steps.",
+      "level": "advanced"
+    },
+    {
+      "name": "UDS Identity Config image",
+      "group": "uds",
+      "answer": "Container build carrying the realm, theme, plugins and CA truststore for Keycloak",
+      "note": "It lives in its own repository, and its maintainers support it only inside UDS. Rebuild it for custom themes, plugins or truststores, and use Helm values for everything else.",
+      "level": "advanced"
+    },
+    {
+      "name": "X509_OCSP_FAIL_OPEN",
+      "group": "uds",
+      "answer": "Allows certificate login when the revocation responder is unreachable",
+      "note": "It defaults to false, so an air-gapped cluster with no responder blocks certificate logins. UDS documents CRL checking with a local file as the air-gap alternative.",
+      "level": "advanced"
+    },
+    {
+      "name": "OpenTofu client",
+      "group": "uds",
+      "answer": "Optional account for managing groups, apps and IdPs as code after deploy",
+      "note": "Turn it on with OPENTOFU_CLIENT_ENABLED, and the realm gains a client named uds-opentofu-client. It moves post-deploy changes to groups, clients and identity providers into reviewed code instead of console clicks.",
+      "level": "advanced"
+    }
+  ]
+}

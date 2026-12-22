@@ -1,0 +1,123 @@
+{
+  "title": "MQTT",
+  "one_line": "MQTT is a lightweight messaging protocol that lets sensors and small devices send readings through a central server, called a broker, to any program that wants them.",
+  "panels": [
+    {
+      "title": "MQTT Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Sensor publishes", "Broker matches", "Subscribers get it"]
+      },
+      "bullets": [
+        "MQTT moves small messages between devices and the programs reading them.",
+        "Every device keeps one connection open to the broker.",
+        "Senders and receivers never connect to each other directly."
+      ]
+    },
+    {
+      "title": "Topics Name the Data",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["site-a/sensor-1/temp", "+ matches one level", "# matches the rest"]
+      },
+      "bullets": [
+        "A topic is the slash-separated name a publisher sends to.",
+        "Subscribers use wildcards to receive many topics at once.",
+        "Adding a new reader needs no change on the sensor."
+      ]
+    },
+    {
+      "title": "Delivery Guarantees",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["QoS 0: at most once", "QoS 1: at least once", "QoS 2: exactly once"]
+      },
+      "bullets": [
+        "Quality of service, QoS, sets the delivery promise per message.",
+        "QoS 1 can deliver twice, so the reader must handle repeats.",
+        "Telemetry suits QoS 0; commands need QoS 1 or 2."
+      ]
+    },
+    {
+      "title": "Late and Offline Clients",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Retained last value", "Queued while away"]
+      },
+      "bullets": [
+        "A retained message is the latest value, sent to each new subscriber.",
+        "A persistent session queues messages while a client is offline.",
+        "The queue holds 1000 messages by default, then drops new ones."
+      ]
+    },
+    {
+      "title": "Locking Down the Broker",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["TLS connection", "Password check", "Topic rules (ACL)"]
+      },
+      "bullets": [
+        "TLS encrypts the connection, the same way HTTPS does.",
+        "Each device logs in with its own username and password.",
+        "Access rules limit each user to its own topics."
+      ]
+    },
+    {
+      "title": "Linking Sites",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Site broker", "Bridge link", "Central hub"]
+      },
+      "bullets": [
+        "A bridge forwards chosen topics from a site broker to a hub.",
+        "The site broker dials out, acting as a client of the hub.",
+        "While the link is down, it queues QoS 1 and 2 messages."
+      ]
+    },
+    {
+      "title": "Silent Failures",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Publish denied", "Ack still sent", "Message dropped"]
+      },
+      "bullets": [
+        "On MQTT 3.1.1, a denied publish looks successful to the sender.",
+        "Count messages at the subscriber; the publisher's exit code misleads.",
+        "Test every new user with one publish the ACL must deny."
+      ]
+    },
+    {
+      "title": "One ID Per Device",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Device A connects", "B uses same ID", "A is dropped"]
+      },
+      "bullets": [
+        "The broker allows only one session per client ID.",
+        "Two devices sharing an ID knock each other off repeatedly.",
+        "Build each ID from the device's serial number or MAC address."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "mosquitto -c <conf> --test-config", "does": "Validate the config" },
+    { "code": "mosquitto_passwd -c <file> <user>", "does": "Create a password file" },
+    { "code": "systemctl reload mosquitto", "does": "Reload users and rules" },
+    { "code": "mosquitto_sub ... -t '<topic>' -v", "does": "Subscribe and print" },
+    { "code": "mosquitto_pub ... -t <topic> -m '<msg>'", "does": "Publish a message" },
+    { "code": "mosquitto_pub ... -t <topic> -n -r", "does": "Clear a retained value" },
+    { "code": "mosquitto_sub ... -t '$SYS/#' -v", "does": "Watch broker counters" },
+    { "code": "ss -tlnp | grep mosquitto", "does": "Check listening ports" }
+  ],
+  "nuggets": [
+    "No listener line means remote clients get 'connection refused'.",
+    "Wildcards work in subscriptions only, never in a publish.",
+    "By default, offline clients get no queued QoS 0 messages.",
+    "A retained message is one stored value, not a history.",
+    "Setting sys_interval to 0 turns off the broker's counters.",
+    "Replaying history needs Kafka or NATS JetStream, not MQTT.",
+    "Each hop has its own QoS; the weaker hop wins.",
+    "The bridge file stores its password in plain text."
+  ],
+  "remember": "A publish with no error proves nothing; only a subscriber that receives it does."
+}

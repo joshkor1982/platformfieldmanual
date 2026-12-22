@@ -1,0 +1,97 @@
+{
+  "title": "CoreDNS",
+  "one_line": "CoreDNS is a DNS server, the service that turns a name like app.example.test into a network address, and it is the default inside Kubernetes clusters.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["App asks a name", "CoreDNS", "Address returned"] },
+      "bullets": [
+        "Programs connect by name, but networks route by numeric address.",
+        "A DNS server looks up the address that belongs to a name.",
+        "CoreDNS answers from files, from Kubernetes, or by asking another server."
+      ]
+    },
+    {
+      "title": "Built From Plugins",
+      "diagram": { "kind": "set", "nodes": ["hosts file", "zone file", "kubernetes", "forward", "cache", "log"] },
+      "bullets": [
+        "Every feature in CoreDNS is a separate plugin you switch on.",
+        "Answering plugins look up names; observing plugins only watch and log.",
+        "A plugin runs only in blocks whose Corefile lines name it."
+      ]
+    },
+    {
+      "title": "The Corefile",
+      "diagram": { "kind": "stack", "container": "Corefile", "nodes": [".:53 {", "hosts (fallthrough)", "forward . 192.0.2.1", "cache 300"], "note": "fallthrough lets hosts pass names it lacks on to forward." },
+      "bullets": [
+        "The Corefile is the one configuration file CoreDNS reads.",
+        ".:53 means every name on port 53; hosts answers names it lists.",
+        "Other names go to 192.0.2.1; cache 300 keeps answers up to 300 seconds."
+      ]
+    },
+    {
+      "title": "The Query Flow",
+      "diagram": { "kind": "flow", "nodes": ["Query in", "Pick a block", "Plugin chain", "First answer"] },
+      "bullets": [
+        "Each plugin either answers and stops, or passes the query on.",
+        "Plugins run in an order fixed when CoreDNS was built.",
+        "The order you write in the Corefile never changes that order."
+      ]
+    },
+    {
+      "title": "Inside Kubernetes",
+      "diagram": { "kind": "flow", "nodes": ["Pod asks", "Cluster CoreDNS", "Kubernetes API", "Service address"] },
+      "bullets": [
+        "A Service gives a set of pods one stable name and address.",
+        "Service web in namespace shop answers as web.shop.svc.cluster.local.",
+        "CoreDNS reads Services from Kubernetes and answers with their addresses."
+      ]
+    },
+    {
+      "title": "Reading the Reply",
+      "diagram": { "kind": "set", "nodes": ["NOERROR", "NXDOMAIN", "SERVFAIL", "TTL"] },
+      "bullets": [
+        "NOERROR means it answered; NXDOMAIN means the name does not exist.",
+        "SERVFAIL means the server could not produce any answer.",
+        "The TTL says how many seconds anyone may keep the answer."
+      ]
+    },
+    {
+      "title": "Caching Can Hide Changes",
+      "diagram": { "kind": "flow", "nodes": ["Name asked", "Not found kept", "You add it", "Still not found"] },
+      "bullets": [
+        "The cache runs before the plugins that read your files.",
+        "A name asked before you added it stays not found until expiry.",
+        "Reloading the Corefile empties the cache and serves the new name."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Loop detected", "Old mounted file", "Address in use", "Stale cache"] },
+      "bullets": [
+        "Pods crash-loop logging Loop detected: the node resolver points back at CoreDNS.",
+        "Container restarts with address already in use: find who holds the port.",
+        "New hosts entry ignored: a single mounted file keeps the old copy."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "dig @<server> -p <port> <name>", "does": "Ask one server directly" },
+    { "code": "dig +short @<server> -p <port> <name>", "does": "Print only the answer" },
+    { "code": "docker run --rm <image> -plugins", "does": "List built-in plugins" },
+    { "code": "curl -s http://<server>:8080/health", "does": "Check it is alive" },
+    { "code": "kubectl -n kube-system get configmap coredns", "does": "Read the cluster Corefile" },
+    { "code": "docker kill -s SIGUSR1 <container>", "does": "Reload and empty cache" },
+    { "code": "sudo ss -ulpn | grep <port>", "does": "Find who holds the port" },
+    { "code": "curl -s http://<server>:9153/metrics", "does": "Read query metrics" }
+  ],
+  "nuggets": [
+    "Without a forward line, every outside name returns SERVFAIL.",
+    "Slow external lookups from pods: ndots:5 tries every suffix first.",
+    "A rejected Corefile reload leaves the old one running.",
+    "For one machine that needs a few names, /etc/hosts is simpler.",
+    "A zone file reloads only when its serial number rises.",
+    "Clients cache a not-found answer too; servers cannot clear it."
+  ],
+  "remember": "Each query walks a fixed chain of plugins, and the cache comes first."
+}

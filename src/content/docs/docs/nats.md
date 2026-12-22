@@ -266,7 +266,7 @@ Redelivery and publisher retries mean every consumer eventually sees duplicates,
 Give each business event a stable ID before its first publish attempt, and reuse that ID when you retry after an uncertain timeout. A timeout does not mean the message was not stored; it can fire after the stream stored the message and only the PubAck was lost. Send the ID in the `Nats-Msg-Id` header, and the stream drops a repeat within its **duplicate window**, two minutes by default:
 
 ```console
-$ nats --server nats://127.0.0.1:4222 pub --jetstream --header Nats-Msg-Id:evt-0001 lab.events event-004
+$ nats --server nats://127.0.0.1:4222 pub --jetstream --header Nats-Msg-Id:evt-0004 lab.events event-004
 ```
 
 Publish the same command again, and the PubAck reports a duplicate instead of storing a second copy. The window covers retries. It does not replace long-lived uniqueness in the application, and it does not prove that an external side effect happened once.

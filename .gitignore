@@ -31,3 +31,8 @@ __pycache__/
 # books are built by the deploy workflow, not committed
 public/field-manuals/*.pdf
 public/field-manuals/epub/
+
+# test reports
+test-results/
+playwright-report/
+coverage/

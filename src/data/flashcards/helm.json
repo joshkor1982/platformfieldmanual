@@ -1,0 +1,259 @@
+{
+  "title": "Helm",
+  "cards": [
+    {
+      "name": "Chart",
+      "group": "Core Concepts",
+      "answer": "The package: Kubernetes templates plus the default settings that fill them",
+      "note": "It holds Chart.yaml for the name and version, values.yaml for the defaults, and templates/ for the YAML with placeholders. The same package installs dev and production, each with its own settings."
+    },
+    {
+      "name": "Values",
+      "group": "Core Concepts",
+      "answer": "Settings you change to fill the templates, such as replicaCount: 3",
+      "note": "The chart's values.yaml holds the defaults, and your own file or a flag overrides them. helm show values prints every setting a chart lets you change."
+    },
+    {
+      "name": "Release",
+      "group": "Core Concepts",
+      "answer": "One installed copy of a chart, under a name you choose, in one namespace",
+      "note": "Installing the same chart twice under different names gives two separate copies, each with its own settings and history. Most commands take this name, as in helm status web."
+    },
+    {
+      "name": "Revision",
+      "group": "Core Concepts",
+      "answer": "A numbered record that every install, upgrade or rollback adds",
+      "note": "The first install is number 1 and each change adds the next number. Helm keeps the last ten by default, and you can roll back only to one it still keeps."
+    },
+    {
+      "name": "Hook",
+      "group": "Core Concepts",
+      "answer": "A task a chart runs at a set moment, such as before an upgrade",
+      "note": "A database migration Job that must finish before the new Pods start is the typical example. Chart tests work the same way, and they run only when you call helm test."
+    },
+    {
+      "name": "Values Precedence",
+      "group": "Core Concepts",
+      "answer": "Chart defaults first, then -f files left to right, then --set; the last one wins",
+      "note": "When two files set the same key, the file further right wins. Keep each environment's settings in files, because a one-off --set is gone on the next upgrade that passes only files."
+    },
+    {
+      "name": "helm repo add",
+      "group": "Changing a Release",
+      "answer": "Registers a chart source under a short name so Helm can download its list",
+      "note": "After it, a chart name such as podinfo/podinfo works in other commands. Run helm repo update before a search, because the local list does not refresh on its own."
+    },
+    {
+      "name": "helm install",
+      "group": "Changing a Release",
+      "answer": "Puts a chart into the cluster as a new copy and fails if the name is taken",
+      "note": "A second run with the same name stops with cannot reuse a name that is still in use. That is why most scripts use helm upgrade --install instead."
+    },
+    {
+      "name": "helm upgrade",
+      "group": "Changing a Release",
+      "answer": "Applies new settings or a newer chart to an existing release",
+      "note": "Each run adds a revision you can later roll back to. Adding --install makes it install the release when it does not exist yet, so one command covers both cases."
+    },
+    {
+      "name": "helm rollback",
+      "group": "Changing a Release",
+      "answer": "Re-applies an earlier revision's templates and settings as a new revision",
+      "note": "Rolling back from revision 2 to 1 creates revision 3 with revision 1's contents. Databases and schema migrations do not go back with it."
+    },
+    {
+      "name": "helm uninstall",
+      "group": "Changing a Release",
+      "answer": "Removes a release and the Kubernetes objects it created",
+      "note": "It can delete cluster-wide objects and objects in other namespaces too, so read what it recorded first. helm get manifest prints that list."
+    },
+    {
+      "name": "helm list",
+      "group": "Inspect and Check",
+      "answer": "Shows the releases in the current namespace, or in every namespace with -A",
+      "note": "Without -n or -A it looks only in the namespace your kubeconfig points at, which is why a release can seem to be missing. Its status column reads Helm's records, not Pod health."
+    },
+    {
+      "name": "helm status",
+      "group": "Inspect and Check",
+      "answer": "Prints one release's state, current revision and install notes",
+      "note": "A healthy install shows STATUS: deployed and the newest revision number. deployed means Helm applied the objects, not that the Pods are healthy, so check them with kubectl get pods."
+    },
+    {
+      "name": "helm get values",
+      "group": "Inspect and Check",
+      "answer": "Shows the settings a release is running with now",
+      "note": "Without --all it prints only what someone supplied; with --all it adds the chart's defaults. It is the first place to look when a setting you expected is missing."
+    },
+    {
+      "name": "helm history",
+      "group": "Inspect and Check",
+      "answer": "Lists every kept revision with its status and a short description",
+      "note": "It is where you pick a rollback target: the newest revision marked deployed or superseded that you know worked. A failed line tells you which change went wrong."
+    },
+    {
+      "name": "helm template",
+      "group": "Inspect and Check",
+      "answer": "Prints the exact YAML Helm would send to the cluster, changing nothing",
+      "note": "It runs on your machine, so you can see where each setting lands before any cluster sees it. Add --show-only templates/deployment.yaml to print only one file."
+    },
+    {
+      "name": "helm lint",
+      "group": "Inspect and Check",
+      "answer": "Checks a chart and your settings file for mistakes, reported as errors or warnings",
+      "note": "Run it with the same -f files you install with. Add --strict in CI so a warning fails the job instead of piling up."
+    },
+    {
+      "name": "-f",
+      "group": "Everyday Flags",
+      "answer": "Passes a file of settings that override the chart's defaults",
+      "note": "You can pass it more than once, and when two files set the same key the one further right wins. Pass your full files on every run, because a run with only files drops earlier one-off overrides."
+    },
+    {
+      "name": "--set",
+      "group": "Everyday Flags",
+      "answer": "Overrides one setting on the command line, such as replicaCount=3",
+      "note": "It beats any file passed with -f on the same run. Use it for quick experiments only, since the next upgrade that passes only files drops it."
+    },
+    {
+      "name": "-n",
+      "group": "Everyday Flags",
+      "answer": "Picks the namespace a command works in",
+      "note": "Helm stores each release's records in that namespace, so the same command without it may not find the release. Add --create-namespace on an install to make the namespace if it is missing."
+    },
+    {
+      "name": "--version",
+      "group": "Everyday Flags",
+      "answer": "Pins the chart number so a scripted upgrade never jumps to a newer chart",
+      "note": "Without it Helm picks the newest chart it can find, which can change defaults under you. Check which numbers exist with helm search repo <chart> --versions."
+    },
+    {
+      "name": "--wait",
+      "group": "Everyday Flags",
+      "answer": "Makes Helm return only once the new Pods are ready, or fail after a timeout",
+      "note": "Without it Helm reports deployed as soon as it applies the objects, even if the Pods then crash. Pair it with --timeout, which defaults to five minutes."
+    },
+    {
+      "name": "Cannot Reuse a Name",
+      "group": "Common Errors",
+      "answer": "helm install found a release already called that in the namespace",
+      "note": "The old one may be failed or uninstalled with --keep-history. Use helm upgrade --install to change it, or choose another name if it belongs to someone else."
+    },
+    {
+      "name": "Kubernetes Cluster Unreachable",
+      "group": "Common Errors",
+      "answer": "Your kubeconfig login or address does not work; fix kubectl access first",
+      "note": "Helm talks to the cluster the same way kubectl does, so this is a kubectl problem shown as a Helm error. kubectl config current-context shows which cluster Helm is trying."
+    },
+    {
+      "name": "Context Deadline Exceeded",
+      "group": "Common Errors",
+      "answer": "Helm waited for the app to be ready and the timeout ran out first",
+      "note": "The usual causes are Pods that crash on start or an image the node cannot pull. kubectl get pods shows which, and only a slow but healthy app needs a longer --timeout."
+    },
+    {
+      "name": "Another Operation in Progress",
+      "group": "Common Errors",
+      "answer": "A Helm run is still going, or one stopped and left a pending revision",
+      "note": "First check that no other job or person is running Helm on that release. If none is, helm history shows the stuck pending revision and the last one that worked."
+    },
+    {
+      "name": "--set-string",
+      "group": "Values Override Flags",
+      "answer": "Forces a value to stay text instead of converting it",
+      "note": "A plain --set turns 0017 into the number 17 and loses the leading zeros. Use this form for anything that must stay exactly as typed, such as an annotation that holds a revision label.",
+      "level": "advanced"
+    },
+    {
+      "name": "--set-json",
+      "group": "Values Override Flags",
+      "answer": "Passes a structured value as JSON instead of escaped text",
+      "note": "A list or an object is far easier to write this way than escaping every comma and bracket for --set. A list of tolerations with several fields each is a typical case.",
+      "level": "advanced"
+    },
+    {
+      "name": "--set-literal",
+      "group": "Values Override Flags",
+      "answer": "Keeps a whole value exactly as written with no splitting",
+      "note": "--set would break a comma-separated list of origins apart into separate keys, which this flag avoids. Reach for it whenever a value contains a comma or a dot that is not structure.",
+      "level": "advanced"
+    },
+    {
+      "name": "--set-file",
+      "group": "Values Override Flags",
+      "answer": "Loads one value straight from the contents of a file",
+      "note": "A certificate or a long script is awkward to paste on a command line, so this reads the file's bytes into the value instead. The file's exact contents become the value, newlines and all.",
+      "level": "advanced"
+    },
+    {
+      "name": "--reuse-values",
+      "group": "Upgrade Behavior Flags",
+      "answer": "Starts the upgrade from the previous release's values",
+      "note": "It is handy for changing one value on the same chart version. On a newer chart it ignores the defaults that version added, so templates that expect them can fail with a nil pointer error.",
+      "level": "advanced"
+    },
+    {
+      "name": "--reset-values",
+      "group": "Upgrade Behavior Flags",
+      "answer": "Throws away every old value and starts from chart defaults",
+      "note": "Only the chart's defaults plus what this run passes end up in the release. Use it when old values have drifted and you want a known starting point.",
+      "level": "advanced"
+    },
+    {
+      "name": "--reset-then-reuse-values",
+      "group": "Upgrade Behavior Flags",
+      "answer": "Layers the last release's values on top of the new chart defaults",
+      "note": "It starts from the new chart's defaults, applies the previous release's values, then this run's flags. That order picks up new defaults while keeping everything the last release had set.",
+      "level": "advanced"
+    },
+    {
+      "name": "--rollback-on-failure",
+      "group": "Upgrade Behavior Flags",
+      "answer": "Reverts a release automatically the moment its upgrade fails",
+      "note": "It gives automatic recovery without anyone running a separate rollback by hand. It also removes the failing state before anyone can look at it, so capture events first if you need them.",
+      "level": "advanced"
+    },
+    {
+      "name": "--cleanup-on-fail",
+      "group": "Upgrade Behavior Flags",
+      "answer": "Deletes the new objects an upgrade created if it fails",
+      "note": "A failed upgrade can otherwise leave half-created resources in the cluster that block the next attempt. Pairing it with a wait strategy catches a bad rollout and then clears what it left behind.",
+      "level": "advanced"
+    },
+    {
+      "name": "--no-hooks",
+      "group": "Upgrade Behavior Flags",
+      "answer": "Skips every pre-upgrade and post-upgrade step a chart defines",
+      "note": "A migration or a backup that a chart runs as a hook never runs when you set this flag. Use it only to ship an urgent fix past a broken hook, once you know what each hook does.",
+      "level": "advanced"
+    },
+    {
+      "name": "--force-replace",
+      "group": "Under the Hood",
+      "answer": "Sends a whole object in place of the live one",
+      "note": "It removes any field another tool or controller set on the live object, and it can restart Pods. It does not get around a field is immutable error, since that limit comes from Kubernetes itself.",
+      "level": "advanced"
+    },
+    {
+      "name": "JSON Schema Validation",
+      "group": "Under the Hood",
+      "answer": "Checks merged values against a chart's declared types, required keys and limits",
+      "note": "It catches a value that renders into valid YAML but is wrong, such as a replica count in quotes or a misspelled key. Every install, upgrade, template and lint runs it, but helm package does not.",
+      "level": "advanced"
+    },
+    {
+      "name": "crds/ Directory",
+      "group": "Under the Hood",
+      "answer": "CRDs Helm installs only when absent and never upgrades or deletes",
+      "note": "Deleting a CRD deletes every object of that kind, so Helm leaves existing ones alone by design. To change one, apply the new version yourself with kubectl apply --server-side before the upgrade.",
+      "level": "advanced"
+    },
+    {
+      "name": "Release Record Location",
+      "group": "Under the Hood",
+      "answer": "A Secret per revision, named sh.helm.release.v1.<release>.v<n>, in the release namespace",
+      "note": "No Helm component runs in the cluster, so these Secrets are the whole history Helm reads for upgrades and rollbacks. When helm itself fails on a release, kubectl can still read them.",
+      "level": "advanced"
+    }
+  ]
+}

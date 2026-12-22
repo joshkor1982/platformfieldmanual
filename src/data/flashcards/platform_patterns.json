@@ -1,0 +1,263 @@
+{
+  "title": "Patterns and Anti-Patterns",
+  "cards": [
+    {
+      "name": "Rebuilding per Environment",
+      "group": "Delivery Mistakes",
+      "answer": "Staging and production each make their own image from one commit",
+      "note": "Each environment runs its own pipeline, so what reaches staging and what reaches production can end up as two different builds of the same commit. Production then runs software that nobody tested, even though every stage along the way reported success."
+    },
+    {
+      "name": "Mutable Tags Like Latest",
+      "group": "Delivery Mistakes",
+      "answer": "One name points at different images over time, so nobody knows what runs",
+      "note": "A tag that means newest was convenient while developing, but nodes running under that one name can end up running different code from each other. Nobody can say which exact build is live, because the tag itself carries no fixed content."
+    },
+    {
+      "name": "CI With Cluster-Admin",
+      "group": "Delivery Mistakes",
+      "answer": "The pipeline holds a key that can change anything in production",
+      "note": "A pipeline secret holding a full cluster credential file means anyone who can edit a workflow can also change production directly. Moving deploys to an agent that runs inside the cluster, then deleting that credential from the pipeline, closes this path."
+    },
+    {
+      "name": "Platform as a Service Ticket",
+      "group": "Delivery Mistakes",
+      "answer": "Every small pipeline change waits in a central team's queue",
+      "note": "A central team keeps every configuration for itself to protect quality, so adding even a single test stage means filing a request and waiting. The central team then has to grow with every new team that adopts the platform."
+    },
+    {
+      "name": "Only a Production Environment",
+      "group": "Delivery Mistakes",
+      "answer": "No safe place exists to try a change before real users see it",
+      "note": "With nowhere else to run a test, every test touches real users, so people become afraid to upgrade anything. The usual fix is a disposable environment, built from the same declarations, before the next feature ships."
+    },
+    {
+      "name": "The Golden Cage",
+      "group": "Delivery Mistakes",
+      "answer": "Teams may never leave the standard path, so exits happen in secret",
+      "note": "Leaders wanted consistency and a mandate looked like the faster way to get it, so they forbade every exit from the path. Exits then happen in secret, so the platform team never hears the complaints that would show where the path fails."
+    },
+    {
+      "name": "Build Once, Promote the Same Digest",
+      "group": "Delivery Fixes",
+      "answer": "One image per commit, moved unchanged from staging to production",
+      "note": "A digest is a content fingerprint of the image, so deploying by it guarantees staging and production run identical bytes. Keeping differences only in configuration, and never rebuilding per environment, is what makes the guarantee hold."
+    },
+    {
+      "name": "GitOps Pull",
+      "group": "Delivery Fixes",
+      "answer": "An agent inside the cluster fetches and applies changes, so CI holds no key",
+      "note": "Continuous integration only builds and publishes, then commits the new digest to a repository that an agent inside the cluster reads from. The deploy credential never has to leave the cluster, and Git keeps a record of every change made."
+    },
+    {
+      "name": "Golden Path With an Escape Hatch",
+      "group": "Delivery Fixes",
+      "answer": "A supported route plus a documented way to add custom steps",
+      "note": "Security checks are built into the supported route, and a documented escape hatch lets a team add custom steps without skipping a required check. Teams choose the easiest route on their own, and every exit still shows a real gap."
+    },
+    {
+      "name": "Disposable Environment Before Production",
+      "group": "Delivery Fixes",
+      "answer": "A throwaway copy of the live setup, built from the same declarations",
+      "note": "One command builds the environment from the same declarations production uses, with made-up data, and another command destroys it when done. Rebuilding the environment often is what proves the declarations describing production are complete."
+    },
+    {
+      "name": "The Platform Nobody Asked For",
+      "group": "Team Mistakes and Fixes",
+      "answer": "Built before any team needed it, so adoption stays near zero",
+      "note": "The team wanted to build the complete version once, so a portal, a catalog and a custom interface all arrived together. The fix is to time one real user journey, keep the parts on it and retire the rest."
+    },
+    {
+      "name": "The System Only One Engineer Understands",
+      "group": "Team Mistakes and Fixes",
+      "answer": "Work stops whenever the single person who knows it is away",
+      "note": "The builder was fast and reliable, so all the work went to them, and now changes wait for their return. The fix is to split the system along clear interfaces and pair on one module at a time."
+    },
+    {
+      "name": "Thinnest Viable Platform",
+      "group": "Team Mistakes and Fixes",
+      "answer": "Start with the smallest set of tools that measurably speeds teams up",
+      "note": "Sometimes that is only a wiki page and a pipeline template, grown later by problems users report rather than by planned features. Every capability costs attention to run and upgrade, so a small start costs little and shows what users need."
+    },
+    {
+      "name": "Two People Can Maintain Every Part",
+      "group": "Team Mistakes and Fixes",
+      "answer": "Pair on each module until someone besides its author can run it",
+      "note": "Split the system into modules with clear interfaces, then pair until another engineer can change, deploy and restore each one. This is not worth the effort for a throwaway prototype with a written end date."
+    },
+    {
+      "name": "Resume-Driven Development",
+      "group": "Team Mistakes and Fixes",
+      "answer": "A new tool enters the design before anyone names the problem",
+      "note": "Engineers want to learn and grow, which is a fair goal, and a project looks like the place to do it. Ask for the problem in one sentence and a scored comparison, and give learning its own time in a lab."
+    },
+    {
+      "name": "Snowflake Servers and Clusters",
+      "group": "Operations and Data Mistakes",
+      "answer": "A hand-built machine nobody can rebuild from scratch",
+      "note": "Each hand-applied fix solved a real problem in the moment, but nobody wrote it back into a declaration that could recreate it later. Teams postpone upgrades for years because nobody can be sure a rebuild would still work the same way."
+    },
+    {
+      "name": "Alerts With No Action",
+      "group": "Operations and Data Mistakes",
+      "answer": "Pages that fire with nothing for a person to do",
+      "note": "Someone added each one after a past incident so nobody would miss that exact problem again, but most need no human action. People acknowledge them without acting, night after night, until they miss a real outage in the noise."
+    },
+    {
+      "name": "Measuring What Is Easy",
+      "group": "Operations and Data Mistakes",
+      "answer": "Green CPU and uptime charts while users see failures",
+      "note": "CPU, memory and uptime are the numbers that came free and filled the first dashboard, so the team kept watching them. They stay green while users report real failures, because none of those easy numbers measures what a user experiences."
+    },
+    {
+      "name": "Backups Nobody Has Restored",
+      "group": "Operations and Data Mistakes",
+      "answer": "Green nightly jobs with no proof that recovery works",
+      "note": "A green backup job looks like proof on its own, but it only shows that the job wrote some bytes somewhere. Nobody knows the restore time, and the keys needed to use the backup are often missing from it."
+    },
+    {
+      "name": "Long-Lived Shared Secrets",
+      "group": "Operations and Data Mistakes",
+      "answer": "One credential kept unchanged across many systems for years",
+      "note": "Sharing a single token was the fastest way to connect the first two systems, and the team kept putting off rotation in case something broke. A stolen or leaked copy then grants access to everything it touches for as long as it stays valid."
+    },
+    {
+      "name": "Several Identity Stores With No Sync",
+      "group": "Operations and Data Mistakes",
+      "answer": "A person removed in one tool still has access in another",
+      "note": "Each tool arrived over time with its own separate user database, so nobody ever built one path that removes a person everywhere at once. A person who already left can still keep access somewhere, and every access review needs exports that disagree."
+    },
+    {
+      "name": "Two Writers to One Store",
+      "group": "Operations and Data Mistakes",
+      "answer": "Both services change a shared table, so either can break the other",
+      "note": "Writing straight to a shared table felt faster than asking for a proper interface, so a second service started changing it too. A schema change made by either one then quietly breaks the other, because neither one owns the shape of that shared data."
+    },
+    {
+      "name": "Signed Packages for Disconnected Sites",
+      "group": "Delivery Fixes",
+      "answer": "Carries verified updates to a location with no reliable network link",
+      "note": "A local Git server and registry let the site keep deploying with no outside link, called island mode. Updates arrive as packages checked against a trust root delivered in advance, so the signature proves origin offline.",
+      "level": "advanced"
+    },
+    {
+      "name": "Config in Git",
+      "group": "Configuration Patterns",
+      "answer": "Keeps non-secret settings in version control and delivers them at deploy",
+      "note": "Keep configuration apart from code, as the Twelve-Factor App describes, and deliver it to a running instance as environment variables or mounted files. One build then serves every environment, while secrets come from a separate secret store, mounted as files where possible.",
+      "level": "advanced"
+    },
+    {
+      "name": "Small, Versioned Values",
+      "group": "Configuration Patterns",
+      "answer": "Keeps per-environment settings to only what differs",
+      "note": "Replicas, resources, hostnames and the digest are the kind of thing that changes between environments, and everything else stays in the chart's own defaults. A schema that rejects an unexpected key keeps a short file reviewable even as it grows.",
+      "level": "advanced"
+    },
+    {
+      "name": "One Owner per Resource",
+      "group": "Configuration Patterns",
+      "answer": "A single tool writes each piece of infrastructure, and others only read it",
+      "note": "Every other tool only reads that resource, and a handoff passes data between tools, never the ownership itself. When two tools disagree, Kubernetes server-side apply reports a conflict instead of silently reverting a change.",
+      "level": "advanced"
+    },
+    {
+      "name": "Declarative Convergence",
+      "group": "Configuration Patterns",
+      "answer": "State the end result and let a loop keep reaching it",
+      "note": "A reconcile loop observes the real system, compares it with the one declared end state, and acts to close the difference it finds. Every action inside the loop must be idempotent, so running it twice has the same effect as running it once.",
+      "level": "advanced"
+    },
+    {
+      "name": "Guided Setup With a Doctor Command",
+      "group": "Configuration Patterns",
+      "answer": "Lets operators pick from a list instead of editing a raw file",
+      "note": "A setup command discovers what is on the network and offers choices from a list with safe defaults. A paired doctor command then checks the result and names the next command for each problem it finds.",
+      "level": "advanced"
+    },
+    {
+      "name": "Expand and Contract",
+      "group": "Architecture Patterns",
+      "answer": "Adds the new path first and removes the old one last",
+      "note": "The new path runs beside the old path while users migrate one at a time, and you remove the old path only once nothing still calls it. Every step stays small and reversible instead of one large cutover on a single date.",
+      "level": "advanced"
+    },
+    {
+      "name": "Mechanism Separate From Policy",
+      "group": "Architecture Patterns",
+      "answer": "Keeps how something is done apart from what should happen",
+      "note": "An admission controller or a deploy role is the how, and the rules or inventory loaded into it are the what. Testing the mechanism once and reusing it for many different rules is what this separation buys you.",
+      "level": "advanced"
+    },
+    {
+      "name": "Operators Only Where Needed",
+      "group": "Architecture Patterns",
+      "answer": "Adds a custom controller only for work a chart cannot express",
+      "note": "Prefer a standard workload or chart whenever it already expresses the lifecycle a service needs, such as rollout and scaling. Reserve a custom controller for specific recurring work, such as a stateful system's backups and failover, when its upkeep is worth it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Design From Who Dials Whom",
+      "group": "Architecture Patterns",
+      "answer": "Lists every real connection before anyone designs the integration",
+      "note": "Before any design work starts, write down which side opens each connection, the port, the protocol and every firewall it crosses. A design built from that real list needs no inbound opening at a site a firewall or NAT already blocks.",
+      "level": "advanced"
+    },
+    {
+      "name": "Sites That Keep Working Alone",
+      "group": "Architecture Patterns",
+      "answer": "Gives each location a stack that needs no vote across locations",
+      "note": "A self-contained stack lets one site keep working even while a link to other sites is down, and cross-site features pause and catch up later. The wide area link becomes its own failure domain instead of a point every site depends on.",
+      "level": "advanced"
+    },
+    {
+      "name": "Compatibility Contract Between Client and Service",
+      "group": "Architecture Patterns",
+      "answer": "Publishes which tool versions work with which server versions",
+      "note": "The client checks the service version when the client starts, and stops with one clear message once the version falls outside the published policy. A mismatch then shows up as a single obvious error instead of quietly returning wrong results to the user.",
+      "level": "advanced"
+    },
+    {
+      "name": "Expand and contract when old and new cannot run together",
+      "group": "When Not to Use It",
+      "answer": "Plan one cutover instead, with a rollback you have already tested",
+      "note": "Expand and contract depends on both paths serving at once while users move over one at a time. When they cannot coexist, a rehearsed rollback is the safety net the gradual move would have given.",
+      "level": "advanced"
+    },
+    {
+      "name": "Signed packages at a site with a reliable link",
+      "group": "When Not to Use It",
+      "answer": "Use a local cache instead of a full copy of Git and the registry",
+      "note": "Island mode, with a Git server and registry at each site, pays off only where the link cannot be trusted. With a reliable link, a nearby cache gives the speed without running a second copy of everything.",
+      "level": "advanced"
+    },
+    {
+      "name": "Two-person rule on a team of one",
+      "group": "When Not to Use It",
+      "answer": "Use a waiting period and a public notice before the security release",
+      "note": "The rule exists so no single person can ship a security release unseen. A lone maintainer has no second reviewer, so a delay and an announcement give others the chance to object.",
+      "level": "advanced"
+    },
+    {
+      "name": "An error budget for a service with little traffic",
+      "group": "When Not to Use It",
+      "answer": "Skip it, because too few requests make the ratio meaningless",
+      "note": "With a handful of requests, one failed call can spend a whole period's budget, so the number stops setting priorities. Error budgets earn their keep on services busy enough for the ratio to mean something.",
+      "level": "advanced"
+    },
+    {
+      "name": "Immutable nodes on a single stateful host",
+      "group": "When Not to Use It",
+      "answer": "Add spare capacity first, because replacing the only machine is an outage",
+      "note": "Replacing a node instead of repairing it needs somewhere for the workload to run in the meantime. A single stateful host has nowhere else to go, so replacement means downtime until that capacity exists.",
+      "level": "advanced"
+    },
+    {
+      "name": "Boring technology that cannot solve the problem",
+      "group": "When Not to Use It",
+      "answer": "Choose the new tool, and write down what only it handles",
+      "note": "Boring choices win by default because their failure modes are known. When the boring option cannot solve a problem you can name, writing that problem down shows the next reviewer why you made the exception.",
+      "level": "advanced"
+    }
+  ]
+}

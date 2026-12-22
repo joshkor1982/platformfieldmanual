@@ -1,0 +1,178 @@
+{
+  "title": "Rook",
+  "one_line": "Rook runs Ceph, a storage system that joins the disks of many machines into one pool, inside Kubernetes, so apps get storage that survives a failed disk or machine.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Disks on machines",
+          "Ceph",
+          "One storage pool"
+        ]
+      },
+      "bullets": [
+        "Ceph joins the disks on many machines into one storage pool.",
+        "Rook installs and runs Ceph inside Kubernetes, a platform for containers.",
+        "In a cloud with managed disks, running your own Ceph rarely pays."
+      ]
+    },
+    {
+      "title": "The Problem Solved",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "A disk dies",
+          "Copies elsewhere",
+          "No data lost"
+        ]
+      },
+      "bullets": [
+        "Ceph keeps several copies of every piece of data on separate machines.",
+        "Losing one disk or one machine therefore loses no data.",
+        "Running Ceph by hand is hard work; Rook automates most of it."
+      ]
+    },
+    {
+      "title": "Three Kinds of Storage",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Block disk",
+          "Shared filesystem",
+          "Object store"
+        ]
+      },
+      "bullets": [
+        "Block storage gives one app its own virtual disk.",
+        "A shared filesystem lets many apps use one folder tree at once.",
+        "The object store speaks S3, the common bucket API from Amazon."
+      ]
+    },
+    {
+      "title": "The Ceph Parts",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Monitors",
+          "Disk daemons (OSDs)",
+          "Manager"
+        ]
+      },
+      "bullets": [
+        "Monitors hold the cluster map; a majority must agree on changes.",
+        "One disk daemon, called an OSD, owns and stores data on each disk.",
+        "The manager runs the dashboard, metrics and cluster wide automation."
+      ]
+    },
+    {
+      "title": "The Rook Operator",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Describe cluster",
+          "Rook reads it",
+          "Starts Ceph",
+          "Watches it"
+        ]
+      },
+      "bullets": [
+        "You write a short file naming the nodes and disks to use.",
+        "Rook starts the monitors and one disk daemon per matching disk.",
+        "When a piece stops, Rook restarts it to match your file."
+      ]
+    },
+    {
+      "title": "Giving Apps Storage",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "App requests space",
+          "Volume created",
+          "Copies on 3 hosts"
+        ]
+      },
+      "bullets": [
+        "Example: an app requests 5Gi from the storage class ceph-block.",
+        "A driver creates that volume in Ceph and attaches it to the app.",
+        "The OSD copies each write to disks on other hosts before it counts."
+      ]
+    },
+    {
+      "title": "Checking Health",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Toolbox container",
+          "ceph status",
+          "OK or a warning"
+        ]
+      },
+      "bullets": [
+        "The toolbox is a container with Ceph's own commands installed.",
+        "ceph status reports the whole cluster's health in one screen.",
+        "ceph health detail explains every warning and what caused it."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "No OSD for a disk",
+          "Writes stop",
+          "Monitors crash"
+        ]
+      },
+      "bullets": [
+        "No OSD pod for a disk: lsblk -f shows a leftover filesystem.",
+        "Writes stop with HEALTH_ERR: count the monitor pods still running.",
+        "Monitors crash after a reinstall: the old cluster's keys remain."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "lsblk -f",
+      "does": "Check a disk is empty"
+    },
+    {
+      "code": "kubectl -n rook-ceph get cephcluster -w",
+      "does": "Watch the cluster start"
+    },
+    {
+      "code": "kubectl krew install rook-ceph",
+      "does": "Add the kubectl plugin"
+    },
+    {
+      "code": "kubectl rook-ceph ceph status",
+      "does": "Show overall health"
+    },
+    {
+      "code": "ceph health detail",
+      "does": "Explain each warning"
+    },
+    {
+      "code": "ceph osd tree",
+      "does": "Show disks per host"
+    },
+    {
+      "code": "ceph df",
+      "does": "Show space per pool"
+    },
+    {
+      "code": "ceph versions",
+      "does": "Show running versions"
+    }
+  ],
+  "nuggets": [
+    "Copies protect against a dead disk, never a deleted file.",
+    "With three monitors, two must be up for writes to work.",
+    "Rook needs at least three nodes, each with a raw disk.",
+    "Name each disk, or Rook claims every empty disk it finds.",
+    "Leftover data in /var/lib/rook crashes monitors after a reinstall.",
+    "For block volumes alone, Longhorn is the simpler choice."
+  ],
+  "remember": "Ceph keeps copies across machines and Rook keeps Ceph running, but neither replaces backups."
+}

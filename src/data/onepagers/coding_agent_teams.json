@@ -1,0 +1,69 @@
+{
+  "title": "Coding Agent Teams",
+  "one_line": "A coding agent team runs AI coding agents through staged steps and blocking checks, so every change they make can be inspected and proven before it lands.",
+  "panels": [
+    {
+      "title": "The Need for Gates",
+      "diagram": { "kind": "flow", "nodes": ["Agent writes code", "Nobody can check", "Defects ship"] },
+      "bullets": ["A coding agent is an AI model that writes and edits code.", "\"The agent was careful\" is a claim nobody can test.", "Gates turn that care into artifacts a person or tool can inspect."]
+    },
+    {
+      "title": "Four Stages",
+      "diagram": { "kind": "flow", "nodes": ["Specify", "Plan", "Build", "Ship"] },
+      "bullets": ["Specify writes the goal and acceptance criteria; a human approves it.", "Plan slices the work with tests first; Build writes code test-first.", "Ship runs checks and opens a pull request with evidence."]
+    },
+    {
+      "title": "A Gate That Blocks",
+      "diagram": { "kind": "flow", "nodes": ["Review passes", "Bound to exact code", "Any change voids it"] },
+      "bullets": ["A commit lands only after review passes for that exact code.", "Tie approval to the base commit and full file tree, not names.", "Log every override with who, when and why."]
+    },
+    {
+      "title": "Approval Means Deciding",
+      "diagram": { "kind": "flow", "nodes": ["Spec written", "Scope and risks", "Human decides"] },
+      "bullets": ["The approver writes what is out of scope and which risks they accept.", "A recorded decision survives busy weeks; a bare yes becomes a rubber stamp.", "Example: \"Out of scope: billing. Accepted risk: no retry on timeouts.\""]
+    },
+    {
+      "title": "Tools Before Judgment",
+      "diagram": { "kind": "stack", "container": "Who Decides",
+                   "nodes": ["Tests and types", "Model or human"],
+                   "note": "Tools settle rules; reviewers judge scope and risk with evidence." },
+      "bullets": ["Never ask a model what a test or type check can decide.", "Reviewers handle scope and risk, and must cite evidence."]
+    },
+    {
+      "title": "Route By Effort",
+      "diagram": { "kind": "flow", "nodes": ["Task difficulty", "Low, medium, high", "Table picks model"] },
+      "bullets": ["Give each agent an effort band (low, medium, high), not a model name.", "One table per environment maps bands to models, so renames touch one file.", "Pin each task at the cheapest band that still passes your evals."]
+    },
+    {
+      "title": "Measure The Reviewer",
+      "diagram": { "kind": "set", "nodes": ["Unit", "Integration", "Acceptance"] },
+      "bullets": ["Seed 20 of your past bugs; catching 14 means a 70 percent rate.", "Track false alarms too; a noisy reviewer trains people to ignore it.", "Report each test tier separately so a green run means something."]
+    },
+    {
+      "title": "Same Rules For Agents",
+      "diagram": { "kind": "flow", "nodes": ["Gate refuses human", "Gate refuses agent", "Discipline holds"] },
+      "bullets": ["If a person may not bypass a gate, neither may the agent.", "Keep production credentials and secrets outside the agent's reach."]
+    }
+  ],
+  "core": {
+    "title": "When Things Go Wrong",
+    "items": [
+      "Defects still ship: seed your escaped bugs into the evals.",
+      "Humans click through findings: cut the reviewer's false-positive rate.",
+      "People bypass the gate often: the check is wrong or too slow.",
+      "The agent committed a secret: scope its tools and scan staged changes.",
+      "Behavior changed after a model upgrade: rerun evals against the baseline."
+    ]
+  },
+  "nuggets": [
+    "Ignore rules never stop git add -f from adding files.",
+    "A diff hash alone can match two different file trees.",
+    "Five critics that always agree are cost, not safety.",
+    "Give each critic one falsifiable question and power to block.",
+    "A refutation that cannot reproduce leaves the finding, marked unverified.",
+    "A throwaway prototype rarely justifies the full four-stage pipeline.",
+    "With no evaluated fallback model, pause the stage and report it.",
+    "Route each stage to a specialist so no agent grades itself."
+  ],
+  "remember": "An agent earns trust like a pipeline does: by refusing unproven changes."
+}

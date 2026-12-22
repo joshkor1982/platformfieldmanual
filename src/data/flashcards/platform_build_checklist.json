@@ -1,0 +1,199 @@
+{
+  "title": "Platform Build Checklist",
+  "cards": [
+    {
+      "name": "Problem stated in numbers",
+      "group": "Before You Start",
+      "answer": "Replaces a wish for a platform with a measurable baseline to beat.",
+      "note": "Wanting a platform is not a reason, and it gives no way to show progress. A number such as time to first deploy today lets everyone agree later whether the build helped."
+    },
+    {
+      "name": "A sponsor",
+      "group": "Before You Start",
+      "answer": "A named leader with budget authority who defends the work while it is slow.",
+      "note": "A build takes months before it shows value, and only someone with authority over money can protect it that long. Without a named sponsor, the first budget cut or reorganization can end the work before it starts paying back."
+    },
+    {
+      "name": "A first user team",
+      "group": "Before You Start",
+      "answer": "One willing product group and its real service, to draw requirements from.",
+      "note": "Guessing at requirements produces a platform built for an imagined team instead of a real one. A single willing product team, moving one real service, gives the first lap of the build something true to test against."
+    },
+    {
+      "name": "A named owner and platform team",
+      "group": "Before You Start",
+      "answer": "At least two engineers and a lead who keep the shared parts running.",
+      "note": "Shared services with no assigned owner go unmaintained the first time something else feels more urgent. A team that size covers only office hours, so night cover needs a larger rotation."
+    },
+    {
+      "name": "A written scope",
+      "group": "Before You Start",
+      "answer": "A one-page statement of what the platform owns and what stays with teams.",
+      "note": "Teams must know exactly what the platform does and which parts remain theirs to decide. Leaving the boundary unwritten lets each side quietly assume the other side is handling the gap between them."
+    },
+    {
+      "name": "A decision log",
+      "group": "Before You Start",
+      "answer": "A written record in Git of why the team made each choice.",
+      "note": "Engineers who join later need to know why the team chose one option over another, not only what it chose. Architecture decision records kept in Git give that reasoning a permanent, searchable home."
+    },
+    {
+      "name": "Identity, secrets and certificates",
+      "group": "Component Groups",
+      "answer": "Proves who and what is allowed to access things",
+      "note": "Identity, secrets and certificates is the group that comes right after the first runtime is working, because every other part needs to know who is asking and whether they are allowed. Adding this group later means changing every part you already built without it."
+    },
+    {
+      "name": "Artifact storage",
+      "group": "Component Groups",
+      "answer": "Gives built images one trusted home to pull from",
+      "note": "Artifact storage gives every build and every pull one trusted home, usually a container registry you control. Relying only on a public registry instead means an outside outage or rate limit can stop your own deploys."
+    },
+    {
+      "name": "Guardrails",
+      "group": "Component Groups",
+      "answer": "Refuses unsafe workloads before they can start running",
+      "note": "Guardrails stop unsafe workloads from starting at all, such as an unsigned image or one that runs as root. Guardrails also keep a record of who did what, which matters most once something has already gone wrong."
+    },
+    {
+      "name": "Backup and recovery",
+      "group": "Component Groups",
+      "answer": "Lets you get all the data back after a loss",
+      "note": "Backup and recovery is what lets you get everything back after a mistake, a failure or an attack takes it away. A backup counts only after you run and time a restore from it, not when the backup job completes."
+    },
+    {
+      "name": "The developer's front door",
+      "group": "Component Groups",
+      "answer": "Lets teams use the whole platform without filing a ticket",
+      "note": "Templates, documentation and self-service let a team use everything built above it without filing a ticket to the platform team. A new developer shipping a service in a day, with no ticket, is the test that it works."
+    },
+    {
+      "name": "The foundation stop",
+      "group": "The Build Order",
+      "answer": "Passes when you can delete and rebuild the network and machines from Git.",
+      "note": "On your own hardware the same test is reinstalling a server over the network and watching it return to the same state. Passing this stop proves the foundation is recoverable before you build anything on top of it."
+    },
+    {
+      "name": "The run stop",
+      "group": "The Build Order",
+      "answer": "Passes when a test image starts, answers a request and keeps a file.",
+      "note": "A workload must survive a restart without losing the file it wrote, proving storage works and not only compute. This stop comes right after the foundation, before trust, because nothing else matters until something can run at all."
+    },
+    {
+      "name": "The trust stop",
+      "group": "The Build Order",
+      "answer": "Passes when a person signs in and a workload reads a secret unaided.",
+      "note": "By this point nobody types a certificate or hands a workload its own secret, since both arrive automatically. Skipping this stop until later means changing every part already built without identity and secrets in place."
+    },
+    {
+      "name": "The build stop",
+      "group": "The Build Order",
+      "answer": "Passes when a commit produces a tested image the cluster can pull.",
+      "note": "The image must land in a registry you control, not only in a public one outside your reach. Reaching this stop means a change can finally become something trustworthy that the cluster is allowed to run."
+    },
+    {
+      "name": "The ship stop",
+      "group": "The Build Order",
+      "answer": "Passes when a merge changes what runs and a revert puts it back.",
+      "note": "Proving a revert works, not only a deploy, is what turns delivery into something the team can trust under pressure. This stop is the first time a change travels the whole path from commit to a running service."
+    },
+    {
+      "name": "The see and recover stop",
+      "group": "The Build Order",
+      "answer": "Passes when an alert reaches a person and a timed restore succeeds.",
+      "note": "A restore nobody has run and timed is only a claim, not a proven way back. This stop pairs seeing a problem with recovering from one, because noticing trouble is worthless without a tested way out."
+    },
+    {
+      "name": "Environment",
+      "group": "Terms: Delivery and Environments",
+      "answer": "One complete place where software runs, with its own data",
+      "note": "Development, staging and production are examples, each holding its own copy of what runs and its own data. Add a new environment only when it catches a problem the others miss, since each is another copy to maintain."
+    },
+    {
+      "name": "Promotion",
+      "group": "Terms: Delivery and Environments",
+      "answer": "Moving one tested artifact forward without rebuilding it",
+      "note": "The same tested image or chart moves from one environment to the next, with no rebuild for each one. Promotion proves the thing tested is the thing that reaches production."
+    },
+    {
+      "name": "Platform sandbox",
+      "group": "Terms: Delivery and Environments",
+      "answer": "The place the platform team tries its own changes first, allowed to break",
+      "note": "With one non-production environment and production, it makes up the smallest workable set of three. An upgrade should fail here before it can fail anywhere real users depend on."
+    },
+    {
+      "name": "Self-service",
+      "group": "Terms: Delivery and Environments",
+      "answer": "A developer gets what they need without asking a person",
+      "note": "A namespace, an environment or a database must not need a ticket. The test of the last stop is a new developer shipping a service in a day with no ticket filed."
+    },
+    {
+      "name": "Where it runs",
+      "group": "Decisions to Make First",
+      "answer": "Sets what you buy, what you rent and how long you wait",
+      "note": "Choosing between your own machines and a public cloud sets what you buy, what you rent and how long you wait for a first machine. Settle it early, since the slow orders and the costs both follow from it."
+    },
+    {
+      "name": "Connected or disconnected",
+      "group": "Decisions to Make First",
+      "answer": "Decides whether every image and update must be carried in",
+      "note": "You must carry every image, package and update into a site with no internet link. For such a site, a mirror of upstream images and a written way to carry updates in move up to the first lap of the build."
+    },
+    {
+      "name": "Recovery targets",
+      "group": "Decisions to Make First",
+      "answer": "Set how much data you can lose and how long you can be down",
+      "note": "Recovery targets set how much data a team can afford to lose and how long the team can afford to stay down after a failure. Both numbers directly set the cost of backups and of keeping a second site ready."
+    },
+    {
+      "name": "How teams share it",
+      "group": "Decisions to Make First",
+      "answer": "Decides the networks, identity and budgets a cluster needs",
+      "note": "One shared cluster with separate namespaces and a dedicated cluster for each team need different networks, identity and budgets. Choosing late, after teams already depend on the wrong shape, is expensive to undo."
+    },
+    {
+      "name": "A developer portal",
+      "group": "When to Add It",
+      "answer": "When there are more services than people can keep track of in a list",
+      "note": "A portal is a front door over templates and documentation, so it has nothing to show until those exist. With a handful of services, a list in a README does the same job for free."
+    },
+    {
+      "name": "A shared database offering",
+      "group": "When to Add It",
+      "answer": "When a second team asks for the same data store the first one runs",
+      "note": "Building an offering for one team is guessing at a shared need. The second request proves the demand and gives two real users to design it around."
+    },
+    {
+      "name": "A second cluster",
+      "group": "When to Add It",
+      "answer": "When namespaces cannot meet an isolation, location or availability need",
+      "note": "Every cluster is another set of cluster services to upgrade, secure and watch. Give production its own cluster early, but add more only for a need that namespaces cannot meet."
+    },
+    {
+      "name": "Distributed tracing",
+      "group": "When to Add It",
+      "answer": "When requests cross enough services that logs no longer show where time goes",
+      "note": "Metrics and logs answer most questions in a small system for far less effort. Tracing pays off once one request touches many services and nobody can say which one is slow."
+    },
+    {
+      "name": "A service mesh",
+      "group": "When to Add It",
+      "answer": "When apps need encrypted, authorized traffic the pod network cannot give",
+      "note": "A mesh adds a proxy beside every workload and another system to upgrade and be paged about. Many teams get encryption and policy between services from the pod network alone and never need one."
+    },
+    {
+      "name": "Layer",
+      "group": "Terms: Delivery and Environments",
+      "answer": "A group of platform parts with one owner and version",
+      "note": "Machines, the cluster, platform services and applications are examples, each depending only on the layers under it. Upgrading layers one at a time, and promoting that change through every environment, keeps a single change from breaking everything at once.",
+      "level": "advanced"
+    },
+    {
+      "name": "Platform stack",
+      "group": "Terms: Delivery and Environments",
+      "answer": "One pinned version of every part, tested and moved forward as a set",
+      "note": "A platform stack names the exact version of every platform part, pinned together and tested as a single set before it ships. A platform stack moves through the platform sandbox and non-production clusters first, the same way you promote an application image.",
+      "level": "advanced"
+    }
+  ]
+}

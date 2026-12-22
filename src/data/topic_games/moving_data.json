@@ -1,0 +1,694 @@
+{
+  "order": [
+    {
+      "title": "Mirroring a Folder Safely With --delete",
+      "steps": [
+        "Write the mirror command: rsync -avP --delete src/ and the destination",
+        "Add -n to the same command and run it as a dry run",
+        "Read the deleting lines and confirm each is a file the source removed",
+        "Take -n out and run the same command for real",
+        "Check the destination against the source's checksum manifest"
+      ],
+      "why": "--delete removes destination files and cannot be undone, so the dry run with -n has to come before the real run, and you can only read what it would delete once it has run. A run that ends without an error still proves nothing until a checksum check passes."
+    },
+    {
+      "title": "Resuming an Interrupted Transfer Instead of Starting Over",
+      "steps": [
+        "Start the copy with rsync -avP so an interrupted file is kept, not deleted",
+        "The link drops partway through a large file",
+        "rsync keeps the half-sent file at the destination",
+        "Run the identical command again",
+        "rsync sends only the part of the file that is still missing",
+        "Verify the finished copy against a checksum manifest"
+      ],
+      "why": "Resuming works only because a partial file survived, and that happens only if -P was set before the drop; without -P, --partial or --partial-dir, rsync deletes the interrupted file and the next run starts from zero."
+    },
+    {
+      "title": "Proving Where Corruption Happened",
+      "steps": [
+        "Hash the data at the source before it leaves, and keep the manifest",
+        "Transfer the data",
+        "Verify the manifest at the destination",
+        "If verification fails, check the source copy against the same manifest",
+        "Blame the network or the copy tool only once the source still passes"
+      ],
+      "why": "A manifest written before the transfer is the only reference both ends share, and checking the source after a failure is what tells a damaged transfer apart from a source that was already bad before the transfer started."
+    },
+    {
+      "title": "Carrying a Software Bundle Across an Air Gap",
+      "steps": [
+        "Hash every file in the bundle into a manifest at the source",
+        "Sign the manifest so nobody can swap both bundle and manifest",
+        "Write the bundle and the signed manifest to write-once media",
+        "Verify the copy on the transfer station it passes through",
+        "Verify the signed manifest again on the receiving system before you use anything"
+      ],
+      "why": "You can sign only a manifest that exists, and you write it to write-once media only after you sign it, since nobody can change that media later; each later check narrows where any corruption entered."
+    },
+    {
+      "title": "Streaming a Tree of Small Files as One Compressed Stream",
+      "steps": [
+        "tar reads the directory tree and writes it as one stream to standard output",
+        "zstd -T0 compresses the stream on every core",
+        "ssh carries the compressed stream to the remote host",
+        "zstd -d on the remote host decompresses the stream",
+        "tar -xf on the remote host unpacks the files into place",
+        "Check the destination against a manifest before you rely on it"
+      ],
+      "why": "Each command in the pipeline consumes the output of the one before it, so the receiving side has to undo the steps in reverse; a zero exit still does not prove the bytes are right, so the manifest check comes last.",
+      "level": "advanced"
+    },
+    {
+      "title": "rsync's Delta Transfer Rebuilding a Changed File",
+      "steps": [
+        "The receiver splits its old copy into blocks and computes a checksum of each block",
+        "The block checksums cross the link to the sender",
+        "The sender slides a rolling checksum through the new version to find blocks it already has",
+        "Only the short delta crosses the link: copy instructions plus the literal new bytes",
+        "The receiver builds the new copy and checks a whole-file checksum"
+      ],
+      "why": "The sender cannot know which blocks the receiver holds until it has the receiver's block checksums, and the receiver cannot rebuild until the delta arrives, which is why one changed block costs little more than that block.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Resumed rsync Sends the Whole File Again",
+      "stages": [
+        {
+          "evidence": "A nightly script copies a 10 GB image to a backup host.\nThe link dropped at 40%. The next run sent the whole\n10 GB again instead of continuing.",
+          "ask": "Choose your first move.",
+          "options": [
+            [
+              "Check if a partial file survived on the destination",
+              true,
+              "Resuming needs a partial file to resume from, so whether one survived splits the possible causes in two before you touch any flag."
+            ],
+            [
+              "Decide that rsync cannot resume a file of 10 GB",
+              false,
+              "Resuming large files is what -P exists for; the open question is whether anything survived to resume from."
+            ],
+            [
+              "Add --bwlimit to the job so the link stops dropping",
+              false,
+              "A bandwidth cap may ease a saturated link, but it has nothing to do with why the next run started from zero."
+            ],
+            [
+              "Switch the nightly job from rsync over to scp",
+              false,
+              "scp has no delta transfer and no resume at all, so it trades a fixable problem for one nobody can fix."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ ls -la /srv/data/\ntotal 0\n(no copy of the image, whole or partial)",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "Nothing survived, so there was nothing to resume",
+              true,
+              "With no leftover bytes from the dropped run, rsync has nothing to compare against and must send the file in full."
+            ],
+            [
+              "A partial file is there, but its data is damaged",
+              false,
+              "The listing is empty; nothing is there at all, damaged or not."
+            ],
+            [
+              "The destination disk filled up partway through the copy",
+              false,
+              "An empty directory listing says nothing about free space on the file system."
+            ],
+            [
+              "The first run had finished the whole copy after all",
+              false,
+              "The link dropped at 40%, so the first run did not complete."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ grep rsync nightly.sh\nrsync -av --whole-file src/ user@dst.example.org:/srv/data/",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Replace --whole-file with -P",
+              true,
+              "-P keeps an interrupted file so the next run resumes from it. --whole-file turns off the delta transfer and makes rsync discard partial files, so it has to go from a network copy."
+            ],
+            [
+              "Add --timeout=60 to the command",
+              false,
+              "--timeout makes a silent connection fail sooner; it does not keep the partial file once the run fails."
+            ],
+            [
+              "Add --checksum to the command",
+              false,
+              "--checksum changes how rsync decides which files differ; it does not keep a partial file or turn the delta transfer back on."
+            ],
+            [
+              "Add -P but keep --whole-file",
+              false,
+              "With --whole-file still set, rsync still discards partial files and sends the whole file, so the drop costs the full 10 GB again."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Checksums Do Not Match After a Transfer That Reported Success",
+      "stages": [
+        {
+          "evidence": "$ sha256sum -c SHA256SUMS\nbackup-2026-12-09.tar.gz: FAILED\nsha256sum: WARNING: 1 computed checksum did NOT match\n(rsync reported no errors during the transfer.)",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Confirm the manifest belongs to this exact backup",
+              true,
+              "A manifest from another run, or a file that something was still writing when you hashed it, fails with no fault anywhere, so confirm the manifest and that nothing wrote to the file before you blame a tool or hardware."
+            ],
+            [
+              "Conclude that rsync is broken and stop using it",
+              false,
+              "rsync reporting success and sha256sum catching a mismatch are not a contradiction; the mismatch can come from before or after rsync's own checks."
+            ],
+            [
+              "Copy the file again, and skip the check this time",
+              false,
+              "Skipping the check that just caught something leaves you trusting data you know may be bad."
+            ],
+            [
+              "Rebuild the manifest from the copy you received",
+              false,
+              "A manifest built from the received copy matches it by definition, which hides whether the content is right."
+            ]
+          ]
+        },
+        {
+          "evidence": "The manifest matches this backup, and nothing writes to the file.\nOn the source host:\n$ sha256sum -c SHA256SUMS\nbackup-2026-12-09.tar.gz: FAILED",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The source copy was damaged before the transfer",
+              true,
+              "The transfer only read the source copy, so a source that fails the same manifest means the damage happened before the transfer sent anything, which rules out the network and the copy tool."
+            ],
+            [
+              "The transfer corrupted the data in transit",
+              false,
+              "A transfer cannot cause a mismatch in the source copy it only read from."
+            ],
+            [
+              "The manifest itself was written wrong at the source",
+              false,
+              "The manifest matches the intended backup; it is the data that no longer matches what the manifest recorded."
+            ],
+            [
+              "The copy should have used rsync --checksum",
+              false,
+              "--checksum controls what rsync compares during a sync; it cannot repair a source file that already fails its own manifest."
+            ]
+          ]
+        },
+        {
+          "evidence": "The backup job hashed the file the moment it finished writing.\nNothing has written to it since, and a fresh sha256sum of the\nsource file now gives a different value from the manifest.",
+          "ask": "Choose the next move.",
+          "options": [
+            [
+              "Test the source disk; rebuild the backup elsewhere",
+              true,
+              "Bytes that change while nothing writes to them point at a failing disk, a bad sector or bad memory on the source host, and any copy taken from it inherits the damage."
+            ],
+            [
+              "Rebuild the manifest from the file as it is now",
+              false,
+              "That records the damaged bytes as correct, so every later check passes on corrupt data."
+            ],
+            [
+              "Retry the transfer to the same destination host",
+              false,
+              "Retrying copies the same damaged source again; no transfer can fix data that is already bad at the start."
+            ],
+            [
+              "Switch the manifest over to a different hash algorithm",
+              false,
+              "SHA-256 and BLAKE3 catch a changed bit equally well; they differ in speed, not in what they detect, so a new algorithm hides nothing and fixes nothing."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "rsync Stops With No Space Left on Device",
+      "stages": [
+        {
+          "evidence": "$ rsync -avP src/ user@dst.example.org:/srv/data/\n...\nrsync: [receiver] write failed on\n\"/srv/data/big.img\": No space left on device (28)",
+          "ask": "Choose your first move.",
+          "options": [
+            [
+              "Check free space and inodes with df -h and df -i",
+              true,
+              "The error comes from the receiver while writing, and the two df checks tell apart the likely causes: out of bytes or out of inode entries, one per file."
+            ],
+            [
+              "Check the source file for corruption with sha256sum",
+              false,
+              "No space left on device is a write failure on the receiving side; a damaged source would not stop the destination from writing."
+            ],
+            [
+              "Delete the largest files on the destination for room",
+              false,
+              "Deleting files you have not identified risks losing data you need, and it does not tell you why the file system filled up."
+            ],
+            [
+              "Retry the same transfer with scp instead of rsync",
+              false,
+              "Changing the transfer tool does not create free space; scp writes to the same full file system and fails the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ df -h /srv/data\nFilesystem  Size  Used Avail Use% Mounted on\n/dev/sdb1   100G  100G    0G 100% /srv/data\n$ df -i /srv/data\nFilesystem  Inodes  IUsed   IFree IUse%\n/dev/sdb1  6553600 412003 6141597    7%",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The destination ran out of bytes, not inodes",
+              true,
+              "Space reads 100% used while inodes read 7%, so this is a plain out-of-space condition rather than too many small files."
+            ],
+            [
+              "The file system ran out of inode entries",
+              false,
+              "IUse% reads 7%, so most inode entries are still free; an inode shortage would show near 100% there."
+            ],
+            [
+              "The sending host's own disk is full",
+              false,
+              "The message is tagged [receiver] and df on the destination path reads 100%, so the full disk is at the destination."
+            ],
+            [
+              "The disk is fine and rsync miscounted the space",
+              false,
+              "df is an independent check of the file system, and it agrees with rsync that nothing is left."
+            ]
+          ]
+        },
+        {
+          "evidence": "The destination is meant to be an exact mirror of src/.\n$ rsync -avn --delete src/ user@dst.example.org:/srv/data/ | grep deleting | wc -l\n41873\n(Those are files the source removed months ago, about 60 GB.)",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Rerun the mirror with --delete-before",
+              true,
+              "--delete-before removes files the source no longer has before any file transfers, which frees the 60 GB the transfer needs first."
+            ],
+            [
+              "Rerun the mirror with --delete-after",
+              false,
+              "--delete-after keeps every old file until all transfers finish, so the disk fills again before rsync removes anything."
+            ],
+            [
+              "Rerun the mirror with --inplace",
+              false,
+              "--inplace saves room only when one large file would otherwise need space for two copies; it does nothing about 60 GB of stale files."
+            ],
+            [
+              "Rerun the mirror with --checksum",
+              false,
+              "--checksum changes how rsync decides what differs; it neither deletes anything nor frees any space."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "rsync Copies the Same Unchanged Files on Every Run",
+      "stages": [
+        {
+          "evidence": "Every nightly rsync to /media/usb/data re-sends\nfiles that nobody touched since the last run.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Run a dry run with -i and read each file's reason",
+              true,
+              "The itemized code names the exact field, size or time, that the quick check sees as different, which points straight at the cause."
+            ],
+            [
+              "Look for a program that rewrites the files nightly",
+              false,
+              "Nothing supports that yet, and the itemized codes show the real reason directly instead of a guess."
+            ],
+            [
+              "Add --checksum to every run from now on",
+              false,
+              "That hides the symptom by reading every file in full each night instead of finding out why the quick check disagrees."
+            ],
+            [
+              "Upgrade rsync to the newest release on both ends",
+              false,
+              "Nothing points at a broken or old binary; the open question is which quick-check field keeps disagreeing."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ rsync -avni src/ /media/usb/data/\n>f..t...... a.txt\n>f..t...... b.txt",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "Only the modification time differs; sizes match",
+              true,
+              "The code marks t and nothing else, so the quick check's size comparison agrees and only the time comparison disagrees."
+            ],
+            [
+              "The files differ in size between the two sides",
+              false,
+              "A size difference would mark s in the code; only t appears here."
+            ],
+            [
+              "The files do not exist at the destination yet",
+              false,
+              "A new file prints +++++++++ in the code, not the single t shown here."
+            ],
+            [
+              "The permissions changed on each of the files",
+              false,
+              "A permissions difference marks p in the code, and no p appears in this output."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ mount | grep /media/usb\n/dev/sdc1 on /media/usb type vfat (rw,nosuid,nodev)",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Add --modify-window=1",
+              true,
+              "vfat is a FAT file system, which stores times in 2-second steps, so the stored time never matches the source; a 1-second window absorbs that rounding."
+            ],
+            [
+              "Add --checksum to every run",
+              false,
+              "That works, but it reads every file in full on both sides every night, which is far slower than tolerating a known rounding difference."
+            ],
+            [
+              "Add --size-only to the job",
+              false,
+              "--size-only ignores time altogether, so it misses a real edit that happens to keep the file the same size."
+            ],
+            [
+              "Add -z to compress the data",
+              false,
+              "Compression changes how many bytes cross the link, not which files the quick check decides to send."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Sync That Lands One Directory Too Deep",
+      "context": "The job needs to put the contents of src straight into /srv/data, but after the run every file sits under /srv/data/src/ instead.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -o pipefail",
+        "# Copy the contents of src into /srv/data on the backup host.",
+        "src_dir=src",
+        "dest=user@dst.example.org:/srv/data/",
+        "rsync -avP --partial-dir=.rsync-partial \"${src_dir}\" \"${dest}\""
+      ],
+      "bad": 3,
+      "why": "To rsync, src without a trailing slash means the directory itself, so it creates src inside the destination. src/ with the slash means the contents of src.",
+      "fix": "src_dir=src/"
+    },
+    {
+      "title": "A Retry Script That Barely Slows Down",
+      "context": "The script must double the pause after each failure, 30, 60, 120 seconds and so on, but the log shows pauses of 30, 32, 34 and 36 seconds.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "# Retry an rsync transfer with a growing pause between attempts.",
+        "pause=30",
+        "for attempt in 1 2 3 4 5 6; do",
+        "  if rsync -avP --partial-dir=.rsync-partial --timeout=60 \\",
+        "      src/ user@dst.example.org:/srv/data/; then",
+        "    exit 0",
+        "  fi",
+        "  if [ \"${attempt}\" -eq 6 ]; then",
+        "    break",
+        "  fi",
+        "  sleep \"${pause}\"",
+        "  pause=$((pause + 2))",
+        "done",
+        "exit 1"
+      ],
+      "bad": 12,
+      "why": "Adding 2 seconds barely changes the wait, so every client on a saturated link keeps retrying at nearly the same rate and makes the saturation worse. Doubling the pause gives the link a growing break.",
+      "fix": "  pause=$((pause * 2))"
+    },
+    {
+      "title": "A Manifest Check Run From the Wrong Directory",
+      "context": "sha256sum -c prints No such file or directory and FAILED open or read for every archive, yet ls /srv/incoming shows them all present.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "# The sender wrote the manifest inside its staging directory:",
+        "#   sha256sum *.tar.gz > SHA256SUMS",
+        "incoming=/srv/incoming",
+        "cd /srv",
+        "sha256sum -c \"${incoming}/SHA256SUMS\""
+      ],
+      "bad": 5,
+      "why": "The manifest stores paths relative to the directory you wrote it in, here bare file names, so sha256sum looks for them in the current directory, /srv, where they do not exist.",
+      "fix": "cd \"${incoming}\""
+    },
+    {
+      "title": "A Manifest Check That Cannot Stop the Pipeline",
+      "context": "The manifest check prints transfer corrupt, do not proceed, and then the import runs anyway against the corrupt data.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -o pipefail",
+        "",
+        "cd /srv/incoming",
+        "sha256sum -c SHA256SUMS || echo \"transfer corrupt, do not proceed\"",
+        "",
+        "echo \"continuing with import\"",
+        "import_backup.sh"
+      ],
+      "bad": 4,
+      "why": "On failure the || runs echo, and the line's exit status becomes echo's success, so nothing stops the script. The failure branch has to end with exit 1 so the script stops before the import.",
+      "fix": "sha256sum -c SHA256SUMS || { echo \"transfer corrupt, do not proceed\" >&2; exit 1; }"
+    },
+    {
+      "title": "A Streaming Pipeline Missing Its Decompression Step",
+      "context": "Every run fails on the remote side with tar: This does not look like a tar archive, even though tar on the sending side reports no error.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -o pipefail",
+        "",
+        "large_dir=large-dir/",
+        "remote_path=/srv/data/",
+        "tar -cf - \"${large_dir}\" | zstd -T0 | ssh user@dst.example.org \\",
+        "  \"bash -o pipefail -c 'tar -xf - -C ${remote_path}'\"",
+        "echo \"stream finished with exit code $?\""
+      ],
+      "bad": 6,
+      "why": "The sending side compresses the stream with zstd before ssh carries it, so the receiving side gets zstd bytes, not a tar archive. It has to run zstd -d before tar can read the stream.",
+      "fix": "  \"bash -o pipefail -c 'zstd -d | tar -xf - -C ${remote_path}'\"",
+      "level": "advanced"
+    },
+    {
+      "title": "A Decompress Step Missing Its Window Flag",
+      "context": "The file compresses without error, but zstd -d on the receiving host fails with Frame requires too much memory for decoding and Window size larger than maximum.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -e",
+        "",
+        "infile=largefile.img",
+        "outfile=largefile.img.zst",
+        "",
+        "zstd -T0 --long=30 \"${infile}\" -o \"${outfile}\"",
+        "scp \"${outfile}\" user@dst.example.org:/data/",
+        "ssh user@dst.example.org zstd -d \"${outfile}\" -o largefile.img"
+      ],
+      "bad": 8,
+      "why": "--long=30 compresses with a 1 GiB window, far past the default 128 MiB that any zstd decodes without flags. The decompressor accepts it only when you pass the same window size.",
+      "fix": "ssh user@dst.example.org zstd -d --long=30 \"${outfile}\" -o largefile.img",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Copy a directory tree to the backup host, keeping permissions and times, showing progress, and keeping a partial file if the link drops.",
+      "base": [
+        "rsync",
+        "src/",
+        "user@dst.example.org:/srv/data/"
+      ],
+      "flags": [
+        "-avP"
+      ],
+      "extras": [
+        "-avni",
+        "--delete",
+        "--checksum"
+      ],
+      "why": "-a preserves permissions, times, symlinks and ownership, -v shows what happens, and -P keeps a partial file and shows progress, which is the everyday combination."
+    },
+    {
+      "prompt": "See which files a copy of src/ to the backup host would change, and why, without moving any bytes.",
+      "base": [
+        "rsync",
+        "src/",
+        "user@dst.example.org:/srv/data/"
+      ],
+      "flags": [
+        "-avni"
+      ],
+      "extras": [
+        "-avP",
+        "-avz",
+        "--checksum"
+      ],
+      "why": "-n is --dry-run and -i prints an itemized code for each file, so you see what would transfer and why before you commit to it."
+    },
+    {
+      "prompt": "Upload a local directory to a bucket, adding only what is missing or changed and deleting nothing.",
+      "base": [
+        "rclone",
+        "copy",
+        "./data",
+        "remote:example-bucket/data"
+      ],
+      "flags": [],
+      "extras": [
+        "sync",
+        "check",
+        "--dry-run"
+      ],
+      "why": "rclone copy never deletes at the destination, unlike rclone sync, which removes anything the source does not have."
+    },
+    {
+      "prompt": "At the destination, check every file against the manifest that traveled with it, so a script can stop on any mismatch.",
+      "base": [
+        "sha256sum",
+        "SHA256SUMS"
+      ],
+      "flags": [
+        "-c"
+      ],
+      "extras": [
+        "-b",
+        "--tag",
+        "*.tar.gz"
+      ],
+      "why": "-c reads each entry in the manifest, hashes the file it names, and exits nonzero on any mismatch, which is what lets a script refuse to continue."
+    },
+    {
+      "prompt": "Make the destination an exact mirror, removing files the source no longer has.",
+      "base": [
+        "rsync",
+        "src/",
+        "user@dst.example.org:/srv/data/"
+      ],
+      "flags": [
+        "-avP",
+        "--delete"
+      ],
+      "extras": [
+        "--size-only",
+        "-avni",
+        "--checksum"
+      ],
+      "why": "--delete removes destination files that the source does not have; run the same command with -n first on anything you cannot restore."
+    },
+    {
+      "prompt": "Copy a folder tree to the backup host over a link you share with a voice call, capping the copy near 2 MB/s.",
+      "base": [
+        "rsync",
+        "src/",
+        "user@dst.example.org:/srv/data/"
+      ],
+      "flags": [
+        "-avP",
+        "--bwlimit=2000"
+      ],
+      "extras": [
+        "--timeout=60",
+        "--delete",
+        "-z"
+      ],
+      "why": "--bwlimit counts in units of 1024 bytes per second, so 2000 is about 2 MB/s, which leaves the rest of the link for the call."
+    },
+    {
+      "prompt": "A restore reset the timestamps on the source, so compare full file content instead of trusting size and time.",
+      "base": [
+        "rsync",
+        "src/",
+        "user@dst.example.org:/srv/data/"
+      ],
+      "flags": [
+        "-avP",
+        "--checksum"
+      ],
+      "extras": [
+        "-avni",
+        "--size-only",
+        "--delete"
+      ],
+      "why": "The quick check trusts size and modification time, which a restore can make lie; --checksum reads every file in full on both sides so a changed file cannot slip past."
+    },
+    {
+      "prompt": "The upload to the bucket finished without errors. Prove that every file in ./data matches its copy at remote:example-bucket/data before you delete the local files.",
+      "base": [
+        "rclone",
+        "check",
+        "./data",
+        "remote:example-bucket/data"
+      ],
+      "flags": [],
+      "extras": [
+        "sync",
+        "copy",
+        "--dry-run"
+      ],
+      "why": "A copy that reports success has not proven the bytes match; rclone check compares sizes and hashes on both sides and exits nonzero on any difference, so a script can refuse to delete the source."
+    },
+    {
+      "prompt": "Stop re-sending unchanged files to a FAT-formatted USB drive that stores times in 2-second steps.",
+      "base": [
+        "rsync",
+        "src/",
+        "/media/usb/data/"
+      ],
+      "flags": [
+        "-avP",
+        "--modify-window=1"
+      ],
+      "extras": [
+        "--checksum",
+        "--size-only",
+        "-avni"
+      ],
+      "why": "FAT rounds modification times, so the quick check sees a different time on every run; a 1-second window tolerates that rounding without reading every file.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Copy one file to an old appliance that rejects modern scp because it has no SFTP support.",
+      "tiles": [
+        "scp",
+        "-O",
+        "file.tar.gz",
+        "user@dst.example.org:/srv/data/"
+      ],
+      "extras": [
+        "-p",
+        "-r",
+        "-C"
+      ],
+      "why": "Since OpenSSH 9.0, scp uses the SFTP protocol underneath; -O forces the legacy SCP protocol that an old device still understands.",
+      "level": "advanced"
+    }
+  ]
+}

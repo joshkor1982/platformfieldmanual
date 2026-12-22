@@ -1,0 +1,625 @@
+{
+  "order": [
+    {
+      "title": "Ship an App From Templates to the Cluster",
+      "steps": [
+        "vendir copies the outside files your templates need into the repository",
+        "ytt fills in the templates with your data values",
+        "kbld swaps every image tag for its digest",
+        "kapp deploy --diff-run shows what would change",
+        "kapp deploy -y applies the change and waits until it is ready"
+      ],
+      "why": "Each tool works on what the one before it produced: ytt needs the copied files, and kbld needs finished YAML to find the image tags in. You read the preview before the real deploy, because the preview changes nothing."
+    },
+    {
+      "title": "Change One Setting, Then Undo It",
+      "steps": [
+        "Change replicas from 2 to 3 in the production values file",
+        "Render with ytt and check that the output says replicas: 3",
+        "Preview the deploy with kapp deploy --diff-run",
+        "Deploy with kapp deploy -y",
+        "To undo, check out the previous commit and deploy it the same way"
+      ],
+      "why": "You check the rendered YAML before kapp ever sees it, and you read the preview before the real deploy. kapp has no rollback command, so going back means deploying the files from the commit before your change."
+    },
+    {
+      "title": "Find Why a Deploy Timed Out",
+      "steps": [
+        "Read which objects kapp lists as still pending when it timed out",
+        "Read the lines above that list for the reason, such as ImagePullBackOff",
+        "Read the namespace events to see which image failed to pull",
+        "Correct the image name or tag in your files",
+        "Deploy again with kapp, which waits for readiness once more"
+      ],
+      "why": "The cheapest check is the output already on your screen, so you read kapp's own message before asking the cluster. The objects kapp created stay in place, so you fix the input and deploy again rather than cleaning up first."
+    },
+    {
+      "title": "Reconciling an App Resource",
+      "steps": [
+        "fetch retrieves the files named in the App's fetch stage",
+        "template renders them, in order, through ytt and then kbld",
+        "deploy applies the rendered output with kapp",
+        "The controller waits for syncPeriod, then repeats the whole cycle"
+      ],
+      "why": "Each stage feeds the next, the same way the command-line pipe does: template needs the fetched files, and deploy needs the rendered and pinned YAML. Repeating on syncPeriod is what puts back manual changes, so the cluster does not drift between runs.",
+      "level": "advanced"
+    },
+    {
+      "title": "Crossing an Airgap With a Bundle",
+      "steps": [
+        "On the connected side, imgpkg copy writes the bundle and every image it lists into one tar file",
+        "Carry the tar file across the gap",
+        "imgpkg copy loads the tar file into the internal registry and records where it landed",
+        "imgpkg pull fetches the files from the internal copy",
+        "kbld feeds the pulled images.yml to the rendered YAML, pointing it at the internal registry"
+      ],
+      "why": "The tar file must exist before you carry it, and the internal copy must exist before you can pull from it. The pulled images.yml names the internal repository at the same digests, so kbld can only point the YAML inside the network after the pull.",
+      "level": "advanced"
+    },
+    {
+      "title": "Restarting Pods When a ConfigMap Changes",
+      "steps": [
+        "kapp sees the ConfigMap's content changed",
+        "kapp creates a new object, such as web-ver-2, instead of editing the old one in place",
+        "kapp rewrites every reference to point at the new version",
+        "The Deployment's pod template changes because the reference changed",
+        "The Deployment rolls new Pods that read the new ConfigMap"
+      ],
+      "why": "A Deployment restarts its Pods only when its own pod template changes. The versioned annotation makes that happen by giving each change a new object name and rewriting the reference in the template, which triggers the rollout.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "kapp Reports a Disallowed Label",
+      "stages": [
+        {
+          "evidence": "$ ytt -f config/ | kapp deploy -a web -n demo -f - -y\nError: ... has a disallowed label 'kapp.k14s.io/is-app'",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Whether a ConfigMap in config/ is named web",
+              true,
+              "kapp records each application as a ConfigMap named after it, so an application name that collides with one of your own ConfigMaps is exactly what this label error reports."
+            ],
+            [
+              "Whether your account may create objects",
+              false,
+              "A permissions problem shows as a Forbidden error naming a verb and a resource, not a disallowed label on an existing object."
+            ],
+            [
+              "Whether kbld pinned every image digest",
+              false,
+              "kbld, not kapp, reports a digest problem, and it would fail earlier in the pipe with a different message."
+            ],
+            [
+              "Whether the namespace demo exists yet",
+              false,
+              "A missing namespace stops the deploy with a not-found error on the namespace itself, not a label conflict on an existing ConfigMap."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kapp inspect -a web -n demo\n...\n0 resources\n\nThe failed run left only kapp's record for the app web, a ConfigMap named web.",
+          "ask": "The record owns no objects. What do you do with it?",
+          "options": [
+            [
+              "kapp delete -a web -n demo",
+              true,
+              "kapp delete removes an application by name, record included. Because the record owns nothing, this deletes no workload, and it frees the name before you redeploy."
+            ],
+            [
+              "Run the same deploy once more",
+              false,
+              "The record named web is still there and your own ConfigMap is still named web, so the same collision fails the same way."
+            ],
+            [
+              "Label your ConfigMap is-app",
+              false,
+              "The kapp.k14s.io/is-app label marks a ConfigMap as kapp's application record. Putting it on your configuration makes kapp treat your data as bookkeeping."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kapp delete -a web -n demo\nSucceeded",
+          "ask": "The empty record is gone. How do you deploy so this cannot happen again?",
+          "options": [
+            [
+              "Deploy again under the name web-app",
+              true,
+              "kapp keeps its record in a ConfigMap named after the application, so the application name must differ from every ConfigMap in your files. ytt -f config/ | kapp deploy -a web-app -n demo -f - -y keeps the two apart for good."
+            ],
+            [
+              "Deploy the files with kubectl apply",
+              false,
+              "That avoids the record but gives up what kapp is for: the diff before a change, the wait for readiness and the cleanup of objects you removed from the files."
+            ],
+            [
+              "Delete kapp's record before each deploy",
+              false,
+              "The record is how kapp knows which objects belong to the application. Deleting it each time makes kapp forget them, so objects you remove from the files are never cleaned up."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "kapp Reports Ownership Errors",
+      "stages": [
+        {
+          "evidence": "$ ytt -f config/ | kapp deploy -a web-app -n demo -f - -y\nError: ... is already associated with a different app",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "Find the owner with kapp ls -A",
+              true,
+              "Listing every application across namespaces shows which one already owns the conflicting object, before you change anything."
+            ],
+            [
+              "Rerun with an ownership override",
+              false,
+              "Overriding ownership with --dangerous-override-ownership is for merging applications on purpose, not a first troubleshooting step before you know who owns the object."
+            ],
+            [
+              "Delete the object and redeploy",
+              false,
+              "Deleting an object another application still manages can break that application; find the real owner first."
+            ],
+            [
+              "Read the kapp-controller logs",
+              false,
+              "This deploy ran from the command line with kapp, not through kapp-controller, so the controller's logs say nothing about it."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kapp ls -A\nNAMESPACE  NAME     LAST DEPLOY\ndemo       web      3d\ndemo       web-app  (new)",
+          "ask": "The existing application web already owns the conflicting object. What is the likely cause?",
+          "options": [
+            [
+              "One config/ deployed under two app names",
+              true,
+              "Two application names pointed at the same rendered objects, so the second deploy found an object the first application already claims."
+            ],
+            [
+              "Two teams deploy into the namespace demo",
+              false,
+              "Sharing a namespace is normal. The error is about one object claimed by two application names, which can happen inside a namespace one team owns."
+            ],
+            [
+              "kapp lost track of who owns the object",
+              false,
+              "kapp's record for web still correctly shows it owns the object; nothing here points at a lost or corrupted record."
+            ],
+            [
+              "The rendered YAML holds a syntax error",
+              false,
+              "A syntax error would fail much earlier, in ytt or in parsing, before kapp ever compares ownership."
+            ]
+          ]
+        },
+        {
+          "evidence": "An old pipeline still deploys config/ as web. A new pipeline deploys the same config/ as web-app.\nThe team wants one application.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Retire one of the two pipelines",
+              true,
+              "Ownership conflicts need two claimants. With one application deploying the files, kapp has nothing left to refuse."
+            ],
+            [
+              "Add the ownership override to both",
+              false,
+              "Then each run takes the objects away from the other application. --dangerous-override-ownership is for a deliberate, one-time merge of applications, not for two owners that both stay."
+            ],
+            [
+              "Rename the objects in the new copy",
+              false,
+              "That stops the error by creating a second Deployment and Service running the same application side by side."
+            ],
+            [
+              "Raise kapp's --wait-timeout to 10m",
+              false,
+              "The deploy fails on an ownership check before anything is applied. A longer wait does not touch that check."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "An App Fails With Forbidden",
+      "stages": [
+        {
+          "evidence": "$ kubectl get app web -n apps -o jsonpath='{.status.usefulErrorMessage}'\nForbidden: User \"system:serviceaccount:apps:web-deployer\"\ncannot create resource \"deployments\"",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "Test the verb with kubectl auth can-i",
+              true,
+              "kubectl auth can-i create deployments --as=system:serviceaccount:apps:web-deployer -n apps checks the exact permission the error names, which confirms the gap directly instead of reading the whole Role by eye."
+            ],
+            [
+              "Reapply rbac.yml with kubectl apply",
+              false,
+              "Reapplying a Role you have not changed yet does not add the missing permission; find out what is missing first."
+            ],
+            [
+              "Kick the App with kctrl app kick",
+              false,
+              "Forcing a reconcile now retries the exact same permission check and fails the same way."
+            ],
+            [
+              "Grant the ServiceAccount cluster-admin",
+              false,
+              "Cluster-admin fixes any permission error by removing all limits, which is far more access than one missing verb on one resource needs."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl auth can-i create deployments --as=system:serviceaccount:apps:web-deployer -n apps\nno\n\nrbac.yml deployments rule: verbs [\"get\", \"list\", \"watch\"]",
+          "ask": "The Role's deployments rule lists verbs get, list, watch only. What is the cause?",
+          "options": [
+            [
+              "The Role grants only read verbs on deployments",
+              true,
+              "The App's deploy stage needs to create and update the Deployment object, and the Role only grants the read verbs a status check would need."
+            ],
+            [
+              "The RoleBinding names the wrong ServiceAccount",
+              false,
+              "That would also give no, but the Role itself grants only read verbs on deployments, so even a correct binding refuses create. Fix the Role first."
+            ],
+            [
+              "The App sits in a different namespace",
+              false,
+              "The command and the App both operate in apps, matching the Role's own namespace; nothing here points at a namespace mismatch."
+            ],
+            [
+              "kapp-controller lacks cluster permissions",
+              false,
+              "The controller deploys with the ServiceAccount the App names, not with its own account, and the error names web-deployer."
+            ]
+          ]
+        },
+        {
+          "evidence": "Updated rbac.yml:\nverbs: [\"get\", \"list\", \"watch\", \"create\", \"update\", \"patch\", \"delete\"]",
+          "ask": "What do you do to apply the fix?",
+          "options": [
+            [
+              "Apply rbac.yml, then kick the App",
+              true,
+              "Reapplying the corrected Role grants the missing verbs, and kctrl app kick -a web -n apps retries the deploy now instead of waiting for the next scheduled sync."
+            ],
+            [
+              "Delete and recreate the App object",
+              false,
+              "Recreating the App does not change what its ServiceAccount is allowed to do; the Role is what needed the fix."
+            ],
+            [
+              "Grant the verbs in the default namespace",
+              false,
+              "The App and its ServiceAccount run in apps, so a Role granted in a different namespace does not apply to this check."
+            ],
+            [
+              "Point the App at the controller's account",
+              false,
+              "The App is designed to deploy with its own named account so its permissions stay scoped to what it needs; borrowing the controller's account defeats that design."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Template Value Rendered as Plain Text",
+      "context": "ytt -f config/ renders without an error, but the output says replicas: data.values.replicas and kapp refuses the Deployment.",
+      "lines": [
+        "#@ load(\"@ytt:data\", \"data\")",
+        "---",
+        "apiVersion: apps/v1",
+        "kind: Deployment",
+        "metadata:",
+        "  name: #@ data.values.name",
+        "spec:",
+        "  replicas: data.values.replicas",
+        "  template:",
+        "    spec:",
+        "      containers:",
+        "      - name: web",
+        "        image: #@ data.values.image"
+      ],
+      "bad": 7,
+      "why": "ytt only fills in a value written after #@, so it copies a line without it into the output as plain text. The Deployment then asks for the word data.values.replicas where Kubernetes expects a number.",
+      "fix": "  replicas: #@ data.values.replicas"
+    },
+    {
+      "title": "A Template Comment ytt Cannot Parse",
+      "context": "ytt -f config/ fails with: Expected ytt-formatted string.",
+      "lines": [
+        "#@ load(\"@ytt:data\", \"data\")",
+        "",
+        "# ConfigMap for the application",
+        "---",
+        "apiVersion: v1",
+        "kind: ConfigMap",
+        "metadata:",
+        "  name: #@ data.values.name",
+        "data:",
+        "  greeting: #@ data.values.greeting"
+      ],
+      "bad": 2,
+      "why": "ytt reads every comment as its own template syntax unless it starts with #!, which marks a comment meant only for a human reader. A plain # comment fails to parse as that syntax.",
+      "fix": "#! ConfigMap for the application"
+    },
+    {
+      "title": "A Production Value ytt Rejects",
+      "context": "ytt -f config/ --data-values-file envs/prod.yaml exits 1 with: One or more data values were invalid.",
+      "lines": [
+        "#! config/schema.yaml",
+        "#@data/values-schema",
+        "---",
+        "name: web",
+        "#@schema/validation min=1, max=10",
+        "replicas: 2",
+        "greeting: hello",
+        "",
+        "#! envs/prod.yaml",
+        "replicas: \"4\"",
+        "greeting: hello from prod"
+      ],
+      "bad": 9,
+      "why": "The schema default 2 makes replicas an integer, and the quotes make \"4\" a string. ytt checks every value against the schema's type and stops before anything reaches the cluster.",
+      "fix": "replicas: 4"
+    },
+    {
+      "title": "An Overlay That Matches No Document",
+      "context": "The rendered config holds one Deployment with a container named web. ytt -f config/ -f envs/limits.yaml stops with: Expected number of matched nodes to be 1, but was 0.",
+      "lines": [
+        "#@ load(\"@ytt:overlay\", \"overlay\")",
+        "",
+        "#@overlay/match by=overlay.subset({\"kind\": \"Deployments\"})",
+        "---",
+        "spec:",
+        "  template:",
+        "    spec:",
+        "      containers:",
+        "      #@overlay/match by=\"name\"",
+        "      - name: web",
+        "        #@overlay/match missing_ok=True",
+        "        resources:",
+        "          limits:",
+        "            memory: 64Mi"
+      ],
+      "bad": 2,
+      "why": "overlay.subset matches documents whose fields equal the ones given, and every document says kind: Deployment, singular. Matching zero documents is an error by default, so a wrong kind or a renamed object cannot silently lose its patch.",
+      "fix": "#@overlay/match by=overlay.subset({\"kind\": \"Deployment\"})",
+      "level": "advanced"
+    },
+    {
+      "title": "A Role Granted on the Wrong API Group",
+      "context": "The App fails to deploy with: Forbidden, cannot create resource deployments in API group apps.",
+      "lines": [
+        "rules:",
+        "- apiGroups: [\"\"]",
+        "  resources: [\"configmaps\", \"services\"]",
+        "  verbs: [\"get\", \"list\", \"watch\", \"create\", \"update\", \"patch\", \"delete\"]",
+        "- apiGroups: [\"extensions\"]",
+        "  resources: [\"deployments\"]",
+        "  verbs: [\"get\", \"list\", \"watch\", \"create\", \"update\", \"patch\", \"delete\"]",
+        "- apiGroups: [\"apps\"]",
+        "  resources: [\"replicasets\"]",
+        "  verbs: [\"get\", \"list\", \"watch\"]"
+      ],
+      "bad": 4,
+      "why": "Deployment objects belong to the apps API group, not extensions. A rule granted on the wrong group matches no resource the App creates, so the API server refuses the deploy as Forbidden.",
+      "fix": "- apiGroups: [\"apps\"]",
+      "level": "advanced"
+    },
+    {
+      "title": "A ConfigMap Change That Never Restarts the Pods",
+      "context": "A deploy changed greeting in the ConfigMap web. kapp updated it in place, the Deployment did not roll, and the Pods still read the old greeting.",
+      "lines": [
+        "kind: ConfigMap",
+        "metadata:",
+        "  name: web",
+        "  annotations:",
+        "    kapp.k14s.io/num-versions: \"3\"",
+        "data:",
+        "  greeting: hello from prod",
+        "---",
+        "kind: Deployment",
+        "spec:",
+        "  template:",
+        "    spec:",
+        "      containers:",
+        "      - name: web",
+        "        envFrom:",
+        "        - configMapRef:",
+        "            name: web"
+      ],
+      "bad": 4,
+      "why": "num-versions only limits how many old versions kapp keeps; it does not turn versioning on. The versioned annotation makes kapp create web-ver-2 and rewrite the configMapRef, which changes the pod template and rolls the Deployment.",
+      "fix": "    kapp.k14s.io/versioned: \"\"",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "A teammate asks you to remove the app web-app from the namespace demo, along with every object it owns.",
+      "base": [
+        "kapp",
+        "delete"
+      ],
+      "flags": [
+        "-a web-app",
+        "-n demo"
+      ],
+      "extras": [
+        "inspect",
+        "--tree",
+        "-f -"
+      ],
+      "why": "kapp delete removes every object the application owns, data volumes included, and then its record. -a names the application and -n the namespace its record lives in."
+    },
+    {
+      "prompt": "Render the templates in config/ with replicas set to 3 from the command line, read as a number rather than text.",
+      "base": [
+        "ytt"
+      ],
+      "flags": [
+        "-f config/",
+        "--data-value-yaml replicas=3"
+      ],
+      "extras": [
+        "-a web-app",
+        "-n demo",
+        "--diff-run"
+      ],
+      "why": "-f names the template files and --data-value-yaml reads the value as YAML, so 3 arrives as a number. -a, -n and --diff-run belong to kapp, not ytt."
+    },
+    {
+      "prompt": "Show every object the app web-app in namespace demo owns, with each object nested under the one that created it.",
+      "base": [
+        "kapp",
+        "inspect"
+      ],
+      "flags": [
+        "-a web-app",
+        "-n demo",
+        "--tree"
+      ],
+      "extras": [
+        "deploy",
+        "-f -",
+        "-y"
+      ],
+      "why": "kapp inspect lists what an application owns, and --tree nests each object under its parent, such as Pods under their ReplicaSet. It reads only, so it is safe to run at any time."
+    },
+    {
+      "prompt": "Before a real deploy, see what deploying the YAML piped from ytt as the app web-app would change, while changing nothing.",
+      "base": [
+        "kapp",
+        "deploy"
+      ],
+      "flags": [
+        "-a web-app",
+        "-f -",
+        "--diff-run"
+      ],
+      "extras": [
+        "delete",
+        "--tree",
+        "inspect"
+      ],
+      "why": "-f - reads the YAML from the pipe and --diff-run prints the changes and stops before applying any of them. kapp uses the current namespace when you give no -n."
+    },
+    {
+      "prompt": "A pipeline with nobody there to confirm deploys the YAML piped from ytt as the app web-app.",
+      "base": [
+        "kapp",
+        "deploy"
+      ],
+      "flags": [
+        "-a web-app",
+        "-f -",
+        "-y"
+      ],
+      "extras": [
+        "--diff-run",
+        "--tree",
+        "delete"
+      ],
+      "why": "-a names the application kapp tracks, -f - reads the piped YAML, and -y skips the confirmation prompt that would otherwise wait forever in a pipeline."
+    },
+    {
+      "prompt": "Render the config/ directory with the production values file, envs/prod.yaml.",
+      "base": [
+        "ytt"
+      ],
+      "flags": [
+        "-f config/",
+        "--data-values-file envs/prod.yaml"
+      ],
+      "extras": [
+        "-v",
+        "--data-value-yaml",
+        "--data-values-env"
+      ],
+      "why": "A values file is plain YAML that holds only what differs in production; ytt merges it over the schema's defaults and checks each value's type before rendering.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Pin the images in YAML piped from ytt to digests, and record those digests in images.lock.yml in the format imgpkg bundles use.",
+      "base": [
+        "kbld"
+      ],
+      "flags": [
+        "-f -",
+        "--imgpkg-lock-output images.lock.yml"
+      ],
+      "extras": [
+        "--unresolved-inspect",
+        "--platform linux/arm64",
+        "--images-annotation=false"
+      ],
+      "why": "--imgpkg-lock-output writes the digests kbld chose in the ImagesLock format, so a later run or a bundle reuses the same images instead of resolving tags again.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A teammate's branch moved since the last sync. Fetch exactly the third-party files recorded in vendir.lock.yml.",
+      "base": [
+        "vendir",
+        "sync"
+      ],
+      "flags": [
+        "--locked"
+      ],
+      "extras": [
+        "--recursive",
+        "--lock-output vendir.lock.yml",
+        "-y"
+      ],
+      "why": "--locked reads vendir.lock.yml instead of the movable refs in vendir.yml, so every machine gets the same files even after a branch or tag has moved.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "On the connected side, write the bundle registry.example.test/demo/web-bundle:1.0.0 and every image it lists into one file to carry across an airgap.",
+      "base": [
+        "imgpkg",
+        "copy"
+      ],
+      "flags": [
+        "-b registry.example.test/demo/web-bundle:1.0.0",
+        "--to-tar web-bundle.tar"
+      ],
+      "extras": [
+        "--to-repo",
+        "pull",
+        "push"
+      ],
+      "why": "--to-tar writes the bundle and every image it lists into one file, so copying that one file carries all of them across the gap together.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "On the disconnected side, load web-bundle.tar into the internal repository registry.example.test/airgap/web-bundle and record where it landed in bundle.lock.yml.",
+      "base": [
+        "imgpkg",
+        "copy"
+      ],
+      "flags": [
+        "--tar web-bundle.tar",
+        "--to-repo registry.example.test/airgap/web-bundle",
+        "--lock-output bundle.lock.yml"
+      ],
+      "extras": [
+        "--to-tar web-bundle.tar",
+        "-b registry.example.test/airgap/web-bundle:1.0.0",
+        "pull"
+      ],
+      "why": "--tar reads the file you carried across and --to-repo pushes its bundle and images into the internal registry. The lock output records the new location, so the next steps point at the internal copy.",
+      "level": "advanced"
+    }
+  ]
+}

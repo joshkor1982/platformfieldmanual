@@ -1,0 +1,102 @@
+{
+  "title": "Incidents and Postmortems",
+  "one_line": "An incident is an unplanned problem that hurts users or puts them at risk and needs a coordinated team response; a postmortem is the blame-free written review afterward.",
+  "panels": [
+    {
+      "title": "Incidents Defined",
+      "diagram": { "kind": "flow", "nodes": ["Something breaks", "Users hurt", "Team responds", "Team learns"] },
+      "bullets": [
+        "An incident hurts users, or soon will, and needs several people.",
+        "A failed deploy its author undoes in two minutes usually is not one.",
+        "Without a process, everyone joins, nobody leads, and fixes collide."
+      ]
+    },
+    {
+      "title": "Declare Early",
+      "diagram": { "kind": "flow", "nodes": ["Notice", "Say 'incident'", "Set severity"] },
+      "bullets": [
+        "Anyone may declare an incident; nobody needs permission.",
+        "Declare if customers see it or another team must help.",
+        "SEV-1: checkout fails for most users; SEV-4: one of three replicas down."
+      ]
+    },
+    {
+      "title": "Incident Roles",
+      "diagram": { "kind": "set", "nodes": ["Commander: leads", "Operations: changes", "Comms: updates", "Scribe: timeline"] },
+      "bullets": [
+        "In a small incident, one person can hold several roles.",
+        "Debugging takes full attention, so a fixing commander stops leading.",
+        "A scribe writes every event with its time in one time zone, UTC."
+      ]
+    },
+    {
+      "title": "Stop the Harm First",
+      "diagram": { "kind": "flow", "nodes": ["Undo last change", "Users safe", "Then find cause"] },
+      "bullets": [
+        "Most incidents follow a change, so first try undoing it.",
+        "Example: checkout alert at 14:02, rollback, errors stop at 14:11 UTC.",
+        "A rollback is a mitigation, not a cause; the review still runs."
+      ]
+    },
+    {
+      "title": "Keep People Informed",
+      "diagram": { "kind": "flow", "nodes": ["Status update", "Next time named", "Update on time"] },
+      "bullets": [
+        "Updates go out on a fixed schedule, such as every 30 minutes.",
+        "Each update says what is affected, what responders are doing, and when next.",
+        "Host the status page outside the system that is failing."
+      ]
+    },
+    {
+      "title": "Find the Conditions",
+      "diagram": { "kind": "flow", "nodes": ["What happened", "Why it made sense", "Conditions found"] },
+      "bullets": [
+        "Incidents almost never have one cause; several conditions line up.",
+        "Ask what made an action seem right, not who did it.",
+        "\"Human error\" is where the questions start, not the answer."
+      ]
+    },
+    {
+      "title": "Write It Down",
+      "diagram": {
+        "kind": "stack",
+        "container": "Postmortem",
+        "nodes": ["Summary and impact", "Timeline", "Contributing factors", "Action items"],
+        "note": "Write it from the timeline kept during the incident, not from memory."
+      },
+      "bullets": [
+        "A postmortem records what happened, its cost, and what changes.",
+        "Blameless means looking for conditions, not someone to punish."
+      ]
+    },
+    {
+      "title": "Finish the Follow-Up",
+      "diagram": { "kind": "flow", "nodes": ["Action item", "One owner, a date", "Result tested"] },
+      "bullets": [
+        "Each action item gets one person and a due date.",
+        "Close an item only when a test shows its result.",
+        "\"Be more careful\" fixes nothing; automate or check the step."
+      ]
+    }
+  ],
+  "core": {
+    "title": "The First Five Minutes",
+    "items": [
+      "Declare the incident and set a severity; choose higher when unsure.",
+      "Name one incident commander, who leads and does not type fixes.",
+      "Open one chat channel and one timeline document, with times in UTC.",
+      "Stabilize first: roll back, turn off the feature, or fail over.",
+      "Send the first status update, naming when the next one comes."
+    ],
+    "note": "Practice these steps before you need them, so they become habit."
+  },
+  "nuggets": [
+    "In long incidents, hand off the commander role every four hours.",
+    "Punishing false alarms teaches people to wait too long.",
+    "Do not argue about severity mid-incident; pick one and move.",
+    "Write a postmortem whenever a person noticed before monitoring did.",
+    "Rebuild the timeline fast; Kubernetes events expire after one hour.",
+    "Near misses teach the same lessons at a lower price."
+  ],
+  "remember": "Stop the harm first, then learn from conditions, not culprits."
+}

@@ -1,0 +1,103 @@
+{
+  "title": "Node and VM Hardening",
+  "one_line": "Node and VM hardening locks down the settings on a whole fleet of machines and keeps them that way, without anyone logging in to fix each one by hand.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Written baseline", "Every node", "Nightly check"] },
+      "bullets": [
+        "Hardening locks down a machine's settings so it is harder to attack.",
+        "Fleet hardening keeps hundreds of machines at one known state.",
+        "Code applies and checks every setting, so nobody edits nodes by hand."
+      ]
+    },
+    {
+      "title": "Hardening a Fleet",
+      "diagram": { "kind": "set", "nodes": ["Baseline", "Drift", "Scale", "Nobody on site"] },
+      "bullets": [
+        "A baseline is the written list of settings each node must have.",
+        "Drift is any gap that opens between a running node and its baseline.",
+        "A ten-minute manual step becomes two working weeks across 500 hosts."
+      ]
+    },
+    {
+      "title": "Golden Images",
+      "diagram": { "kind": "flow", "nodes": ["Baseline in code", "Packer builds", "Image signed", "Nodes boot"] },
+      "bullets": [
+        "A golden image is a machine image with the baseline built in.",
+        "Packer builds that image the same way every time from a template.",
+        "A signature lets you verify the image before any node imports it."
+      ]
+    },
+    {
+      "title": "Catch and Replace",
+      "diagram": { "kind": "flow", "nodes": ["Hand edit", "Nightly scan fails", "Drain node", "Fresh node"] },
+      "bullets": [
+        "Example: worker 17 of 40 still has PermitRootLogin yes after an incident.",
+        "Draining moves the node's workloads elsewhere before you remove it.",
+        "A fresh node from the image cannot carry the old change."
+      ]
+    },
+    {
+      "title": "Patching Without Outages",
+      "diagram": { "kind": "flow", "nodes": ["Drain one node", "Patch and reboot", "Back in service"] },
+      "bullets": [
+        "Kernel updates need a reboot, so nodes reboot one at a time.",
+        "kured automates the drain, reboot and return inside a set window.",
+        "Ubuntu marks a needed reboot with /var/run/reboot-required."
+      ]
+    },
+    {
+      "title": "Encrypted Disks at Boot",
+      "diagram": { "kind": "set", "nodes": ["TPM chip", "Tang server", "Recovery passphrase"] },
+      "bullets": [
+        "Disk encryption protects the data when a node is switched off.",
+        "A TPM chip or a Tang key server unlocks the disk unattended.",
+        "Keep a recovery passphrase slot for the day neither one answers."
+      ]
+    },
+    {
+      "title": "Cluster and Cloud Gaps",
+      "diagram": { "kind": "set", "nodes": ["Kubelet settings", "Instance metadata", "Launch user data"] },
+      "bullets": [
+        "kube-bench checks the kubelet, Kubernetes' node agent, against CIS guidance.",
+        "Launch user data is readable through the cloud API, so hold no secrets.",
+        "Requiring a metadata token stops a buggy pod stealing cloud credentials."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Cloned identity", "Stalled drain", "Boot waits for key"] },
+      "bullets": [
+        "DHCP and monitoring mix up two clones sharing one machine ID.",
+        "Node stuck at a passphrase prompt: Tang unreachable or PCR 7 changed.",
+        "Drain hangs: a disruption budget, a limit on replicas down, allows zero."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Fleet Hardening Basics",
+    "items": [
+      "Pick a general or immutable OS for each node role first.",
+      "Build the baseline into a signed, versioned golden image.",
+      "Write down every exception to the baseline, with its reason.",
+      "Verify the image signature before any node imports it.",
+      "Scan for drift every night and alert on any failure.",
+      "Reboot nodes for patches one at a time, inside a window.",
+      "Bind encrypted disks to a TPM or Tang, and keep recovery.",
+      "Fix drift in code and the image, never on one node."
+    ],
+    "note": "A single host needs only a hand checklist; this loop pays off across a fleet."
+  },
+  "nuggets": [
+    "Immutable node OSes barely drift but lose shell and STIG content.",
+    "kured windows default to every day, all day, in UTC.",
+    "Raising kured concurrency above one is unsafe in production.",
+    "Run at least two Tang servers per site.",
+    "Back up Tang keys; losing them means typing every passphrase.",
+    "A firmware update can change PCR 7 and lock the TPM.",
+    "cloud-init keeps a copy of user data on the disk.",
+    "Compare machine IDs across a batch to catch cloned nodes."
+  ],
+  "remember": "A node that fails its drift scan is drained and replaced, never repaired by hand."
+}

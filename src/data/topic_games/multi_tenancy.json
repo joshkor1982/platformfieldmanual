@@ -1,0 +1,732 @@
+{
+  "order": [
+    {
+      "title": "Setting Up a New Tenant Namespace",
+      "steps": [
+        "Create the namespace team-c, labeled with the tenant name team-c",
+        "Add a quota, default limits and a default-deny network policy to team-c",
+        "Allow team-c's own traffic and DNS lookups through the deny",
+        "With the fences in place, bind the team-c-devs group to a role in team-c only",
+        "From a team-c pod, connect to a team-a Service and confirm the policy refuses it"
+      ],
+      "why": "Every control attaches to the namespace, so it must exist first, and the guards go in before the team gets rights so nothing runs unguarded. The deny blocks everything, so the allow rules come after it, and a refused connection is what proves the boundary holds."
+    },
+    {
+      "title": "Proving One Tenant Cannot Reach Another Tenant's Pods",
+      "steps": [
+        "Run a small test web server in both team-a and team-b",
+        "From a team-a pod, connect to team-a's own Service and confirm it works",
+        "From the same pod, connect to team-b's Service by name and confirm it times out",
+        "Read the IP address of one of team-b's pods and connect to it directly; it must also time out"
+      ],
+      "why": "Each tenant needs something to connect to before any test means anything. The own-Service test proves the tool, DNS and the network work, so a later timeout means a block and not a broken test, and the pod IP test rules out a block that only covers the Service name."
+    },
+    {
+      "title": "Onboarding a Tenant Through a Pull Request",
+      "steps": [
+        "Add a directory under tenants/ with the tenant's small kustomization file",
+        "Render the tenant locally with kubectl kustomize and read the output",
+        "Merge the pull request",
+        "Argo CD's ApplicationSet, a generator of apps, creates a new Application for the directory",
+        "Argo CD applies the tenant's namespace, binding, quota and policies to the cluster"
+      ],
+      "why": "Rendering before the merge catches a patch that hits the wrong field, such as a quota that never changes, while it is still a review comment. The ApplicationSet acts only on what is merged, so nothing reaches the cluster until the change is in Git."
+    },
+    {
+      "title": "A Quota Stopping a Scaled Deployment Short",
+      "steps": [
+        "A tenant scales its Deployment from 1 to 25 replicas, and the command succeeds",
+        "The ReplicaSet starts creating the missing pods one at a time",
+        "The LimitRange fills in its default CPU limit on each new pod that set none",
+        "The quota admits each pod while the namespace's limits.cpu total stays under its cap",
+        "The next pod would push limits.cpu past the cap, so the API server refuses it",
+        "The ReplicaSet records the refusal as a FailedCreate event, and the Deployment sits at 8 of 25"
+      ],
+      "why": "Quota judges each pod as the ReplicaSet creates it, not the Deployment you applied, and the LimitRange adds its default before the quota counts the pod. That is why the tenant sees no error at scale time and the cap that runs out is often limits.cpu, not the pod count.",
+      "level": "advanced"
+    },
+    {
+      "title": "Letting a Tenant Owner Create Namespaces With Capsule",
+      "steps": [
+        "Give Capsule a webhook certificate, from cert-manager or from Capsule itself",
+        "Install the Capsule chart with the group that counts as tenant users",
+        "Apply a Tenant object that names alice as its owner",
+        "Wait until the Tenant reports Ready",
+        "alice creates a namespace named with the tenant prefix",
+        "Capsule labels the namespace with the tenant and binds alice to the admin role in it"
+      ],
+      "why": "Capsule works through admission webhooks, which need a certificate before the chart can install, and Capsule matches a namespace request to a tenant only once that Tenant exists and is Ready. The label and the admin binding are what Capsule does in response to the owner's request.",
+      "level": "advanced"
+    },
+    {
+      "title": "A vCluster Pod's Path to a Host Node",
+      "steps": [
+        "The tenant creates a Deployment through the virtual cluster's API server",
+        "The virtual cluster's controllers create the pod inside the virtual cluster",
+        "The syncer copies the pod into the one host namespace, renamed with -x- separators",
+        "The host's admission checks the copy against Pod Security, quota and PriorityClass rules",
+        "The host scheduler places the admitted pod on one of the host's real nodes"
+      ],
+      "why": "The virtual cluster has its own API server but no nodes of its own, so the syncer must copy every pod to the host, and the copy must pass the host's admission before anything runs. A refusal at the admission step is why a vCluster pod can stay Pending with no reason shown inside the virtual cluster.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "One Tenant Consumes the Whole Cluster",
+      "stages": [
+        {
+          "evidence": "Pods in team-a and team-c stay Pending with\n0/3 nodes are available: Insufficient cpu.\nThe team-b namespace has 140 pods; last week it had 12.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Compare the CPU each namespace has requested",
+              true,
+              "Requested CPU is what the scheduler reserves, so comparing it by namespace shows which tenant took the room before you change quotas or nodes."
+            ],
+            [
+              "Add two more worker nodes to the cluster",
+              false,
+              "Without knowing why one tenant grew, more nodes only raise the ceiling the same tenant can fill again."
+            ],
+            [
+              "Delete the Pending pods in team-a and team-c",
+              false,
+              "Those pods are the victims; deleting them does nothing about the namespace that is using the capacity."
+            ],
+            [
+              "Look for errors in the scheduler's own log",
+              false,
+              "The scheduler is right to refuse pods when no node has room; its log only repeats that no node fits, and no fix there creates capacity."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get resourcequota -A\nNAMESPACE   NAME           AGE\nteam-a      tenant-quota   12d\nteam-c      tenant-quota   9d",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "team-b has no quota, so nothing caps its pods",
+              true,
+              "The list names every namespace that has a quota. team-b is missing, so the API server had no cap to refuse its pods against."
+            ],
+            [
+              "The quotas add up to more than the cluster holds",
+              false,
+              "That is a real cause in general, but here team-b does not appear at all, which is the more direct explanation."
+            ],
+            [
+              "team-b's quota is set too high for this cluster",
+              false,
+              "There is no team-b row, so there is no quota to be too high."
+            ],
+            [
+              "The scheduler is ignoring every quota here",
+              false,
+              "The API server enforces quota when a pod is created; the scheduler does not."
+            ]
+          ]
+        },
+        {
+          "evidence": "The cause is confirmed: team-b was created by hand\nand never received the tenant baseline.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Apply the baseline quota to team-b and scale it down",
+              true,
+              "The quota, with its LimitRange defaults for pods that set nothing, stops the next runaway, and scaling down frees the room the other tenants are waiting for."
+            ],
+            [
+              "Give every tenant a pool of dedicated nodes",
+              false,
+              "That is the most expensive answer and still leaves team-b with no cap on its own pool."
+            ],
+            [
+              "Add three nodes and leave team-b as it is",
+              false,
+              "team-b can still request without limit and fill the new nodes too."
+            ],
+            [
+              "Delete team-b's extra pods and leave the rest as is",
+              false,
+              "Its controllers recreate the pods, and nothing stops the same growth tomorrow."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "One Tenant Can Read Another Tenant's Secrets",
+      "stages": [
+        {
+          "evidence": "alice, a member of team-a-devs, runs\nkubectl get secrets -n team-b and gets the list.\nteam-b's own RoleBinding names only team-b-devs.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Run kubectl auth can-i --list as alice in team-b",
+              true,
+              "Impersonating alice and her group shows every right she holds in team-b, which tells you the access is real before you hunt for the binding that grants it."
+            ],
+            [
+              "Read team-b's NetworkPolicies for an allow rule",
+              false,
+              "NetworkPolicy controls traffic between pods. Reading Secrets is an API request, which only RBAC decides."
+            ],
+            [
+              "Rotate every Secret in the team-b namespace",
+              false,
+              "Rotation does not close the access path, so alice can read the new Secrets too."
+            ],
+            [
+              "Delete alice's account in the identity system",
+              false,
+              "The right came from somewhere, likely a group binding, and everyone else in that group still holds it."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get clusterrolebindings -o wide\nNAME                ROLE               GROUPS\nlegacy-wide-access  ClusterRole/edit   team-a-devs",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "It grants team-a-devs edit in every namespace",
+              true,
+              "A ClusterRoleBinding applies a role across the whole cluster, so binding edit this way grants team-a-devs edit in team-b and every other namespace."
+            ],
+            [
+              "team-b's own RoleBinding also lists team-a-devs",
+              false,
+              "This is a cluster-scoped binding, not team-b's namespaced RoleBinding, which names only team-b-devs."
+            ],
+            [
+              "The edit role carries the same rights as cluster-admin",
+              false,
+              "edit is a normal role for running workloads; the problem is where it is bound, not what it holds."
+            ],
+            [
+              "A service account in team-a is reading the Secrets",
+              false,
+              "The binding names the group team-a-devs, not a service account."
+            ]
+          ]
+        },
+        {
+          "evidence": "The cause is confirmed: an old ClusterRoleBinding\ngrants team-a-devs edit cluster-wide.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Replace it with a RoleBinding in team-a only",
+              true,
+              "A RoleBinding grants the same edit role inside one namespace, so team-a keeps the rights it needs and loses the reach into everyone else."
+            ],
+            [
+              "Add a RoleBinding in team-b that denies team-a-devs",
+              false,
+              "RBAC only adds rights; there is no deny binding that can cancel a grant."
+            ],
+            [
+              "Keep the binding and rotate team-b's Secrets",
+              false,
+              "The wide grant stays, so team-a-devs can read the new Secrets the same way."
+            ],
+            [
+              "Move team-b to a separate cluster of its own",
+              false,
+              "That is a far larger change than removing one binding that already explains the access."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Two Tenants Collide on the Same CRD",
+      "stages": [
+        {
+          "evidence": "team-a installs the widget operator chart and Helm fails:\nCustomResourceDefinition \"widgets.example.com\" exists\nand cannot be imported into the current release:\ninvalid ownership metadata",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read which Helm release owns the CRD",
+              true,
+              "Helm records the owning release in annotations on every object it installs, so reading them on the CRD names who installed it first."
+            ],
+            [
+              "Report a bug against team-a's widget chart",
+              false,
+              "The error says the CRD already exists under another owner, which points at a collision, not a defect in the chart."
+            ],
+            [
+              "Delete the CRD so the install can create it",
+              false,
+              "Deleting a CRD deletes every custom resource of that kind, in every namespace, so whoever uses it now loses their data."
+            ],
+            [
+              "Give team-a cluster-admin and retry",
+              false,
+              "More rights do not change who owns the object, and handing a tenant cluster-admin removes the isolation you are protecting."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get crd widgets.example.com -o jsonpath=...\nteam-c widget-operator",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "team-c's release owns this one cluster-wide CRD",
+              true,
+              "A CRD exists once per cluster, so the first tenant to install it owns it, and team-a's chart can only collide with it."
+            ],
+            [
+              "The CRD is namespaced, so team-a needs its own copy",
+              false,
+              "The CRD's scope field decides where its custom resources live, but the CRD object itself is always cluster-scoped and exists once."
+            ],
+            [
+              "team-a already owns the CRD from an earlier try",
+              false,
+              "The annotations name team-c's release, not team-a's."
+            ],
+            [
+              "No release owns the CRD, so it is safe to adopt",
+              false,
+              "The annotations name an owner, so another tenant depends on it."
+            ]
+          ]
+        },
+        {
+          "evidence": "The cause is confirmed: tenants install operators\nthat ship cluster-scoped CRDs.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Make the platform team the only CRD installer",
+              true,
+              "The collision comes from tenants owning shared objects. Installing CRDs and operators centrally at one version, and removing tenants' rights to create cluster-scoped objects, stops it for every future operator too."
+            ],
+            [
+              "Let whichever tenant installed first keep it",
+              false,
+              "That is the current state, and it causes the conflict."
+            ],
+            [
+              "Ask both teams to agree on each version",
+              false,
+              "That works until the next upgrade, when one tenant's change breaks the other again."
+            ],
+            [
+              "Delete team-c's release so team-a can install",
+              false,
+              "That breaks team-c to unblock team-a, and the conflict returns when team-c reinstalls."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Pods in a vCluster Stay Pending",
+      "stages": [
+        {
+          "evidence": "Inside the virtual cluster, demo/web pods stay Pending\nwith no node and no events. On the host, namespace\nteam-c shows only the control plane pod team-c-0.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the syncer container's log in team-c-0",
+              true,
+              "The syncer is what creates the pod on the host. No host copy exists, so the syncer's log is where the host's refusal shows up."
+            ],
+            [
+              "Debug the virtual cluster's scheduler",
+              false,
+              "Placement happens on the host after the copy exists. No copy reached the host, so the problem is earlier."
+            ],
+            [
+              "Recreate the team-c-0 control plane pod",
+              false,
+              "A new control plane pod does not change the host rule that refused the pod, so the same refusal returns."
+            ],
+            [
+              "Raise the virtual cluster's CPU and memory",
+              false,
+              "No pod reached the host at all, which points at a refusal, not at a lack of room."
+            ]
+          ]
+        },
+        {
+          "evidence": "error syncing Pod demo/web-7d9f to host cluster:\npods \"web-7d9f-x-demo-x-team-c\" is forbidden:\nthe string value of PreemptionPolicy\n(PreemptLowerPriority) must not be provided in pod\nspec; priority admission controller computed Never\nfrom the given PriorityClass name",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "Host priority admission refused the copied pod",
+              true,
+              "The host's default class says Never, the virtual cluster filled in PreemptLowerPriority, and the host refuses a pod whose preemption policy disagrees with its class."
+            ],
+            [
+              "The quota on host namespace team-c is full",
+              false,
+              "A quota refusal says exceeded quota; this message is about PreemptionPolicy."
+            ],
+            [
+              "The pod breaks the restricted Pod Security profile",
+              false,
+              "A Pod Security refusal says violates PodSecurity; this one names the priority admission controller."
+            ],
+            [
+              "The syncer never received the pod from demo",
+              false,
+              "The syncer did receive it and is reporting the host's answer to its attempt."
+            ]
+          ]
+        },
+        {
+          "evidence": "The cause is confirmed: the virtual cluster computes\nits own PriorityClass values, which differ from the host's.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Turn on sync.fromHost.priorityClasses and upgrade",
+              true,
+              "With the host's classes inside, the virtual cluster computes the same preemption policy the host expects. Delete the stuck pods after the upgrade, and the recreated pods pass admission."
+            ],
+            [
+              "Delete the host's default PriorityClass object",
+              false,
+              "That weakens every tenant's protection against preemption to fix one tool's mismatch."
+            ],
+            [
+              "Turn off Pod Security on the team-c namespace",
+              false,
+              "Pod Security is not the rule that refused the pod, and removing it weakens the host baseline."
+            ],
+            [
+              "Give the virtual cluster a pool of dedicated nodes",
+              false,
+              "Dedicated nodes change where pods run, not whether host admission accepts them."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Tenant Namespace That Admits Privileged Pods",
+      "context": "The API server admits a team-a pod that asks to run privileged, with only a warning, though team-a must refuse such pods.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Namespace",
+        "metadata:",
+        "  name: team-a",
+        "  labels:",
+        "    tenancy.example.com/tenant: team-a",
+        "    pod-security.kubernetes.io/enforce: privileged",
+        "    pod-security.kubernetes.io/warn: restricted"
+      ],
+      "bad": 6,
+      "why": "The enforce label decides which pods the API server refuses, and the privileged profile refuses nothing. The warn label only prints a warning, which is the one sign the tenant saw.",
+      "fix": "    pod-security.kubernetes.io/enforce: restricted"
+    },
+    {
+      "title": "A Team Binding That Reaches Every Namespace",
+      "context": "This binding exists to give team-a-devs edit rights in team-a only, but alice, in team-a-devs, can now delete pods in team-b.",
+      "lines": [
+        "apiVersion: rbac.authorization.k8s.io/v1",
+        "kind: ClusterRoleBinding",
+        "metadata:",
+        "  name: tenant-edit",
+        "  namespace: team-a",
+        "subjects:",
+        "  - kind: Group",
+        "    name: team-a-devs",
+        "    apiGroup: rbac.authorization.k8s.io",
+        "roleRef:",
+        "  kind: ClusterRole",
+        "  name: edit",
+        "  apiGroup: rbac.authorization.k8s.io"
+      ],
+      "bad": 1,
+      "why": "A ClusterRoleBinding grants its role in every namespace and ignores the namespace line. Pointing a RoleBinding at the built-in edit ClusterRole is normal; it is the binding kind that decides how far the rights reach.",
+      "fix": "kind: RoleBinding"
+    },
+    {
+      "title": "A Default Deny That Still Lets Traffic In",
+      "context": "After this policy, team-a's pods can no longer make outgoing connections, as planned, but pods in team-b can still connect in to team-a's pods.",
+      "lines": [
+        "apiVersion: networking.k8s.io/v1",
+        "kind: NetworkPolicy",
+        "metadata:",
+        "  name: default-deny-all",
+        "  namespace: team-a",
+        "spec:",
+        "  podSelector: {}",
+        "  policyTypes: [Egress]"
+      ],
+      "bad": 7,
+      "why": "policyTypes names which directions the policy denies. With only Egress listed, the policy blocks outgoing traffic and still allows incoming traffic from other tenants.",
+      "fix": "  policyTypes: [Ingress, Egress]"
+    },
+    {
+      "title": "A Tenant That Can Never Create Its First Namespace",
+      "context": "alice owns tenant blue, but Capsule refuses every namespace she creates, even the first, with Cannot exceed Namespace quota.",
+      "lines": [
+        "apiVersion: capsule.clastix.io/v1beta2",
+        "kind: Tenant",
+        "metadata:",
+        "  name: blue",
+        "spec:",
+        "  owners:",
+        "    - kind: User",
+        "      name: alice",
+        "  namespaceOptions:",
+        "    quota: 0",
+        "  storageClasses:",
+        "    allowed:",
+        "      - standard"
+      ],
+      "bad": 9,
+      "why": "namespaceOptions.quota is the most namespaces the tenant may own. A value of zero refuses every namespace the owner asks for, including the first.",
+      "fix": "    quota: 3",
+      "level": "advanced"
+    },
+    {
+      "title": "A Dedicated Node Policy That Skips New Pods",
+      "context": "The API server admits a new team-a pod that tolerates team-b's dedicated taint, and the pod lands on team-b's node, though kubectl get vpol shows the policy READY.",
+      "lines": [
+        "apiVersion: policies.kyverno.io/v1",
+        "kind: ValidatingPolicy",
+        "metadata:",
+        "  name: tenant-dedicated-nodes",
+        "spec:",
+        "  validationActions: [Deny]",
+        "  matchConstraints:",
+        "    resourceRules:",
+        "      - apiGroups: ['']",
+        "        apiVersions: ['v1']",
+        "        operations: ['UPDATE']",
+        "        resources: ['pods']",
+        "    namespaceSelector:",
+        "      matchExpressions:",
+        "        - key: tenancy.example.com/tenant",
+        "          operator: Exists"
+      ],
+      "bad": 10,
+      "why": "The policy runs only on the operations it lists. A pod chooses its tolerations when it is created, so a policy that checks only UPDATE never sees the request that puts a tenant on another tenant's node.",
+      "fix": "        operations: ['CREATE', 'UPDATE']",
+      "level": "advanced"
+    },
+    {
+      "title": "A DNS Allow Rule That Matches No Pod",
+      "context": "After you apply the tenant baseline, every name lookup from a team-a pod times out, while connections to team-a pod IPs still work.",
+      "lines": [
+        "kind: NetworkPolicy",
+        "metadata:",
+        "  name: allow-dns",
+        "  namespace: team-a",
+        "spec:",
+        "  podSelector: {}",
+        "  policyTypes: [Egress]",
+        "  egress:",
+        "    - to:",
+        "        - namespaceSelector:",
+        "            matchLabels:",
+        "              kubernetes.io/metadata.name: kube-system",
+        "          podSelector:",
+        "            matchLabels:",
+        "              k8s-app: coredns",
+        "      ports:",
+        "        - protocol: UDP",
+        "          port: 53"
+      ],
+      "bad": 14,
+      "why": "The cluster DNS pods carry the label k8s-app: kube-dns, even when they run CoreDNS. This selector matches no pod, so default deny blocks every lookup while same-namespace traffic by IP still passes.",
+      "fix": "              k8s-app: kube-dns",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Before you hand team-a its namespace, list the network policies in team-a to confirm its default deny is there.",
+      "base": [
+        "kubectl",
+        "get",
+        "networkpolicy"
+      ],
+      "flags": [
+        "-n team-a"
+      ],
+      "extras": [
+        "-n team-b",
+        "pods",
+        "resourcequota"
+      ],
+      "why": "get networkpolicy with -n lists every policy stored in that one namespace. A stored policy still needs a real connection test, because the network plugin may not enforce it."
+    },
+    {
+      "prompt": "Other tenants' pods are Pending for CPU. List every ResourceQuota in the cluster to spot a tenant namespace with none.",
+      "base": [
+        "kubectl",
+        "get",
+        "resourcequota"
+      ],
+      "flags": [
+        "-A"
+      ],
+      "extras": [
+        "-n team-a",
+        "pods",
+        "limitrange"
+      ],
+      "why": "-A lists the quotas of every namespace at once, so a tenant namespace missing from the list is the one nothing caps."
+    },
+    {
+      "prompt": "A team-a Deployment stopped at 8 of 25 replicas. Show how much of each quota cap in team-a is used and how much is allowed.",
+      "base": [
+        "kubectl",
+        "describe",
+        "quota"
+      ],
+      "flags": [
+        "-n team-a"
+      ],
+      "extras": [
+        "-n team-b",
+        "pods",
+        "limitrange"
+      ],
+      "why": "describe quota prints each cap with its used and hard values side by side, so the cap that is full stands out, which is often limits.cpu and not the pod count."
+    },
+    {
+      "prompt": "Make the API server refuse dangerous pods in team-a by giving its namespace the restricted pod security profile.",
+      "base": [
+        "kubectl",
+        "label",
+        "namespace",
+        "team-a",
+        "pod-security.kubernetes.io/enforce=restricted"
+      ],
+      "flags": [],
+      "extras": [
+        "annotate",
+        "team-b",
+        "pod-security.kubernetes.io/enforce=privileged"
+      ],
+      "why": "A label on the namespace switches on pod security, and enforce=restricted makes the API server refuse pods that break the restricted profile. The privileged profile refuses nothing."
+    },
+    {
+      "prompt": "Find every ClusterRoleBinding that might name team-a-devs, including bindings where the group is not the first subject.",
+      "base": [
+        "kubectl",
+        "get",
+        "clusterrolebindings"
+      ],
+      "flags": [
+        "-o yaml"
+      ],
+      "extras": [
+        "-o name",
+        "rolebindings",
+        "-A"
+      ],
+      "why": "A filter on the first subject misses a binding that lists the group second or third. The full YAML shows every subject of every binding."
+    },
+    {
+      "prompt": "A team-a Deployment stopped short with no error. Show the refusals for the pods that were never created.",
+      "base": [
+        "kubectl",
+        "get",
+        "events"
+      ],
+      "flags": [
+        "-n team-a",
+        "--field-selector reason=FailedCreate"
+      ],
+      "extras": [
+        "describe quota",
+        "get pods",
+        "--field-selector reason=Scheduled"
+      ],
+      "why": "Refused pods never exist, so they leave no pod to describe. The ReplicaSet records each refusal as a FailedCreate event that names the cap and the amounts.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Before you hand team-a its namespace, check that alice, in group team-a-devs, cannot create Deployments in team-b. The answer must be no.",
+      "base": [
+        "kubectl",
+        "auth",
+        "can-i",
+        "create",
+        "deployments"
+      ],
+      "flags": [
+        "-n team-b",
+        "--as alice",
+        "--as-group team-a-devs"
+      ],
+      "extras": [
+        "--list",
+        "update",
+        "rolebindings"
+      ],
+      "why": "--as and --as-group make the API server answer as it would for that user and group, so you test the boundary without a real account.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "alice can read team-b's Secrets. List every right she holds in team-b, as a member of team-a-devs.",
+      "base": [
+        "kubectl",
+        "auth",
+        "can-i"
+      ],
+      "flags": [
+        "--list",
+        "-n team-b",
+        "--as alice",
+        "--as-group team-a-devs"
+      ],
+      "extras": [
+        "create deployments",
+        "update resourcequotas",
+        "create rolebindings"
+      ],
+      "why": "--list prints every verb and resource the user may use in that namespace at once, which shows how wide the leak is before you look for the binding.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Reserve one node for team-b by repelling every pod that does not tolerate team-b's taint.",
+      "base": [
+        "kubectl",
+        "taint",
+        "node",
+        "worker-2",
+        "tenancy.example.com/dedicated=team-b:NoSchedule"
+      ],
+      "flags": [],
+      "extras": [
+        "label",
+        "cordon",
+        "drain"
+      ],
+      "why": "The taint keeps other tenants' pods off the node. team-b's pods still need a toleration and a nodeSelector to land there, and an admission policy must stop other tenants from copying the toleration.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Prove self-service works: create namespace blue-dev as tenant owner alice, in the group Capsule treats as tenant users.",
+      "base": [
+        "kubectl",
+        "create",
+        "namespace",
+        "blue-dev"
+      ],
+      "flags": [
+        "--as alice",
+        "--as-group projectcapsule.dev"
+      ],
+      "extras": [
+        "--as-group team-a-devs",
+        "get",
+        "label"
+      ],
+      "why": "Capsule acts only on users in the groups listed under manager.options.users, so impersonating that group shows what a real tenant owner would see.",
+      "level": "advanced"
+    }
+  ]
+}

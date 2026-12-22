@@ -1,0 +1,99 @@
+{
+  "title": "OPA",
+  "one_line": "OPA, the Open Policy Agent, answers questions like \"is this request allowed\" by checking the facts you send against rules you write, so policy lives outside your code.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Facts in", "Your rules", "Decision out"] },
+      "bullets": [
+        "OPA answers policy questions, such as may this user do this.",
+        "Your system sends the facts as JSON and gets a JSON decision.",
+        "Rules kept outside your code let one engine serve many systems."
+      ]
+    },
+    {
+      "title": "General-Purpose Decisions",
+      "diagram": { "kind": "set", "nodes": ["API requests", "Kubernetes objects", "Terraform plans", "CI pipelines"] },
+      "bullets": [
+        "Nothing in the engine itself is specific to Kubernetes.",
+        "Only the input you send and the rules you load change.",
+        "For Kubernetes-only rules, Kyverno, a YAML-style policy engine, is often easier."
+      ]
+    },
+    {
+      "title": "Writing a Rule",
+      "diagram": { "kind": "stack", "container": "authz.rego", "nodes": ["package authz", "default allow false", "allow if GET"], "note": "Asking for data.authz.allow returns true for GET, false otherwise." },
+      "bullets": [
+        "You write rules in Rego, OPA's own policy language.",
+        "A package names a group of rules and forms their address.",
+        "A default gives the answer when no rule matches."
+      ]
+    },
+    {
+      "title": "Collect Every Problem",
+      "diagram": { "kind": "flow", "nodes": ["Deny rules", "Set of reasons", "Allow if empty"] },
+      "bullets": [
+        "A deny set gathers every reason to refuse, not only the first.",
+        "Allow is then true only when the deny set is empty.",
+        "OPA joins rules only by your logic, never by their names."
+      ]
+    },
+    {
+      "title": "OPA as a Service",
+      "diagram": { "kind": "flow", "nodes": ["Your service", "POST /v1/data", "OPA decides"] },
+      "bullets": [
+        "Services ask a running OPA server for decisions over HTTP.",
+        "A bundle is one archive holding policy files and reference data.",
+        "OPA downloads new bundles from a bundle server on its own."
+      ]
+    },
+    {
+      "title": "Kubernetes With Gatekeeper",
+      "diagram": { "kind": "flow", "nodes": ["kubectl apply", "API server asks", "Gatekeeper", "Allow or deny"] },
+      "bullets": [
+        "Gatekeeper runs OPA as a gate on every Kubernetes create or update.",
+        "A ConstraintTemplate holds the Rego; a Constraint applies it with settings.",
+        "An audit rechecks objects that already exist every 60 seconds."
+      ]
+    },
+    {
+      "title": "Testing Policy",
+      "diagram": { "kind": "set", "nodes": ["Unit tests", "Coverage limit", "Format check", "Offline gator"] },
+      "bullets": [
+        "Test rules with opa test before they guard anything real.",
+        "A coverage threshold fails the build when tests skip rules.",
+        "The gator tool tests Gatekeeper policies without any cluster."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["{} from the API", "Bad object admitted", "All applies fail"] },
+      "bullets": [
+        "API returns {} instead of a decision: rule undefined or path wrong.",
+        "Object admitted despite a Constraint: webhook timed out, or dryrun mode.",
+        "Every kubectl apply fails: fail mode is on and Gatekeeper is down."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "opa eval -d . -i input.json data.authz.allow", "does": "Evaluate a query" },
+    { "code": "opa check .", "does": "Check syntax and types" },
+    { "code": "opa test . -v", "does": "Run every test" },
+    { "code": "opa fmt -l --fail .", "does": "Check formatting" },
+    { "code": "opa test --coverage --threshold 80 .", "does": "Fail on low coverage" },
+    { "code": "opa build -b . -o bundle.tar.gz", "does": "Build a bundle" },
+    { "code": "opa run --server --addr=127.0.0.1:8181 .", "does": "Run OPA as a server" },
+    { "code": "gator test --filename=policies/", "does": "Test without a cluster" }
+  ],
+  "nuggets": [
+    "A deny set with no members is empty, not undefined.",
+    "OPA's server has no authentication by default; keep it on 127.0.0.1.",
+    "Wrap each REST request body in an input key.",
+    "OPA 1.x refuses old Rego v0 files without a flag.",
+    "Gatekeeper's webhook gives up after 3 seconds by default.",
+    "Kyverno plus OPA means two policy languages to debug in incidents.",
+    "A Constraint lists only 20 violations; read totalViolations.",
+    "OPA listens on localhost:8181; containers need --addr=0.0.0.0:8181."
+  ],
+  "remember": "A rule with no default is undefined, not false, so always set one."
+}

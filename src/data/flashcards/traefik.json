@@ -1,0 +1,245 @@
+{
+  "title": "Traefik",
+  "cards": [
+    {
+      "name": "Entry point",
+      "group": "Core routing objects",
+      "answer": "Names the address and port where Traefik accepts a connection",
+      "note": "Every request's first stop is one entry point, chosen by which port and address it arrived on. Adding a brand new entry point counts as install configuration, so that change always needs a restart."
+    },
+    {
+      "name": "Router",
+      "group": "Core routing objects",
+      "answer": "Picks requests by a rule on host and path, then hands them to a service",
+      "note": "When several rules match, the longest rule text wins unless you set a priority. A request that matches no router never reaches a backend, so Traefik answers 404 itself."
+    },
+    {
+      "name": "Middleware",
+      "group": "Core routing objects",
+      "answer": "Changes or checks a request on its way through a router",
+      "note": "Middlewares run in the order the router lists them, and each does one job. An HTTPS redirect authenticates nobody and a retry can repeat work, so test both accepted and refused requests after changing a chain."
+    },
+    {
+      "name": "Service",
+      "group": "Core routing objects",
+      "answer": "Picks a healthy backend server and spreads load across several",
+      "note": "A router hands a matched request to a service, and the service chooses the backend server. A health check removes failing servers from that choice, and a service with none left answers 503."
+    },
+    {
+      "name": "Provider",
+      "group": "Core routing objects",
+      "answer": "Watches one source of routing information and feeds Traefik its routes",
+      "note": "A directory of files, the Docker API and the Kubernetes API are each read through their own separate provider. Routes a provider supplies update while Traefik keeps running, with no restart needed."
+    },
+    {
+      "name": "Several routers match one request",
+      "group": "Core routing objects",
+      "answer": "The longest rule wins unless you set a priority",
+      "note": "Traefik ranks matching routers by the length of their rule text by default. Set an explicit priority on a router when that default picks the wrong one."
+    },
+    {
+      "name": "Install configuration",
+      "group": "Configuration vocabulary",
+      "answer": "Sets entry points, providers and logging, read once at startup",
+      "note": "Changing install configuration, such as entry points or providers, needs a restart before it takes effect. Traefik reads it from one source only, a file, flags or environment variables, and ignores the rest."
+    },
+    {
+      "name": "Routing configuration",
+      "group": "Configuration vocabulary",
+      "answer": "Sets routers, middlewares, services and certificates while Traefik keeps running",
+      "note": "A provider supplies routing configuration, such as routers and middlewares, while Traefik runs, so a change takes effect with no restart. A half-written file goes live as fast as a finished one, so write the file elsewhere and move it in."
+    },
+    {
+      "name": "traefik.enable=true label",
+      "group": "Configuration vocabulary",
+      "answer": "Opts one container in to getting a route",
+      "note": "With exposedByDefault set to false, Traefik routes only to containers that carry this label. The other labels then name the router rule and the port the process listens on."
+    },
+    {
+      "name": "app@docker",
+      "group": "Configuration vocabulary",
+      "answer": "Object app, as supplied by the provider that reads container labels",
+      "note": "Every router, service and middleware carries its provider's name after an at sign. field-app@file and field-app@docker are two different routers, so use the full name across providers."
+    },
+    {
+      "name": "Health check",
+      "group": "Configuration vocabulary",
+      "answer": "Removes a failing server from a service instead of holding requests",
+      "note": "Point it at a cheap readiness endpoint, not a full end-to-end transaction, so the check itself stays fast and reliable. A service with none of its servers passing answers callers with 503 Service Unavailable."
+    },
+    {
+      "name": "Docker provider",
+      "group": "Configuration vocabulary",
+      "answer": "Watches the container engine's API and turns container labels into routes",
+      "note": "Access to the Docker API equals root on the host, even through a read-only socket mount. exposedByDefault is true unless you turn it off, so set it to false and only labeled containers get routes."
+    },
+    {
+      "name": "404 Page Not Found",
+      "group": "Failure symptoms",
+      "answer": "No router matched the request Traefik received",
+      "note": "A rejected routing file, a missing traefik.enable label or a reference to a missing middleware all remove a router. Test with the exact Host header the rule expects, then search the log for the router's name."
+    },
+    {
+      "name": "502 Bad Gateway",
+      "group": "Failure symptoms",
+      "answer": "Traefik could not reach the backend or complete TLS with it",
+      "note": "Check the service URL and port, whether Traefik and the backend share a network, and the backend TLS settings. A request to the backend from inside the Traefik container tells a network problem from a trust problem."
+    },
+    {
+      "name": "503 Service Unavailable",
+      "group": "Failure symptoms",
+      "answer": "The matched service has no healthy server left to use",
+      "note": "Every server behind the service failed its health check, or none exist. In Kubernetes, check that the Service's selector matches its pods and that those pods are ready."
+    },
+    {
+      "name": "TRAEFIK DEFAULT CERT",
+      "group": "Failure symptoms",
+      "answer": "No loaded certificate matches the host name the client asked for",
+      "note": "Traefik presents this self-signed fallback when nothing in its store fits the requested name. Compare that name with the names in your certificates, and read the ACME resolver's log errors if the certificate should come from ACME."
+    },
+    {
+      "name": "File change has no effect",
+      "group": "Failure symptoms",
+      "answer": "Traefik never saw the new file, rejected it, or it needs a restart",
+      "note": "A single-file bind mount keeps pointing at the old file after an editor saves by rename, so mount the directory. Install configuration, such as a new entry point, only changes on restart."
+    },
+    {
+      "name": "ACME certificate never arrives",
+      "group": "Failure symptoms",
+      "answer": "Issuance failed: blocked challenge, wrong DNS or unusable storage",
+      "note": "A CA that cannot reach the challenge port, DNS pointing elsewhere, an unusable acme.json or a CA rate limit are the usual causes, in that order. Search the log for the ACME resolver's messages to learn which one happened."
+    },
+    {
+      "name": "ACME certificate resolver",
+      "group": "Automatic certificates",
+      "answer": "Gets and renews certificates from a CA with no person involved",
+      "note": "It lives in install configuration and needs the CA able to reach one proof of control, such as port 80 for the HTTP challenge. One Traefik instance must hold it, because the CA's challenge cannot be routed back to whichever replica asked."
+    },
+    {
+      "name": "acme.json",
+      "group": "Automatic certificates",
+      "answer": "Stores the resolver's account key and every certificate it got",
+      "note": "Keep it on persistent storage, or Traefik requests every certificate again when the container is recreated. Traefik refuses the file if its group or other users have any access, so keep it at mode 600."
+    },
+    {
+      "name": "HTTP-01 challenge",
+      "group": "Automatic certificates",
+      "answer": "The CA fetches a proof from your host name on port 80",
+      "note": "It is the simplest proof of control and works when the CA can reach port 80 at the address DNS gives. It cannot get a wildcard certificate."
+    },
+    {
+      "name": "DNS-01 challenge",
+      "group": "Automatic certificates",
+      "answer": "Proves control by writing a record through your name provider's API",
+      "note": "It is the only way to get a wildcard certificate, and the CA never needs to reach Traefik. It needs an API credential for your DNS provider, so guard that secret."
+    },
+    {
+      "name": "Docker socket access",
+      "group": "Safe habits",
+      "answer": "Gives the same power as root on the host",
+      "note": "The Docker API can start privileged containers, so read-only mounting does not make the socket safe. Put a socket proxy in front of it that passes on only read calls."
+    },
+    {
+      "name": "exposedByDefault set to false",
+      "group": "Safe habits",
+      "answer": "Only containers you opt in with a label get a route",
+      "note": "The default is true, which gives every container on the host a route the moment it starts. Turn it off in install configuration and label the containers you mean to publish."
+    },
+    {
+      "name": "Traefik dashboard",
+      "group": "Safe habits",
+      "answer": "Shows every router and service, so it maps your platform",
+      "note": "Anyone who reaches it learns your whole layout. Keep it on a management network behind an authentication middleware, and use api.insecure only on a throwaway lab."
+    },
+    {
+      "name": "After changing a middleware chain",
+      "group": "Safe habits",
+      "answer": "Send one request that should pass and one that should fail",
+      "note": "Each middleware does one job, so an HTTPS redirect authenticates nobody. Only a refused request proves the check you added is in the path."
+    },
+    {
+      "name": "Redirect loop after adding HTTPS",
+      "group": "Failure symptoms",
+      "answer": "The backend thinks the request came over plain HTTP and redirects again",
+      "note": "A backend unaware that Traefik already terminated TLS on its behalf redirects every request straight back toward HTTPS again. Checking the X-Forwarded-Proto header a backend receives, alongside its own configured public URL, usually turns up the mismatch causing the loop.",
+      "level": "advanced"
+    },
+    {
+      "name": "Large uploads fail after 60 seconds",
+      "group": "Failure symptoms",
+      "answer": "The entry point readTimeout ran out while reading the request body",
+      "note": "readTimeout covers reading the whole request, body included, and defaults to 60 seconds. Raise it on that entry point, or on v3.8 on the upload router alone, sized to your largest real upload.",
+      "level": "advanced"
+    },
+    {
+      "name": "Access log",
+      "group": "Configuration vocabulary",
+      "answer": "Records which router and service handled one real request",
+      "note": "Following the access log back from a failing request is the fastest way to learn which router and service handled it. You can switch the format to JSON, which scripts and log tools parse far more easily than plain text.",
+      "level": "advanced"
+    },
+    {
+      "name": "SNI",
+      "group": "Certificate and TLS mechanics",
+      "answer": "The host name the client sends at the start of the TLS handshake",
+      "note": "Traefik uses SNI to pick which loaded certificate from the certificate store to present back to the connecting client. Seeing a mismatch between SNI and the names on the presented certificate, often TRAEFIK DEFAULT CERT, is the first thing to compare.",
+      "level": "advanced"
+    },
+    {
+      "name": "Certificate store",
+      "group": "Certificate and TLS mechanics",
+      "answer": "Lists certificate and key file pairs for Traefik to pick from",
+      "note": "Traefik picks the certificate store entry whose names match the SNI a client sent at the start of the handshake. A router's own tls setting only turns serving TLS on for that router; the files to offer live in the separate top-level certificate store.",
+      "level": "advanced"
+    },
+    {
+      "name": "TLS option",
+      "group": "Certificate and TLS mechanics",
+      "answer": "Sets TLS versions and client certificate rules for one host during the handshake",
+      "note": "A TLS option attaches to a host name rather than a router, since clientAuth happens before Traefik reads a request's path. RequestClientCert only asks for a certificate, so requiring one takes RequireAndVerifyClientCert.",
+      "level": "advanced"
+    },
+    {
+      "name": "Servers transport",
+      "group": "Certificate and TLS mechanics",
+      "answer": "Holds the trusted certificate bundle for Traefik's own connection to a backend",
+      "note": "A client's trust in Traefik says nothing about whether Traefik in turn trusts the backend through rootCAs. Setting insecureSkipVerify on a servers transport makes a broken trust setup look healthy and accepts any backend.",
+      "level": "advanced"
+    },
+    {
+      "name": "core.strictTLSOptions",
+      "group": "Certificate and TLS mechanics",
+      "answer": "Disables conflicting routers instead of quietly falling back to default TLS options",
+      "note": "Without it, two routers for one host with different TLS options fall back to the defaults, which drop a client certificate requirement. A visible outage is safer than silently accepting clients that should be refused.",
+      "level": "advanced"
+    },
+    {
+      "name": "StripPrefix",
+      "group": "Middleware and discovery",
+      "answer": "Removes a leading path segment before a request reaches its backend",
+      "note": "A backend that itself builds links, redirects or cookie paths assuming the original public prefix can break once StripPrefix removes it. Since v3.7.3, StripPrefix rejects with 400 a stripped path that still contains directory traversal segments, rather than letting it through.",
+      "level": "advanced"
+    },
+    {
+      "name": "ForwardAuth",
+      "group": "Middleware and discovery",
+      "answer": "Sends a request's details to an authentication service before forwarding it",
+      "note": "Only a 2xx status from the authentication service lets the original request continue on to its backend. Listing only the specific identity headers a backend needs in authResponseHeaders keeps a client from sneaking its own values in under those same names.",
+      "level": "advanced"
+    },
+    {
+      "name": "Socket proxy",
+      "group": "Middleware and discovery",
+      "answer": "Passes on only read calls instead of exposing the whole Docker API",
+      "note": "Putting a socket proxy between Traefik and docker.sock narrows what a compromised container could do with that access. Pointing the Docker provider's endpoint setting at the proxy's address instead of the raw socket is what puts it in the path.",
+      "level": "advanced"
+    },
+    {
+      "name": "Kubernetes Ingress provider",
+      "group": "Middleware and discovery",
+      "answer": "Builds routes by watching Ingress objects and their related resources",
+      "note": "The Kubernetes Ingress provider needs explicit RBAC permission to read every resource type it watches, including Services and EndpointSlices. A service account missing one of those permissions shows up in the log as a forbidden error naming the exact resource it could not read.",
+      "level": "advanced"
+    }
+  ]
+}

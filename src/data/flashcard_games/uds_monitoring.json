@@ -1,0 +1,147 @@
+{
+  "title": "Monitoring: Prometheus and Grafana",
+  "section": "UDS Stack Games",
+  "blurb": "The metrics stack UDS Core ships, its custom resources and the UDS defaults.",
+  "prompt": "What does this do?",
+  "order": 180,
+  "cards": [
+    {
+      "name": "Prometheus",
+      "group": "components",
+      "answer": "Scrapes metric endpoints, stores time series and evaluates alerting rules",
+      "note": "UDS Core runs it as a single replica in the monitoring namespace, with remote write receiving enabled for Loki recording rules. More replicas need an external store such as Thanos or Mimir, because each replica scrapes every target."
+    },
+    {
+      "name": "Grafana",
+      "group": "components",
+      "answer": "Draws panels and explores metrics and logs for users signed in through SSO",
+      "note": "UDS Core deploys it as its own package on the admin gateway, separate from kube-prometheus-stack, with SQLite as the default database. Running two or more replicas requires an external PostgreSQL database and the autoscaling toggle."
+    },
+    {
+      "name": "Alertmanager",
+      "group": "components",
+      "answer": "Deduplicates, groups and silences fired notifications, then delivers them to Slack or PagerDuty",
+      "note": "Prometheus rules and Loki Ruler alerts both arrive here, so its receivers are the one place to wire notifications. UDS Core does not expose its UI because it lacks built-in authentication, so you view and silence alerts in Grafana."
+    },
+    {
+      "name": "Node Exporter",
+      "group": "components",
+      "answer": "Runs on every machine and publishes hardware and OS figures like CPU, disk and network",
+      "note": "kube-prometheus-stack deploys it as a DaemonSet in the monitoring namespace, and UDS Core grants it a RestrictVolumeTypes policy exemption. It reports machine health, while kube-state-metrics reports the health of Kubernetes objects."
+    },
+    {
+      "name": "Metrics Server",
+      "group": "components",
+      "answer": "Serves live pod and node CPU and memory usage to autoscalers and kubectl top",
+      "note": "It is an optional UDS Core layer that gathers resource usage from each kubelet and publishes the metrics.k8s.io API. Enable it only when the distribution lacks one, because two metrics servers in one cluster conflict."
+    },
+    {
+      "name": "kube-state-metrics",
+      "group": "components",
+      "answer": "Turns Kubernetes object status, such as deployment replicas and pod restarts, into series",
+      "note": "It reads the Kubernetes API rather than the nodes, so it reports desired versus available replicas, not CPU load. UDS Core builds its deployment, statefulset and daemonset uptime recording rules on its kube_*_status metrics."
+    },
+    {
+      "name": "Blackbox Exporter",
+      "group": "components",
+      "answer": "Probes HTTPS endpoints from outside the mesh to check reachability and certificate expiry",
+      "note": "The UDS Operator writes its probe modules into the uds-prometheus-blackbox-config secret, so the operator reverts any manual edits there. Its probe_success series feeds the Probe Uptime dashboard and the default endpoint-down alert."
+    },
+    {
+      "name": "Prometheus Operator",
+      "group": "components",
+      "answer": "Watches monitor and rule custom resources and turns them into live scrape and alert configuration",
+      "note": "It also manages the Prometheus and Alertmanager instances that kube-prometheus-stack declares. UDS Core sets its monitor, probe and rule selectors so resources need no Helm release label, unlike a plain kube-prometheus-stack install."
+    },
+    {
+      "name": "ServiceMonitor",
+      "group": "resources",
+      "answer": "Scrape definition that finds targets through a load-balancing object and its named port",
+      "note": "The UDS Operator creates one from a Package monitor entry, or your chart can ship its own. When a target never appears, compare the selector labels and portName with the real Service before anything else."
+    },
+    {
+      "name": "PodMonitor",
+      "group": "resources",
+      "answer": "Scrape definition that matches workload replicas by their own labels with no front-end object",
+      "note": "Use it for DaemonSets or standalone workloads that have no Service, by setting kind PodMonitor in the Package monitor entry. UDS Core also ships one in istio-system that collects Envoy stats from Istio proxy containers."
+    },
+    {
+      "name": "PrometheusRule",
+      "group": "resources",
+      "answer": "Custom resource holding PromQL alert and recording expressions that ship with the app",
+      "note": "The Prometheus Operator loads it automatically, so deploy it in the application namespace and keep it in version control with the code. Give each alert a for duration, a severity label for routing and a runbook annotation."
+    },
+    {
+      "name": "grafana_dashboard label",
+      "group": "resources",
+      "answer": "Marks a ConfigMap so a watcher container loads its JSON panels into the UI",
+      "note": "The Grafana sidecar searches all namespaces and relists every 60 seconds, so a labeled ConfigMap in your app namespace is enough. Add a grafana_folder annotation plus the folder overrides to group dashboards instead of leaving them at the top level."
+    },
+    {
+      "name": "Package monitor block",
+      "group": "uds",
+      "answer": "Application CR field that points the scraper at the workload metrics port and path",
+      "note": "Each entry needs a selector, a portName on the Service and a targetPort for the network policy, with /metrics as the default path. Use it when the app chart cannot create monitors itself or you want one consistent method."
+    },
+    {
+      "name": "Grafana role mapping",
+      "group": "uds",
+      "answer": "Keycloak group check that grants Admin or Viewer and refuses everyone else",
+      "note": "Members of /UDS Core/Admin get the Admin role and /UDS Core/Auditor get Viewer, and strict mapping rejects anyone without either group. Grafana's login form is off, so everyone, administrators included, signs in through Keycloak."
+    },
+    {
+      "name": "Alert evaluation principle",
+      "group": "uds",
+      "answer": "Keep rule logic in Prometheus and Loki; use Grafana-managed rules only for multi-store correlation",
+      "note": "Metric rules belong in PrometheusRule resources and log rules in Loki Ruler ConfigMaps, both versioned with the application. The same rule then works unchanged in a local development cluster and in production."
+    },
+    {
+      "name": "Package uptime checks",
+      "group": "uds",
+      "answer": "Expose-entry field that makes the operator request listed paths and expect a 2xx reply",
+      "note": "The operator creates a Probe and configures Blackbox Exporter, adding a Keycloak probe client for selector-based Authservice apps. Only one expose entry per FQDN may carry these settings, or the operator blocks the Package."
+    },
+    {
+      "name": "Probe",
+      "group": "resources",
+      "answer": "Custom resource listing URLs that the endpoint checker requests on a schedule",
+      "note": "UDS Core generates these from the Package uptime settings and ships default ones for Keycloak and Grafana. Each produces probe_success, status code and certificate expiry series that dashboards and default alerts read.",
+      "level": "advanced"
+    },
+    {
+      "name": "extraDatasources",
+      "group": "resources",
+      "answer": "Bundle override that appends extra query backends, such as Tempo, to the provisioned list",
+      "note": "UDS Core provisions Prometheus, Loki and Alertmanager in the grafana-datasources ConfigMap, and this uds-grafana-config value adds entries to it. Most external backends also need an additionalNetworkAllow egress rule from the grafana namespace.",
+      "level": "advanced"
+    },
+    {
+      "name": "udsCoreDefaultAlerts",
+      "group": "uds",
+      "answer": "Shipped rules that warn on unreachable endpoints and certificates nearing expiry",
+      "note": "They live in the uds-prometheus-config chart: endpoint down after 5 minutes, TLS warning under 30 days and critical under 14 days. The TLS rules only evaluate healthy probes, so an unreachable endpoint never raises a false expiry alert.",
+      "level": "advanced"
+    },
+    {
+      "name": "Alertmanager routing overrides",
+      "group": "uds",
+      "answer": "Bundle setting of receivers and matchers that decides which channel gets each notification",
+      "note": "Set alertmanager.config.receivers and route on the kube-prometheus-stack chart, plus an egress allow rule so it can reach the webhook host. Send the always-firing Watchdog alert to an empty receiver, since unmatched alerts fall through to the default.",
+      "level": "advanced"
+    },
+    {
+      "name": "Prometheus storage defaults",
+      "group": "uds",
+      "answer": "A 50Gi volume keeping 10 days of samples, with no size cap until you set one",
+      "note": "Override prometheus.prometheusSpec.retention and retentionSize, and follow the resize runbook for an existing volume because a bundle change alone is not enough. If stored data fills the volume Prometheus crash-loops, so retentionSize acts as a safety cap.",
+      "level": "advanced"
+    },
+    {
+      "name": "uds:*:up recording rules",
+      "group": "uds",
+      "answer": "Precomputed series reporting 1 or 0 availability for each core service, grouped by layer",
+      "note": "They derive from kube-state-metrics workload status and, for some services, from probe results, and they feed the Core Uptime dashboard. Disabling the default probes leaves probe-derived series such as uds:access:up with no data.",
+      "level": "advanced"
+    }
+  ]
+}

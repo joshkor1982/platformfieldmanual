@@ -1,0 +1,216 @@
+{
+  "title": "Cluster API",
+  "cards": [
+    {
+      "name": "Management cluster",
+      "group": "Cluster roles",
+      "answer": "Runs the controllers and holds every other cluster's file and credentials",
+      "note": "A management cluster is the most sensitive cluster in a fleet, since it stores the admin kubeconfig and certificate authorities of every cluster it manages. Losing a management cluster without a backup can mean losing the ability to manage every workload cluster at once."
+    },
+    {
+      "name": "Workload cluster",
+      "group": "Cluster roles",
+      "answer": "Runs the applications that a platform team cares about",
+      "note": "Cluster API creates and manages a workload cluster, but that cluster needs no Cluster API software installed inside it. It comes with Kubernetes and nothing else, so you still add a CNI and storage driver by hand or through an add-on."
+    },
+    {
+      "name": "Bootstrap cluster",
+      "group": "Cluster roles",
+      "answer": "Exists only long enough to create a real management cluster",
+      "note": "A bootstrap cluster is usually a temporary kind cluster running in Docker containers on a laptop or build host, since a management cluster cannot create itself. Once the real management cluster exists and manages itself, you delete the bootstrap cluster."
+    },
+    {
+      "name": "The pivot",
+      "group": "Cluster roles",
+      "answer": "Moves the Cluster API objects from a bootstrap into a real cluster",
+      "note": "A management cluster cannot create itself, so a bootstrap cluster builds it and clusterctl move hands it the objects. The target must already run providers at least as new as the source's, plus a worker, because the controllers do not run on a tainted control plane."
+    },
+    {
+      "name": "Cluster object",
+      "group": "Core objects",
+      "answer": "Describes one workload cluster's network, infrastructure link and overall shape",
+      "note": "The Cluster object sits at the root and owns every object beneath it, including its infrastructure and control plane references. Change the Cluster object in Git instead of the generated objects underneath, since the topology controller overwrites direct edits to those."
+    },
+    {
+      "name": "Machine object",
+      "group": "Core objects",
+      "answer": "Represents one node's worth of infrastructure behind a running node",
+      "note": "Each Machine points at an infrastructure template and a bootstrap configuration for a single node. A change never edits a Machine in place; a new Machine replaces the old one, since these objects are immutable."
+    },
+    {
+      "name": "MachineDeployment",
+      "group": "Core objects",
+      "answer": "Keeps a set number of identical workers running, like pod replicas",
+      "note": "It works like a Deployment does for Pods: change its template and it rolls the workers one machine at a time. A new machine joins before an old one leaves, instead of an in-place upgrade."
+    },
+    {
+      "name": "ClusterClass",
+      "group": "Core objects",
+      "answer": "Defines one reusable cluster shape with variables that many clusters share",
+      "note": "ClusterClass holds the control plane template, worker classes and default health checks that many Cluster objects reuse through a classRef field. Variables and patches fill in what differs between clusters, such as a registry address or a machine size."
+    },
+    {
+      "name": "MachineHealthCheck",
+      "group": "Core objects",
+      "answer": "Marks a node unhealthy and triggers replacement of its machine",
+      "note": "MachineHealthCheck watches machines that match its selector and flags one as unhealthy once a bad node condition passes a timeout. The owning MachineSet or control plane then deletes the bad machine, and a new one takes its place."
+    },
+    {
+      "name": "Infrastructure provider",
+      "group": "Provider roles",
+      "answer": "Creates the virtual machines, servers or load balancers on one platform",
+      "note": "An infrastructure provider talks to a cloud, hypervisor or bare metal platform to create the actual machines Cluster API asks for. Each platform, such as AWS, Azure or Metal3, ships its own infrastructure provider."
+    },
+    {
+      "name": "Bootstrap provider",
+      "group": "Provider roles",
+      "answer": "Turns a new machine into a working Kubernetes node",
+      "note": "A bootstrap provider usually writes cloud init user data that installs Kubernetes packages and joins the node to its cluster. kubeadm, RKE2 and Talos each ship a bootstrap provider, and the infrastructure provider stays the same no matter which you choose."
+    },
+    {
+      "name": "Control plane provider",
+      "group": "Provider roles",
+      "answer": "Creates and upgrades the control plane machines as one group",
+      "note": "A control plane provider keeps etcd healthy while scaling or upgrading the control plane machines together, one at a time. The kubeadm and RKE2 projects each ship a control plane provider alongside their matching bootstrap provider."
+    },
+    {
+      "name": "Add-on provider",
+      "group": "Provider roles",
+      "answer": "Installs software such as a CNI into a new workload cluster",
+      "note": "An add-on provider applies manifests or Helm charts to every workload cluster whose labels match, after the cluster already has Kubernetes running. The Helm add-on provider templates its values from fields on the Cluster object."
+    },
+    {
+      "name": "clusterctl init",
+      "group": "clusterctl commands",
+      "answer": "Installs cert-manager and the chosen providers into a management cluster",
+      "note": "clusterctl init installs cert manager first, because provider webhooks need certificates, then one namespace per chosen provider. Running the next clusterctl command without waiting for providers can leave it failing on a webhook that is not ready yet."
+    },
+    {
+      "name": "clusterctl generate cluster",
+      "group": "clusterctl commands",
+      "answer": "Produces a cluster manifest from a provider's template and flavor",
+      "note": "clusterctl generate cluster fills a chosen flavor, such as development, with the Kubernetes version and machine counts given on the command line. The output includes the ClusterClass and templates alongside one short Cluster object meant for editing."
+    },
+    {
+      "name": "clusterctl describe cluster",
+      "group": "clusterctl commands",
+      "answer": "Prints the tree of objects under a cluster with their status",
+      "note": "clusterctl describe cluster lists the Cluster, its infrastructure object, the control plane and the worker groups with replica counts and conditions. Adding a flag for every condition shows what a stuck object is still waiting on."
+    },
+    {
+      "name": "clusterctl get kubeconfig",
+      "group": "clusterctl commands",
+      "answer": "Prints the admin access file for one workload cluster",
+      "note": "Cluster API keeps each workload cluster's admin kubeconfig in a Secret in the management cluster. Save the output to a file and pass it to kubectl with --kubeconfig to reach that cluster."
+    },
+    {
+      "name": "clusterctl upgrade plan",
+      "group": "clusterctl commands",
+      "answer": "Lists which installed providers have a newer release available",
+      "note": "clusterctl upgrade plan checks cert manager first, then compares each installed provider's version against the newest release for its supported contract. Reading its output before running clusterctl upgrade apply shows exactly what is about to change."
+    },
+    {
+      "name": "clusterctl move",
+      "group": "clusterctl commands",
+      "answer": "Copies every object for a cluster to another management cluster",
+      "note": "clusterctl move pauses the source cluster first, copies its secrets along with its other objects, and lets the target controllers rebuild status afterward. The project built and tested clusterctl move for the bootstrap pivot, not as a backup tool."
+    },
+    {
+      "name": "Machines Stuck in Provisioning",
+      "group": "Usual Failures",
+      "answer": "bad platform credentials, a full quota, or a missing boot image",
+      "note": "The infrastructure provider cannot create the machine, so the Machine never moves on. clusterctl describe cluster shows the provider's message on the Machine, which names the exact cause."
+    },
+    {
+      "name": "New Nodes Stay NotReady",
+      "group": "Usual Failures",
+      "answer": "no pod network is installed, because Cluster API installs none",
+      "note": "Cluster API installs Kubernetes, not a CNI plugin. Install one such as Calico into the workload cluster, or let an add-on provider do it for every new cluster."
+    },
+    {
+      "name": "Upgrade Stalls on a Drain",
+      "group": "Usual Failures",
+      "answer": "a PodDisruptionBudget allows zero evictions, so the old machine never empties",
+      "note": "Cluster API drains each old machine before deleting it, and a budget that permits no disruption blocks that drain forever. Let the budget allow one disruption and the rollout continues."
+    },
+    {
+      "name": "Single Control Plane Machine",
+      "group": "Usual Failures",
+      "answer": "Cluster API cannot replace it automatically, so one failure takes the API down",
+      "note": "Removing the only control-plane machine would lose etcd, so Cluster API never remediates it. Run three, an odd count, so etcd keeps a majority when one fails."
+    },
+    {
+      "name": "When to Choose Cluster API",
+      "group": "Rules and Consequences",
+      "answer": "many clusters, or clusters on owned hardware, that must heal and upgrade unattended",
+      "note": "Its value grows with the fleet, since one ClusterClass change upgrades fifty clusters in waves. The cost is a management cluster you must run, secure, back up and upgrade."
+    },
+    {
+      "name": "Editing Generated Objects",
+      "group": "Rules and Consequences",
+      "answer": "a controller rewrites them from the Cluster object, so change the Cluster instead",
+      "note": "The KubeadmControlPlane, MachineDeployments and Machines belong to the controllers, which reset them from the Cluster's topology section. Commit the Cluster and the class to Git, or the GitOps tool and the controller overwrite each other."
+    },
+    {
+      "name": "Losing the Cluster Secrets",
+      "group": "Rules and Consequences",
+      "answer": "reapplying from Git makes new authorities the running nodes do not trust",
+      "note": "The ca, etcd, proxy and sa Secrets the controllers generate are each cluster's root of trust, and Git does not hold them. Back them up, encrypted, outside the management cluster."
+    },
+    {
+      "name": "clusterctl move as a Backup",
+      "group": "Rules and Consequences",
+      "answer": "built for the pivot, it assumes stable clusters and was not designed for restores",
+      "note": "Never move a cluster while it is scaling, upgrading or remediating. Back up the management cluster with Git, an encrypted copy of the cluster Secrets and a record of the provider versions."
+    },
+    {
+      "name": "Remediation Short-Circuit",
+      "group": "Core objects",
+      "answer": "stops replacing machines when too many in one group fail at once",
+      "note": "A mass failure usually means a network or platform outage that new machines would hit as well. unhealthyLessThanOrEqualTo sets the threshold, and its default of 100% never stops.",
+      "level": "advanced"
+    },
+    {
+      "name": "IPAM provider",
+      "group": "Provider roles",
+      "answer": "Hands out static node addresses on networks without DHCP",
+      "note": "Without a DHCP server a new machine boots with no address, so the IPAM provider hands each machine a static one. Bare metal sites often need it, and Metal3 ships its own IP address manager.",
+      "level": "advanced"
+    },
+    {
+      "name": "Bare Metal Operator",
+      "group": "Bare metal components",
+      "answer": "Represents each physical server as a BareMetalHost object",
+      "note": "BMO drives Ironic so the real server matches its BareMetalHost object. clusterctl init installs only CAPM3, so BMO and Ironic install separately from their own repositories.",
+      "level": "advanced"
+    },
+    {
+      "name": "BareMetalHost",
+      "group": "Bare metal components",
+      "answer": "Represents one enrolled physical server and its BMC credentials",
+      "note": "Ironic moves a BareMetalHost through registering and inspecting states until it becomes available for CAPM3 to claim. By default, Ironic wipes its disks once Cluster API deletes a machine built from it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Ironic",
+      "group": "Bare metal components",
+      "answer": "Powers servers on and off and writes their disk images",
+      "note": "It cleans a host's disks after a machine is deleted and writes the new image, which is why a bare metal replacement takes many minutes. It must run in the target before a Metal3 pivot.",
+      "level": "advanced"
+    },
+    {
+      "name": "CAPM3",
+      "group": "Bare metal components",
+      "answer": "Claims an available bare metal host for a new machine",
+      "note": "CAPM3 is the infrastructure provider for Metal3, and when Cluster API asks for a machine, CAPM3 finds a BareMetalHost matching the template's selector. Its release version follows the Cluster API minor version it was built against.",
+      "level": "advanced"
+    },
+    {
+      "name": "RKE2ControlPlane",
+      "group": "Bare metal components",
+      "answer": "Takes the place of KubeadmControlPlane when a cluster runs RKE2",
+      "note": "RKE2ControlPlane creates and scales control plane machines running RKE2 instead of kubeadm, with its own fields for the CNI and CIS hardening profile. You cannot change the registration method after you create the RKE2ControlPlane.",
+      "level": "advanced"
+    }
+  ]
+}

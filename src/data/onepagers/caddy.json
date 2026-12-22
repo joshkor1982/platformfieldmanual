@@ -1,0 +1,67 @@
+{
+  "title": "Caddy",
+  "one_line": "Caddy is a web server that sits in front of your applications, forwards each request to them, and gets and renews HTTPS certificates on its own.",
+  "panels": [
+    {
+      "title": "Role of Caddy",
+      "diagram": { "kind": "flow", "nodes": ["Browser", "Caddy on HTTPS", "Your app"] },
+      "bullets": ["Caddy answers browsers on behalf of the applications behind it.", "As a reverse proxy, it forwards each request to the right application.", "It gets HTTPS certificates itself, so you run no extra tool."]
+    },
+    {
+      "title": "One Short Config File",
+      "diagram": { "kind": "flow", "nodes": ["app.example.com", "reverse_proxy", "127.0.0.1:8080"] },
+      "bullets": ["A Caddyfile lists sites; directives inside each block handle its requests.", "Example: app.example.com { reverse_proxy 127.0.0.1:8080 } is a whole config.", "Caddy then gets the certificate and redirects port 80 to HTTPS."]
+    },
+    {
+      "title": "Certificate Issuance",
+      "diagram": { "kind": "flow", "nodes": ["Order cert", "CA dials :80", "Issued", "Renew at 1/3 left"] },
+      "bullets": ["A certificate authority (CA), Let's Encrypt by default, checks you control the name.", "It dials port 80 or 443; a DNS record proof needs neither.", "Only the DNS method gets wildcard certificates from Let's Encrypt."]
+    },
+    {
+      "title": "Internal Names",
+      "diagram": { "kind": "stack", "container": "Caddy's Own CA",
+                   "nodes": ["Root, 10 years", "Intermediate, 7 days", "Site cert, 12 hours"],
+                   "note": "Clients trust the root, since site certificates change twice a day." },
+      "bullets": ["Names like localhost or .internal get certificates from Caddy's own authority.", "Turn it on per site with tls internal, or for all with local_certs."]
+    },
+    {
+      "title": "Spread And Check Backends",
+      "diagram": { "kind": "flow", "nodes": ["Request", "Pick a backend", "Skip unhealthy"] },
+      "bullets": ["List several backends and Caddy spreads requests among them.", "Health checks take a failing backend out of rotation.", "A 502 means one backend failed; 503 means all are down."]
+    },
+    {
+      "title": "Pick Caddy Or Another",
+      "diagram": { "kind": "set", "nodes": ["Caddy", "nginx", "HAProxy", "Traefik"] },
+      "bullets": ["Caddy fits a few services that need HTTPS with the least configuration.", "Traefik suits containers that come and go; HAProxy a dedicated balancer.", "In Kubernetes, let another proxy own the cluster edge."]
+    },
+    {
+      "title": "Keep The Data Directory",
+      "diagram": { "kind": "flow", "nodes": ["Data dir lost", "New certs, new CA", "Clients distrust"] },
+      "bullets": ["The data directory holds certificates, private keys and the local authority.", "Lose it and Caddy orders every certificate again.", "Back it up and protect the copy like a password."]
+    },
+    {
+      "title": "Spot The Usual Failures",
+      "diagram": { "kind": "set", "nodes": ["No certificate", "Too many redirects", "Not trusted"] },
+      "bullets": ["No certificate: DNS points elsewhere or port 80 is closed; run dig.", "Too many redirects: a proxy in front calls Caddy over plain HTTP.", "Not trusted on an internal name: the client lacks Caddy's root."]
+    }
+  ],
+  "commands": [
+    { "code": "caddy run --config Caddyfile", "does": "Start in the foreground" },
+    { "code": "caddy validate --config Caddyfile", "does": "Check without serving" },
+    { "code": "caddy adapt --config Caddyfile --pretty", "does": "Show the JSON it becomes" },
+    { "code": "caddy reload --config Caddyfile", "does": "Apply changes live" },
+    { "code": "caddy trust", "does": "Trust the local CA here" },
+    { "code": "curl -s http://localhost:2019/config/", "does": "Read running config" }
+  ],
+  "nuggets": [
+    "Caddy runs directives in a fixed order, not file order.",
+    "Test with the staging CA to avoid production rate limits.",
+    "On-demand certificates need an allow list, or anyone can order them.",
+    "List your load balancer as trusted to log real client addresses.",
+    "In Docker, localhost means the Caddy container, not your app.",
+    "If a reload fails, the old configuration keeps serving.",
+    "Plugins need a custom binary built with xcaddy.",
+    "Reloading every few seconds aborts certificate orders in progress."
+  ],
+  "remember": "Caddy handles HTTPS for you, as long as its data directory survives."
+}

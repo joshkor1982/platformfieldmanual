@@ -1,0 +1,208 @@
+{
+  "title": "CloudEvents",
+  "cards": [
+    {
+      "name": "CloudEvent",
+      "group": "Core Concepts",
+      "answer": "a standard envelope: named attributes about the event, plus one data payload",
+      "note": "Because the specification never looks inside data, one router or audit tool can read type, time and id from any service's events. Without a standard, each team picks its own names, such as id in one service and eventId in another."
+    },
+    {
+      "name": "Attribute",
+      "group": "Core Concepts",
+      "answer": "a named field in the envelope that describes the event, such as id or type",
+      "note": "Routers and logging pipelines filter on these, type above all, so they never have to parse a payload they do not understand. The four required ones are id, source, specversion and type."
+    },
+    {
+      "name": "source and id",
+      "group": "Core Concepts",
+      "answer": "the one pair of attributes a producer must keep unique per event",
+      "note": "A producer may reuse the pair only when it resends the same event, such as after a network error. If several producers share one source, they must coordinate so their id values never collide."
+    },
+    {
+      "name": "Protocol Binding",
+      "group": "Core Concepts",
+      "answer": "a document saying where each attribute lands in one specific transport",
+      "note": "Each transport has its own binding that maps the same attributes onto its headers or body. The names and meanings stay the same everywhere, while HTTP, Kafka and MQTT each put them in a different place."
+    },
+    {
+      "name": "Extension Attribute",
+      "group": "Core Concepts",
+      "answer": "an added field the core specification itself does not define",
+      "note": "In HTTP binary mode each one becomes its own header, so many extensions can push a request past a server's header limit. The primer also treats them as a way to trial a new attribute before it might join the core."
+    },
+    {
+      "name": "type",
+      "group": "The Attributes",
+      "answer": "what happened, such as com.example.order.placed",
+      "note": "Routers and consumers pick events by this value, so they never have to parse data to know what an event means. It is one of the four required attributes."
+    },
+    {
+      "name": "specversion",
+      "group": "The Attributes",
+      "answer": "the string 1.0, naming which release of the standard the event follows",
+      "note": "Every 1.0.x release, including 1.0.2, uses the same string 1.0. Any other value makes a strict consumer reject the event as invalid."
+    },
+    {
+      "name": "time",
+      "group": "The Attributes",
+      "answer": "when it happened, written like 2026-12-12T09:30:00Z",
+      "note": "It is optional, so set it when the moment of the occurrence matters to a consumer. Because the name is standard, one logger can sort events from every service by it."
+    },
+    {
+      "name": "datacontenttype",
+      "group": "The Attributes",
+      "answer": "the format of the payload, such as application/json",
+      "note": "In HTTP binary mode it becomes the ordinary Content-Type header. In the JSON event format a consumer treats an event without it as application/json."
+    },
+    {
+      "name": "subject",
+      "group": "The Attributes",
+      "answer": "the specific thing inside source, like one file in a storage bucket",
+      "note": "source names the context, such as a bucket, and this names the item the event is about, such as the file just created. It is optional."
+    },
+    {
+      "name": "Binary Mode",
+      "group": "Content Modes",
+      "answer": "data as the body unchanged, with every other attribute as its own header",
+      "note": "The payload stays untouched, which suits a producer that already has a body to send. A proxy that routes on type or source reads those headers without parsing the body."
+    },
+    {
+      "name": "Structured Mode",
+      "group": "Content Modes",
+      "answer": "the whole event, attributes and data together, encoded in one single body",
+      "note": "Keeping the whole event in one body lets you log, store or forward it as one unit and keeps every attribute clear of header size limits. Its Content-Type names the event format, application/cloudevents+json, not the payload type."
+    },
+    {
+      "name": "Mode Detection",
+      "group": "Content Modes",
+      "answer": "reading the Content-Type prefix to decide where the attributes travel",
+      "note": "Check the batch prefix first, because application/cloudevents-batch also starts with application/cloudevents. Any value without the CloudEvents prefix means binary mode, so the attributes are in headers."
+    },
+    {
+      "name": "Batched Mode",
+      "group": "Content Modes",
+      "answer": "one body carrying several separate events as a plain JSON array",
+      "note": "A producer sends it only when the receiver has asked for it. Its content type starts with application/cloudevents-batch, which tells the receiver the body holds more than one event."
+    },
+    {
+      "name": "data_base64",
+      "group": "Content Modes",
+      "answer": "the member holding a binary payload the JSON format cannot store plainly",
+      "note": "JSON cannot hold raw bytes, so an image or a Protobuf message is Base64-encoded under this member and an SDK decodes it back. An event carries data or data_base64, never both."
+    },
+    {
+      "name": "Kafka Header Names",
+      "group": "Protocol Bindings",
+      "answer": "the ce_ naming Kafka headers use in place of HTTP's own hyphen",
+      "note": "Kafka record headers use ce_id and ce_source, while HTTP uses ce-id and ce-source, and datacontenttype becomes a plain content-type header. Consumer code copied from an HTTP service finds nothing on a Kafka record for this reason."
+    },
+    {
+      "name": "MQTT User Properties",
+      "group": "Protocol Bindings",
+      "answer": "MQTT 5 name value pairs that carry attributes in binary mode",
+      "note": "Each attribute keeps its plain name, id rather than ce-id or ce_id, and datacontenttype maps to the MQTT 5 Content Type property. A subscriber that looks for prefixed names finds nothing."
+    },
+    {
+      "name": "MQTT 3.1.1",
+      "group": "Protocol Bindings",
+      "answer": "a protocol version with no custom metadata, so only structured mode works",
+      "note": "Without User Properties there is nowhere to put attributes beside the payload, so the whole event must travel as JSON in the payload. One such client or broker anywhere in the path rules out binary mode."
+    },
+    {
+      "name": "Kafka Tombstone",
+      "group": "Protocol Bindings",
+      "answer": "a record with no value that deletes earlier records sharing its key",
+      "note": "An event with no data sent in Kafka binary mode leaves the record value empty, and compaction then deletes earlier records for that key. Structured mode avoids it, because the value always holds the attributes."
+    },
+    {
+      "name": "Official SDK",
+      "group": "SDKs and Versioning",
+      "answer": "a maintained library that checks required attributes and applies encoding",
+      "note": "It applies the ce- and ce_ prefixes, percent encoding and data_base64 for you, which removes the most common producer and consumer mismatches. Moving a producer between modes or transports means calling a different encoder or binding, not rewriting the event."
+    },
+    {
+      "name": "Incompatible Data Change",
+      "group": "SDKs and Versioning",
+      "answer": "give the event a new type value instead of reusing the old one",
+      "note": "Consumers subscribe to the exact type they understand, so a new type such as com.example.order.placed.v2 never reaches a consumer that cannot parse it. Sending both types for a transition period keeps existing consumers working."
+    },
+    {
+      "name": "Adding an Optional Field",
+      "group": "SDKs and Versioning",
+      "answer": "a compatible change to data, so the event keeps the same type value",
+      "note": "A backward-compatible change breaks no existing consumer, so nobody has to switch to a new type. Give dataschema a new URI so tools that cache schemas by URI see the new shape."
+    },
+    {
+      "name": "Attribute Naming Rule",
+      "group": "SDKs and Versioning",
+      "answer": "lowercase letters and digits only, so tenantid is valid and tenantId is not",
+      "note": "The rule exists because some transports treat names as case-sensitive and others do not. Names should also stay at twenty characters or fewer, and tenant_id with an underscore is invalid too."
+    },
+    {
+      "name": "Header Size Limit",
+      "group": "SDKs and Versioning",
+      "answer": "a server side cap on header data, sometimes as low as 8 KiB",
+      "note": "In binary mode every attribute becomes its own header, so many extensions or long values can pass the cap and draw a 431 response. Structured mode moves the attributes into the body, clear of the cap."
+    },
+    {
+      "name": "Duplicate Events Dropped",
+      "group": "Failure Modes",
+      "answer": "a producer reused one id under the same source for a new occurrence",
+      "note": "The specification lets a consumer treat two events with the same source and id as duplicates, so the consumer that drops the second one is right. The fix is a new id, such as a UUID, for every new occurrence."
+    },
+    {
+      "name": "Wrong Content Mode Assumed",
+      "group": "Failure Modes",
+      "answer": "a consumer looks in headers or body while the producer used the other mode",
+      "note": "The producer alone chooses the mode, so a consumer that assumes one finds nothing when the other arrives. Read the Content-Type prefix first, then look in headers or body."
+    },
+    {
+      "name": "Event Rejected as Invalid",
+      "group": "Failure Modes",
+      "answer": "id, source, type or specversion is missing, empty or wrong",
+      "note": "An empty string counts as missing, and specversion must be the string 1.0. Print what the producer sent, fix the producer, and treat the strict consumer that rejected it as correct."
+    },
+    {
+      "name": "MQTT Version Mismatch",
+      "group": "Failure Modes",
+      "answer": "a client or broker still speaking a version with no named properties",
+      "note": "The subscriber gets the payload but empty User Properties, because a 3.1.1 hop has nowhere to carry them. Send structured mode until every client and broker in the path speaks MQTT 5."
+    },
+    {
+      "name": "Idempotency Key",
+      "group": "Core Concepts",
+      "answer": "the unique pair a consumer stores to recognize and skip a repeat",
+      "note": "Storing each pair it has processed lets a consumer make a resend after a network error harmless. It works only because the producer mints a new id for every new occurrence.",
+      "level": "advanced"
+    },
+    {
+      "name": "Released NATS Binding",
+      "group": "Protocol Bindings",
+      "answer": "structured mode only, with the JSON event format as the message payload",
+      "note": "Binary mode with ce- headers exists only in the draft on main, so a consumer built to the released specification never looks in headers. Build NATS producers for structured mode.",
+      "level": "advanced"
+    },
+    {
+      "name": "Key Mapper",
+      "group": "Protocol Bindings",
+      "answer": "a function that picks a Kafka record's key without changing the event",
+      "note": "It reads an attribute, such as the partitionkey extension, to choose the record key so related events share a partition. It must not add or remove any attribute while it does that.",
+      "level": "advanced"
+    },
+    {
+      "name": "Compacted Topic Data Loss",
+      "group": "Failure Modes",
+      "answer": "an empty payload that silently becomes a tombstone during compaction",
+      "note": "Confirm the producer sent the key with a null value before you blame compaction for the lost history. Send events without data in structured mode on a compacted topic so the value is never empty.",
+      "level": "advanced"
+    },
+    {
+      "name": "Percent Encoding Mismatch",
+      "group": "Failure Modes",
+      "answer": "a header value left encoded, or sent raw when encoding was required",
+      "note": "HTTP header values hold only printable ASCII, so the producer encodes and the receiver decodes exactly once. A %20 in the log means the receiver skipped decoding; raw non-ASCII bytes mean the producer skipped encoding.",
+      "level": "advanced"
+    }
+  ]
+}

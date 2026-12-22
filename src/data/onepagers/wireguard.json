@@ -1,0 +1,182 @@
+{
+  "title": "WireGuard",
+  "one_line": "WireGuard is a VPN: it links machines over any network through an encrypted tunnel, so they talk as if they sat on one private network.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Your machine",
+          "Encrypted tunnel",
+          "Other machine"
+        ]
+      },
+      "bullets": [
+        "WireGuard builds a private, encrypted link across an untrusted network.",
+        "On Linux it appears as a network interface, usually named wg0.",
+        "Anything you send into wg0 arrives decrypted at the other machine."
+      ]
+    },
+    {
+      "title": "Keys Are Identity",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Make private key",
+          "Derive public key",
+          "Swap public keys"
+        ]
+      },
+      "bullets": [
+        "Each machine makes a private key that never leaves it.",
+        "You give each side the other's public key, and nothing else.",
+        "There are no passwords, certificates or cipher settings to agree on."
+      ]
+    },
+    {
+      "title": "Peers, Not Servers",
+      "diagram": {
+        "kind": "stack",
+        "container": "wg0.conf",
+        "nodes": [
+          "[Interface] this one",
+          "[Peer] machine B",
+          "[Peer] machine C"
+        ],
+        "note": "One file lists this machine's key and one block per peer."
+      },
+      "bullets": [
+        "A peer is any other machine this one talks to.",
+        "Neither side is the server; both hold the same kind of settings.",
+        "Example: this machine is 100.64.20.1/24 and listens on UDP 51820."
+      ]
+    },
+    {
+      "title": "A Packet's Trip",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Into wg0",
+          "Encrypt",
+          "Send over UDP",
+          "Check, deliver"
+        ]
+      },
+      "bullets": [
+        "The kernel picks the peer whose allowed addresses include the destination.",
+        "It encrypts the packet and sends it as UDP, a plain network message.",
+        "The far side delivers it only if AllowedIPs admits its source."
+      ]
+    },
+    {
+      "title": "AllowedIPs Does Two Jobs",
+      "diagram": {
+        "kind": "stack",
+        "container": "AllowedIPs",
+        "nodes": [
+          "Out: picks the peer",
+          "In: checks sender"
+        ],
+        "note": "One list acts as both a route and an access rule."
+      },
+      "bullets": [
+        "AllowedIPs lists the addresses a peer may use inside the tunnel.",
+        "Give a single machine one address, and a gateway its whole range.",
+        "Example: AllowedIPs = 100.64.20.2/32 admits one laptop; 0.0.0.0/0 sends everything."
+      ]
+    },
+    {
+      "title": "Reaching Each Other",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Dial Endpoint",
+          "Handshake",
+          "Keepalive"
+        ]
+      },
+      "bullets": [
+        "At least one side needs an Endpoint, the other's reachable address.",
+        "A router sharing one address, called NAT, drops quiet connections fast.",
+        "A keepalive every 25 seconds from the machine behind NAT keeps it open."
+      ]
+    },
+    {
+      "title": "Prove It Works",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Interface up",
+          "Handshake seen",
+          "Bytes both ways"
+        ]
+      },
+      "bullets": [
+        "An interface that is up proves nothing about the tunnel.",
+        "A recent handshake shows the keys match on both ends.",
+        "Sent and received counters that both grow prove traffic flows."
+      ]
+    },
+    {
+      "title": "Silent by Design",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Wrong key",
+          "Idle NAT drop",
+          "Unapplied edit",
+          "Packets too big"
+        ]
+      },
+      "bullets": [
+        "WireGuard never answers a packet it cannot verify, so errors stay hidden.",
+        "A wrong public key loads fine, and the handshake never completes.",
+        "Editing the file changes nothing until you apply or restart it."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "sudo apt install wireguard-tools",
+      "does": "Install the tools"
+    },
+    {
+      "code": "sudo cat /etc/wireguard/wg0.pub",
+      "does": "Public key to share"
+    },
+    {
+      "code": "sudo wg-quick up wg0",
+      "does": "Start the tunnel"
+    },
+    {
+      "code": "sudo wg-quick down wg0",
+      "does": "Stop the tunnel"
+    },
+    {
+      "code": "sudo systemctl enable --now wg-quick@wg0",
+      "does": "Start now and at boot"
+    },
+    {
+      "code": "sudo wg show wg0",
+      "does": "Peers and handshakes"
+    },
+    {
+      "code": "sudo wg show wg0 latest-handshakes",
+      "does": "Last handshake times"
+    },
+    {
+      "code": "sudo wg show wg0 transfer",
+      "does": "Bytes per peer"
+    }
+  ],
+  "nuggets": [
+    "latest-handshakes showing 0 means that peer never connected.",
+    "A handshake repeats about every two minutes while traffic flows.",
+    "Set the keepalive only on the machine behind NAT.",
+    "If large transfers hang, lower the MTU, the packet size limit.",
+    "wg syncconf applies peer edits but never Address, MTU or routes.",
+    "Past a dozen machines, let a coordinator service hand out peers."
+  ],
+  "remember": "WireGuard never answers what it cannot verify, so prove every tunnel with traffic."
+}

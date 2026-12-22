@@ -1,0 +1,698 @@
+{
+  "order": [
+    {
+      "title": "Follow One Request Through nginx",
+      "steps": [
+        "A worker accepts the connection on port 443",
+        "nginx picks the server block whose server_name matches the Host header",
+        "nginx picks the location block in that server that matches the path",
+        "proxy_pass forwards the request to the app at 127.0.0.1:9000",
+        "The app's response returns through nginx, which logs the request"
+      ],
+      "why": "nginx has to know which site a request is for before it can look at that site's path rules, and only the chosen location says where to forward. The response comes back the same way it went, so nginx can log the status last."
+    },
+    {
+      "title": "Change the Configuration and Prove the Result",
+      "steps": [
+        "Save a copy of the working configuration and certificates",
+        "Make the edit",
+        "Run sudo nginx -t to catch syntax errors and missing files",
+        "Reload the service with sudo systemctl reload nginx",
+        "Read the error log to confirm the new configuration loaded",
+        "Send a normal request and a request that must be refused"
+      ],
+      "why": "The copy has to exist before the edit, or there is nothing to roll back to. A reload that reports success can still leave the old configuration running, so you test first and read the log after, and only real requests prove the backend, trust and refusals behave as intended."
+    },
+    {
+      "title": "nginx Location Selection Within a Server",
+      "steps": [
+        "Check for an exact match, which wins at once",
+        "Note the longest matching prefix and keep it in reserve",
+        "Try the regular-expression locations in file order",
+        "Use the reserved longest prefix if no regular expression matched"
+      ],
+      "why": "Nothing can beat an exact match, so nginx checks it first. It has to note the longest prefix before trying the regular expressions, because that prefix is the fallback when none of them match."
+    },
+    {
+      "title": "Prove a Proxy Cache Is Working",
+      "steps": [
+        "Check the backend's Cache-Control and Set-Cookie headers",
+        "Apply the cache to one route of public assets that do not change",
+        "Request one asset and expect X-Cache-Status: MISS",
+        "Request the same asset again and expect X-Cache-Status: HIT"
+      ],
+      "why": "A backend that sends Set-Cookie or Cache-Control: private stops nginx from storing the response, so you check that before you turn the cache on. The first request can only fill the cache, and only the second one can show the cache serving it.",
+      "level": "advanced"
+    },
+    {
+      "title": "nginx Server Block Selection",
+      "steps": [
+        "Keep only the servers whose listen matches the arriving address and port",
+        "On a TLS listener, select a server by the SNI name during the handshake",
+        "After TLS, match the Host header against server_name",
+        "Fall back to the server marked default_server, or the first one defined"
+      ],
+      "why": "Each step narrows the field the next step chooses from, and the listener match happens before anything inside the TLS handshake or the request itself can be read.",
+      "level": "advanced"
+    },
+    {
+      "title": "Turn On a Login Rate Limit Without Locking Out Real Users",
+      "steps": [
+        "Confirm nginx sees the real client address, not a proxy's",
+        "Define the limit_req_zone in the http block",
+        "Apply limit_req to /login with limit_req_dry_run on",
+        "Read the error log for limiting requests lines under normal traffic",
+        "Remove limit_req_dry_run once the numbers fit",
+        "Confirm that excess requests now get 429"
+      ],
+      "why": "The limit counts per client address, so behind a proxy it must see real addresses first or one address stands for every user. Dry run logs what it would reject without rejecting, so you tune the rate on real traffic before enforcement can lock anyone out.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Changed Configuration Has No Effect",
+      "stages": [
+        {
+          "evidence": "A directive was added to a server block. After systemctl\nreload nginx reports success, requests still behave the old\nway.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Search the sudo nginx -T output for your edit",
+              true,
+              "nginx -T prints the configuration on disk with every include expanded, so it shows whether your edit is part of what nginx would load at all."
+            ],
+            [
+              "Reboot the host so nginx starts from scratch",
+              false,
+              "A reboot does not explain why a successful reload showed no effect, and it does not show whether the edit is even included."
+            ],
+            [
+              "Read the application's own logs for the change",
+              false,
+              "If the directive never took effect inside nginx, the application was never going to see any difference. Confirm the configuration first."
+            ],
+            [
+              "Raise proxy_read_timeout on the server block",
+              false,
+              "Nothing in the symptom points at a timeout. The question is whether the edit is part of the loaded configuration at all."
+            ]
+          ]
+        },
+        {
+          "evidence": "nginx -T does not show the edited line anywhere in the\noutput.",
+          "ask": "What does this tell you?",
+          "options": [
+            [
+              "No include reaches the file you edited",
+              true,
+              "A file that no include inside the http block reaches is never read at all, no matter how many times you reload."
+            ],
+            [
+              "The reload ran the wrong nginx binary",
+              false,
+              "There is no evidence of a wrong binary here. The simpler explanation is that the file itself is not included."
+            ],
+            [
+              "The change needs a full restart, not a reload",
+              false,
+              "A reload picks up changes in any included file. A file outside the include path is skipped whether you reload or restart."
+            ],
+            [
+              "nginx cached the old files in memory",
+              false,
+              "nginx reads its configuration files again on reload. It does not keep a change out by caching old files in memory."
+            ]
+          ]
+        },
+        {
+          "evidence": "The file turns out to live outside the directory the main\nconfiguration's include pattern covers.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Move the file under the include pattern, test, reload",
+              true,
+              "Once the file is where the include pattern reaches it, nginx -T shows the change, and a test and reload apply it for real."
+            ],
+            [
+              "Copy the same directive into nginx.conf instead",
+              false,
+              "That can work by accident but leaves the real file orphaned and misleading for the next person who edits it expecting it to matter."
+            ],
+            [
+              "Run nginx -s reload instead of systemctl reload",
+              false,
+              "Both commands reload the same way. Neither reaches a file the include pattern does not cover."
+            ],
+            [
+              "Delete the whole configuration and start it fresh",
+              false,
+              "That is a much larger change than needed, and it still fails unless the new include paths reach every file you intend to use."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Requests Reach the Wrong Site",
+      "stages": [
+        {
+          "evidence": "$ curl --verbose --resolve typo.example.internal:443:127.0.0.1 \\\n    https://typo.example.internal/\n< HTTP/1.1 200 OK\n(the body is the homepage of app.example.internal)",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Compare the name with server_name lines in nginx -T",
+              true,
+              "nginx picks the server block by matching the Host header against server_name. Reading every server_name and the default on this listener shows why this name landed where it did."
+            ],
+            [
+              "Read the routing code in the application's source",
+              false,
+              "nginx chose the server block before any backend saw the request. The application only answered what nginx sent it."
+            ],
+            [
+              "Renew the TLS certificate for typo.example.internal",
+              false,
+              "The handshake completed and a 200 came back. The question is which site answered, not whether the connection is trusted."
+            ],
+            [
+              "Clear the browser cache and send it once more",
+              false,
+              "The request came from curl, which keeps no cache, and nginx already answered it. A repeat lands on the same site."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo nginx -T | grep -E 'listen|server_name'\n    listen 443 ssl;\n    server_name app.example.internal;\n    listen 443 ssl;\n    server_name admin.example.internal;",
+          "ask": "Why did typo.example.internal reach the app site?",
+          "options": [
+            [
+              "No server_name matched, so the first server answered",
+              true,
+              "When the Host header matches nothing, nginx falls back to the default server for the listener, which is the first one defined unless a listen line says default_server. Here that is the app site."
+            ],
+            [
+              "nginx matched the closest name by its spelling",
+              false,
+              "nginx matches exact names, wildcards and regular expressions. It never guesses a near match."
+            ],
+            [
+              "DNS sent the request to the wrong machine",
+              false,
+              "--resolve pinned the name to 127.0.0.1, so DNS played no part in which server answered."
+            ],
+            [
+              "The app site's certificate covers every name",
+              false,
+              "The certificate decides what the client trusts, not which server block handles the request."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team wants any name nobody configured to fail clearly\ninstead of showing a real site.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Add a default_server catch-all that returns 444",
+              true,
+              "The catch-all receives every name that matches no server_name, and 444 closes the connection with no response, so a wrong name shows up at once instead of serving a real site."
+            ],
+            [
+              "Add typo.example.internal to the admin server_name",
+              false,
+              "That sends one typo to a different wrong site. The next unknown name still falls through to the first server."
+            ],
+            [
+              "Move the admin server block first in the file",
+              false,
+              "That only changes which real site receives unknown names. The mistake stays invisible."
+            ],
+            [
+              "Remove the server_name line from the app server",
+              false,
+              "The app site then stops matching its own name, and unknown names still reach it as the first server."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "502 Bad Gateway",
+      "stages": [
+        {
+          "evidence": "Clients see 502 Bad Gateway for /api/orders.\nerror log:\nconnect() failed (111: Connection refused) while connecting\nto upstream",
+          "ask": "What does this error tell you?",
+          "options": [
+            [
+              "Nothing listens where nginx tried to connect",
+              true,
+              "Connection refused means the TCP connection itself was turned away, which happens when no process listens on that address and port."
+            ],
+            [
+              "The backend answers too slowly, so nginx gave up",
+              false,
+              "A slow backend produces a 504 timeout after waiting, not an immediate refusal."
+            ],
+            [
+              "The backend's TLS certificate failed verification",
+              false,
+              "A TLS or certificate problem shows as an SSL error in the log, not a plain connection refusal."
+            ],
+            [
+              "The request body was larger than nginx allows",
+              false,
+              "An oversized body gets a 413 from nginx itself, before any attempt to reach the backend."
+            ]
+          ]
+        },
+        {
+          "evidence": "upstream field_app { server 127.0.0.1:9000; }\n\n$ sudo ss -ltnp 'sport = :9000'\n(no output)\n$ sudo ss -ltnp | grep app\nLISTEN 0 128 127.0.0.1:9100 0.0.0.0:* users:((\"app\",pid=812,fd=7))",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Point the upstream at 127.0.0.1:9100, test, reload",
+              true,
+              "Nothing listens on 9000 and the application listens on 9100, so the upstream points at an empty port. Matching it to where the application listens removes the refusal."
+            ],
+            [
+              "Raise proxy_connect_timeout for this upstream",
+              false,
+              "A refused connection fails at once. Waiting longer for an answer that is already a refusal changes nothing."
+            ],
+            [
+              "Change proxy_pass so it uses https://field_app instead",
+              false,
+              "The scheme matters once a TCP connection exists. Here the TCP connection itself is refused, before any protocol is spoken."
+            ],
+            [
+              "Reload nginx so it reconnects to the backend",
+              false,
+              "nginx reads the same upstream line and connects to the same empty port."
+            ]
+          ]
+        },
+        {
+          "evidence": "The address is corrected and reloaded. The team asks how\nto catch this sooner next time.",
+          "ask": "What should happen next time?",
+          "options": [
+            [
+              "Test the backend from the nginx host after each change",
+              true,
+              "Testing the way nginx reaches the backend catches a moved port, a new address or a TLS change before any client sees a 502."
+            ],
+            [
+              "Raise proxy_connect_timeout on every proxied route",
+              false,
+              "A longer wait does not help when nothing listens. It only makes each failure slower."
+            ],
+            [
+              "Widen proxy_next_upstream so failed requests retry",
+              false,
+              "With one server there is nothing else to try, and retrying a POST can run a payment or an enrollment twice."
+            ],
+            [
+              "Reload nginx after every deploy of the backend",
+              false,
+              "A reload reads the same upstream address. It does not notice that the application moved."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Pod Crash Loops With Permission Denied",
+      "stages": [
+        {
+          "evidence": "$ kubectl -n field-web logs deployment/field-nginx\nmkdir() \"/var/cache/nginx/client_temp\" failed\n(13: Permission denied)",
+          "ask": "What does this error tell you?",
+          "options": [
+            [
+              "nginx runs as a user that cannot write the cache",
+              true,
+              "This message appears when nginx runs as a non-root user and the image's /var/cache/nginx still belongs to root, with nothing writable mounted over it."
+            ],
+            [
+              "The ConfigMap is missing from the namespace",
+              false,
+              "A missing ConfigMap stops the pod before the container starts, so nginx would never write a log line at all."
+            ],
+            [
+              "The image tag does not exist in the registry",
+              false,
+              "The pod is running and logging from inside the container, so the image pulled and started."
+            ],
+            [
+              "The readiness probe points at the wrong path",
+              false,
+              "The container never gets far enough to answer a probe. It fails before nginx can serve any request at all."
+            ]
+          ]
+        },
+        {
+          "evidence": "The Deployment sets securityContext.runAsUser: 101 and\nmounts the ConfigMap at /etc/nginx/conf.d, but defines no\nother volumes.",
+          "ask": "What is missing?",
+          "options": [
+            [
+              "Writable emptyDir volumes at /var/cache/nginx and /run",
+              true,
+              "UID 101 needs somewhere writable for temporary files and the PID file. Without those volumes, the root-owned directories in the image are all it has."
+            ],
+            [
+              "A higher CPU request and a larger memory limit for the pod",
+              false,
+              "Nothing in the error relates to resources. The container fails on a filesystem permission, not on CPU or memory."
+            ],
+            [
+              "A different base image built to run nginx as root",
+              false,
+              "The official image already includes the non-root nginx user this setup depends on. The gap is the missing writable mounts, not the image."
+            ],
+            [
+              "A LoadBalancer Service in place of the ClusterIP",
+              false,
+              "The Service type decides how traffic reaches the pod. It has no bearing on whether the container can write its own temporary files."
+            ]
+          ]
+        },
+        {
+          "evidence": "The two emptyDir volumes are added. The pod still crash\nloops, and now logs:\nbind() to 0.0.0.0:80 failed (13: Permission denied)",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Listen on 8080 and point the Service at that port",
+              true,
+              "Many clusters do not let a non-root process bind a port below 1024, and 8080 works everywhere. The Service's targetPort then follows the container to 8080."
+            ],
+            [
+              "Set runAsUser to 0 so nginx can run as root",
+              false,
+              "That removes the non-root protection the Deployment was built to have, instead of moving nginx to a port UID 101 may use."
+            ],
+            [
+              "Remove the readiness and liveness probes",
+              false,
+              "The probes do not cause the crash loop. Removing them only hides the fact that the pod never becomes ready."
+            ],
+            [
+              "Mount one more writable emptyDir volume at /etc/nginx",
+              false,
+              "The error is about binding a port, not writing a file. An empty volume there would also hide the configuration the image needs."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "Uploads Over 10 MB Are Refused",
+      "context": "Users upload files of up to 20 MB to /upload. Anything over 10 MB fails with 413 Request Entity Too Large, and the app's own log shows no sign of those requests.",
+      "lines": [
+        "server {",
+        "    listen 443 ssl;",
+        "    server_name app.example.internal;",
+        "    ssl_certificate /etc/nginx/tls/server-chain.pem;",
+        "    ssl_certificate_key /etc/nginx/tls/server.key;",
+        "",
+        "    location /upload {",
+        "        client_max_body_size 10m;",
+        "        proxy_pass http://field_app;",
+        "        include /etc/nginx/proxy_headers.conf;",
+        "    }",
+        "}"
+      ],
+      "bad": 7,
+      "why": "client_max_body_size caps the request body nginx accepts, and a larger body gets 413 before the app sees it. Setting it a little above the largest real upload, on the upload location only, lets those requests through.",
+      "fix": "        client_max_body_size 25m;"
+    },
+    {
+      "title": "A Backend That Rejects Every Proxied Request",
+      "context": "The application rejects every request through nginx with 400 Bad Request. Its own log shows each request arriving with the header Host: field_app.",
+      "lines": [
+        "upstream field_app {",
+        "    server 127.0.0.1:9000;",
+        "    keepalive 16;",
+        "}",
+        "",
+        "server {",
+        "    listen 127.0.0.1:8082;",
+        "    server_name app.example.internal;",
+        "    location / {",
+        "        proxy_pass http://field_app;",
+        "        proxy_http_version 1.1;",
+        "        proxy_set_header Host $proxy_host;",
+        "        proxy_set_header X-Forwarded-Proto $scheme;",
+        "        proxy_set_header X-Forwarded-For $remote_addr;",
+        "        proxy_connect_timeout 3s;",
+        "        proxy_read_timeout 30s;",
+        "    }",
+        "}"
+      ],
+      "bad": 11,
+      "why": "$proxy_host is the name in proxy_pass, here the upstream group field_app, which is also what nginx sends when no Host is set. The application expects the name the client asked for, which $host carries.",
+      "fix": "        proxy_set_header Host $host;"
+    },
+    {
+      "title": "The App Returns 404 Only Behind the Proxy",
+      "context": "Requests for /api/orders get 404 from the app. Every route in the app starts with /api/, and the app's own log shows the request arrived as /orders.",
+      "lines": [
+        "upstream field_app {",
+        "    server 127.0.0.1:9000;",
+        "}",
+        "",
+        "server {",
+        "    listen 127.0.0.1:8082;",
+        "    server_name app.example.internal;",
+        "",
+        "    location /api/ {",
+        "        proxy_pass http://field_app/;",
+        "        include /etc/nginx/proxy_headers.conf;",
+        "    }",
+        "}"
+      ],
+      "bad": 9,
+      "why": "A trailing slash on proxy_pass counts as a URI part, so nginx replaces the matched /api/ prefix with it and /api/orders reaches the app as /orders. Without the slash, nginx forwards the original path unchanged.",
+      "fix": "        proxy_pass http://field_app;"
+    },
+    {
+      "title": "A Rate Limit That Never Rejects Anything",
+      "context": "Rate limiting was supposed to go live, but clients hitting the login endpoint more than 5 times a second still get through with no 429 responses, even though the error log shows many limiting requests lines.",
+      "lines": [
+        "limit_req_zone $binary_remote_addr zone=field_login:10m rate=5r/s;",
+        "",
+        "server {",
+        "    listen 127.0.0.1:8082;",
+        "    server_name app.example.internal;",
+        "",
+        "    location /login {",
+        "        limit_req zone=field_login burst=10 nodelay;",
+        "        limit_req_status 429;",
+        "        limit_req_dry_run on;",
+        "        proxy_pass http://field_app;",
+        "        include /etc/nginx/proxy_headers.conf;",
+        "    }",
+        "}"
+      ],
+      "bad": 9,
+      "why": "Dry-run mode logs what would be rejected without rejecting anything, which is exactly what the error log's limiting requests lines with no 429 responses looks like. Turning it off starts enforcing the limit.",
+      "fix": "        limit_req_dry_run off;"
+    },
+    {
+      "title": "A Forwarded Address Anyone Can Forge",
+      "context": "The only proxy in front of nginx is a load balancer at 192.0.2.5. A security review finds that any client can send its own X-Forwarded-For value and have it appear as the client address in logs and rate limits.",
+      "lines": [
+        "server {",
+        "    listen 443 ssl;",
+        "    server_name app.example.internal;",
+        "",
+        "    set_real_ip_from 0.0.0.0/0;",
+        "    real_ip_header X-Forwarded-For;",
+        "    real_ip_recursive on;",
+        "",
+        "    location / {",
+        "        proxy_pass http://field_app;",
+        "    }",
+        "}"
+      ],
+      "bad": 4,
+      "why": "set_real_ip_from lists the proxies whose X-Forwarded-For nginx believes. 0.0.0.0/0 trusts every source, so a header a client invents replaces $remote_addr. Trusting only the load balancer closes that.",
+      "fix": "    set_real_ip_from 192.0.2.5;",
+      "level": "advanced"
+    },
+    {
+      "title": "A Cache That Leaks One User's Page to Another",
+      "context": "The /public-assets/ route returns a personalized file when the request carries a session cookie. After the cache went live, anonymous visitors sometimes receive a logged-in user's personalized file.",
+      "lines": [
+        "proxy_cache_path /var/cache/nginx/field",
+        "    levels=1:2 keys_zone=field_assets:10m",
+        "    max_size=256m inactive=1h;",
+        "",
+        "location /public-assets/ {",
+        "    proxy_pass http://field_app;",
+        "    include /etc/nginx/proxy_headers.conf;",
+        "    proxy_cache field_assets;",
+        "    proxy_cache_valid 200 5m;",
+        "    proxy_cache_bypass $http_cookie;",
+        "    proxy_no_cache $http_user_agent;",
+        "    add_header X-Cache-Status $upstream_cache_status always;",
+        "}"
+      ],
+      "bad": 10,
+      "why": "proxy_cache_bypass only stops a cookie request from reading the cache. proxy_no_cache decides whether the response is stored, and keying it on the user agent lets a logged-in user's response be stored and served to the next anonymous visitor.",
+      "fix": "    proxy_no_cache $http_cookie;",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check the nginx configuration for syntax errors before reloading.",
+      "base": [
+        "sudo",
+        "nginx"
+      ],
+      "flags": [
+        "-t"
+      ],
+      "extras": [
+        "-T",
+        "-V",
+        "-s"
+      ],
+      "why": "-t tests the configuration and reports errors without touching the running service."
+    },
+    {
+      "prompt": "Reload nginx so new workers pick up a changed configuration, without dropping the requests already in progress.",
+      "base": [
+        "sudo",
+        "systemctl",
+        "reload",
+        "nginx"
+      ],
+      "flags": [],
+      "extras": [
+        "restart",
+        "start",
+        "stop"
+      ],
+      "why": "reload starts new workers with the new configuration while old workers finish their current requests, so a valid change takes effect without dropping traffic."
+    },
+    {
+      "prompt": "A reload reported success but nothing changed. Print the configuration nginx would load, with every include expanded, and look for your edit.",
+      "base": [
+        "sudo",
+        "nginx"
+      ],
+      "flags": [
+        "-T"
+      ],
+      "extras": [
+        "-t",
+        "-V",
+        "-s"
+      ],
+      "why": "-T expands every include so you can see exactly what is on disk, which is not always what the running workers are using."
+    },
+    {
+      "prompt": "nginx fails to start with Address already in use. List every listening TCP port with the process that holds it.",
+      "base": [
+        "sudo",
+        "ss"
+      ],
+      "flags": [
+        "-ltnp"
+      ],
+      "extras": [
+        "-lunp",
+        "-tnp",
+        "-s"
+      ],
+      "why": "-ltnp lists listening TCP sockets with numeric ports and the owning process, so you see whether an old nginx master or another web server holds port 80."
+    },
+    {
+      "prompt": "Watch new lines of the nginx error log as they arrive, while you reproduce a 502.",
+      "tiles": ["sudo", "tail", "-f", "/var/log/nginx/error.log"],
+      "extras": ["cat", "-n", "/var/log/nginx/access.log"],
+      "why": "tail -f keeps printing lines as nginx writes them. The error log names the reason for a 502, such as a refused backend connection, while the access log only records the status."
+    },
+    {
+      "prompt": "After a reload, send a real request to https://app.example.internal/ and print only the response headers.",
+      "tiles": ["curl", "-I", "https://app.example.internal/"],
+      "extras": ["-k", "-L", "-o"],
+      "why": "-I asks for the headers only, so the status line shows at a glance whether the site answers as expected. A configuration test cannot prove that; only a real request can."
+    },
+    {
+      "prompt": "nginx -t on a server built from source reports unknown directive \"set_real_ip_from\". Show the build options and compiled-in modules.",
+      "base": [
+        "nginx"
+      ],
+      "flags": [
+        "-V"
+      ],
+      "extras": [
+        "-t",
+        "-T",
+        "-v"
+      ],
+      "why": "-V lists the configure arguments, so you see whether the optional real-IP module is in this build. A directive from a missing module or a newer release fails the test no matter how it is written.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Request app.example.internal from the local nginx on port 8082 without changing DNS, and fail loudly on an HTTP error.",
+      "base": [
+        "curl",
+        "http://app.example.internal:8082/"
+      ],
+      "flags": [
+        "--fail",
+        "--show-error",
+        "--resolve app.example.internal:8082:127.0.0.1"
+      ],
+      "extras": [
+        "--insecure",
+        "--location",
+        "--head"
+      ],
+      "why": "--resolve sends the name to the address you give, so the Host header still carries app.example.internal and nginx picks that server block, with no DNS change.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Restart the nginx pods in the field-web namespace after changing the ConfigMap.",
+      "base": [
+        "kubectl",
+        "rollout",
+        "restart",
+        "deployment/field-nginx"
+      ],
+      "flags": [
+        "-n field-web"
+      ],
+      "extras": [
+        "apply",
+        "get",
+        "logs"
+      ],
+      "why": "nginx does not watch its ConfigMap, so the pods must restart to read the new version after you change it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A reload with a new certificate succeeded, but new TLS connections fail. Probe app.example.internal on 443, send the name as SNI and stop on any verify error.",
+      "base": [
+        "openssl",
+        "s_client"
+      ],
+      "flags": [
+        "-connect app.example.internal:443",
+        "-servername app.example.internal",
+        "-verify_return_error"
+      ],
+      "extras": [
+        "-showcerts",
+        "-quiet",
+        "-starttls"
+      ],
+      "why": "-servername sends SNI, so nginx picks the same server block and certificate a browser gets. -verify_return_error turns a mismatched key, an incomplete chain or a missing name into a failure you can see.",
+      "level": "advanced"
+    }
+  ]
+}

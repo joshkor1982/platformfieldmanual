@@ -68,9 +68,13 @@ const { lang, t, alternate } = pageLanguage(Astro.url);
   const catalogs = import.meta.glob('../../cli/internal/locale/data/core/*.json', { import: 'default' });
   const requested = new URL(location.href).searchParams.get('lang');
   const code = document.documentElement.lang === 'en' ? requested : null;
-  const load = code && catalogs[`../../cli/internal/locale/data/core/${code}.json`];
+  // A fully translated language reaches an English-only page (a game, a deck,
+  // a one-pager) the same way, with its own catalog.
+  const full = import.meta.glob('../i18n/*.json', { import: 'default' });
+  const isFull = Boolean(code && full[`../i18n/${code}.json`]);
+  const load = code && (full[`../i18n/${code}.json`] ?? catalogs[`../../cli/internal/locale/data/core/${code}.json`]);
   if (load) {
-    load().then((catalog: any) => localizeNavigation(document, location.href, code, catalog.messages));
+    load().then((catalog: any) => localizeNavigation(document, location.href, code, catalog.messages, !isFull));
   }
 
   for (const selector of document.querySelectorAll<HTMLSelectElement>('.pfm-language select')) {

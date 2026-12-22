@@ -1,0 +1,607 @@
+{
+  "order": [
+    {
+      "title": "Rolling Back a Deny Policy That Blocks Deploys",
+      "steps": [
+        "require-team-label, which runs in Deny, refuses a deploy",
+        "Edit the policy's validationActions from Deny to Audit",
+        "Apply the edited policy with kubectl apply",
+        "Deploy again: it succeeds, and the policy report records a fail",
+        "Add the team label to the workload, then return the policy to Deny"
+      ],
+      "why": "Audit keeps the policy recording failures while it blocks nothing, so deploys resume and the evidence stays. Deleting the policy instead would also erase its results from every report."
+    },
+    {
+      "title": "Rolling Out a Validating Policy Safely",
+      "steps": [
+        "Test the policy offline with kyverno apply against sample manifests",
+        "Apply it in Audit mode for a few namespaces",
+        "Read the policy reports, then fix or exempt every failure",
+        "Widen it to every namespace it must cover, still in Audit",
+        "Switch to Deny once the reports show zero fail and zero error"
+      ],
+      "why": "Each stage widens what the policy touches only once the reports show the current scope is clean. That is what keeps Deny from blocking a deploy nobody tested the policy against."
+    },
+    {
+      "title": "The Path of One Write Request",
+      "steps": [
+        "The API server checks who sent the request and whether they may write",
+        "The API server calls the mutating webhooks, and Kyverno returns any changes from MutatingPolicy",
+        "The API server calls the validating webhooks",
+        "Kyverno checks the changed object against ValidatingPolicy and answers allow, warn or deny",
+        "The API server stores the object only if every webhook allowed it"
+      ],
+      "why": "Mutation always finishes before validation runs, so a validating policy sees the object exactly as the mutating policies left it, not as it was first submitted."
+    },
+    {
+      "title": "The Background Controller's Work for a GeneratingPolicy",
+      "steps": [
+        "Someone creates a trigger resource matching matchConstraints",
+        "The admission controller matches the trigger and queues an UpdateRequest",
+        "The background controller picks up the UpdateRequest and evaluates the generate expression",
+        "The background controller creates the resources using its own RBAC grants",
+        "The UpdateRequest's status shows Completed, or Failed with the API error"
+      ],
+      "why": "Generation happens after the admission request returns, through the background controller's own permissions. That is why a missing grant on the background controller, not the admission controller, is the usual reason nothing appears, and why the UpdateRequest is where the error shows up.",
+      "level": "advanced"
+    },
+    {
+      "title": "Recovering From a Webhook Timeout That Blocks Every Deploy",
+      "steps": [
+        "Run kubectl -n kyverno get pods and see the admission controller is not Ready",
+        "Delete both Kyverno resource webhook configurations so the API server stops calling Kyverno",
+        "Restart the admission controller so it re-creates the webhook configurations",
+        "Fix the cause the pod shows, such as raising the memory limit after an OOMKilled",
+        "Run a test kubectl apply and confirm the webhooks answer again"
+      ],
+      "why": "A fail-closed webhook with no healthy endpoint blocks every matching request, so deleting the webhook configurations is what unblocks the cluster. The restart comes next because the controller re-creates its webhooks only when it starts. You fix the cause after that, with the cluster already unblocked, and the test apply proves the webhooks answer again.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Deploy Refused by a New Policy",
+      "stages": [
+        {
+          "evidence": "$ kubectl apply -f deploy.yaml\nError from server: admission webhook denied the request:\nrequire-team-label: label 'team' is required",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "Add the team label to deploy.yaml and apply again",
+              true,
+              "Kyverno answered and named the rule it enforced, so the system works as designed. The message names the missing label; add it and the write goes through."
+            ],
+            [
+              "kubectl -n kyverno get pods to check Kyverno is up",
+              false,
+              "A denial carrying the rule's own message means Kyverno is running and answered. A Kyverno outage shows as context deadline exceeded instead."
+            ],
+            [
+              "Delete require-team-label so the deploy can pass",
+              false,
+              "That removes the rule for every team and erases the policy's results from the reports. Your Deployment is the object missing the label."
+            ],
+            [
+              "Set failurePolicy to Ignore on require-team-label",
+              false,
+              "failurePolicy decides what happens when Kyverno cannot answer. Here it answered, so Ignore changes nothing about this denial."
+            ]
+          ]
+        },
+        {
+          "evidence": "The policy went from nothing straight to Deny last night.\nTen other teams report the same denial this morning.",
+          "ask": "What is the safest change to the policy?",
+          "options": [
+            [
+              "Delete it until the teams have fixed their labels",
+              false,
+              "Deleting the policy also deletes its results from every report, so you lose the list of workloads that need fixing."
+            ],
+            [
+              "Set its validationActions back to Audit for now",
+              true,
+              "Audit keeps recording every failure in the reports while it blocks nothing. The teams can deploy, and the reports list what each one must fix before Deny returns."
+            ],
+            [
+              "Write a PolicyException for each of the ten teams",
+              false,
+              "An exception is for one named workload, with an owner and an expiry. Ten of them paper over a rollout that skipped the Audit stage."
+            ],
+            [
+              "Set failurePolicy to Ignore until the teams catch up",
+              false,
+              "failurePolicy only applies when Kyverno cannot answer. Kyverno is answering, so every write is still denied."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Every Deploy Starts Failing at Once",
+      "stages": [
+        {
+          "evidence": "$ kubectl apply -f deploy.yaml\nError: context deadline exceeded calling webhook\n\"kyverno-resource-validating-webhook-cfg\"",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "kubectl -n kyverno get pods -o wide",
+              true,
+              "The most common cause is the admission controller itself being down or restarting, so confirming whether its pods are even running comes before touching webhooks or network settings."
+            ],
+            [
+              "Delete Kyverno's webhook configurations",
+              false,
+              "Deleting the webhook configurations unblocks the cluster, but doing it before you know the cause can hide a problem you still need to fix, and leaves every request unchecked meanwhile."
+            ],
+            [
+              "helm upgrade kyverno --reuse-values",
+              false,
+              "An upgrade does not tell you why the controller is failing to answer, and running one mid-incident adds risk instead of information."
+            ],
+            [
+              "kubectl get polr -A for recent fails",
+              false,
+              "Policy reports describe past admission and background scan results. They do not explain why the webhook itself is not answering now."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl -n kyverno describe pod kyverno-admission-controller-6b7-abcde\nLast State: Terminated, Reason: OOMKilled",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Raise the admission controller's memory limit",
+              true,
+              "OOMKilled names the cause: the pod ran out of memory and the kernel killed it. Raise the limit, then restart it so it registers the webhooks again, and the same kill stops repeating."
+            ],
+            [
+              "Set failurePolicy to Ignore on every policy",
+              false,
+              "That changes what happens the next time the controller is unreachable. It does not fix a controller that the kernel keeps killing for memory."
+            ],
+            [
+              "Delete and recreate the kyverno namespace",
+              false,
+              "Recreating the namespace does not change the memory limit that is killing the pod, and discards configuration you would have to reapply."
+            ],
+            [
+              "Lower the webhook's timeoutSeconds to 5",
+              false,
+              "A shorter timeout makes the API server give up sooner on a controller that cannot answer. It does not fix the OOMKilled pod itself."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Generated Resources Never Appear",
+      "stages": [
+        {
+          "evidence": "A new namespace was created an hour ago.\nThe namespace-defaults GeneratingPolicy shows READY: True.\nNo NetworkPolicy or ResourceQuota exists in the namespace.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "kubectl get updaterequests -A, then read Failed ones",
+              true,
+              "Generation runs through UpdateRequest objects the background controller reconciles. A Failed entry carries the exact API error, which is the fastest way to tell a permission problem from anything else."
+            ],
+            [
+              "kubectl auth can-i as the admission controller's account",
+              false,
+              "Generation runs in the background controller, not the admission controller. Checking the wrong service account's permissions tells you nothing about this failure."
+            ],
+            [
+              "Delete the new namespace and create it again to retrigger",
+              false,
+              "Recreating the trigger re-runs into the same missing permission or the same generateExisting setting, if that is the real cause."
+            ],
+            [
+              "kubectl rollout restart the background controller",
+              false,
+              "Restarting a controller that is running fine does not grant it a permission it does not have."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get updaterequests -A\nNAME       STATUS\nur-8f2kd   Failed\nnetworkpolicies.networking.k8s.io is forbidden",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Grant the background controller create on networkpolicies",
+              true,
+              "The error names the missing permission. Kyverno's documented pattern grants it through an aggregated ClusterRole carrying the background controller's aggregation label, and kubectl auth can-i confirms the grant took."
+            ],
+            [
+              "Set generateExisting to true on the GeneratingPolicy",
+              false,
+              "generateExisting only matters for triggers that existed before you applied the policy. This namespace is new, so that setting is not the blocker here."
+            ],
+            [
+              "Grant the same permission to the admission controller",
+              false,
+              "Generation runs in the background controller. Granting the admission controller's account does nothing for a request this controller is the one submitting."
+            ],
+            [
+              "Add orphanDownstreamOnPolicyDelete: true to the policy",
+              false,
+              "That setting controls what happens to generated resources if you delete the policy later. It has no effect on whether Kyverno creates the resources now."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A Policy That Does Nothing",
+      "stages": [
+        {
+          "evidence": "The ValidatingPolicy require-team-label shows READY: True.\nA Pod with no team label was created and admitted with no denial,\nand no report entry appears for it.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Read the webhook configuration's rules for Pod CREATE",
+              true,
+              "A READY policy only matters if Kyverno updated the webhook to forward the matching kind and operation. kubectl get validatingwebhookconfiguration kyverno-resource-validating-webhook-cfg -o yaml shows those rules and rules out a mismatch between what you wrote and what Kyverno registered."
+            ],
+            [
+              "Read the policy's status.conditionStatus field",
+              false,
+              "status.conditionStatus carries a compile error, and READY: True already says the policy compiled. The question is whether the request ever reached the policy."
+            ],
+            [
+              "kubectl rollout restart the admission controller",
+              false,
+              "Restarting a healthy, READY controller does not change whether its webhook rules or the policy's own matchConstraints cover this Pod."
+            ],
+            [
+              "Raise the policy's webhookConfiguration timeoutSeconds",
+              false,
+              "A longer timeout only matters if Kyverno evaluates the policy and runs slowly. Nothing here shows the request even reaches the policy."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kyverno apply require-team-label.yaml --resource pod.yaml --detailed-results\nresult: fail\nmessage: label 'team' is required",
+          "ask": "The CLI catches it offline but the cluster does not. What do you check next?",
+          "options": [
+            [
+              "Whether a namespace exclusion skips the Pod's namespace",
+              true,
+              "The offline run removes the webhook and every namespace exclusion from the question. A match offline with none in the cluster points at resourceFilters in the kyverno ConfigMap, the webhook's namespaceSelector, or the policy's own namespaceSelector."
+            ],
+            [
+              "Whether the policy's CEL expression has a syntax error",
+              false,
+              "A syntax error would leave the policy not READY at all, and the CLI run would fail the same way the cluster does."
+            ],
+            [
+              "Whether the policy is set to Audit instead of Deny",
+              false,
+              "Audit would still admit the Pod, but it would write a fail result for it. No result at all means the policy never evaluated the request."
+            ],
+            [
+              "Whether the policy's failurePolicy is set to Ignore",
+              false,
+              "failurePolicy only decides what happens when Kyverno cannot answer or the policy errors. The CLI run shows the policy evaluates cleanly, so nothing here points at an error."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Policy That Records but Never Refuses",
+      "context": "The team switched require-team-label on to refuse Pods with no team label. Such Pods are still admitted, and each one shows a fail result in the policy report.",
+      "lines": [
+        "apiVersion: policies.kyverno.io/v1",
+        "kind: ValidatingPolicy",
+        "metadata:",
+        "  name: require-team-label",
+        "spec:",
+        "  validationActions:",
+        "    - Audit",
+        "  matchConstraints:",
+        "    resourceRules:",
+        "      - apiGroups: ['']",
+        "        apiVersions: ['v1']",
+        "        operations: ['CREATE', 'UPDATE']",
+        "        resources: ['pods']",
+        "  validations:",
+        "    - expression: \"'team' in object.metadata.labels\"",
+        "      message: \"label 'team' is required\""
+      ],
+      "bad": 6,
+      "why": "Audit records a failure in the report and lets the request through, which is the right first stage of a rollout. Refusing the Pod takes Deny, once the reports show every existing workload passes.",
+      "fix": "    - Deny"
+    },
+    {
+      "title": "A Default Label That Only Appears After an Edit",
+      "context": "Kyverno admits new Pods with no team label. When someone later edits one of those Pods, it gains team: unassigned. The policy shows READY.",
+      "lines": [
+        "apiVersion: policies.kyverno.io/v1",
+        "kind: MutatingPolicy",
+        "metadata:",
+        "  name: default-team-label",
+        "spec:",
+        "  matchConstraints:",
+        "    resourceRules:",
+        "      - apiGroups: ['']",
+        "        apiVersions: ['v1']",
+        "        operations: ['UPDATE']",
+        "        resources: ['pods']",
+        "  matchConditions:",
+        "    - name: team-label-missing",
+        "      expression: \"object.metadata.?labels[?'team'].orValue('') == ''\"",
+        "  mutations:",
+        "    - patchType: ApplyConfiguration"
+      ],
+      "bad": 9,
+      "why": "The webhook forwards only the operations matchConstraints lists. With UPDATE alone, a Pod's creation never reaches Kyverno, so new Pods carry no label until something edits them.",
+      "fix": "        operations: ['CREATE', 'UPDATE']"
+    },
+    {
+      "title": "An Exception Anyone Can Claim",
+      "context": "The legacy-batch-runs-as-root exception was meant to exempt one workload in the batch namespace, but a workload with the same name in a different namespace also passes the policy unenforced.",
+      "lines": [
+        "apiVersion: policies.kyverno.io/v1",
+        "kind: PolicyException",
+        "metadata:",
+        "  name: legacy-batch-runs-as-root",
+        "  namespace: policy-exceptions",
+        "spec:",
+        "  policyRefs:",
+        "    - name: require-run-as-nonroot",
+        "      kind: ValidatingPolicy",
+        "  matchConditions:",
+        "    - name: one-workload",
+        "      expression: \"object.metadata.name == 'legacy-report'\"",
+        "  expiresAt: '2027-03-31T00:00:00Z'"
+      ],
+      "bad": 11,
+      "why": "matchConditions run as CEL over whatever resource is being admitted, cluster-wide, so a condition that checks only the name matches any workload anywhere with that name. Pinning the namespace alongside the name keeps the exception scoped to the one workload it was written for.",
+      "fix": "      expression: \"object.metadata.namespace == 'batch' && object.metadata.name == 'legacy-report'\""
+    },
+    {
+      "title": "A Registry Check a Lookalike Host Passes",
+      "context": "Only images from registry.example.test may run. A Pod whose only container uses registry.example.test.lookalike.test/app:1.0 is admitted.",
+      "lines": [
+        "apiVersion: policies.kyverno.io/v1",
+        "kind: ValidatingPolicy",
+        "metadata:",
+        "  name: allowed-registry",
+        "spec:",
+        "  validationActions: [Deny]",
+        "  matchConstraints:",
+        "    resourceRules:",
+        "      - apiGroups: ['']",
+        "        apiVersions: ['v1']",
+        "        operations: ['CREATE', 'UPDATE']",
+        "        resources: ['pods']",
+        "  validations:",
+        "    - expression: >-",
+        "        object.spec.containers.all(c,",
+        "          c.image.startsWith('registry.example.test'))",
+        "      message: \"Images must come from registry.example.test.\""
+      ],
+      "bad": 15,
+      "why": "A bare text prefix accepts any host whose name begins with the allowed one, so a different registry slips through. Compare the hostname plus a slash, and keep the lookalike image as a failing test fixture.",
+      "fix": "          c.image.startsWith('registry.example.test/'))",
+      "level": "advanced"
+    },
+    {
+      "title": "A Validation That Never Catches Anything",
+      "context": "The require-team-label policy shows READY, but Pods with no team label keep getting admitted with no denial and no report entry.",
+      "lines": [
+        "apiVersion: policies.kyverno.io/v1",
+        "kind: ValidatingPolicy",
+        "metadata:",
+        "  name: require-team-label",
+        "spec:",
+        "  validationActions:",
+        "    - Deny",
+        "  matchConstraints:",
+        "    resourceRules:",
+        "      - apiGroups: ['']",
+        "        apiVersions: ['v1']",
+        "        operations: ['CREATE', 'UPDATE']",
+        "        resources: ['pod']",
+        "  validations:",
+        "    - expression: \"'team' in object.metadata.labels\"",
+        "      message: \"label 'team' is required\""
+      ],
+      "bad": 12,
+      "why": "Kyverno's matchConstraints take the plural resource name the API server itself uses, the same way ValidatingAdmissionPolicy does. A singular pod matches no real request, so the webhook never sends this kind to Kyverno at all.",
+      "fix": "        resources: ['pods']",
+      "level": "advanced"
+    },
+    {
+      "title": "An Image Policy a Debug Container Slips Past",
+      "context": "Signed-image enforcement works for every normal Pod, but kubectl debug can still attach a container from any unsigned image to a running Pod.",
+      "lines": [
+        "apiVersion: policies.kyverno.io/v1",
+        "kind: ImageValidatingPolicy",
+        "metadata:",
+        "  name: verify-signed-images",
+        "spec:",
+        "  validationActions:",
+        "    - Deny",
+        "  matchConstraints:",
+        "    resourceRules:",
+        "      - apiGroups: ['']",
+        "        apiVersions: ['v1']",
+        "        operations: ['CREATE', 'UPDATE']",
+        "        resources: ['pods']",
+        "  matchImageReferences:",
+        "    - glob: 'registry.example.test/apps/*'"
+      ],
+      "bad": 12,
+      "why": "kubectl debug adds an ephemeral container through the pods/ephemeralcontainers subresource, a separate admission request from the Pod itself. A policy that matches only pods never sees that request, so an unsigned image attached through kubectl debug is never checked.",
+      "fix": "        resources: ['pods', 'pods/ephemeralcontainers']",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "You applied require-team-label. List it with its READY column to confirm it compiled.",
+      "base": [
+        "kubectl",
+        "get",
+        "vpol",
+        "require-team-label"
+      ],
+      "flags": [],
+      "extras": [
+        "mpol",
+        "gpol",
+        "polr"
+      ],
+      "why": "A READY column of True confirms the policy compiled; False means the compile error is in status.conditionStatus."
+    },
+    {
+      "prompt": "Your new policy runs in Audit. List the policy reports in every namespace to see its results.",
+      "base": [
+        "kubectl",
+        "get",
+        "polr"
+      ],
+      "flags": [
+        "-A"
+      ],
+      "extras": [
+        "vpol",
+        "updaterequests",
+        "-n kyverno"
+      ],
+      "why": "Each report covers one resource and counts its pass, fail, warn, error and skip results. Audit writes them as requests are admitted, and the background scan fills them for older objects."
+    },
+    {
+      "prompt": "Review what is currently exempt from enforcement: list every PolicyException in the cluster.",
+      "base": [
+        "kubectl",
+        "get",
+        "policyexceptions"
+      ],
+      "flags": [
+        "-A"
+      ],
+      "extras": [
+        "polr",
+        "vpol",
+        "updaterequests"
+      ],
+      "why": "Listing every exception, with its owner and expiry, is how you review what is currently exempt from enforcement."
+    },
+    {
+      "prompt": "A GeneratingPolicy created nothing. List the generation queue across the cluster to find Failed requests.",
+      "base": [
+        "kubectl",
+        "get",
+        "updaterequests"
+      ],
+      "flags": [
+        "-A"
+      ],
+      "extras": [
+        "polr",
+        "gpol",
+        "pods"
+      ],
+      "why": "Statuses of Pending, Completed, Failed and Skip show whether generation or mutate-existing work ran."
+    },
+    {
+      "prompt": "A Deployment was denied. Reproduce the denial offline with one policy and the manifest, with detailed results.",
+      "base": [
+        "kyverno",
+        "apply",
+        "require-env-label.yaml"
+      ],
+      "flags": [
+        "--resource deployment.yaml",
+        "--detailed-results"
+      ],
+      "extras": [
+        "test",
+        "--cluster",
+        "--policy-report"
+      ],
+      "why": "The CLI runs the same engine as the cluster, so this reproduces a denial without touching the cluster at all."
+    },
+    {
+      "prompt": "In CI, run every policy test under the current directory and fail if a directory holds no tests at all.",
+      "base": [
+        "kyverno",
+        "test",
+        "."
+      ],
+      "flags": [
+        "--require-tests"
+      ],
+      "extras": [
+        "--cluster",
+        "--policy-report",
+        "apply"
+      ],
+      "why": "kyverno test compares each policy's results on good and bad fixtures with the expected results. --require-tests catches a renamed or moved file that would otherwise pass with nothing checked."
+    },
+    {
+      "prompt": "Preview what default-team-label does to pod.yaml offline, writing the patched object to patched/.",
+      "base": [
+        "kyverno",
+        "apply",
+        "default-team-label.yaml"
+      ],
+      "flags": [
+        "--resource pod.yaml",
+        "--output-dir patched/"
+      ],
+      "extras": [
+        "--cluster",
+        "--policy-report",
+        "--detailed-results",
+        "--registry"
+      ],
+      "why": "The patched object lands in the named directory, so you can read the result before trusting it in a real admission.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Before enforcing a directory of policies, see what they would catch in the live cluster today without denying anything.",
+      "base": [
+        "kyverno",
+        "apply",
+        "policies/"
+      ],
+      "flags": [
+        "--cluster",
+        "--policy-report"
+      ],
+      "extras": [
+        "test",
+        "--registry",
+        "--output-dir patched/"
+      ],
+      "why": "--cluster and --policy-report turn the run into a read-only audit of what the policies would catch today.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A Deployment exists but its Pods never appear. List policy violation events across the cluster to find which policy denied them.",
+      "base": [
+        "kubectl",
+        "get",
+        "events"
+      ],
+      "flags": [
+        "-A",
+        "--field-selector reason=PolicyViolation"
+      ],
+      "extras": [
+        "polr",
+        "--field-selector reason=Failed",
+        "updaterequests"
+      ],
+      "why": "When a controller creates the Pods, the controller sees the denial, not you. A denied request stores nothing, so it never shows in a report; the events record the denial.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "title": "Cluster API",
+  "one_line": "Cluster API lets you describe whole Kubernetes clusters as files, then controllers create the machines, install Kubernetes, upgrade it and replace failed nodes for you.",
+  "panels": [
+    {
+      "title": "Clusters As Files",
+      "diagram": { "kind": "flow", "nodes": ["Edit a file", "Controller acts", "Cluster matches"] },
+      "bullets": ["Kubernetes keeps pods matching a file; Cluster API does that for clusters.", "Adding a worker means changing replicas from 3 to 4.", "Cluster API replaces a failed server without anyone running a command."]
+    },
+    {
+      "title": "Three Cluster Roles",
+      "diagram": { "kind": "flow", "nodes": ["Bootstrap cluster", "Management cluster", "Workload clusters"] },
+      "bullets": ["The management cluster runs the controllers and holds every cluster's file.", "Workload clusters run your applications and need no Cluster API inside.", "A short-lived bootstrap cluster, often on a laptop, creates the first one."]
+    },
+    {
+      "title": "Providers Do The Work",
+      "diagram": { "kind": "set", "nodes": ["Infrastructure", "Bootstrap", "Control plane", "Add-on"] },
+      "bullets": ["An infrastructure provider creates machines on one platform, cloud or hypervisor.", "A bootstrap provider turns a new machine into a Kubernetes node.", "Each provider releases on its own schedule, so check compatible versions."]
+    },
+    {
+      "title": "Machines Mirror Pods",
+      "diagram": { "kind": "stack", "container": "One Workload Cluster",
+                   "nodes": ["Cluster", "MachineDeployment", "Machine"],
+                   "note": "Like Deployments and Pods, but each Machine is a node." },
+      "bullets": ["A Machine is one node's worth of infrastructure.", "Nothing edits a Machine; a change replaces it with a new one.", "A MachineDeployment keeps a group of identical workers, like a Deployment."]
+    },
+    {
+      "title": "Self-Healing Nodes",
+      "diagram": { "kind": "flow", "nodes": ["Node goes silent", "Marked unhealthy", "Machine replaced"] },
+      "bullets": ["A MachineHealthCheck flags a node that stays unhealthy past a timeout.", "The owner then deletes that Machine and creates a fresh one.", "A one-machine control plane cannot heal itself; run three."]
+    },
+    {
+      "title": "Upgrades In Order",
+      "diagram": { "kind": "flow", "nodes": ["Change version", "Control plane", "Then workers"] },
+      "bullets": ["Changing one version field starts an upgrade of the whole cluster.", "Cluster API replaces control plane machines first, one at a time.", "Workers follow, also replaced one machine at a time."]
+    },
+    {
+      "title": "Guard Management Cluster",
+      "diagram": { "kind": "set", "nodes": ["Admin kubeconfigs", "Cluster CAs", "Platform credentials"] },
+      "bullets": ["It holds credentials for every cluster, so run nothing else there.", "Back up its cluster Secrets; Git alone cannot rebuild trust.", "Lose those Secrets and running nodes reject the regenerated authorities."]
+    },
+    {
+      "title": "Spot The Usual Failures",
+      "diagram": { "kind": "set", "nodes": ["Stuck Provisioning", "Nodes NotReady", "Upgrade stalls"] },
+      "bullets": ["Stuck Provisioning: bad platform credentials, quota, or a missing image.", "Nodes NotReady: Cluster API installs no pod network; install one yourself.", "Upgrade stalls: a pod that may never be evicted blocks the node drain."]
+    }
+  ],
+  "commands": [
+    { "code": "kind create cluster --name capi-lab", "does": "Make a bootstrap cluster" },
+    { "code": "clusterctl init --infrastructure docker", "does": "Install lab providers" },
+    { "code": "clusterctl generate cluster dev-1 > dev-1.yaml", "does": "Write a cluster file" },
+    { "code": "kubectl apply -f dev-1.yaml", "does": "Create the cluster" },
+    { "code": "clusterctl describe cluster dev-1", "does": "Show tree and status" },
+    { "code": "clusterctl get kubeconfig dev-1", "does": "Get cluster access" },
+    { "code": "kubectl get machines -A", "does": "List machines" },
+    { "code": "clusterctl upgrade plan", "does": "Plan provider upgrade" }
+  ],
+  "nuggets": [
+    "Keep control plane machine counts odd.",
+    "Never move a cluster while it scales, upgrades or heals.",
+    "clusterctl move is not a backup tool.",
+    "A ClusterClass is one template many clusters reuse through variables.",
+    "kubeadm control plane certificates last one year; roll before expiry.",
+    "Guides from before v1.11 use v1beta1, which v1.16 drops.",
+    "Many machines failing together means a shared cause; fix that first.",
+    "For one to three managed clusters, Cluster API adds work."
+  ],
+  "remember": "Describe clusters in files and let controllers replace machines instead of repairing them."
+}

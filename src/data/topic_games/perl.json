@@ -1,0 +1,584 @@
+{
+  "order": [
+    {
+      "title": "Editing Many Files Without Losing Anything",
+      "steps": [
+        "Write the substitution and test it without -i first",
+        "Run it with -i.bak so Perl keeps a backup",
+        "Compare the backup with the edited file",
+        "Delete the backups once you have confirmed the result"
+      ],
+      "why": "Each step only matters because the one before it could be wrong: testing first catches a bad pattern before Perl overwrites anything, and the backup is the only way back until you have compared the result."
+    },
+    {
+      "title": "Writing a First Script That Catches Its Own Mistakes",
+      "steps": [
+        "Start the file with use strict and use warnings",
+        "Declare each variable with my where it is first used",
+        "Run perl -c on the script to check its syntax",
+        "Run the script on a small sample file",
+        "Run it on the real input"
+      ],
+      "why": "strict and warnings must be on before anything else, or a typo becomes a silent new variable. perl -c then reports those mistakes without running the script, and a small sample shows wrong output before the real input does."
+    },
+    {
+      "title": "Finding Why a Script Cannot Load a Module",
+      "steps": [
+        "Read the module name in the Can't locate Foo/Bar.pm in @INC error",
+        "Run perl -MFoo::Bar -e 1 to see whether the module loads on its own",
+        "Install the module with cpanm into a folder you own",
+        "Run perl -MFoo::Bar -e 1 again and see it print nothing",
+        "Run the script again"
+      ],
+      "why": "The error names the module, and the one-line load test proves the module itself is the problem before you install anything. Repeating the test after the install confirms Perl now finds it, so the script's next run tests only the script."
+    },
+    {
+      "title": "Installing Modules Without Touching the System Perl",
+      "steps": [
+        "Install local::lib into ~/perl5 with cpanm --local-lib=~/perl5 local::lib",
+        "Load its settings into the shell with eval and perl -Mlocal::lib",
+        "Install the project's modules with cpanm --installdeps .",
+        "Run perl -c on the script so it loads every module it names",
+        "Run the script"
+      ],
+      "why": "cpanm writes where the environment tells it, so local::lib must exist and you must load its variables before any install, or modules land in the system Perl. perl -c then proves every module loads before the script does real work.",
+      "level": "advanced"
+    },
+    {
+      "title": "The Stages of a perl -lape Loop",
+      "steps": [
+        "A BEGIN block runs once before any input",
+        "Perl reads one line into $_",
+        "The -l flag strips the line's trailing newline",
+        "The -a flag splits the line into the array @F",
+        "The -e code runs",
+        "The -p flag prints $_ back out",
+        "An END block runs once after the last line"
+      ],
+      "why": "Each flag adds a fixed stage around your code in this order: BEGIN and END sit outside the loop and run once each, -l and -a prepare the line before your code sees it, and -p can only print what your code leaves behind in $_.",
+      "level": "advanced"
+    },
+    {
+      "title": "Decoding the Status After system Returns",
+      "steps": [
+        "Call system with a list of arguments so no shell reads them",
+        "system waits for the command and stores the raw wait status in $?",
+        "Check whether $? is -1, which means the command never ran",
+        "Check $? & 127 for the signal that killed the command",
+        "Only then read the exit code with $? >> 8"
+      ],
+      "why": "Each part of the status only means something if the earlier check is clear. A command that never ran has no signal, and a command killed by SIGTERM shows an exit code field of 0, so reading $? >> 8 first would report a killed command as a success.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Report Prints the Same Value for Every Line",
+      "stages": [
+        {
+          "evidence": "$ printf 'node=alpha\\nnothing here\\n' | \\\nperl -ne '/node=(\\w+)/; print \"got: $1\\n\"'\ngot: alpha\ngot: alpha",
+          "ask": "The second line never had a node. Choose what you check first.",
+          "options": [
+            [
+              "Whether print runs only when the match succeeds",
+              true,
+              "When a match fails, $1 keeps its value from the last successful match. Printing $1 unconditionally after the match reads that stale value on a line that never matched."
+            ],
+            [
+              "Whether the pattern has its capture brackets",
+              false,
+              "The pattern matched the first line correctly and produced the right value there. The group itself is not wrong."
+            ],
+            [
+              "Whether -n is the right flag for this loop",
+              false,
+              "-n is doing its job: it runs the program once per line. The bug is in what the program does with $1, not in the flag that drives the loop."
+            ],
+            [
+              "Whether the input ends with a blank line",
+              false,
+              "Nothing in the output points at an extra blank line. Both printed lines already match the two input lines."
+            ]
+          ]
+        },
+        {
+          "evidence": "perl -ne '/node=(\\w+)/; print \"got: $1\\n\"'",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Print only if the line matches /node=(\\w+)/",
+              true,
+              "Testing the match and printing in the same condition means you read $1 only right after a match that set it, so a line with no node prints nothing instead of the old value."
+            ],
+            [
+              "Add use strict and use warnings at the top",
+              false,
+              "Those pragmas catch undeclared variables and undefined values. $1 is a special variable that stays defined once a match has ever succeeded, so neither pragma flags this."
+            ],
+            [
+              "Set $1 to undef at the start of each line",
+              false,
+              "$1 is read-only. Perl does not let you assign to it directly, and the fix belongs at the point where you read it, not where you try to clear it."
+            ],
+            [
+              "Switch from -n to -p so every line prints",
+              false,
+              "-p prints $_ automatically, which this report does not want, and it does not change when you read $1."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "In-Place Edit Removed the Wrong Content",
+      "stages": [
+        {
+          "evidence": "$ perl -i -pe 's/127\\.0\\.0\\.1/host.example.org/' node.conf\n$ cat node.conf\nbind host.example.org\npeer host.example.org\nallow host.example.org0\n# host.example.org is loopback",
+          "ask": "The address 127.0.0.10 and the comment should not have changed, and there is no backup. Choose what happened.",
+          "options": [
+            [
+              "The pattern also matched inside longer text",
+              true,
+              "A bare 127\\.0\\.0\\.1 matches inside 127.0.0.10 and inside the comment too, so every occurrence changed, not only the setting the edit was meant for."
+            ],
+            [
+              "-i with no suffix damaged the file's bytes",
+              false,
+              "-i with no suffix only skips the backup. It writes exactly what the substitution produces, which here is a pattern that matched too much."
+            ],
+            [
+              "The file used Windows line endings on each line",
+              false,
+              "Nothing here points at line endings. Every line changed because the pattern matched more text than intended, not because of how lines end."
+            ],
+            [
+              "-pe printed each line twice into the file",
+              false,
+              "-pe prints $_ once per line after the program runs. The visible problem is which text changed, not how many times a line printed."
+            ]
+          ]
+        },
+        {
+          "evidence": "No node.conf.bak exists. The original content is gone.",
+          "ask": "Choose the fix going forward.",
+          "options": [
+            [
+              "Anchor the match with ^ and $; keep -i.bak",
+              true,
+              "Matching the address only as the entire value of a key line leaves 127.0.0.10 and the comment untouched, and a backup suffix gives a way back if the pattern is still wrong."
+            ],
+            [
+              "Restore the original from node.conf.bak first",
+              false,
+              "This edit used no backup suffix, so there is no node.conf.bak to restore from. The lesson is to keep one next time, not to recover one that does not exist."
+            ],
+            [
+              "Escape each dot with a second backslash",
+              false,
+              "The dots are already escaped, so each one matches only a literal dot. The pattern still matches 127.0.0.1 inside 127.0.0.10 and inside the comment, because nothing ties it to the whole value."
+            ],
+            [
+              "Switch from -pe to -ne so fewer lines change",
+              false,
+              "-ne would stop the automatic print, so the edited file would end up empty unless the program added its own print call. That does not fix the pattern matching too much."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Numbers Compare or Sort Wrong",
+      "stages": [
+        {
+          "evidence": "$ perl -e 'print join(\",\", sort (\"9\",\"10\",\"80\")), \"\\n\"'\n10,80,9",
+          "ask": "The list should sort as 9, 10, 80. Choose the cause.",
+          "options": [
+            [
+              "sort compares the items as text",
+              true,
+              "sort with no comparison block uses string comparison. Text order puts a string starting with 1 before one starting with 8, and both before one starting with 9, which is not numeric order."
+            ],
+            [
+              "The digit strings are not numbers",
+              false,
+              "Each item is a string of digits, and Perl treats a digit string as a number whenever the context needs one. The sort is choosing text comparison, not failing to recognize numbers."
+            ],
+            [
+              "sort shuffles items it cannot order",
+              false,
+              "Nothing in sort is random; the same list always sorts the same way. Hash key order is the thing Perl randomizes, and this is a plain list."
+            ],
+            [
+              "join put the items out of order",
+              false,
+              "The separator only controls what goes between items. The items are already in the wrong order before join runs."
+            ]
+          ]
+        },
+        {
+          "evidence": "my @ports = (\"9\", \"10\", \"80\");",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Sort with sort { $a <=> $b } @ports",
+              true,
+              "<=> compares its operands as numbers, so the block orders the list 9, 10, 80 regardless of how many digits each string has."
+            ],
+            [
+              "Pad each port with zeros to one width",
+              false,
+              "Padding works but changes the data you print. The comparison block sorts the real values without touching them."
+            ],
+            [
+              "Compare the items with eq in the block",
+              false,
+              "eq tests string equality, not order, and plain sort already compares as text, which is the problem."
+            ],
+            [
+              "Load the ports into a hash, then sort",
+              false,
+              "A hash has no order of its own, and converting the list to one loses the arrangement you want, instead of fixing the comparison."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Unicode Check Passes When the Character Is There",
+      "stages": [
+        {
+          "evidence": "$ perl -ne 'exit 1 if /[\\x{2013}\\x{2014}]/' file.md\n$ echo $?\n0",
+          "ask": "The file plainly contains the character the pattern names. Choose what you check first.",
+          "options": [
+            [
+              "Whether perl ran with -C to decode UTF-8",
+              true,
+              "Without a -C flag, Perl reads the file as bytes. The character is three bytes in UTF-8, and no single byte equals that one code point, so the pattern can never match."
+            ],
+            [
+              "Whether the pattern names the right code point",
+              false,
+              "The code point in the pattern is correct. The real issue is that Perl reads the file as bytes, so the pattern never sees that character."
+            ],
+            [
+              "Whether file.md is too large for -n to read",
+              false,
+              "-n reads one line at a time, so file size does not matter. Exit status 0 means the pattern never matched any line, which points at how Perl reads the text."
+            ],
+            [
+              "Whether exit 1 is a valid failure exit code",
+              false,
+              "1 is a normal failure exit code. The command never reaches that line because the pattern never matches."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ perl -CSD -ne 'print \"$.: $_\" if /[\\x{2013}\\x{2014}]/' file.md\n4: a line that contains the character",
+          "ask": "Now the check flags line 4. Choose the fix for the gate.",
+          "options": [
+            [
+              "Add -CSD to the perl command in the gate",
+              true,
+              "-CSD turns on UTF-8 for standard input, output, error and every file Perl opens, so Perl reads the byte sequence back as the single character the pattern names."
+            ],
+            [
+              "Match the raw UTF-8 bytes in the pattern",
+              false,
+              "That ties the gate to one byte layout and makes the pattern hard to read and review. Decoding the input with -CSD lets the pattern name the character itself."
+            ],
+            [
+              "Run it with and without -CSD, accept either",
+              false,
+              "Running it without -CSD still cannot see the character, so that run always passes and hides the failures the gate exists to catch."
+            ],
+            [
+              "Drop the gate, since it never caught one",
+              false,
+              "The gate is useful once it reads the file in its real encoding. Removing it drops the check instead of fixing it."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Script That Stops Before It Runs",
+      "context": "perl -c report.pl stops with Global symbol \"$count\" requires explicit package name.",
+      "lines": [
+        "#!/usr/bin/perl",
+        "use strict;",
+        "use warnings;",
+        "",
+        "my $file = shift @ARGV;",
+        "open(my $fh, '<', $file) or die \"cannot open $file: $!\";",
+        "$count = 0;",
+        "while (my $line = <$fh>) {",
+        "    $count++ if $line =~ /ERROR/;",
+        "}",
+        "close $fh;",
+        "print \"errors: $count\\n\";"
+      ],
+      "bad": 6,
+      "why": "use strict makes you declare every variable with my before its first use. $count is first set on this line without my, so Perl refuses to compile the script.",
+      "fix": "my $count = 0;"
+    },
+    {
+      "title": "An Error Summary That Counts Every Line",
+      "context": "The summary counts INFO and WARN lines as errors too, and warnings print Argument \"INFO\" isn't numeric.",
+      "lines": [
+        "use strict;",
+        "use warnings;",
+        "my %errors;",
+        "while (my $line = <>) {",
+        "    my ($ts, $level, $msg) = split ' ', $line, 3;",
+        "    next unless $level == 'ERROR';",
+        "    $errors{$msg}++;",
+        "}",
+        "print \"$_ $errors{$_}\\n\" for sort keys %errors;"
+      ],
+      "bad": 5,
+      "why": "== compares numbers, and a word with no digits counts as 0, so every level equals ERROR. eq compares strings, which is what a log level is.",
+      "fix": "    next unless $level eq 'ERROR';"
+    },
+    {
+      "title": "Lines With No Node Still Print One",
+      "context": "Lines with no node= in them still print a node name, the one from the line before.",
+      "lines": [
+        "#!/usr/bin/perl",
+        "use strict;",
+        "use warnings;",
+        "",
+        "while (my $line = <STDIN>) {",
+        "    $line =~ /node=(\\w+)/;",
+        "    print \"node: $1\\n\";",
+        "}"
+      ],
+      "bad": 5,
+      "why": "A failed match leaves $1 holding the value from the last match that succeeded. Skipping any line that does not match means the script reads $1 only after a match that set it.",
+      "fix": "    next unless $line =~ /node=(\\w+)/;"
+    },
+    {
+      "title": "A Quoted Value That Comes Out Too Long",
+      "context": "For the line user=\"alpha\" role=\"admin\" the script prints alpha\" role=\"admin instead of alpha.",
+      "lines": [
+        "#!/usr/bin/perl",
+        "use strict;",
+        "use warnings;",
+        "",
+        "while (my $line = <>) {",
+        "    # print the first quoted value on the line",
+        "    if ($line =~ /\"(.*)\"/) {",
+        "        print \"$1\\n\";",
+        "    }",
+        "}"
+      ],
+      "bad": 6,
+      "why": "A greedy .* grabs as much text as it can, so it runs on to the last quote on the line. The lazy .*? stops at the first closing quote.",
+      "fix": "    if ($line =~ /\"(.*?)\"/) {"
+    },
+    {
+      "title": "Container Logs Show Nothing From the Script",
+      "context": "The service answers requests, but docker logs shows no output at all from it.",
+      "lines": [
+        "#!/usr/bin/perl",
+        "use v5.36;",
+        "use IO::Socket::INET;",
+        "",
+        "$| = 0;",
+        "",
+        "my $server = IO::Socket::INET->new(",
+        "    LocalAddr => '0.0.0.0',",
+        "    LocalPort => 8080,",
+        "    Proto     => 'tcp',",
+        "    Listen    => 16,",
+        "    ReuseAddr => 1,",
+        ") or die \"cannot bind: $!\";"
+      ],
+      "bad": 4,
+      "why": "When standard output is not a terminal, Perl buffers it and writes output in blocks, so docker logs stays empty until the buffer fills. Setting $| to a true value makes every print go out at once.",
+      "fix": "$| = 1;",
+      "level": "advanced"
+    },
+    {
+      "title": "A Build That Cannot Find What It Just Installed",
+      "context": "docker build fails: Can't locate Path/Tiny.pm in @INC, though cpanm just installed it into /build/local.",
+      "lines": [
+        "FROM perl:5.44.0-slim-trixie AS builder",
+        "WORKDIR /build",
+        "COPY cpanfile .",
+        "RUN cpanm -L /build/local --installdeps .",
+        "ENV PERL5LIB=/build/lib/perl5",
+        "COPY trackhealth.pl .",
+        "RUN perl -c trackhealth.pl"
+      ],
+      "bad": 4,
+      "why": "cpanm -L /build/local installs dependencies under /build/local in the local::lib layout, so PERL5LIB must point at /build/local/lib/perl5. Pointing it at /build/lib/perl5 leaves Perl unable to find what cpanm just installed, and perl -c fails with Can't locate ... in @INC.",
+      "fix": "ENV PERL5LIB=/build/local/lib/perl5",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check report.pl for syntax errors without running it.",
+      "tiles": [
+        "perl",
+        "-c",
+        "report.pl"
+      ],
+      "extras": [
+        "-v",
+        "-n",
+        "-e"
+      ],
+      "why": "-c compiles the file and stops, printing a syntax OK line for a clean file, and it also loads every module the script names."
+    },
+    {
+      "prompt": "Check whether the module JSON::PP loads, printing nothing when it is already installed.",
+      "base": [
+        "perl"
+      ],
+      "flags": [
+        "-MJSON::PP",
+        "-e 1"
+      ],
+      "extras": [
+        "-c",
+        "-v",
+        "-MJSON::XS"
+      ],
+      "why": "-M loads the module before anything else runs, and -e 1 is a program that does nothing, so the command only tests whether Perl can find the module."
+    },
+    {
+      "prompt": "Print only the lines of app.log that contain ERROR, the job grep usually does.",
+      "tiles": [
+        "perl",
+        "-ne",
+        "'print if /ERROR/'",
+        "app.log"
+      ],
+      "extras": [
+        "-pe",
+        "-i",
+        "'print /ERROR/'"
+      ],
+      "why": "-n runs the program once per line without printing, so only lines the condition lets through come out. -p would print every line on top of the ones you print."
+    },
+    {
+      "prompt": "Print config.txt with every http: changed to https:, without changing the file itself.",
+      "tiles": [
+        "perl",
+        "-pe",
+        "'s/http:/https:/g'",
+        "config.txt"
+      ],
+      "extras": [
+        "-ne",
+        "-i",
+        "'s/http:/https:/'"
+      ],
+      "why": "-p runs the substitution on each line and prints every line, changed or not, to the screen. The g modifier changes every match on a line, not only the first, and leaving out -i leaves the file alone."
+    },
+    {
+      "prompt": "Replace every foo with bar inside settings.conf, rewriting the file and keeping a copy of the original.",
+      "tiles": [
+        "perl",
+        "-i.bak",
+        "-pe",
+        "'s/foo/bar/g'",
+        "settings.conf"
+      ],
+      "extras": [
+        "-i",
+        "-ne",
+        "'s/foo/bar/'"
+      ],
+      "why": "-i.bak rewrites the file and keeps the original as settings.conf.bak. -p prints every line back into the file, and g replaces every foo on a line."
+    },
+    {
+      "prompt": "Print the third whitespace-separated field of every line in app.log, the job of awk '{print $3}'.",
+      "tiles": [
+        "perl",
+        "-lane",
+        "'print $F[2]'",
+        "app.log"
+      ],
+      "extras": [
+        "'print $F[3]'",
+        "-ne",
+        "-pe"
+      ],
+      "why": "-a splits each line into @F, which counts from zero, so the third field is $F[2]. -l strips each newline and adds one back to every print.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Install every dependency listed in the current directory's cpanfile.",
+      "base": [
+        "cpanm",
+        "."
+      ],
+      "flags": [
+        "--installdeps"
+      ],
+      "extras": [
+        "--local-lib=~/perl5",
+        "sudo",
+        "perl",
+        "corelist"
+      ],
+      "why": "--installdeps reads the cpanfile in the given directory and installs every module it requires.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check whether the module JSON::PP ships with Perl itself, and since which version.",
+      "base": [
+        "corelist",
+        "JSON::PP"
+      ],
+      "flags": [],
+      "extras": [
+        "perl",
+        "-MJSON::PP",
+        "cpanm",
+        "-e"
+      ],
+      "why": "corelist reports the Perl version a module first shipped with, or that it was never part of the core distribution.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Install local::lib into a directory you own, at ~/perl5, with no changes to the system Perl.",
+      "base": [
+        "cpanm",
+        "local::lib"
+      ],
+      "flags": [
+        "--local-lib=~/perl5"
+      ],
+      "extras": [
+        "--installdeps",
+        "sudo",
+        "perl",
+        "corelist"
+      ],
+      "why": "--local-lib points the install at a directory you own, so modules never touch the system Perl that the operating system package manager also writes to.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Replace 127.0.0.1 with host.example.org only where it is the whole value of a key line in every .conf file, editing in place and keeping a .bak copy of each file.",
+      "tiles": [
+        "perl",
+        "-i.bak",
+        "-pe 's/^(\\w+\\s+)127\\.0\\.0\\.1$/${1}host.example.org/'",
+        "*.conf"
+      ],
+      "extras": [
+        "-i",
+        "-pe 's/127\\.0\\.0\\.1/host.example.org/'",
+        "-0777"
+      ],
+      "why": "-i.bak edits each file in place and keeps the original as a backup, and -pe prints every line back out, changed or not. Anchoring with ^ and $ stops the pattern matching 127.0.0.10 or a comment.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,516 @@
+{
+  "order": [
+    {
+      "title": "Change One Setting and Check It",
+      "steps": [
+        "Edit one setting in fluent-bit.yaml",
+        "Run fluent-bit --dry-run -c fluent-bit.yaml to check the file",
+        "Restart the agent so it loads the checked file",
+        "Curl the health endpoint and confirm it answers ok",
+        "Read the metrics endpoint and confirm the output's record count keeps rising"
+      ],
+      "why": "A dry run only helps before the new file goes live, and the health and metrics checks only mean something once the agent runs it. Health says the agent is up; a rising output count says logs still flow to storage."
+    },
+    {
+      "title": "One Log Line From Container to Central Store",
+      "steps": [
+        "A program writes a line, and the container runtime stores it in the container's log file",
+        "The tail input reads the new line and gives the record its tag",
+        "A parser splits the line into fields such as time and message",
+        "The kubernetes filter adds the pod name and namespace",
+        "The output whose match pattern fits the tag sends the record to the central store"
+      ],
+      "why": "Each stage only sees what the one before it handed over: the parser needs a line the input read, the filter needs the record the parser built, and the output picks up only records whose tag it matches."
+    },
+    {
+      "title": "Resume Reading After a Pod Restart",
+      "steps": [
+        "The tail input reads new lines from each container log file",
+        "It saves how far it has read each file in its position file",
+        "The pod is replaced, and a new pod starts on the same node",
+        "The new pod finds the saved position for each file",
+        "Reading resumes there, so old lines are not resent and new ones are not skipped"
+      ],
+      "why": "Fluent Bit can resume a position only if it saved it before the restart and the new pod can see the same file. That is why the position file lives in a node directory (a hostPath volume), which outlives any one pod."
+    },
+    {
+      "title": "Ride Out a Storage Outage With a Disk Buffer",
+      "steps": [
+        "The central store stops answering and the output fails to send a chunk",
+        "Fluent Bit retries that chunk after a growing wait, and each retry fails",
+        "Unsent chunks pile up on disk until they reach the output's disk limit",
+        "Fluent Bit discards the oldest waiting chunk to make room for each new one",
+        "The store comes back, a retry succeeds and the remaining chunks arrive"
+      ],
+      "why": "The backlog only grows because retries keep failing, the disk limit only bites once the backlog reaches it, and delivery resumes only when the store answers again. retry_limit: no_limits is what keeps the chunks waiting instead of discarded after one retry."
+    },
+    {
+      "title": "Upgrade the DaemonSet Without Losing Logs",
+      "steps": [
+        "Save the current release's values with helm get values",
+        "Run helm upgrade with the new chart version and your values file",
+        "The DaemonSet replaces pods one node at a time",
+        "Each new pod resumes from the read positions stored on its node",
+        "Confirm DESIRED and READY match and no pod log shows errors",
+        "If a pod fails, run helm rollback to the previous release"
+      ],
+      "why": "The saved values only help a rollback if they exist before the upgrade changes anything. Pods resume from stored positions only as they are replaced, and you can only judge the upgrade, and decide on a rollback, once the new pods have started.",
+      "level": "advanced"
+    },
+    {
+      "title": "Join an Application Stack Trace Split Across Container Log Lines",
+      "steps": [
+        "Attach multiline.parser: cri to the tail input, to rebuild lines the runtime split at about 16 KiB",
+        "Add a multiline filter matching every tag, with multiline.key_content: log and buffer: on",
+        "Put that filter before every other filter, since it resends each assembled record to the start of the pipeline",
+        "Later filters, such as kubernetes, then see one whole stack trace entry instead of several fragments"
+      ],
+      "why": "The filter must rebuild the runtime-level fragments before it can join the application-level trace lines. Any filter placed ahead of the multiline filter would otherwise run twice on the same resent record.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Logs Stop Arriving at the Backend",
+      "stages": [
+        {
+          "evidence": "The backend shows no new records. The Fluent Bit\npods are running.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the output counters in the metrics endpoint",
+              true,
+              "The per-output counters split the likely causes apart: errors and retries point at the endpoint, dropped_records at discards, and an output that processes nothing at a tag mismatch."
+            ],
+            [
+              "Delete the pod so Kubernetes starts a fresh copy",
+              false,
+              "A fresh pod starts with the same file and the same store, so whatever stopped the records is still there, and you have not learned which cause it is."
+            ],
+            [
+              "Raise storage.total_limit_size on the output",
+              false,
+              "That guesses at a full buffer before the counters show which cause applies. A bigger buffer does nothing for a bad endpoint or a tag mismatch."
+            ],
+            [
+              "Set retry_limit: no_limits on the output",
+              false,
+              "That guesses at exhausted retries before you have checked whether retries are even rising in the metrics."
+            ]
+          ]
+        },
+        {
+          "evidence": "proc_records for the loki output stays at 0, while\nthe tail input's records count keeps growing.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "The output's match fits no tag the input sets",
+              true,
+              "An output that processes nothing while the input keeps reading never receives any records, which is what a match pattern that selects none of the input's tags does."
+            ],
+            [
+              "The output cannot reach the store's address",
+              false,
+              "An unreachable endpoint shows up as rising errors or retries on the output, not as proc_records stuck at zero while the input keeps growing."
+            ],
+            [
+              "Retries ran out and the chunks were discarded",
+              false,
+              "Exhausted retries show as rising retries_failed or dropped_records, not as the output never receiving anything to retry."
+            ],
+            [
+              "The output's disk buffer has filled up",
+              false,
+              "A full buffer shows as dropped_records rising as new chunks arrive, not as proc_records staying at zero."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Change match so it fits the tag the input sets",
+              true,
+              "Since the cause is a pattern mismatch, aligning the two is what lets records that already exist finally reach the output."
+            ],
+            [
+              "Raise storage.total_limit_size on the output",
+              false,
+              "That fixes a full buffer, which is a different cause than a pattern mismatch."
+            ],
+            [
+              "Set retry_limit: no_limits on the output",
+              false,
+              "That fixes exhausted retries, which is a different cause than a pattern mismatch."
+            ],
+            [
+              "Correct the store's DNS name or credentials",
+              false,
+              "That fixes an unreachable endpoint, which is a different cause than a pattern mismatch."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Node Runs Out of Memory or Disk Because of Fluent Bit's Buffer",
+      "stages": [
+        {
+          "evidence": "The pod is OOMKilled (stopped for using too much\nmemory), or the node's disk fills during a\nbackend outage.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Curl the storage endpoint for buffered chunks",
+              true,
+              "Measuring the buffer first confirms it is growing without bound before you pick a cap to set."
+            ],
+            [
+              "Raise the container's memory limit to 2 GiB",
+              false,
+              "A higher limit only delays the next OOMKilled if the buffer has no cap. Measure what is growing first."
+            ],
+            [
+              "Switch every input to a memory ring buffer",
+              false,
+              "A ring buffer (memrb) is a mitigation to choose once you confirm unbounded growth, and it drops the oldest logs; it is not the first check."
+            ],
+            [
+              "Delete the buffered chunks on the node's disk",
+              false,
+              "Deleting buffered data by hand loses whatever was queued, before you have confirmed what grew or why."
+            ]
+          ]
+        },
+        {
+          "evidence": "The storage endpoint shows chunks for one output\nclimbing with no limit ever reached.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "No memory limit or disk limit was ever set",
+              true,
+              "With neither mem_buf_limit nor storage.total_limit_size set, nothing stops the buffer from growing for as long as the output stays slow or down."
+            ],
+            [
+              "retry_limit is left at its default of 1",
+              false,
+              "A low retry limit discards chunks quickly, which shrinks the buffer, not grows it without bound."
+            ],
+            [
+              "The output's match pattern selects nothing",
+              false,
+              "That would leave the buffer empty for that output, since no chunk is ever created for it, not growing."
+            ],
+            [
+              "The input buffers its chunks on disk",
+              false,
+              "Disk buffering decides where chunks live, not how many. Without storage.total_limit_size on the output, nothing caps them."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Set mem_buf_limit and a disk limit per output",
+              true,
+              "mem_buf_limit caps memory per input and storage.total_limit_size caps disk per output. Size the disk limit from log rate times outage length, so it keeps the logs you need for the outage you expect."
+            ],
+            [
+              "Set retry_limit: no_limits on the output",
+              false,
+              "Removing the retry limit keeps chunks around longer, which makes an unbounded buffer worse, not better."
+            ],
+            [
+              "Raise the memory limit, leave the buffer uncapped",
+              false,
+              "A higher limit only delays the next OOMKilled, since an uncapped buffer keeps growing for as long as the outage lasts."
+            ],
+            [
+              "Set retry_limit: 1 so chunks are discarded sooner",
+              false,
+              "That caps the buffer by throwing logs away after one failed retry, so even a short outage loses data that a sized cap would keep."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Kubernetes Metadata Is Missing From Records",
+      "stages": [
+        {
+          "evidence": "Records reach the backend, but kubernetes.pod_name\nand the labels are empty on every one of them.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Read the kubernetes filter's lines in the pod log",
+              true,
+              "The filter logs its own lookup failures, which narrows which of several causes you are looking at."
+            ],
+            [
+              "Delete the pod to force a fresh metadata lookup",
+              false,
+              "A new pod runs the same filter with the same permissions and tag scheme, so it fails the same way again."
+            ],
+            [
+              "Set use_kubelet: on in the kubernetes filter",
+              false,
+              "That changes the metadata source before you know whether the current source is even the problem, and it can introduce a new permission need of its own."
+            ],
+            [
+              "Set kube_meta_cache_ttl: 60 so the cache refreshes",
+              false,
+              "A cache TTL refreshes metadata the filter already found. Here no record has any metadata, so the first lookup is what fails."
+            ]
+          ]
+        },
+        {
+          "evidence": "The filter's log shows no errors. kubectl auth\ncan-i list pods --as=system:serviceaccount:logging:\nfluent-bit-collector returns no.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "The service account may not read pods",
+              true,
+              "The can-i check answers no for exactly the permission the filter needs (RBAC, the Kubernetes permission system), which matches this cause directly."
+            ],
+            [
+              "The filter's match does not cover the tag",
+              false,
+              "A tag mismatch breaks how the filter reads the pod name, but it would not change what the service account may do. The failing can-i check points at permissions."
+            ],
+            [
+              "use_kubelet is on without nodes/proxy access",
+              false,
+              "The permission check named pods, not nodes/proxy, so this points at a different gap than the one that failed here."
+            ],
+            [
+              "The API server was down when the pod started",
+              false,
+              "A cache miss from an earlier outage would not make a live permission check answer no with the API server reachable right now."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Grant get, list and watch on pods and namespaces",
+              true,
+              "That is the minimum RBAC the kubernetes filter needs, and it is exactly what the failing can-i check named."
+            ],
+            [
+              "Change kube_tag_prefix to fit the input's tag",
+              false,
+              "That fixes a tag-scheme mismatch, which is a different cause than a missing RBAC grant."
+            ],
+            [
+              "Add nodes/proxy access to the agent's role",
+              false,
+              "Only use_kubelet needs that permission; the failing check here was about pods, not nodes/proxy."
+            ],
+            [
+              "Wait for the API server connection to recover",
+              false,
+              "The permission check already answered no while the API server was reachable, so waiting does not fix a denied permission."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Logs Are Duplicated or Missing After a Restart",
+      "stages": [
+        {
+          "evidence": "After a pod restart, the backend gets old lines a\nsecond time, and lines written while it was down\nnever arrive.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Run helm get values to see whether storage is on",
+              true,
+              "helm get values fluent-bit-collector -n logging prints only the values you set, so it shows in one command whether the release turns on storage, and with it the position database."
+            ],
+            [
+              "Open tail.db with sqlite3 and read the offsets",
+              false,
+              "With storage off there may be no db file at all. Checking whether the release turns storage on answers that first."
+            ],
+            [
+              "Delete tail.db so the agent builds a new one",
+              false,
+              "Deleting the position database is what produces this exact symptom; it is not a way to diagnose it."
+            ],
+            [
+              "Set read_from_head: false in the tail input",
+              false,
+              "That guesses at a fix before you have confirmed whether storage is even enabled, and it would trade duplicates for skipped lines."
+            ]
+          ]
+        },
+        {
+          "evidence": "The command prints only the values you set. storage\nis absent from the output entirely.",
+          "ask": "Name the cause.",
+          "options": [
+            [
+              "storage.enabled is unset, so no db file is kept",
+              true,
+              "With storage never turned on, the chart keeps no position file and its read_from_head: true reads every file from the start, which matches both symptoms at once."
+            ],
+            [
+              "The db file sits on a volume that dies with the pod",
+              false,
+              "With storage off, Fluent Bit writes no db file in the first place for a volume to lose; the output shows storage was never turned on."
+            ],
+            [
+              "A crash left the saved offset a little behind",
+              false,
+              "That cause produces a small number of duplicates, not full files resent from the start, and it needs a db file to exist at all."
+            ],
+            [
+              "Two tail inputs share one db path on the node",
+              false,
+              "Nothing in the evidence shows two inputs sharing a path; the output shows storage was never turned on."
+            ]
+          ]
+        },
+        {
+          "evidence": "Fix needed.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Set storage.enabled: true in values.yaml",
+              true,
+              "That one value makes the chart keep tail.db in /var/fluent-bit/data on the node, so read positions outlive the pod."
+            ],
+            [
+              "Mount a hostPath for db outside the chart",
+              false,
+              "That is the fix for a deployment that does not use the chart; this one already uses the chart's own storage setting."
+            ],
+            [
+              "Give every tail input its own db path",
+              false,
+              "That matters once storage is already on and more than one input exists; it does not turn storage on in the first place."
+            ],
+            [
+              "Lower mem_buf_limit on the tail input",
+              false,
+              "That controls memory backpressure, not whether read positions survive a restart."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "An Output That Never Sends Anything",
+      "context": "The kubernetes filter adds pod details to every record, and the tail input's records count keeps rising. The loki output's proc_records stays at 0, and the store receives nothing.",
+      "lines": [
+        "pipeline:",
+        "  inputs:",
+        "    - name: tail",
+        "      path: /var/log/containers/*.log",
+        "      tag: kube.*",
+        "  filters:",
+        "    - name: kubernetes",
+        "      match: kube.*",
+        "  outputs:",
+        "    - name: loki",
+        "      match: app.*",
+        "      host: loki.observability.svc"
+      ],
+      "bad": 10,
+      "why": "An output acts only on records whose tag fits its match pattern. The input tags every record kube. followed by the file name, which the filter's kube.* fits, but app.* fits none of them, so no record ever reaches the output.",
+      "fix": "      match: kube.*"
+    },
+    {
+      "title": "A Disk Buffer That Loses Everything on Restart",
+      "context": "service sets storage.path and the loki output has a disk limit. During an outage of the log store the pod restarts, and every record that was waiting to be sent is gone.",
+      "lines": [
+        "service:",
+        "  storage.path: /var/lib/fluent-bit/storage",
+        "pipeline:",
+        "  inputs:",
+        "    - name: tail",
+        "      path: /var/log/containers/*.log",
+        "      storage.type: memory",
+        "  outputs:",
+        "    - name: loki",
+        "      match: \"*\"",
+        "      host: loki.observability.svc",
+        "      retry_limit: no_limits",
+        "      storage.total_limit_size: 1G"
+      ],
+      "bad": 6,
+      "why": "You set storage.type per input, and memory keeps this input's chunks only in RAM, so a restart wipes whatever was waiting. storage.path does nothing for an input until that input asks for filesystem buffering.",
+      "fix": "      storage.type: filesystem"
+    },
+    {
+      "title": "An Output That Gives Up During a Short Outage",
+      "context": "The log store restarted and was down for five minutes. Records read during that window never arrive, and dropped_records for the loki output went up, though the disk buffer had plenty of room.",
+      "lines": [
+        "service:",
+        "  storage.path: /var/lib/fluent-bit/storage",
+        "pipeline:",
+        "  inputs:",
+        "    - name: tail",
+        "      path: /var/log/containers/*.log",
+        "      storage.type: filesystem",
+        "  outputs:",
+        "    - name: loki",
+        "      match: \"*\"",
+        "      host: loki.observability.svc",
+        "      retry_limit: 1",
+        "      storage.total_limit_size: 1G"
+      ],
+      "bad": 11,
+      "why": "retry_limit decides how many times Fluent Bit retries a failed chunk, and after one failed retry Fluent Bit discards it. Buffer space only helps if the output keeps trying, so an outage of minutes needs no_limits or a count that covers it.",
+      "fix": "      retry_limit: no_limits"
+    },
+    {
+      "title": "A Kubernetes Filter That Never Finds the Pod",
+      "context": "Every record keeps its kube.* tag, but kubernetes.pod_name is always empty, even though the service account has every permission it needs.",
+      "lines": [
+        "pipeline:",
+        "  inputs:",
+        "    - name: tail",
+        "      path: /var/log/containers/*.log",
+        "      tag: kube.*",
+        "      multiline.parser: cri",
+        "  filters:",
+        "    - name: kubernetes",
+        "      match: kube.*",
+        "      kube_tag_prefix: kube."
+      ],
+      "bad": 9,
+      "why": "This input expands kube.* into kube.var.log.containers.<file>, the default scheme. kube_tag_prefix: kube. is the chart's own shorter scheme; mixing the two leaves nothing left that looks like a pod name once the filter removes the prefix.",
+      "fix": "      kube_tag_prefix: kube.var.log.containers.",
+      "level": "advanced"
+    },
+    {
+      "title": "A Custom Multiline Parser That Splits Slow Stack Traces",
+      "context": "The app sometimes pauses up to two seconds between lines of one stack trace. Those traces reach the backend cut in two at the pause; fast traces arrive whole.",
+      "lines": [
+        "multiline_parsers:",
+        "  - name: app_trace",
+        "    type: regex",
+        "    flush_timeout: 1000",
+        "    rules:",
+        "      - state: start_state",
+        "        regex: '^(\\w+ \\d+ \\d+:\\d+:\\d+)(.*)'",
+        "        next_state: continuation",
+        "      - state: continuation",
+        "        regex: '^\\s+at .*'",
+        "        next_state: continuation"
+      ],
+      "bad": 3,
+      "why": "flush_timeout is how long, in milliseconds, the parser waits for another continuation line before it sends the entry. At one second, a two-second pause flushes half a trace; set it above the longest gap you expect.",
+      "fix": "    flush_timeout: 5000",
+      "level": "advanced"
+    }
+  ]
+}

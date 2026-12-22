@@ -1,0 +1,388 @@
+{
+  "order": [
+    {
+      "title": "From a Service Change to Live Traffic",
+      "steps": [
+        "You change the image on the Service",
+        "Knative creates a new Revision, a frozen snapshot of that change",
+        "The new Revision starts its own pod",
+        "The Route sends traffic to the new Revision",
+        "The old Revision drops to zero pods and waits",
+        "Garbage collection later removes the old Revision"
+      ],
+      "why": "A Revision never changes once created, and the Route only moves traffic once the new one runs. The old Revision waits at zero pods, which is what lets you route traffic back to it at any time instead of rebuilding it."
+    },
+    {
+      "title": "Rolling Out a New Image as a Canary",
+      "steps": [
+        "Change the image on the Service, which creates Revision hello-00002",
+        "Give hello-00002 a tag with 0 percent and test it on its own URL",
+        "Send 20 percent of traffic to hello-00002",
+        "Watch errors and response times on hello-00002",
+        "Shift 100 percent of traffic to hello-00002"
+      ],
+      "why": "A Revision must exist before the Route can send it anything, and a tagged 0 percent target lets you test it before any user does. A small share first limits the damage if it misbehaves; rolling back is only pointing the Route at the old Revision."
+    },
+    {
+      "title": "The Cold Start Path for a Request",
+      "steps": [
+        "A request for hello reaches the networking layer, such as Kourier",
+        "The Revision has zero pods, so the request goes to the activator",
+        "The activator holds the request and asks the autoscaler for a pod",
+        "The autoscaler starts a pod, which pulls the image and starts the app",
+        "The activator forwards the held request to the ready pod"
+      ],
+      "why": "The activator holds the request exactly as long as it takes the autoscaler to get a pod ready. That wait, not anything in the gateway, is the cold start."
+    },
+    {
+      "title": "Delivering One Event From a Source to a Service",
+      "steps": [
+        "A Source produces an event and sends it to the Broker named as its sink",
+        "The Broker checks every Trigger's filter against the event's attributes",
+        "The Broker forwards the event to each Trigger whose filter matches",
+        "The Trigger POSTs the event to its subscriber",
+        "If the subscriber has zero pods, the activator holds the delivery until a pod starts",
+        "The subscriber answers, and the Broker considers the event delivered"
+      ],
+      "why": "The Broker picks the subscriber for each event by filter, not by a direct link between the Source and the subscriber. That lets you add a new consumer without touching the Source."
+    },
+    {
+      "title": "Installing Serving and Kourier With Plain Manifests",
+      "steps": [
+        "Apply the Serving CRDs",
+        "Apply the Serving core components",
+        "Apply Kourier at the matching release tag",
+        "Patch config-network so the ingress class names Kourier instead of the Istio default",
+        "Apply a Service and send it a request through the Kourier gateway with its Host header"
+      ],
+      "why": "Kubernetes refuses Knative objects until their CRDs exist, the controllers must run before anything reconciles, and a Route gets programmed only once you tell Serving which installed networking layer to use.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Service Stuck at READY Unknown",
+      "stages": [
+        {
+          "evidence": "$ kubectl get ksvc hello -n pfm-knative\nNAME    URL   LATESTCREATED   LATESTREADY   READY\nhello               hello-00001                   Unknown",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Read the conditions on the Service's newest Revision",
+              true,
+              "The Revision carries the real reason in its own conditions. Reading it first tells you whether the problem is the container or something outside it, before you look anywhere else."
+            ],
+            [
+              "Delete the Service and apply the same file again",
+              false,
+              "Recreating the same template hits the same failure again, whatever it is."
+            ],
+            [
+              "Restart the Knative controller pods in knative-serving",
+              false,
+              "Nothing here points at the controllers themselves. One Revision is not ready, not every object Knative manages."
+            ],
+            [
+              "Add nodes in case the cluster is out of capacity",
+              false,
+              "Nothing yet shows a scheduling failure. You have not read the Revision's own conditions yet."
+            ]
+          ]
+        },
+        {
+          "evidence": "Revision condition: ContainerHealthy False\nReason: ImagePullBackOff",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Fix the image name or add a pull secret, then apply again",
+              true,
+              "ImagePullBackOff means the node cannot pull the image named in the Revision. Correcting the reference or the credential is what lets the container start."
+            ],
+            [
+              "Set min-scale to 1 so one pod stays running",
+              false,
+              "Keeping a pod running does not help when the kubelet cannot pull the image itself. The same failure would happen on the one pod it tries to keep."
+            ],
+            [
+              "Patch config-network to a different ingress class",
+              false,
+              "The networking layer has nothing to do with whether the kubelet can pull a container's image."
+            ],
+            [
+              "Raise the readiness probe timeout on the container",
+              false,
+              "The container never starts, so it never reaches a readiness check. A longer timeout does not fix a pull failure."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Service That Never Scales To Zero",
+      "stages": [
+        {
+          "evidence": "hello has had no curl traffic for ten minutes.\n$ kubectl get pods -n pfm-knative\nNAME               READY   STATUS\nhello-00001-abcde  1/1     Running",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Read the Revision's annotations for a min-scale value",
+              true,
+              "A min-scale of 1 or more keeps a pod running on purpose, no matter how long the Revision sits idle. Reading the annotation separates that from an actual problem."
+            ],
+            [
+              "Restart the autoscaler pod in knative-serving",
+              false,
+              "Nothing yet rules out a deliberate min-scale setting, which would make this the correct behavior, not a fault in the autoscaler."
+            ],
+            [
+              "Delete the hello pod by hand and watch what happens",
+              false,
+              "If something keeps min-scale at 1, or something keeps sending requests, Knative replaces a deleted pod within seconds."
+            ],
+            [
+              "Lower the stable window from 60 to 5 seconds",
+              false,
+              "A shorter window only matters once nothing else is holding the pod up. Check for a cause before tuning a setting that may not be the one in effect."
+            ]
+          ]
+        },
+        {
+          "evidence": "Revision annotations show no min-scale key.\nconfig-autoscaler enable-scale-to-zero reads empty, meaning the true default.",
+          "ask": "Neither setting explains it. What do you check next?",
+          "options": [
+            [
+              "Read the app's logs for requests that still arrive",
+              true,
+              "With no min-scale and scale-to-zero left at its true default, something is still sending requests inside every stable window, such as a health check or monitoring probe. That is the one remaining explanation."
+            ],
+            [
+              "Set max-scale to 1 so only one pod can run",
+              false,
+              "max-scale caps growth under load. It has no effect on whether an idle Revision scales down."
+            ],
+            [
+              "Delete the config-autoscaler ConfigMap to reset it",
+              false,
+              "Removing the ConfigMap does not explain the current behavior, and it resets every cluster-wide autoscaling default at once."
+            ],
+            [
+              "Accept the idle pod as normal and close the ticket",
+              false,
+              "A pod that stays up with no setting to explain it means something still calls the Service. Find the caller before you accept the cost of an idle pod."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Trigger That Never Delivers An Event",
+      "stages": [
+        {
+          "evidence": "PingSource fires every minute. event-display never logs anything.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "kubectl get broker,trigger -n pfm-knative",
+              true,
+              "Nothing reaches the subscriber unless both the Broker and the Trigger are ready, and one command shows the READY state of each."
+            ],
+            [
+              "kubectl get revisions -n pfm-knative",
+              false,
+              "Revisions belong to Serving and show whether event-display can run. The question here is whether an event ever reaches it, which the Broker and Trigger answer."
+            ],
+            [
+              "Delete the PingSource and create it again",
+              false,
+              "The Source firing is not in question. Nothing yet shows the event ever reaches the Broker or the Trigger."
+            ],
+            [
+              "Restart the event-display pod by hand",
+              false,
+              "A pod with nothing delivered to it has nothing to restart into working. The gap is earlier in the path."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get broker default -n pfm-knative\nNAME      URL   AGE   READY   REASON\ndefault         2m    True\n\n$ kubectl get trigger -n pfm-knative\nNAME          READY\nping-trigger  True",
+          "ask": "Both are Ready. What do you check next?",
+          "options": [
+            [
+              "Compare the Trigger's filter with the real event type",
+              true,
+              "Trigger filters match whole strings exactly. A Trigger with no filter pointed at event-display logs the real attributes the Source sends; compare those with ping-trigger's filter to see whether its type is wrong."
+            ],
+            [
+              "Delete the default Broker and create a new one",
+              false,
+              "The Broker already reports Ready. Recreating a working object does not explain a filter mismatch."
+            ],
+            [
+              "Raise the Trigger's delivery retry count to ten",
+              false,
+              "Retries matter once a delivery attempt fails. Nothing here shows a delivery was even attempted; the filter may not be matching at all."
+            ],
+            [
+              "Point the Trigger's subscriber at another Service",
+              false,
+              "Changing which Service receives events does not address why the current filter matches nothing."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Every Request Returns 404 At The Gateway",
+      "stages": [
+        {
+          "evidence": "$ curl -H Host:hello.pfm-knative.example.com http://127.0.0.1:8080\nHTTP/1.1 404 Not Found",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Compare the Route's status.url with the Host header sent",
+              true,
+              "Printing the exact hostname the Route expects rules out a mismatched Host header before you look at anything in the networking layer."
+            ],
+            [
+              "Restart the port-forward to the Kourier gateway Service",
+              false,
+              "The gateway answered with a real HTTP response, 404, so the port-forward is working. A fresh one would get the same response."
+            ],
+            [
+              "Delete the hello Service and apply it again",
+              false,
+              "A 404 at the gateway is a routing problem, not evidence the Service itself is broken."
+            ],
+            [
+              "Read the hello pod's logs for signs of a crashed container",
+              false,
+              "A crashed container looks like a stuck READY condition or a connection failure, not a 404 from the gateway itself."
+            ]
+          ]
+        },
+        {
+          "evidence": "Route hostname: hello.pfm-knative.example.com\nconfig-network ingress-class: istio.ingress.networking.knative.dev\n(Kourier is the networking layer that is installed.)",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Point ingress-class in config-network at Kourier",
+              true,
+              "Knative waits forever for an ingress class that never gets programmed. Pointing ingress-class at the layer you installed, Kourier, lets the Route reach a real gateway."
+            ],
+            [
+              "Delete Kourier and apply its manifests again",
+              false,
+              "Kourier is already installed and running. The setting that tells Serving to use it is what is wrong, so a fresh copy hits the same gap."
+            ],
+            [
+              "Send the Host header in Istio's expected format",
+              false,
+              "The Host header already matches the Route's own hostname. The mismatch is between the configured ingress class and the layer that exists."
+            ],
+            [
+              "Wait a few more minutes for the Route to reconcile",
+              false,
+              "A Route pointed at an ingress class with no matching layer never finishes reconciling, no matter how long you wait."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Traffic Split the API Server Rejects",
+      "context": "You want an 80 and 20 canary: 80 percent on hello-00001 and 20 percent on the canary. kubectl apply on this file fails validation with an error about the traffic percentages.",
+      "lines": [
+        "apiVersion: serving.knative.dev/v1",
+        "kind: Service",
+        "metadata:",
+        "  name: hello",
+        "  namespace: pfm-knative",
+        "spec:",
+        "  template:",
+        "    spec:",
+        "      containers:",
+        "        - image: nginxinc/nginx-unprivileged:1.27.5",
+        "  traffic:",
+        "    - revisionName: hello-00001",
+        "      percent: 80",
+        "    - revisionName: hello-00002",
+        "      percent: 15",
+        "      tag: canary"
+      ],
+      "bad": 14,
+      "why": "The percent values across the traffic list must add up to 100. Knative never adjusts a partial split for you, so 80 and 15 together leave 5 percent unaccounted for and Knative rejects the update.",
+      "fix": "      percent: 20"
+    },
+    {
+      "title": "A Revision That Never Becomes Ready",
+      "context": "The image pulls and the container runs as a non-root user, listening on 8080. The Revision never becomes ready, and the Service stays READY Unknown.",
+      "lines": [
+        "apiVersion: serving.knative.dev/v1",
+        "kind: Service",
+        "metadata:",
+        "  name: hello",
+        "  namespace: pfm-knative",
+        "spec:",
+        "  template:",
+        "    spec:",
+        "      containers:",
+        "        - image: nginxinc/nginx-unprivileged:1.29.8",
+        "          ports:",
+        "            - containerPort: 80"
+      ],
+      "bad": 11,
+      "why": "Knative sends requests and its readiness check to containerPort. The unprivileged image listens on 8080 because a non-root process cannot bind port 80, so nothing answers on 80 and the Revision never passes readiness.",
+      "fix": "            - containerPort: 8080"
+    },
+    {
+      "title": "A Trigger Filter Written as a Pattern",
+      "context": "The author wants PingSource events delivered to event-display and wrote a wildcard to save typing. The Trigger and the Broker are both Ready, but event-display never logs an event.",
+      "lines": [
+        "apiVersion: eventing.knative.dev/v1",
+        "kind: Trigger",
+        "metadata:",
+        "  name: ping-trigger",
+        "  namespace: pfm-knative",
+        "spec:",
+        "  broker: default",
+        "  filter:",
+        "    attributes:",
+        "      type: dev.knative.sources.*",
+        "  subscriber:",
+        "    ref:",
+        "      apiVersion: serving.knative.dev/v1",
+        "      kind: Service",
+        "      name: event-display"
+      ],
+      "bad": 9,
+      "why": "Trigger attribute filters compare whole strings exactly and do not match patterns. No event carries the literal type dev.knative.sources.*, so the filter matches nothing and the Trigger stays Ready while delivering nothing.",
+      "fix": "      type: dev.knative.sources.ping"
+    },
+    {
+      "title": "An Operator Install That Never Becomes Ready",
+      "context": "After applying this KnativeServing object, kubectl get knativeserving reports the resource is not ready, with a Ready condition saying the manifests for the requested version are not available.",
+      "lines": [
+        "apiVersion: operator.knative.dev/v1beta1",
+        "kind: KnativeServing",
+        "metadata:",
+        "  name: knative-serving",
+        "  namespace: knative-serving",
+        "spec:",
+        "  version: \"1.24.2\"",
+        "  ingress:",
+        "    kourier:",
+        "      enabled: true",
+        "  config:",
+        "    network:",
+        "      ingress-class: \"kourier.ingress.networking.knative.dev\""
+      ],
+      "bad": 6,
+      "why": "The Operator only installs versions it carries inside its own image. Operator 1.24.2 carries Serving 1.24.0 and selects it with the major.minor value 1.24; naming a later patch it does not carry, 1.24.2, makes the Operator stop with an error and install nothing.",
+      "fix": "  version: \"1.24\"",
+      "level": "advanced"
+    }
+  ]
+}

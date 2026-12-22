@@ -1,0 +1,626 @@
+{
+  "order": [
+    {
+      "title": "Build Once, Then Promote the Digest Forward",
+      "steps": [
+        "Build the image once from one merged commit",
+        "Run the tests, the scan and the SBOM against that one local image",
+        "Push the image and record the digest the registry reports",
+        "Sign the digest so anyone can check who built it",
+        "Write that digest into the dev file in Git so the dev cluster deploys it",
+        "Promote the same digest into staging",
+        "Promote the same digest into production after approval"
+      ],
+      "why": "CI pushes the image only after it passes, and the digest exists only once the registry reports it, so signing comes after the push. From there no stage builds anything: each environment receives the same digest, so production runs the bytes that passed every check."
+    },
+    {
+      "title": "Rolling Back a Bad Production Deploy",
+      "steps": [
+        "Find the production promotion commit with git log on the production file",
+        "Revert that commit with git revert --no-edit",
+        "Push the revert, through a pull request if main requires one",
+        "Argo CD syncs production back to the previous digest",
+        "Confirm the old pods start and no migration or outside setting still breaks them"
+      ],
+      "why": "The last good state is a commit, so the rollback is a revert of that commit, which writes the previous digest back. Nothing changes in the cluster until the revert reaches main. A revert restores files only, so you still need to check data and outside configuration."
+    },
+    {
+      "title": "Shipping a Template Change Safely",
+      "steps": [
+        "Change the template in a pull request on platform-workflows",
+        "Run actionlint and the sample caller against the change",
+        "Tag a release candidate such as v1.3.0-rc.1",
+        "Move two or three volunteer teams to the release candidate",
+        "Tag v1.3.0 once their runs pass for a week",
+        "Dependabot proposes the upgrade to every other team"
+      ],
+      "why": "One untested template change can break every team at once, so the cheap checks run before any tag exists. A few volunteer teams prove the candidate on real work, and only a final tag gives the other teams something to upgrade to."
+    },
+    {
+      "title": "Verifying a Production Deploy",
+      "steps": [
+        "kubectl rollout status shows every new pod passed its readiness probe",
+        "argocd app wait shows sync, health and operation all complete",
+        "The operation phase is Succeeded at the revision you promoted",
+        "The PostSync smoke test succeeded for that revision",
+        "Error ratio and latency hold steady against the hour before"
+      ],
+      "why": "Each check proves something the one before cannot. Ready pods do not prove the whole sync finished, a finished sync does not prove the service answers, and one answered request does not prove the service serves real users. The SLO signals need minutes of traffic, so they come last.",
+      "level": "advanced"
+    },
+    {
+      "title": "Inside the deploy-dev Job",
+      "steps": [
+        "Get a one-hour token from a GitHub App that can write only to the environment repository",
+        "Check out the environment repository with that token",
+        "Run kustomize edit set image on the dev overlay with the new digest",
+        "Commit the change through the GitHub contents API",
+        "Argo CD in the dev cluster notices the commit at its next poll",
+        "Argo CD applies the change to the dev cluster",
+        "The PostSync smoke test Job runs against the new version"
+      ],
+      "why": "CI never holds cluster credentials. It writes one Git commit with a short-lived token, and from there the controller inside the cluster pulls the change, applies it and runs the smoke test after the sync.",
+      "level": "advanced"
+    },
+    {
+      "title": "Proving a Rebuild Breaks the Signature",
+      "steps": [
+        "Build the image tagged with the commit SHA",
+        "Push it to the local registry",
+        "Read the digest the registry assigned",
+        "Sign that digest with the lab key",
+        "cosign verify passes on that digest",
+        "Rebuild from the same commit with --no-cache and push it",
+        "cosign verify fails on the rebuilt image"
+      ],
+      "why": "A signature covers one digest. A rebuild from the same source usually produces different bytes and so a new digest that nobody signed. That is why the path promotes the tested digest and never rebuilds for a later environment.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The Image in Production Is Not the One Staging Tested",
+      "stages": [
+        {
+          "evidence": "A bug appears in production that staging did not show.\nA scanner finds a package in production that the\nstaging SBOM does not list.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Read the image each environment's Deployment runs now",
+              true,
+              "kubectl get deployment hello with a jsonpath for the container image, once in hello-prod and once in hello-staging, settles it. If both run the same digest, the difference lies elsewhere. If they differ, something bypassed the path."
+            ],
+            [
+              "Scan the staging image again with the same scanner",
+              false,
+              "Staging is the environment that looks right. Scanning it again says nothing about what production runs."
+            ],
+            [
+              "Read the SBOM that the original CI run saved for it",
+              false,
+              "That SBOM describes what CI built and scanned. The question is what the cluster runs today."
+            ],
+            [
+              "Restart the production pods so they pull a fresh image",
+              false,
+              "The new pods start from the same reference, so you lose evidence and change nothing."
+            ]
+          ]
+        },
+        {
+          "evidence": "hello-staging: ghcr.io/example-org/hello@sha256:9f21...\nhello-prod:    ghcr.io/example-org/hello:latest",
+          "ask": "What does this show, and what do you change?",
+          "options": [
+            [
+              "Prod names a tag that can move; switch it to the digest",
+              true,
+              "A tag is a pointer anyone with push rights can move, so latest is whatever someone pushed last. Pin the prod file with digest:, turn on tag immutability so tags cannot move, and turn on Argo CD self-heal so it reverts hand edits."
+            ],
+            [
+              "The registry lost the digest for the production image",
+              false,
+              "Production never named a digest. The deploy file in Git names a tag, which is an authoring problem."
+            ],
+            [
+              "A later stage rebuilt the image for production use",
+              false,
+              "On this path, the prod file would still name a rebuild by its new digest. A bare tag means the reference itself bypassed the path."
+            ],
+            [
+              "Promote staging's digest again and change nothing else",
+              false,
+              "That fixes today and leaves the prod file able to take a tag again tomorrow."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Every Team's Release Fails at Once",
+      "stages": [
+        {
+          "evidence": "Minutes after a change merged in platform-workflows,\nrelease runs in many application repositories fail at\na step inside the template. No team changed anything.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Find which template ref the failing caller files use",
+              true,
+              "Callers on a branch such as @main, or on a moving tag, get every template change at once with no review on their side. Searching .github/workflows for golden-path.yml@ shows the ref each caller uses."
+            ],
+            [
+              "Rerun every failed release job across the teams",
+              false,
+              "The template still holds the same change, so every rerun fails the same way and floods the queue."
+            ],
+            [
+              "Ask each team what they changed in their own code",
+              false,
+              "Nothing changed on their side, and many repositories failing at once points at the shared template."
+            ],
+            [
+              "Roll back the last deploy in every production cluster",
+              false,
+              "The failures are in the pipeline, before anything deployed. Production still runs the last good digest."
+            ]
+          ]
+        },
+        {
+          "evidence": "Every failing caller file has:\nuses: example-org/platform-workflows/.github/workflows/golden-path.yml@main",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Pin callers to a full version tag, and publish a fixed version",
+              true,
+              "A full version tag changes only when a team changes it, through a reviewed pull request that Dependabot can open. Publishing a fixed version at once unblocks the teams that upgrade."
+            ],
+            [
+              "Freeze all template changes until the next quarter starts",
+              false,
+              "The template is a product that needs fixes. The fault is that callers took the change without review."
+            ],
+            [
+              "Copy the template's steps into every team's own caller workflow",
+              false,
+              "That brings back fifty pipelines to maintain, and the next security rule needs fifty edits."
+            ],
+            [
+              "Point every caller at the moving v1 tag instead of main",
+              false,
+              "A moving tag still changes under the callers without a review. Only a full version tag or a SHA stays put."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Rollback Did Not Roll Back Everything",
+      "stages": [
+        {
+          "evidence": "The promotion commit for hello-prod was reverted and\nArgo CD synced. Production still fails.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "List the pods in hello-prod to see if the old ones start",
+              true,
+              "kubectl get pods -n hello-prod splits the causes in two. Pods that cannot start point to the image or the registry; pods that run but fail point to data or configuration the revert could not touch."
+            ],
+            [
+              "Revert the revert to get back to the newer version",
+              false,
+              "That puts the broken digest back and undoes the rollback."
+            ],
+            [
+              "Run the promotion workflow once more for the newest digest",
+              false,
+              "That moves forward again and explains nothing about why the old version fails."
+            ],
+            [
+              "Scale the hello Deployment up to more replicas for now",
+              false,
+              "More copies of a failing pod fail the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "NAME            READY   STATUS             RESTARTS\nhello-7f9c-x2k  0/1     ImagePullBackOff   0",
+          "ask": "ImagePullBackOff has several causes. What do you do next?",
+          "options": [
+            [
+              "kubectl describe pod and read the pull error in the events",
+              true,
+              "A deleted digest, a bad reference, missing credentials and a network failure each leave a different message. The event names which one it is."
+            ],
+            [
+              "Rebuild the old commit, sign it again and push it to the registry",
+              false,
+              "A rebuild gives a new, untested digest. Rebuild only as a last resort, after you know the old digest is gone for good."
+            ],
+            [
+              "Treat it as a database migration and roll forward",
+              false,
+              "A migration problem shows as pods that run and fail on data. These pods never start."
+            ],
+            [
+              "Turn off Argo CD self-heal so you can edit by hand",
+              false,
+              "Self-heal reverts hand edits. It has no part in whether a node can pull an image."
+            ]
+          ]
+        },
+        {
+          "evidence": "Failed to pull image ghcr.io/example-org/hello@sha256:41c8...:\nmanifest unknown. A cleanup policy deletes images older\nthan 30 days.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Restore that digest from a retained copy, then fix retention",
+              true,
+              "The cleanup deleted the bytes the revert points to. Restoring the same digest keeps its signature valid. Keeping every digest an overlay references, plus the last few, stops the next rollback failing the same way."
+            ],
+            [
+              "Point the production overlay at the newest tag instead",
+              false,
+              "That deploys an image nobody tested for this rollback and leaves the path pinned to a tag."
+            ],
+            [
+              "Rebuild from the old commit and sign it, without checking for a copy",
+              false,
+              "Rebuilds are for when no copy exists. A restored copy is the exact digest that ran before."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Signing Fails in CI",
+      "stages": [
+        {
+          "evidence": "The release job on a push to main fails at the\nSign the digest step, unable to find an OIDC token.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Read the token permissions in the job log's Set up job section",
+              true,
+              "Keyless signing needs the job's OIDC token. gh run view <run-id> --log shows the Set up job section, which lists the run's token permissions, so you see whether id-token: write is there."
+            ],
+            [
+              "Rotate the cosign signing key kept in the repository secrets",
+              false,
+              "The template signs keylessly with a 10 minute certificate. There is no stored key to rotate."
+            ],
+            [
+              "Regenerate the stored GITHUB_TOKEN secret in the repository settings",
+              false,
+              "GitHub mints that token fresh for each run. There is nothing stored to regenerate."
+            ],
+            [
+              "Rerun the failed job once more without changing anything",
+              false,
+              "The permissions come from the workflow file, so the rerun gets the same grant and fails the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "Set up job, GITHUB_TOKEN permissions:\n  Contents: read\n  Packages: write\n  Attestations: write",
+          "ask": "Where does the fix go?",
+          "options": [
+            [
+              "Add id-token: write to the caller's release job permissions",
+              true,
+              "Permissions belong to the calling job, and the template can only keep or lower them. Granting id-token: write there lets the sign job request the OIDC token that Fulcio exchanges for a certificate."
+            ],
+            [
+              "Add id-token: write to the sign job inside the template",
+              false,
+              "A called workflow cannot raise what its caller grants, so the run would refuse to start."
+            ],
+            [
+              "Add id-token: write to the check job that runs on pull requests",
+              false,
+              "Pull request runs must never sign or publish. The release job is the one that signs."
+            ],
+            [
+              "Switch to a stored cosign key kept in a repository secret",
+              false,
+              "That trades a 10 minute certificate for a long-lived key someone can steal, to fix a one-line permission."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Production File That Names a Tag",
+      "context": "Production runs code that never passed staging. The staging file for the same image names digest sha256:9f21c3a8e0d4b7f6.",
+      "lines": [
+        "apiVersion: kustomize.config.k8s.io/v1beta1",
+        "kind: Kustomization",
+        "namespace: hello-prod",
+        "resources:",
+        "  - ../../base",
+        "images:",
+        "  - name: app",
+        "    newName: ghcr.io/example-org/hello",
+        "    newTag: latest"
+      ],
+      "bad": 8,
+      "why": "latest is a tag, a name anyone with push rights can move, so production runs whatever someone pushed last. A digest names exact bytes, so production runs the image staging tested.",
+      "fix": "    digest: sha256:9f21c3a8e0d4b7f6"
+    },
+    {
+      "title": "A Caller That Follows the Template's Branch",
+      "context": "Minutes after a change merged in platform-workflows, release runs in every application repository failed at a step inside the template. No application team changed anything.",
+      "lines": [
+        "jobs:",
+        "  release:",
+        "    if: github.event_name == 'push'",
+        "    permissions:",
+        "      contents: read",
+        "      packages: write",
+        "      id-token: write",
+        "      attestations: write",
+        "    uses: example/platform-workflows/.github/workflows/golden-path.yml@main",
+        "    with:",
+        "      image: ghcr.io/example/hello",
+        "      publish: true"
+      ],
+      "bad": 8,
+      "why": "A caller on @main runs whatever the template's main branch holds at that moment, so one unreviewed change reaches every team at once. A full version tag changes only when the caller changes it, through a reviewed pull request that Dependabot can open.",
+      "fix": "    uses: example/platform-workflows/.github/workflows/golden-path.yml@v1.2.0"
+    },
+    {
+      "title": "A Pull Request Check That Tries to Publish",
+      "context": "Every pull request run fails at the push step with denied: permission, while runs on main push and sign as expected.",
+      "lines": [
+        "jobs:",
+        "  check:",
+        "    if: github.event_name == 'pull_request'",
+        "    permissions:",
+        "      contents: read",
+        "    uses: example/platform-workflows/.github/workflows/golden-path.yml@v1.2.0",
+        "    with:",
+        "      image: ghcr.io/example/hello",
+        "      publish: true"
+      ],
+      "bad": 8,
+      "why": "publish: false makes a pull request run build, test and scan, then stop before the push. With true, the read-only check job tries to push and the registry denies it. Granting it packages: write would be the wrong fix, because pull request code must never reach the registry.",
+      "fix": "      publish: false"
+    },
+    {
+      "title": "A CODEOWNERS Rule That Lets a Team Approve Its Own Exception",
+      "context": "A pull request that adds a new .trivyignore exception merges with approval only from the team that opened it. The security team never sees it.",
+      "lines": [
+        "# Code owners for the hello repository",
+        "# The last matching pattern wins",
+        "*                   @example-org/hello-developers",
+        "/.github/           @example-org/platform",
+        "/.trivyignore       @example-org/hello-developers",
+        "/Dockerfile         @example-org/platform"
+      ],
+      "bad": 4,
+      "why": "An entry in .trivyignore lets a known vulnerability ship. Owning that file is what turns every exception into a review by someone other than the team that wants it, so it belongs to the security team.",
+      "fix": "/.trivyignore       @example-org/security"
+    },
+    {
+      "title": "A Called Job That Asks for More Than the Caller Grants",
+      "context": "The caller's release job grants contents: read. Every release run fails before any job starts, with an error that the nested job deploy-dev is requesting contents: write but is only allowed contents: read.",
+      "lines": [
+        "  deploy-dev:",
+        "    needs: [build, sign]",
+        "    if: inputs.publish && inputs.env-repo != ''",
+        "    runs-on: ubuntu-24.04",
+        "    timeout-minutes: 10",
+        "    permissions:",
+        "      contents: write",
+        "    concurrency:",
+        "      group: deploy-${{ inputs.env-repo }}-${{ inputs.env-path }}",
+        "      cancel-in-progress: false"
+      ],
+      "bad": 6,
+      "why": "A called workflow can keep or lower the permissions its caller grants, never raise them. deploy-dev writes to the environment repository with its own short-lived App token, so its GITHUB_TOKEN only needs read.",
+      "fix": "      contents: read",
+      "level": "advanced"
+    },
+    {
+      "title": "An Air-Gapped Package Missing Its Smoke Test Image",
+      "context": "The smoke test Job in prod.yaml runs docker.io/curlimages/curl:8.24.0. On the far side, zarf package deploy succeeds but the smoke test pod sits in ImagePullBackOff.",
+      "lines": [
+        "apiVersion: zarf.dev/v1beta1",
+        "kind: ZarfPackageConfig",
+        "metadata:",
+        "  name: hello",
+        "  version: 1.0.0",
+        "components:",
+        "  - name: hello",
+        "    manifests:",
+        "      - name: hello",
+        "        namespace: hello-prod",
+        "        files:",
+        "          - prod.yaml",
+        "    images:",
+        "      - name: ghcr.io/example-org/hello@sha256:9f21c3a8e0d4b7f6",
+        "      - name: docker.io/curlimages/curl:8.20.0"
+      ],
+      "bad": 14,
+      "why": "The far side has no route to any public registry, so every image a manifest uses must travel inside the package. This one carries curl 8.20.0 while the Job asks for 8.24.0. zarf dev find-images lists what the manifests use, which catches the gap before you cross.",
+      "fix": "      - name: docker.io/curlimages/curl:8.24.0",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Run the unit tests the way the template does, by building only the Dockerfile's test stage.",
+      "base": [
+        "docker",
+        "build",
+        "."
+      ],
+      "flags": [
+        "--target test"
+      ],
+      "extras": [
+        "--target build",
+        "push",
+        "run"
+      ],
+      "why": "The final stage does not depend on the test stage, so BuildKit skips the tests when it builds the final image. Building the test target on its own makes them run."
+    },
+    {
+      "prompt": "In hello-deploy, list the commits that changed the production file envs/prod/kustomization.yaml, each with its short hash, date and subject.",
+      "tiles": ["git", "log", "--format='%h %cs %s'", "--", "envs/prod/kustomization.yaml"],
+      "extras": ["show", "envs/staging/kustomization.yaml", "--all"],
+      "why": "Every promotion to production is a commit to that one file, so its history is the production deploy record. The newest line is the promotion commit you revert to roll back."
+    },
+    {
+      "prompt": "Roll production back by reverting promotion commit a3aa05ae in hello-deploy, without opening an editor.",
+      "base": [
+        "git",
+        "revert",
+        "a3aa05ae"
+      ],
+      "flags": [
+        "--no-edit"
+      ],
+      "extras": [
+        "reset",
+        "cherry-pick",
+        "--hard"
+      ],
+      "why": "The revert writes the previous digest back into the production file and keeps the history, so Git still records what ran and who changed it. A reset would rewrite that record."
+    },
+    {
+      "prompt": "After a deploy, watch the hello Deployment in the hello-prod namespace until every new pod is ready.",
+      "base": [
+        "kubectl",
+        "rollout",
+        "status",
+        "deployment/hello"
+      ],
+      "flags": [
+        "-n hello-prod"
+      ],
+      "extras": [
+        "history",
+        "undo",
+        "-n hello-staging"
+      ],
+      "why": "Kubernetes replaces pods only as fast as new ones pass their readiness probe, so this waits for the rollout and fails when the new version cannot become ready."
+    },
+    {
+      "prompt": "Build the one image for commit a3aa05ae, tagged with that SHA and with the SHA baked in as its version.",
+      "base": [
+        "docker",
+        "build",
+        "."
+      ],
+      "flags": [
+        "--build-arg VERSION=a3aa05ae",
+        "--tag ghcr.io/example-org/hello:a3aa05ae"
+      ],
+      "extras": [
+        "--no-cache",
+        "--target test",
+        "push"
+      ],
+      "why": "Tagging by commit SHA traces the image back to its source. This is the only build; every later stage reuses its digest.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "In the dev overlay directory, point the placeholder image app at digest sha256:0abc123 on ghcr.io/example-org/hello.",
+      "base": [
+        "kustomize",
+        "edit",
+        "set",
+        "image",
+        "app=ghcr.io/example-org/hello@sha256:0abc123"
+      ],
+      "flags": [],
+      "extras": [
+        "build",
+        "app=ghcr.io/example-org/hello:latest",
+        "create"
+      ],
+      "why": "This one-line change is the whole deploy: deploy-dev and promote.yml both make it, and the controller does the rest. A tag in its place would let the image move under you.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Ask for the promotion to staging in example-org/hello-deploy.",
+      "base": [
+        "gh",
+        "workflow",
+        "run",
+        "promote.yml"
+      ],
+      "flags": [
+        "--repo example-org/hello-deploy",
+        "--field target=staging"
+      ],
+      "extras": [
+        "--ref",
+        "dispatch",
+        "trigger"
+      ],
+      "why": "promote.yml starts by hand with workflow_dispatch, and its target input names the environment. The GitHub Environment's reviewers then approve it before the copy happens.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Wait up to 300 seconds for hello-prod to finish syncing, become healthy and finish its operation, hooks included.",
+      "base": [
+        "argocd",
+        "app",
+        "wait",
+        "hello-prod"
+      ],
+      "flags": [
+        "--health",
+        "--sync",
+        "--operation",
+        "--timeout 300"
+      ],
+      "extras": [
+        "--health-only",
+        "rollout",
+        "get"
+      ],
+      "why": "Sync, health and operation are three separate checks. Health leaves out hooks, so only the operation proves the PostSync smoke test finished.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Before anything reaches GitHub, check the template and the promotion workflow for syntax, expression and shell script errors.",
+      "base": [
+        "actionlint",
+        "platform-workflows/.github/workflows/golden-path.yml",
+        "hello-deploy/.github/workflows/promote.yml"
+      ],
+      "flags": [],
+      "extras": [
+        "kustomize",
+        "cosign",
+        "kubeconform"
+      ],
+      "why": "A broken template breaks every team at once. actionlint catches a misspelled input or a bad expression before any pipeline runs.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Check that the template at tag v1.2.0 signed digest sha256:0abc123 on ghcr.io/example-org/hello.",
+      "base": [
+        "cosign",
+        "verify",
+        "ghcr.io/example-org/hello@sha256:0abc123"
+      ],
+      "flags": [
+        "--certificate-identity https://github.com/example-org/platform-workflows/.github/workflows/golden-path.yml@refs/tags/v1.2.0",
+        "--certificate-oidc-issuer https://token.actions.githubusercontent.com"
+      ],
+      "extras": [
+        "--key",
+        "--insecure-ignore-tlog",
+        "verify-attestation"
+      ],
+      "why": "The identity names the reusable workflow and the tag the caller used, because the template, not the application's own workflow, produced the signature.",
+      "level": "advanced"
+    }
+  ]
+}

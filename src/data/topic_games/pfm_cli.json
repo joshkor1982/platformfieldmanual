@@ -1,0 +1,453 @@
+{
+  "order": [
+    {
+      "title": "From a Question to a Running Command",
+      "steps": [
+        "Type what you need, and pfm searches the manuals packed inside it, with no network",
+        "Press enter to open the best answer in its manual",
+        "Press r to take the command to a screen where you fill in the blanks",
+        "Check the finished command line",
+        "Press enter to run it in a shell on your computer",
+        "The output appears in your terminal, and enter returns you to the manual"
+      ],
+      "why": "pfm never runs anything until you press enter on the finished line, so every earlier step only prepares the command: finding it, opening it, filling its blanks and checking the result before it touches your machine."
+    },
+    {
+      "title": "Running a Command That Carries a Caution",
+      "steps": [
+        "pfm asks for each blank in the command, such as <namespace>",
+        "You check the command, the directory and any caution",
+        "You press enter on the finished line",
+        "A caution or an edited line adds a confirmation step",
+        "You type yes and press enter again to run it"
+      ],
+      "why": "pfm treats a caution or an edited final line as a chance to destroy something, so it asks for a second, explicit yes before it runs, on top of the enter that runs an ordinary command."
+    },
+    {
+      "title": "Fixing pfm Is Not Found",
+      "steps": [
+        "Run echo \"$PATH\" to see which folders the shell searches",
+        "Find the folder where the pfm file sits",
+        "Move pfm into a folder on that list, such as /usr/local/bin",
+        "Open a new terminal",
+        "Run pfm --version to confirm the shell finds it"
+      ],
+      "why": "The shell only runs programs it finds in a PATH folder, so you first learn which folders those are and where pfm landed. A new terminal starts a fresh shell, and pfm --version proves the fix worked."
+    },
+    {
+      "title": "Installing a Tool pfm Does Not Have Itself",
+      "steps": [
+        "You press 5 and search the tools list",
+        "pfm picks the install command that fits your system, a package manager first",
+        "You see the command before it runs",
+        "A script from the internet also needs a typed yes",
+        "The install command downloads the tool, which needs a connection"
+      ],
+      "why": "pfm orders the install methods it tries by how much it trusts them, a package manager before a script from the internet, and it shows you the command and asks for yes before running anything that comes from outside your machine.",
+      "level": "advanced"
+    },
+    {
+      "title": "Trusting a Download on a Machine With No Internet",
+      "steps": [
+        "Download the release file and the checksums file on a connected computer",
+        "Verify the signed attestation with gh attestation verify while still connected",
+        "Carry both files across to the offline machine",
+        "Check the file against the checksum with sha256sum --check --ignore-missing",
+        "Move pfm into a directory on PATH"
+      ],
+      "why": "The attestation check asks GitHub which workflow and commit built the file, so it has to happen before the gap. The checksum proves the file survived the carry, so it runs on arrival, and only a file that passed both goes on PATH.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "pfm Is Not Found",
+      "stages": [
+        {
+          "evidence": "$ pfm\nzsh: command not found: pfm",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "Run echo \"$PATH\" to list searched folders",
+              true,
+              "The error means the shell looked through every directory on PATH and found no file named pfm there, so the first useful fact is exactly which directories it searched."
+            ],
+            [
+              "Run pfm --version to check the install",
+              false,
+              "The shell already said it cannot find a program named pfm to run. Asking that same program for its version cannot work either."
+            ],
+            [
+              "Check that the pfm file downloaded fully",
+              false,
+              "The shell would still find a damaged file, which would then fail when it runs. Command not found means the shell never found a file named pfm at all."
+            ],
+            [
+              "Log out and log back in to the desktop",
+              false,
+              "Logging in again does not add a folder to PATH by itself, and it skips the cheap check of which folders the shell searches."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ echo \"$PATH\"\n/usr/bin:/bin:/usr/sbin:/sbin\n$ ls ~/downloads\npfm",
+          "ask": "pfm sits in ~/downloads, which is not on that list. Choose the fix.",
+          "options": [
+            [
+              "Move pfm to /usr/local/bin, open a new terminal",
+              true,
+              "The shell only runs programs it finds in a PATH directory. Moving pfm into one, and starting a fresh shell, fixes this message for every future terminal."
+            ],
+            [
+              "Run chmod +x ~/downloads/pfm and try again",
+              false,
+              "Execute permission matters only once the shell finds the file. Here the shell never looked in ~/downloads, so it never got that far."
+            ],
+            [
+              "Add ~/downloads to PATH in this one terminal only",
+              false,
+              "That works until this terminal closes, and it puts every file you ever download on PATH, where it can shadow a real command."
+            ],
+            [
+              "Download pfm again into the same folder",
+              false,
+              "A second copy lands in the same folder the shell does not search, so the error stays the same."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Command Fails When You Run It",
+      "stages": [
+        {
+          "evidence": "You press r on a kubectl command, fill in the blanks, and press\nenter. The output below the line reads:\nError from server (NotFound): deployments.apps \"web\" not found",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "Which cluster kubectl is pointed at",
+              true,
+              "The command ran for real against whatever your machine is signed in to, and a NotFound error for an object you expect to exist often means you are pointed at the wrong cluster or namespace, not that the line itself is wrong."
+            ],
+            [
+              "Whether pfm copied the command correctly",
+              false,
+              "The error came back from the server after the command ran, which means pfm already built and ran the line correctly. The server, not pfm, is reporting the problem."
+            ],
+            [
+              "Whether the language setting is English",
+              false,
+              "The language choice changes pfm's own menus and prompts. It has no effect on what a running kubectl command finds on a real cluster."
+            ],
+            [
+              "Whether the pfm file on disk is itself damaged",
+              false,
+              "pfm already did its job: it filled in the blanks and ran the line. A damaged pfm would not have run kubectl at all, and nothing in pfm changes what exists on a cluster."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl config current-context\nstaging",
+          "ask": "The deployment exists on the production cluster, not staging. Choose the fix.",
+          "options": [
+            [
+              "Switch to the production context and rerun",
+              true,
+              "Switching to the production context points kubectl at the cluster that holds the deployment, so the same command now finds it without any other change."
+            ],
+            [
+              "Add --force to the command and rerun it",
+              false,
+              "A missing object is not a conflict that a force flag resolves. The object is not there in this context, and no flag changes that."
+            ],
+            [
+              "Create the deployment on staging as well",
+              false,
+              "That changes a cluster to match the wrong context. The object you meant already exists on production, so the command was pointed at the wrong place."
+            ],
+            [
+              "Clear pfm's cache and run it once more",
+              false,
+              "pfm holds no cache of cluster state. It only filled in a template and ran it; the mismatch is between you and the cluster, not inside pfm."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Nightly Script Gets Browsing Needs a Terminal",
+      "stages": [
+        {
+          "evidence": "A nightly script runs:\n$ pfm > /var/log/report.txt\nbrowsing needs a terminal",
+          "ask": "Choose what caused this.",
+          "options": [
+            [
+              "Plain pfm opens a screen, and scripts have none",
+              true,
+              "Plain pfm always tries to draw its interactive screen. A script has no terminal to draw on, so pfm refuses rather than writing garbage into the redirected file."
+            ],
+            [
+              "The script cannot write to /var/log/report.txt",
+              false,
+              "pfm's message says it needs a terminal to browse. A file permission error would name the file and a permission problem instead."
+            ],
+            [
+              "pfm needs a network connection before it starts",
+              false,
+              "pfm never uses the network at all. The message has nothing to do with connectivity."
+            ],
+            [
+              "The installed edition is too old for this",
+              false,
+              "There is no subcommand here to be too old for. The problem is that plain pfm expects an interactive terminal, regardless of edition."
+            ]
+          ]
+        },
+        {
+          "evidence": "The script needs the text pfm would show for a search on disk\nfull, not the interactive screen.",
+          "ask": "Choose the fix for the script.",
+          "options": [
+            [
+              "Call pfm search disk full instead",
+              true,
+              "search, commands, problems and show print text or JSON and exit instead of drawing a screen, which is what a script that redirects output needs."
+            ],
+            [
+              "Redirect standard error too with 2>&1",
+              false,
+              "That captures the message in the file too, but plain pfm still has no terminal to draw on, so it still refuses."
+            ],
+            [
+              "Run the script inside a tmux session",
+              false,
+              "tmux still presents a terminal for an interactive session, but a batch script whose output is redirected to a file still gives plain pfm nothing to draw on."
+            ],
+            [
+              "Pass --json to plain pfm, no arguments",
+              false,
+              "--json is documented for search, commands, problems, tools, contents, show and list. Plain pfm with no subcommand still opens the full interactive view regardless of that flag."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Copied Command Does Not Paste",
+      "stages": [
+        {
+          "evidence": "You press c in a manual on a Linux desktop.\nNothing appears when you paste in another window.",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "Whether wl-copy, xclip or xsel is installed",
+              true,
+              "On a Linux desktop, pfm copies through one of these programs. With none installed, pfm falls back to asking the terminal, which many terminals ignore."
+            ],
+            [
+              "Whether the terminal session runs over SSH here",
+              false,
+              "This machine is a local Linux desktop, not a remote session, so SSH is not what stops the copy here."
+            ],
+            [
+              "Whether the command carries a caution",
+              false,
+              "A caution changes what happens when you run a command with r. It has no effect on whether c can reach the clipboard."
+            ],
+            [
+              "Whether the language setting is correct",
+              false,
+              "The language choice does not affect which program pfm uses to set the clipboard."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ which wl-copy xclip xsel\nwl-copy not found\nxclip not found\nxsel not found",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Install xclip or another clipboard helper",
+              true,
+              "pfm hands the copied text to whichever of these is present. Installing one gives it a program to call."
+            ],
+            [
+              "Run tmux set -s set-clipboard on first",
+              false,
+              "That setting matters only inside tmux, when pfm falls back to asking the terminal. Installing a clipboard program fixes the copy on this desktop directly."
+            ],
+            [
+              "Switch the theme from automatic to light",
+              false,
+              "The color theme has nothing to do with which program sets the system clipboard."
+            ],
+            [
+              "Press r on the command instead of c",
+              false,
+              "r runs the command instead of copying it, which is a different action and puts no text on the clipboard."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "List the section names of the kubernetes manual.",
+      "base": [
+        "pfm",
+        "contents",
+        "kubernetes"
+      ],
+      "flags": [],
+      "extras": [
+        "show",
+        "list",
+        "search",
+        "problems"
+      ],
+      "why": "contents prints a manual's section names only, which is the map you read before you print one section with show."
+    },
+    {
+      "prompt": "Find commands and pages about rotating certificates, printed instead of opened on screen.",
+      "base": [
+        "pfm",
+        "search",
+        "rotate",
+        "certificates"
+      ],
+      "flags": [],
+      "extras": [
+        "commands",
+        "problems",
+        "tools",
+        "show"
+      ],
+      "why": "search called this way from a shell prints the matches and exits, instead of opening the full-screen view."
+    },
+    {
+      "prompt": "Find only the matching commands for rollout restart.",
+      "base": [
+        "pfm",
+        "commands",
+        "rollout",
+        "restart"
+      ],
+      "flags": [],
+      "extras": [
+        "search",
+        "problems",
+        "tools",
+        "show"
+      ],
+      "why": "commands narrows the search to commands alone, leaving out manual text that only happens to mention the same words."
+    },
+    {
+      "prompt": "List only the problem and fix entries that mention x509, leaving commands and pages out.",
+      "base": [
+        "pfm",
+        "problems",
+        "x509"
+      ],
+      "flags": [],
+      "extras": [
+        "commands",
+        "search",
+        "tools"
+      ],
+      "why": "problems searches only the Failure Modes and Fixes entries, so a symptom such as x509 finds its fix instead of every command that mentions the same word."
+    },
+    {
+      "prompt": "Print the section named Pod Stuck Terminating from the kubernetes manual.",
+      "base": [
+        "pfm",
+        "show",
+        "kubernetes"
+      ],
+      "flags": [
+        "--section \"Pod Stuck Terminating\""
+      ],
+      "extras": [
+        "contents",
+        "search",
+        "list",
+        "--all"
+      ],
+      "why": "show --section prints one named section of a manual instead of the whole thing."
+    },
+    {
+      "prompt": "Print every matching command for rotate certificates, not only the best 20.",
+      "base": [
+        "pfm",
+        "commands",
+        "rotate",
+        "certificates"
+      ],
+      "flags": [
+        "--all"
+      ],
+      "extras": [
+        "search",
+        "--json",
+        "show"
+      ],
+      "why": "search, commands and problems stop at the best 20 matches. --all prints the rest, which matters when the command you want ranks lower."
+    },
+    {
+      "prompt": "Give a script the fixes for a full disk in a form it can parse.",
+      "base": [
+        "pfm",
+        "problems",
+        "disk",
+        "full"
+      ],
+      "flags": [
+        "--json"
+      ],
+      "extras": [
+        "search",
+        "show",
+        "--all"
+      ],
+      "why": "--json gives each result with its manual, section and any caution, so a script or coding agent reads fields instead of scraping text. The exit status still says whether anything matched."
+    },
+    {
+      "prompt": "Check that the downloaded release file matches its checksums file, ignoring any entry for a file you did not download.",
+      "base": [
+        "sha256sum",
+        "pfm-checksums.txt"
+      ],
+      "flags": [
+        "--check",
+        "--ignore-missing"
+      ],
+      "extras": [
+        "--status",
+        "shasum",
+        "gh",
+        "curl"
+      ],
+      "why": "--check reads the checksums file and verifies each listed file against it, and --ignore-missing skips any entry for a file you did not download, such as another platform's build.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Verify the signed build information for the Linux amd64 release, from the repository joshkor1982/platformfieldmanual.",
+      "base": [
+        "gh",
+        "attestation",
+        "verify",
+        "pfm-linux-amd64.tar.gz"
+      ],
+      "flags": [
+        "--repo joshkor1982/platformfieldmanual"
+      ],
+      "extras": [
+        "--check",
+        "sha256sum",
+        "curl",
+        "--owner"
+      ],
+      "why": "attestation verify checks the workflow and commit that built the file, which proves who made it, a different guarantee from a checksum.",
+      "level": "advanced"
+    }
+  ]
+}

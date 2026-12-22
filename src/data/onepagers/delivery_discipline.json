@@ -1,0 +1,102 @@
+{
+  "title": "Delivery Discipline",
+  "one_line": "Delivery discipline is the short set of habits a software team must keep before it can honestly say it ships changes to users safely and continuously.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Small change", "Tested together", "One pipeline", "Production"] },
+      "bullets": [
+        "Many teams claim continuous delivery while still shipping by hand.",
+        "A short checklist turns that claim into something you can check.",
+        "Continuous integration combines work often; continuous delivery ships it one standard way."
+      ]
+    },
+    {
+      "title": "Merge Small and Often",
+      "diagram": { "kind": "flow", "nodes": ["Branch from main", "Back within a day", "Delete branch"] },
+      "bullets": [
+        "Every change lands on the main line, called trunk, at least daily.",
+        "A branch kept for weeks hides conflicts until the painful merge.",
+        "When the main build breaks, feature work stops until someone fixes it."
+      ]
+    },
+    {
+      "title": "Ship the Test Too",
+      "diagram": { "kind": "flow", "nodes": ["Code change", "Its test", "Same commit"] },
+      "bullets": [
+        "The test that would catch a change's failure ships with the change.",
+        "Teams often never write tests promised for later.",
+        "A passing suite that no longer matches the code proves nothing."
+      ]
+    },
+    {
+      "title": "One Path to Production",
+      "diagram": { "kind": "flow", "nodes": ["Build once", "Same artifact", "Test", "Production"] },
+      "bullets": [
+        "The pipeline is the only way anything reaches any environment.",
+        "Nobody edits the built package, the artifact, after the build.",
+        "Settings travel with the artifact; nobody applies them by hand."
+      ]
+    },
+    {
+      "title": "Rollback Needs Old Data",
+      "diagram": { "kind": "flow", "nodes": ["Add full_name", "Code writes both", "Drop name later"] },
+      "bullets": [
+        "Rollback works only if old code can read what new code wrote.",
+        "Example: add full_name now; drop the old name column a release later.",
+        "A rollback box beside an irreversible migration is a false promise."
+      ]
+    },
+    {
+      "title": "Adapting the Rules",
+      "diagram": { "kind": "set", "nodes": ["Slow approvals", "Disconnected sites", "Emergency path"] },
+      "bullets": [
+        "When reviews take days, keep batches small instead of long branches.",
+        "Allow an emergency manual deploy only through a written, rehearsed, logged procedure.",
+        "Keep the intent of each rule even when its letter cannot fit."
+      ]
+    },
+    {
+      "title": "Pipeline Blind Spots",
+      "diagram": { "kind": "set", "nodes": ["Real load", "Real data", "Service interactions"] },
+      "bullets": [
+        "No pipeline catches every failure before production.",
+        "Canaries, a small slice of real traffic, catch what testing missed.",
+        "State what your test environment represents and what it omits."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Digests differ", "Merges on red", "Secret pushed", "Config drift"] },
+      "bullets": [
+        "Same version acts differently: compare deployed image digests, their exact fingerprints.",
+        "Feature merges land while main is red: audit this month's merges.",
+        "Secret in a pushed commit: rotate it first; it is already published."
+      ]
+    }
+  ],
+  "core": {
+    "title": "The Baseline Checklist",
+    "items": [
+      "Everyone merges to the main line at least daily.",
+      "Tests run before a merge and again after it.",
+      "A broken main build stops feature work until it is green.",
+      "Each change ships with the test that would catch its failure.",
+      "The pipeline is the only route to every environment.",
+      "The same unchanged artifact moves from test to production.",
+      "Configuration deploys with the artifact, never by hand later.",
+      "You can roll back on demand, and old code reads new data.",
+      "A production-like environment exists to test in."
+    ],
+    "note": "Tick each line honestly; every unticked line is work to do."
+  },
+  "nuggets": [
+    "Run git diff --cached and read every added line before committing.",
+    "Matching digests prove the same artifact, not the same environment.",
+    "Record the artifact digest and config revision for every deploy.",
+    "Preview every change with a dry run, such as terraform plan.",
+    "Keep slow suites separate; fast relevant checks gate each change.",
+    "Track change-failure rate and time to restore together."
+  ],
+  "remember": "A delivery practice is either in place or it is not; name every gap."
+}

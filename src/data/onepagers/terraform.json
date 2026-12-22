@@ -1,0 +1,189 @@
+{
+  "title": "Terraform",
+  "one_line": "Terraform builds and changes infrastructure such as networks, servers and DNS records from text files that describe the end state you want.",
+  "panels": [
+    {
+      "title": "Terraform Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Describe in files",
+          "Terraform",
+          "Platform API"
+        ]
+      },
+      "bullets": [
+        "You write files that describe the infrastructure you want to exist.",
+        "Terraform calls the platform's API until reality matches those files.",
+        "Delete a block from the files and the next apply deletes that object."
+      ]
+    },
+    {
+      "title": "The Parts",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Provider: an API",
+          "Resource: an object",
+          "State: what exists"
+        ]
+      },
+      "bullets": [
+        "A provider is a plugin that talks to one platform's API.",
+        "A resource is one object, like resource \"aws_s3_bucket\" \"logs\".",
+        "State is a file recording which real object each resource became."
+      ]
+    },
+    {
+      "title": "Plan Then Apply",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Edit files",
+          "Plan",
+          "Review",
+          "Apply"
+        ]
+      },
+      "bullets": [
+        "Plan compares your files, the state and reality, then lists changes.",
+        "Nothing changes until you review the plan and run apply.",
+        "A second apply on unchanged files changes nothing at all."
+      ]
+    },
+    {
+      "title": "Read the Plan",
+      "diagram": {
+        "kind": "set",
+        "container": "Plan Symbols",
+        "nodes": [
+          "+ create",
+          "~ update in place",
+          "-/+ replace",
+          "- destroy"
+        ]
+      },
+      "bullets": [
+        "Replace destroys the object, then builds a new one, so data can vanish.",
+        "Read every replace and destroy line before you apply.",
+        "The line marked # forces replacement names the argument causing it."
+      ]
+    },
+    {
+      "title": "Shared State",
+      "diagram": {
+        "kind": "stack",
+        "container": "Backend",
+        "nodes": [
+          "State file",
+          "Lock",
+          "Shared storage"
+        ],
+        "note": "The lock stops two runs from writing state together."
+      },
+      "bullets": [
+        "Teams keep state in shared storage so everyone works from one record.",
+        "Runs take a lock, because two runs writing state at once corrupt it.",
+        "State holds every value, secrets included, so restrict who can read it."
+      ]
+    },
+    {
+      "title": "Drift",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Change by hand",
+          "Reality differs",
+          "Plan shows it"
+        ]
+      },
+      "bullets": [
+        "Drift is a change made outside Terraform, such as a console click.",
+        "A refresh-only plan shows drift without changing anything.",
+        "Then decide which side wins: the files or the real object."
+      ]
+    },
+    {
+      "title": "Reuse With Modules",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Module folder",
+          "Your config calls it",
+          "Resources"
+        ]
+      },
+      "bullets": [
+        "A module is a folder of files other configurations call like a function.",
+        "Pin module and provider versions so every run builds the same thing."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Lock error",
+          "Surprise replace",
+          "Already exists"
+        ]
+      },
+      "bullets": [
+        "Error acquiring the state lock: check the lock's Who before anything else.",
+        "A renamed block plans destroy and create; add a moved block.",
+        "Object already exists: often built by hand; import it, then plan."
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "code": "terraform init",
+      "does": "Prepare a directory"
+    },
+    {
+      "code": "terraform validate",
+      "does": "Check the files"
+    },
+    {
+      "code": "terraform plan",
+      "does": "Show planned changes"
+    },
+    {
+      "code": "terraform plan -out=release.tfplan",
+      "does": "Save a plan"
+    },
+    {
+      "code": "terraform apply release.tfplan",
+      "does": "Apply a saved plan"
+    },
+    {
+      "code": "terraform plan -refresh-only",
+      "does": "Show drift only"
+    },
+    {
+      "code": "terraform state list",
+      "does": "List resources in state"
+    },
+    {
+      "code": "terraform state pull > state.backup.json",
+      "does": "Back up state"
+    },
+    {
+      "code": "terraform force-unlock <lock-id>",
+      "does": "Release a dead lock"
+    },
+    {
+      "code": "terraform output -json",
+      "does": "Show all outputs"
+    }
+  ],
+  "nuggets": [
+    "Terraform builds the machine; a tool like Ansible configures inside it.",
+    "OpenTofu, an open source fork since 2023, reads the same files.",
+    "Back up state before you edit it or release a lock.",
+    "Marking a value sensitive hides it on screen, not in state.",
+    "A secret that reached readable state is leaked, so rotate it.",
+    "Auto-approve in automation applies a plan nobody reviewed."
+  ],
+  "remember": "You write the end state, and Terraform works out the steps to get there."
+}

@@ -1,0 +1,565 @@
+{
+  "order": [
+    {
+      "title": "The Steps of a User Sign-In",
+      "steps": [
+        "The app redirects the browser to Keycloak's login page",
+        "The user types a username and password on Keycloak's page",
+        "Keycloak sends the browser back to the app with a one-time code",
+        "The app trades the code for tokens on a direct server call",
+        "The app calls the API with the access token",
+        "The API checks the token's signature and expiry itself"
+      ],
+      "why": "The app never sees the password, because the user types it on Keycloak's own page. The browser only carries redirects and the one-time code; the tokens come back on a direct call from the app to Keycloak, and the API checks them locally."
+    },
+    {
+      "title": "Giving a New Team Member Edit Access Through a Group",
+      "steps": [
+        "Create the editor role the app checks for",
+        "Give the editor role to the editors group",
+        "Add alice to the editors group",
+        "alice signs in and gets a fresh access token",
+        "The app finds the editor role in alice's token and lets her edit"
+      ],
+      "why": "A role must exist before a group can hold it, and you give roles to groups once, then add people. The role reaches the app only inside a token, so alice sees the change only after a new sign-in."
+    },
+    {
+      "title": "Fixing an Invalid redirect_uri Error",
+      "steps": [
+        "Read the error on the login page: Invalid parameter: redirect_uri",
+        "Copy the exact redirect_uri the app sent from the browser's address bar",
+        "Compare it with the redirect URIs registered on the client",
+        "Register the exact URI the app sends",
+        "Sign in again and confirm Keycloak sends you back to the app"
+      ],
+      "why": "Keycloak compares the URI the app sends against the client's list, character for character. You need both strings in front of you before you can see the difference, and only then change the registration and retry."
+    },
+    {
+      "title": "Moving a Realm to a New Server With Export and Import",
+      "steps": [
+        "Stop every Keycloak node in the source cluster",
+        "Export the realm, with users, to a directory or a single file",
+        "Copy the export to the target host and stop every Keycloak node there",
+        "Import the export, choosing whether to override an existing realm of the same name",
+        "Start the target server and confirm the realm and its users are present"
+      ],
+      "why": "Export and import both open the database directly, so you must stop every node first, or the running server and the offline command can disagree about the realm's state.",
+      "level": "advanced"
+    },
+    {
+      "title": "Recovering Access When the Only Admin Is Lost",
+      "steps": [
+        "Stop every Keycloak node",
+        "Run bootstrap-admin with the server's own database options",
+        "Start the server",
+        "Sign in with the temporary recovery account",
+        "Create or repair the real admin account",
+        "Delete the temporary recovery account"
+      ],
+      "why": "The temporary account has full admin access as long as it exists, so the recovery is not finished until you delete it, not merely until you sign back in.",
+      "level": "advanced"
+    },
+    {
+      "title": "Upgrading Keycloak to a New Minor Version",
+      "steps": [
+        "Back up the production database",
+        "Restore that backup into a staging environment",
+        "Start the new version on staging, which migrates the staging schema",
+        "Test logins and admin tasks on staging",
+        "Start the new version against production, which migrates the production schema"
+      ],
+      "why": "The schema migration runs on first start and you cannot roll it back, so the backup must exist before any new version touches the data. Staging proves the migration on a copy before production pays for a mistake.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Login That Fails Before the Password Prompt",
+      "stages": [
+        {
+          "evidence": "The login page shows: Invalid parameter: redirect_uri\nThe event log records a LOGIN_ERROR for this attempt.",
+          "ask": "What do you look at first?",
+          "options": [
+            [
+              "Read the redirect URIs registered on the client",
+              true,
+              "The error means the application sent a redirect URI the client does not allow. Reading the client's registered list is the only way to know what it currently allows."
+            ],
+            [
+              "Restart the Keycloak server and try the login again",
+              false,
+              "Nothing here points at the server being down. The server rejected one request for a reason tied to this client's configuration."
+            ],
+            [
+              "Create a new client and point the app at it",
+              false,
+              "A new client starts with no redirect URIs either. The real application still needs the exact URI it sends registered somewhere."
+            ],
+            [
+              "Set the client's redirect URIs to a wildcard, such as *",
+              false,
+              "A wildcard would stop the error, but it also lets an attacker choose where the authorization code goes. Register the exact URI instead."
+            ]
+          ]
+        },
+        {
+          "evidence": "The app sends redirect_uri=http://app.example.org/callback.\nThe client's registered redirectUris lists https://app.example.org/callback.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Make the registered URI and the app's URI match exactly",
+              true,
+              "Keycloak compares redirect URIs by exact string match. http and https are different strings, so either the registration or the app must change to match the other."
+            ],
+            [
+              "Add a second URI that differs only by a trailing slash",
+              false,
+              "The mismatch is the scheme, http versus https, not a trailing slash. Adding a slash variant does not close that gap."
+            ],
+            [
+              "Turn off redirect URI checking for this one client",
+              false,
+              "Skipping the check would let any site receive the authorization code. The fix is to make the two strings agree, not to stop comparing them."
+            ],
+            [
+              "Clear the browser cache and cookies, then retry the login",
+              false,
+              "The browser is not caching anything relevant here. The server compares the URI in the request against its own registered list every time."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Tokens Rejected With an Issuer Mismatch",
+      "stages": [
+        {
+          "evidence": "An API rejects every token with an issuer error.\nLinks in password-reset emails point at an internal address\ninstead of https://auth.example.org.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Fetch the discovery document and read its issuer field",
+              true,
+              "The issuer Keycloak advertises is what every client and API compares against. Reading it directly shows whether Keycloak has resolved its own public URL correctly."
+            ],
+            [
+              "Regenerate the client secret of every application",
+              false,
+              "A wrong secret causes invalid_client, not an issuer mismatch. The symptom here is about the URL in the token, not a credential."
+            ],
+            [
+              "Restart the reverse proxy in front of Keycloak",
+              false,
+              "Nothing yet shows the proxy is at fault. Keycloak's own hostname configuration sets the issuer value."
+            ],
+            [
+              "Ask each application team to accept any issuer",
+              false,
+              "Loosening the check on every application hides a real misconfiguration and weakens every one of them at once."
+            ]
+          ]
+        },
+        {
+          "evidence": "Discovery document issuer field: http://keycloak.internal:8080/realms/demo",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Set --hostname to https://auth.example.org and restart",
+              true,
+              "Keycloak derives the issuer from its hostname configuration, not from the request. Setting --hostname to the public URL, with --proxy-headers when a proxy sits in front, makes it advertise the real public URL."
+            ],
+            [
+              "Point every app's expected issuer at the internal address",
+              false,
+              "That matches the symptom instead of giving every user and email link the real public URL."
+            ],
+            [
+              "Set hostname-strict to false so any host name works",
+              false,
+              "Turning strict mode off lets request headers decide the URL Keycloak advertises. That hides the missing hostname setting and lets a client influence the issuer."
+            ],
+            [
+              "Delete the demo realm and import it again from export",
+              false,
+              "The issuer comes from server-level hostname settings, not from anything stored on the realm. Recreating the realm does not touch those settings."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A User Locked Out by Brute Force Protection",
+      "stages": [
+        {
+          "evidence": "alice reports Invalid username or password, though she reset her\npassword this morning and types it carefully.\nA mail client on her old laptop retried her old password all night.\nOther users sign in normally.",
+          "ask": "What do you look at first?",
+          "options": [
+            [
+              "Read the brute force lock record for alice's user id",
+              true,
+              "Repeated failures from the old laptop fit brute force protection, which keeps reporting a wrong password while a lock is in effect. Reading the lock record shows at once whether the account is locked and how many failures caused it."
+            ],
+            [
+              "Reset alice's password once more and send it to her",
+              false,
+              "Her new password is already correct. While a lock is in effect every attempt fails, so another reset changes nothing she can see."
+            ],
+            [
+              "Disable alice's account, then enable it again",
+              false,
+              "Disabling and re-enabling the account does not touch the separate brute force lock record."
+            ],
+            [
+              "Review the realm's SSL required setting for HTTPS",
+              false,
+              "That setting shows an HTTPS required page to everyone on plain HTTP. Other users sign in normally, so it does not explain one account failing."
+            ]
+          ]
+        },
+        {
+          "evidence": "Lock record: disabled true, numFailures 12",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Delete the brute force lock record for this user",
+              true,
+              "Deleting the record clears the recorded failures and releases the lock at once. Then stop the old laptop's retries, or it locks her out again within minutes."
+            ],
+            [
+              "Raise maxFailureWaitSeconds on the realm",
+              false,
+              "That setting controls how long a future lock lasts. It does nothing to release the lock that is already in effect."
+            ],
+            [
+              "Have alice sign in from a different browser",
+              false,
+              "The server records the lock against the account. It applies no matter which browser or device makes the attempt."
+            ],
+            [
+              "Turn off brute force protection for the whole realm",
+              false,
+              "That removes a protection for every user to fix one account's existing lock, which the realm's tuning fields are meant to adjust instead."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Token Calls Rejected as an Unauthorized Client",
+      "stages": [
+        {
+          "evidence": "Token requests for webapp fail with: unauthorized_client",
+          "ask": "Where do you look first?",
+          "options": [
+            [
+              "Read which flows are enabled on the webapp client",
+              true,
+              "unauthorized_client means the client exists but is not set up for the flow the app requests. Reading which flows are enabled shows whether the one the app is calling is even turned on."
+            ],
+            [
+              "Rotate the client secret and give the app the new one",
+              false,
+              "A bad secret returns invalid_client, a different error. Rotating a secret that may already be correct breaks the app for no reason."
+            ],
+            [
+              "Read the realm's sslRequired setting for HTTPS rules",
+              false,
+              "That setting produces an HTTPS required page, not a token endpoint error naming the client."
+            ],
+            [
+              "Raise the realm's access token lifespan to an hour",
+              false,
+              "Token lifetime has nothing to do with which flows a client may use."
+            ]
+          ]
+        },
+        {
+          "evidence": "standardFlowEnabled: false\nserviceAccountsEnabled: true\nThe app is using the authorization code flow (standard flow).",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Turn on standardFlowEnabled for the webapp client",
+              true,
+              "The app needs the authorization code flow, and the client currently allows only the service account flow. Turning on the flow the app uses is the direct fix."
+            ],
+            [
+              "Switch the app to the client credentials flow instead",
+              false,
+              "Client credentials has no user and no login page. It cannot replace a flow that signs a real person in."
+            ],
+            [
+              "Recreate the client with the same client ID",
+              false,
+              "A new client starts from the same defaults and loses the old secret, roles and mappers, so the app breaks in new ways and the flow still needs turning on."
+            ],
+            [
+              "Grant the client the realm-admin role in Keycloak",
+              false,
+              "A role grants permissions inside Keycloak's own APIs. It does not turn on a login flow for the client."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Client That Sends Users Back to the Wrong Address",
+      "context": "The app sends redirect_uri=https://app.example.org/callback. The login page shows Invalid parameter: redirect_uri before the password prompt appears.",
+      "lines": [
+        "{",
+        "  \"clientId\": \"webapp\",",
+        "  \"publicClient\": false,",
+        "  \"standardFlowEnabled\": true,",
+        "  \"directAccessGrantsEnabled\": false,",
+        "  \"redirectUris\": [\"https://app.example.org/login\"],",
+        "  \"webOrigins\": [\"https://app.example.org\"]",
+        "}"
+      ],
+      "bad": 5,
+      "why": "Keycloak sends the browser back only to a URI the client lists, compared character for character. The app asks for /callback but the client allows only /login, so Keycloak refuses the request.",
+      "fix": "  \"redirectUris\": [\"https://app.example.org/callback\"],"
+    },
+    {
+      "title": "A Keycloak Pod That Never Becomes Ready",
+      "context": "The Operator created the StatefulSet, but kubectl get keycloak keeps reporting the instance is not ready. The Secret keycloak-db-secret holds two keys, username and password.",
+      "lines": [
+        "apiVersion: k8s.keycloak.org/v2beta1",
+        "kind: Keycloak",
+        "metadata:",
+        "  name: keycloak",
+        "  namespace: keycloak",
+        "spec:",
+        "  instances: 1",
+        "  db:",
+        "    vendor: postgres",
+        "    host: postgres.keycloak.svc",
+        "    usernameSecret:",
+        "      name: keycloak-db-secret",
+        "      key: username",
+        "    passwordSecret:",
+        "      name: keycloak-db-secret",
+        "      key: db-password",
+        "  http:",
+        "    tlsSecret: keycloak-tls-secret"
+      ],
+      "bad": 15,
+      "why": "passwordSecret.key must name a key that exists in the Secret. db-password is not one, so Keycloak never receives a database password and the instance cannot become ready.",
+      "fix": "      key: password"
+    },
+    {
+      "title": "A Production Client Still Allows a Forbidden Flow",
+      "context": "A security review flags webapp, a production confidential web client that signs people in through the login page, for allowing a flow in which the application itself collects the user's password.",
+      "lines": [
+        "{",
+        "  \"clientId\": \"webapp\",",
+        "  \"publicClient\": false,",
+        "  \"standardFlowEnabled\": true,",
+        "  \"directAccessGrantsEnabled\": true,",
+        "  \"serviceAccountsEnabled\": false,",
+        "  \"redirectUris\": [\"https://app.example.org/callback\"]",
+        "}"
+      ],
+      "bad": 4,
+      "why": "directAccessGrantsEnabled turns on the resource owner password flow, which hands the user's password to the application instead of the identity provider. RFC 9700, current OAuth security advice, says not to use it, so keep it off outside dedicated test clients.",
+      "fix": "  \"directAccessGrantsEnabled\": false,"
+    },
+    {
+      "title": "A Single-Page App Blocked by CORS",
+      "context": "The app at https://app.example.org/spa reaches the login page, but its call to the token endpoint fails and the browser console reports a CORS error.",
+      "lines": [
+        "{",
+        "  \"clientId\": \"spa\",",
+        "  \"publicClient\": true,",
+        "  \"standardFlowEnabled\": true,",
+        "  \"redirectUris\": [\"https://app.example.org/spa/callback\"],",
+        "  \"webOrigins\": [\"https://app.example.org/spa\"],",
+        "  \"attributes\": {\"pkce.code.challenge.method\": \"S256\"}",
+        "}"
+      ],
+      "bad": 5,
+      "why": "A browser origin is only scheme, host and port. The browser sends Origin: https://app.example.org, which never equals an entry with a path, so Keycloak does not allow the call.",
+      "fix": "  \"webOrigins\": [\"https://app.example.org\"],",
+      "level": "advanced"
+    },
+    {
+      "title": "A Client Scope That Never Adds Its Claim",
+      "context": "The groups client scope carries this protocol mapper and is attached to the client as a default scope, but the groups claim never appears in any token the client receives.",
+      "lines": [
+        "{",
+        "  \"name\": \"groups\",",
+        "  \"protocol\": \"openid-connect\",",
+        "  \"protocolMapper\": \"oidc-usermodel-attribute-mapper\",",
+        "  \"config\": {",
+        "    \"claim.name\": \"groups\",",
+        "    \"full.path\": \"false\",",
+        "    \"id.token.claim\": \"true\",",
+        "    \"access.token.claim\": \"true\",",
+        "    \"userinfo.token.claim\": \"true\"",
+        "  }",
+        "}"
+      ],
+      "bad": 3,
+      "why": "oidc-usermodel-attribute-mapper copies a single user attribute into a claim. Group membership needs the dedicated group membership mapper, so with the wrong mapper type the groups claim is never populated.",
+      "fix": "  \"protocolMapper\": \"oidc-group-membership-mapper\",",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "With kcadm.sh, the Keycloak admin command line, create a realm named demo and enable it.",
+      "base": [
+        "kcadm.sh",
+        "create",
+        "realms"
+      ],
+      "flags": [
+        "-s realm=demo",
+        "-s enabled=true"
+      ],
+      "extras": [
+        "-s realm=master",
+        "update",
+        "delete"
+      ],
+      "why": "create sends a POST to the realms endpoint, and -s sets each field of the new realm."
+    },
+    {
+      "prompt": "With kcadm.sh, list the client whose clientId is webapp in the demo realm, to read its internal id.",
+      "base": [
+        "kcadm.sh",
+        "get",
+        "clients"
+      ],
+      "flags": [
+        "-r demo",
+        "-q clientId=webapp"
+      ],
+      "extras": [
+        "-s clientId=webapp",
+        "-r master",
+        "create"
+      ],
+      "why": "-q filters the list by a query field, here the client's public clientId. The JSON that comes back includes the internal id that later commands need."
+    },
+    {
+      "prompt": "With kcadm.sh, give alice the realm role operator in the demo realm.",
+      "base": [
+        "kcadm.sh",
+        "add-roles"
+      ],
+      "flags": [
+        "-r demo",
+        "--uusername alice",
+        "--rolename operator"
+      ],
+      "extras": [
+        "--cclientid realm-management",
+        "create",
+        "get"
+      ],
+      "why": "add-roles with --uusername and --rolename grants a realm role to a user by name, with no internal id needed."
+    },
+    {
+      "prompt": "With kcadm.sh, list the failed login events in the demo realm.",
+      "base": [
+        "kcadm.sh",
+        "get",
+        "events"
+      ],
+      "flags": [
+        "-r demo",
+        "-q type=LOGIN_ERROR"
+      ],
+      "extras": [
+        "-q type=LOGIN",
+        "-r master",
+        "delete"
+      ],
+      "why": "LOGIN_ERROR events record why each failed sign-in failed. -q filters the stored events by type, and they exist only once you turn on event storage for the realm."
+    },
+    {
+      "prompt": "With kcadm.sh: alice's laptop was stolen. End all of her sessions in the demo realm and make her refresh tokens invalid. Her id is in USER_ID.",
+      "base": [
+        "kcadm.sh",
+        "create",
+        "users/$USER_ID/logout"
+      ],
+      "flags": [
+        "-r demo"
+      ],
+      "extras": [
+        "delete",
+        "users/$USER_ID/sessions",
+        "update"
+      ],
+      "why": "Logout is an action, so kcadm.sh sends it as a create (POST) on the user's logout path. Access tokens already issued stay valid until they expire, because APIs check them locally.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Start an authenticated kcadm.sh session against https://auth.example.org as the admin user of the master realm.",
+      "base": [
+        "kcadm.sh",
+        "config",
+        "credentials"
+      ],
+      "flags": [
+        "--server https://auth.example.org",
+        "--realm master",
+        "--user admin"
+      ],
+      "extras": [
+        "--realm demo",
+        "-r demo",
+        "create",
+        "get"
+      ],
+      "why": "config credentials logs in to the realm that holds the admin account, here master, and caches the tokens, so later commands run without logging in again. You target other realms per command with -r.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Create a user named alice in the demo realm, enabled, with an email address.",
+      "base": [
+        "kcadm.sh",
+        "create",
+        "users"
+      ],
+      "flags": [
+        "-r demo",
+        "-s username=alice",
+        "-s enabled=true",
+        "-s email=alice@example.org"
+      ],
+      "extras": [
+        "-s firstName=Alice",
+        "update",
+        "delete",
+        "get"
+      ],
+      "why": "create sends a POST to the users endpoint of the given realm, and each -s sets one field on the new user.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Set a temporary password for alice in the demo realm, which she must change at next login.",
+      "base": [
+        "kcadm.sh",
+        "set-password"
+      ],
+      "flags": [
+        "-r demo",
+        "--username alice",
+        "--new-password <password>",
+        "--temporary"
+      ],
+      "extras": [
+        "--permanent",
+        "create",
+        "update",
+        "delete"
+      ],
+      "why": "--temporary marks the password for a forced change at the next login, instead of setting it permanently.",
+      "level": "advanced"
+    }
+  ]
+}

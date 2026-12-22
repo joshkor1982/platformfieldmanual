@@ -1,0 +1,101 @@
+{
+  "title": "PR Review",
+  "one_line": "A pull request proposes merging one person's code changes into a shared project; reviewing it means checking each claim yourself before it merges.",
+  "panels": [
+    {
+      "title": "Reviews Defined",
+      "diagram": { "kind": "flow", "nodes": ["Author proposes", "You review", "Merge or close"] },
+      "bullets": [
+        "A pull request proposes adding a branch's changes to the main code.",
+        "Review answers one question: whether it is still needed and safe today.",
+        "Everything on the page is a claim until you check it."
+      ]
+    },
+    {
+      "title": "Claims Go Stale",
+      "diagram": { "kind": "set", "nodes": ["Description", "Green checks", "Approvals"] },
+      "bullets": [
+        "Checks are automated builds and tests that ran on some commit.",
+        "An approval covers the code the reviewer saw, not later pushes.",
+        "Main keeps moving while a request waits, so old results expire."
+      ]
+    },
+    {
+      "title": "The Merged Tree",
+      "diagram": { "kind": "flow", "nodes": ["Today's main", "Plus the change", "Merged tree"] },
+      "bullets": [
+        "The merged tree is today's main plus this change.",
+        "No check or reviewer may have seen that combination yet.",
+        "Test-merge without a checkout: git merge-tree --write-tree origin/main refs/pr/<n>."
+      ]
+    },
+    {
+      "title": "Already Landed",
+      "diagram": { "kind": "flow", "nodes": ["Search main", "Check the problem", "Close or continue"] },
+      "bullets": [
+        "The same fix may have reached main another way.",
+        "Confirm the original problem still exists on today's main.",
+        "Same tree ID as main means it landed; close it, citing why."
+      ]
+    },
+    {
+      "title": "Read the Code",
+      "diagram": { "kind": "set", "nodes": ["Tests first", "Whole functions", "Every caller"] },
+      "bullets": [
+        "Tests show what the author believes; a missing test shows where to look.",
+        "Read whole functions, not isolated snippets of changed lines.",
+        "Find every caller of changed code before calling it safe."
+      ]
+    },
+    {
+      "title": "Blast Radius",
+      "diagram": { "kind": "set", "nodes": ["Restarts", "Data migrations", "Other teams"] },
+      "bullets": [
+        "Blast radius is what changes outside the diff once it merges.",
+        "Ask which services restart, which data migrates, and who calls it.",
+        "Changes to automation workflows deserve the same careful read as code."
+      ]
+    },
+    {
+      "title": "Security Checks",
+      "diagram": { "kind": "set", "nodes": ["Leaked secrets", "Risky workflows", "New dependencies"] },
+      "bullets": [
+        "Scan every commit for passwords and keys, not only the final diff.",
+        "A workflow change can hand outside code your repository's secrets.",
+        "Each new dependency is code you now trust; trace who imports it."
+      ]
+    },
+    {
+      "title": "Write the Verdict",
+      "diagram": { "kind": "flow", "nodes": ["Lead with outcome", "List what ran", "Merge or close"] },
+      "bullets": [
+        "Lead the comment with the outcome, not the investigation.",
+        "Name what you did not run alongside what you did.",
+        "Merge only when the repository's rules say it is yours to merge."
+      ]
+    }
+  ],
+  "core": {
+    "title": "The Review Loop",
+    "items": [
+      "Intake: read what it claims and which checks failed.",
+      "Already on main: check whether this landed another way.",
+      "Still valid: check whether the problem still exists on main.",
+      "Read the diff: see whether the code matches the claims.",
+      "Test the merged tree: run checks on main plus the change.",
+      "Blast radius: find what restarts, migrates or breaks for others.",
+      "Security: scan for secrets, workflow risk and new dependencies.",
+      "Verdict: merge, fix, decide or close, and write it down."
+    ],
+    "note": "Each step can end the review early, so the cheap steps come first."
+  },
+  "nuggets": [
+    "Begin with gh pr view <n>: claims, checks, review decision.",
+    "Merge stuck on Expected: a skipped workflow never reported its check.",
+    "Unknown revision for refs/pr/<n>: fetch the pull request heads first.",
+    "A ten-minute first look is incomplete until the merged tree runs.",
+    "pull_request_target runs with secrets; never run outside code there.",
+    "Prove the new test fails without the fix."
+  ],
+  "remember": "Build and test the merged tree before you trust any check."
+}

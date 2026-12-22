@@ -1,0 +1,573 @@
+{
+  "order": [
+    {
+      "title": "Fixing One Failed Control",
+      "steps": [
+        "Find the failed control's ID, such as C-0005, in the framework report",
+        "Run kubescape scan control C-0005 -v to see every resource it checked",
+        "Fix the setting in the failing resource's manifest and apply it",
+        "Run the same control scan again and confirm the resource now passes"
+      ],
+      "why": "You need the ID before you can scan one control, and -v lists the passing resources too. Scanning again after the fix proves the change worked, faster than rerunning a whole framework."
+    },
+    {
+      "title": "Adding a Kubescape Gate to a Pipeline",
+      "steps": [
+        "Run kubescape scan framework nsa by hand and read today's score",
+        "Pick a threshold today's score passes, such as 80",
+        "Add a pipeline step that saves the full report",
+        "Add a second step that runs the same scan with --compliance-threshold 80",
+        "Break a test manifest on purpose and confirm the gate step exits 1"
+      ],
+      "why": "A threshold the current score already fails would block every build on day one. The report step comes first so the pipeline keeps the evidence even when the gate fails, and a deliberate break proves the gate can fail at all."
+    },
+    {
+      "title": "The Steps of a Container Image Scan",
+      "steps": [
+        "kubescape scan image reads credentials from your Docker configuration or credential helper",
+        "It pulls the image and builds a list of installed packages",
+        "It matches that package list against Grype's vulnerability database",
+        "It reports each match with its severity",
+        "--severity-threshold compares the findings against the level you set and decides the exit code"
+      ],
+      "why": "The command only fails the build at the last step; everything before it builds the list of findings to check against your threshold."
+    },
+    {
+      "title": "Rolling Out the Kubescape Operator",
+      "steps": [
+        "Write a values.yaml naming the cluster and the capabilities to turn on",
+        "Install the chart into its own namespace with that values file",
+        "Confirm every component Pod is Running, including one node-agent per node",
+        "Confirm the storage APIService shows AVAILABLE True",
+        "Wait for the first scan and list its results with kubectl get workloadconfigurationscans"
+      ],
+      "why": "The install reads the values file, the components must run before they serve anything, and storage's aggregated API stores the results, so that API must be available before a first result can exist.",
+      "level": "advanced"
+    },
+    {
+      "title": "The Path of an Operator Scan Result to kubectl get",
+      "steps": [
+        "A watched workload changes, or the continuous scan comes due",
+        "The operator has the workload's configuration scanned against its controls",
+        "The scanner writes the result as a WorkloadConfigurationScan through the storage component's aggregated API",
+        "kubectl get workloadconfigurationscans sends the request to the main API server",
+        "The main API server forwards it to the storage component, which returns the stored result"
+      ],
+      "why": "Results look like ordinary objects but live behind storage's aggregated API. If storage is not Ready, the APIService reports MissingEndpoints and every read fails, however many scans ran.",
+      "level": "advanced"
+    },
+    {
+      "title": "Upgrading the Kubescape Operator",
+      "steps": [
+        "Read the chart release notes for every version between yours and the target",
+        "Pull and unpack the new chart version",
+        "Apply the new chart's CRDs with server-side apply",
+        "Run helm upgrade with the same values file, changing only the version",
+        "Confirm the storage APIService is available and the next scan is newer than the upgrade"
+      ],
+      "why": "helm upgrade never updates the files in a chart's crds folder, so the new schemas must go in first or the API server drops or rejects new exception fields. Running Pods do not prove scanning works, so the last check is a fresh result.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Scan That Always Passes",
+      "stages": [
+        {
+          "evidence": "You set a test Pod to run as root on purpose, then run the pipeline step:\n$ kubescape scan --compliance-threshold 80\n$ echo $?\n0",
+          "ask": "What do you change first?",
+          "options": [
+            [
+              "Raise the threshold to 100 so any failure counts",
+              false,
+              "A bare kubescape scan ignores --compliance-threshold whatever its value, so a higher number still exits 0."
+            ],
+            [
+              "Add --format json and read the score from it",
+              false,
+              "That shows you the score, but the gate still exits 0. A pipeline reads the exit code, not the report."
+            ],
+            [
+              "Scan framework nsa with the same threshold",
+              true,
+              "The score threshold works only with scan framework, scan control, or a scan with --view resource or --view control. A bare scan only reports and always exits 0."
+            ],
+            [
+              "Lower the threshold to 50 to give the test room",
+              false,
+              "A lower threshold makes the gate easier to pass, and a bare scan ignores the flag anyway."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubescape scan framework nsa --compliance-threshold 80\n$ echo $?\n0",
+          "ask": "The narrower command still passes. What do you look at next?",
+          "options": [
+            [
+              "Whether a namespace filter leaves out the test Pod",
+              true,
+              "Compare the Pod's namespace with any --include-namespaces or --exclude-namespaces filter. A control never evaluated against the Pod looks identical to a pass."
+            ],
+            [
+              "Whether the threshold of 80 is set too high",
+              false,
+              "A Pod running as root drags a control below passing at any threshold. The question is why the scan never counted it."
+            ],
+            [
+              "Whether a different framework catches the Pod",
+              false,
+              "Nearly every framework Kubescape ships checks for running as a user other than 0, so changing frameworks is unlikely to explain a clean pass."
+            ],
+            [
+              "Whether --severity-threshold low fails the run",
+              false,
+              "That fails on unrelated findings everywhere, so the run fails whether or not the test Pod was scanned. It hides the scope problem instead of finding it."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "An Exception That Keeps Reappearing",
+      "stages": [
+        {
+          "evidence": "You applied a SecurityException for CVE-2024-6119 last month.\nThe same CVE still appears in today's scan report.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "List each exception's name and expiresAt in payments",
+              true,
+              "The exception worked last month and nobody edited it, so a date that has since passed is the cause that changes on its own. Kubescape treats an expired exception as gone and shows the finding again."
+            ],
+            [
+              "Delete the exception and apply it again unchanged",
+              false,
+              "Recreating an exception with the same expiresAt, if it already passed, reaches the same expired state again."
+            ],
+            [
+              "kubescape scan image --severity-threshold critical",
+              false,
+              "Raising the severity threshold changes whether the gate fails, not whether Kubescape honors the exception itself."
+            ],
+            [
+              "Confirm riskAcceptance is still enabled in the values",
+              false,
+              "Worth a look next, but the exception worked last month, so the capability was on then. An expiry explains a change over time with no edit."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get securityexceptions -n payments -o jsonpath=...\nlegacy-image-ignores-known-cve   2026-10-01T00:00:00Z",
+          "ask": "Today is well past that date. What is the fix?",
+          "options": [
+            [
+              "Review the risk, then renew it with a new date",
+              true,
+              "An expired exception is meant to force a review rather than quietly waive a finding forever. If the risk is still accepted, apply it again with a fresh expiry and an updated reason."
+            ],
+            [
+              "Edit the object's status to mark it active",
+              false,
+              "expiresAt is a spec field Kubescape checks at scan time against the clock; there is no status field that overrides that comparison."
+            ],
+            [
+              "Remove expiresAt so it never lapses again",
+              false,
+              "An exception with no end date waives the CVE for good and never forces another review. The expiry exists to make that review happen."
+            ],
+            [
+              "Lower the scan's severity threshold instead",
+              false,
+              "That changes whether the gate fails overall. It does not make this expired exception valid again."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Node-Level Controls Always Skipped",
+      "stages": [
+        {
+          "evidence": "$ kubescape scan framework cis-v1.12.0\n... every node-level control: status unknown (skipped) ...",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "kubectl get pods -n kubescape",
+              true,
+              "Node data comes only from objects the operator's node-agent writes. Listing the operator's Pods shows at once whether the operator, and a node-agent per node, is there at all."
+            ],
+            [
+              "kubectl describe node worker-1",
+              false,
+              "Node conditions such as Ready or DiskPressure have nothing to do with whether Kubescape has collected host data for its own controls."
+            ],
+            [
+              "kubescape scan framework nsa",
+              false,
+              "Every framework reads the same host data. If it was never collected, nsa skips node controls too."
+            ],
+            [
+              "kubectl get events -n default",
+              false,
+              "A skipped control is not a failure the cluster records as an event. The question is whether anything collects host data."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get pods -n kubescape\nNo resources found in kubescape namespace.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Install the Kubescape Operator in the cluster",
+              true,
+              "No operator Pods means nothing has ever collected host data. The CLI deploys nothing to nodes, so the operator's node-agent is the only source of those results."
+            ],
+            [
+              "Set hostSensor.enabled: true and run helm upgrade",
+              false,
+              "There is no release to upgrade yet. That setting matters only once the operator is installed with host data collection turned off."
+            ],
+            [
+              "Add a toleration to the node-agent DaemonSet",
+              false,
+              "A missing toleration explains some nodes lacking the DaemonSet, not a cluster with no operator Pods at all."
+            ],
+            [
+              "Restart the kubelet service on every node",
+              false,
+              "Host data collection is the operator's own job, not something the kubelet produces on its own."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Operator Pods Never Go Ready",
+      "stages": [
+        {
+          "evidence": "$ kubectl get pods -n kubescape\nNAME                    STATUS\nstorage-6b7f9-abcde     Running\nkubevuln-5d8c6-fghij    OOMKilled",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "kubectl describe pod kubevuln-5d8c6-fghij -n kubescape",
+              true,
+              "The Pod's own events and last state confirm the OOMKilled reason and show the memory limit it hit, before you change anything in the values file."
+            ],
+            [
+              "kubectl get apiservices | grep kubescape",
+              false,
+              "The storage component serves the aggregated API, and it is already Running here. kubevuln's OOMKilled status is the thing that needs explaining."
+            ],
+            [
+              "kubectl logs kubevuln-5d8c6-fghij -n kubescape --previous",
+              false,
+              "The log stops where the kernel killed the process. It does not show the memory limit the container hit, which is the number you need."
+            ],
+            [
+              "kubectl delete pod kubevuln-5d8c6-fghij -n kubescape",
+              false,
+              "A new Pod with the same memory limit on the same image sizes hits the same OOMKilled state."
+            ]
+          ]
+        },
+        {
+          "evidence": "Events: Container kubevuln exceeded its memory limit and was killed.\nThe cluster's images average several hundred megabytes each.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Raise kubevuln's memory limit in the values file",
+              true,
+              "kubevuln builds an SBOM for every scanned image in memory. With a limit sized for smaller images, the kernel kills kubevuln on this cluster's larger ones, so raise kubevuln.resources.limits.memory and run helm upgrade."
+            ],
+            [
+              "Turn off vulnerabilityScan in capabilities",
+              false,
+              "That removes the feature outright instead of giving it enough memory to do its job."
+            ],
+            [
+              "Run three replicas of kubevuln instead of one",
+              false,
+              "Each replica still hits the same per-container memory limit on the same large images."
+            ],
+            [
+              "Turn on grypeOfflineDB for a local database",
+              false,
+              "That changes where the vulnerability data comes from, not how much memory kubevuln needs to build one large image's SBOM."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Pipeline Gate That Never Fails",
+      "context": "This pipeline is meant to fail when the cluster's nsa score drops below 80. A test Pod set to run as root on purpose did not fail the build.",
+      "lines": [
+        "name: posture-gate",
+        "on: [push]",
+        "jobs:",
+        "  kubescape:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - name: Save the full report",
+        "        run: kubescape scan framework nsa --format json --output report.json",
+        "      - name: Fail below 80",
+        "        run: kubescape scan --compliance-threshold 80"
+      ],
+      "bad": 9,
+      "why": "A bare kubescape scan only reports and exits 0 whatever the score, so this step can never fail. The threshold takes effect with scan framework or scan control, as the report step above already uses.",
+      "fix": "        run: kubescape scan framework nsa --compliance-threshold 80"
+    },
+    {
+      "title": "A Values File That Ignores Every Exception",
+      "context": "Every SecurityException applies without error and has an expiry months away, yet the operator reports each waived CVE on every scan.",
+      "lines": [
+        "clusterName: \"lab-cluster\"",
+        "capabilities:",
+        "  configurationScan: enable",
+        "  continuousScan: enable",
+        "  nodeScan: enable",
+        "  vulnerabilityScan: enable",
+        "  admissionController: enable",
+        "  runtimeDetection: disable",
+        "  riskAcceptance: disable"
+      ],
+      "bad": 8,
+      "why": "The exception resources exist whether or not the capability is on, so kubectl apply succeeds. The operator honors them only when riskAcceptance is enabled, and with it off the operator reports every finding every time.",
+      "fix": "  riskAcceptance: enable"
+    },
+    {
+      "title": "A Values File That Silently Skips Every Node Check",
+      "context": "Every node-level control still reports as skipped even though nodeScan is enabled in this values file.",
+      "lines": [
+        "clusterName: \"lab-cluster\"",
+        "capabilities:",
+        "  configurationScan: enable",
+        "  continuousScan: enable",
+        "  nodeScan: enable",
+        "  vulnerabilityScan: enable",
+        "  admissionController: enable",
+        "nodeAgent:",
+        "  config:",
+        "    hostSensor:",
+        "      enabled: false"
+      ],
+      "bad": 10,
+      "why": "nodeScan in capabilities turns the feature on at the chart level, but node-agent's own hostSensor setting is what collects kubelet and kernel data on each node. With it set to false, nodeScan has nothing to report on and every node-level control stays skipped.",
+      "fix": "      enabled: true"
+    },
+    {
+      "title": "An Exception That Claims the Image Is Safe",
+      "context": "The vulnerable OpenSSL package is in the image and reachable, and the rebuild is a week away. A reviewer sends this exception back because one line states something untrue.",
+      "lines": [
+        "kind: SecurityException",
+        "metadata:",
+        "  name: legacy-image-ignores-known-cve",
+        "  namespace: payments",
+        "spec:",
+        "  author: \"platform-team@example.test\"",
+        "  reason: \"Patched in the next base image rebuild.\"",
+        "  expiresAt: \"2027-01-31T00:00:00Z\"",
+        "  match:",
+        "    images:",
+        "      - \"registry.example.test/legacy-api:*\"",
+        "  vulnerabilities:",
+        "    - vulnerability:",
+        "        id: CVE-2024-6119",
+        "      status: not_affected",
+        "      actionStatement: \"Rebuild scheduled; network policy limits access.\""
+      ],
+      "bad": 14,
+      "why": "In OpenVEX, not_affected claims the vulnerable code is absent or cannot be reached, and needs a justification from a fixed list. A flaw that is present and being fixed is affected, which pairs with the actionStatement already on the next line.",
+      "fix": "      status: affected",
+      "level": "advanced"
+    },
+    {
+      "title": "An Exception That Reaches Beyond kube-system",
+      "context": "The exception was meant to accept Allowed hostPath for Pods and DaemonSets in kube-system only. An audit shows the control accepted for a DaemonSet in payments.",
+      "lines": [
+        "[",
+        "  {",
+        "    \"name\": \"kube-system-hostpath-accepted\",",
+        "    \"policyType\": \"postureExceptionPolicy\",",
+        "    \"actions\": [\"alertOnly\"],",
+        "    \"resources\": [",
+        "      { \"designatorType\": \"Attributes\",",
+        "        \"attributes\": { \"namespace\": \"kube-system\", \"kind\": \"Pod\" } },",
+        "      { \"designatorType\": \"Attributes\",",
+        "        \"attributes\": { \"kind\": \"DaemonSet\" } }",
+        "    ],",
+        "    \"posturePolicies\": [{ \"controlName\": \"Allowed hostPath\" }]",
+        "  }",
+        "]"
+      ],
+      "bad": 9,
+      "why": "Inside one matcher every key must match, but across the matchers in a list any one can match. The second matcher names only a kind, so it accepts hostPath for every DaemonSet in every namespace.",
+      "fix": "        \"attributes\": { \"namespace\": \"kube-system\", \"kind\": \"DaemonSet\" } }",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Scan the cluster behind the context named staging without switching your current context.",
+      "base": [
+        "kubescape",
+        "scan"
+      ],
+      "flags": [
+        "--kube-context staging"
+      ],
+      "extras": [
+        "--include-namespaces staging",
+        "list",
+        "image"
+      ],
+      "why": "--kube-context lets you point one scan at a different cluster without touching your shell's active context."
+    },
+    {
+      "prompt": "You are fixing control C-0005. Check only that control and list every resource it checked, passing ones included.",
+      "base": [
+        "kubescape",
+        "scan",
+        "control",
+        "C-0005"
+      ],
+      "flags": [
+        "-v"
+      ],
+      "extras": [
+        "framework",
+        "image",
+        "--format json"
+      ],
+      "why": "Scanning one control is the fastest way to watch a resource move from failed to passed while you fix it, and -v shows the passing resources too."
+    },
+    {
+      "prompt": "Scan the nsa framework and fail the build if the score falls below 80.",
+      "base": [
+        "kubescape",
+        "scan",
+        "framework",
+        "nsa"
+      ],
+      "flags": [
+        "--compliance-threshold 80"
+      ],
+      "extras": [
+        "control",
+        "image",
+        "--severity-threshold high"
+      ],
+      "why": "The framework score is the average of its control scores, and the run exits 1 when it falls below 80, which is the signal the pipeline reads."
+    },
+    {
+      "prompt": "Scan one container image and fail if any finding is high severity or above.",
+      "base": [
+        "kubescape",
+        "scan",
+        "image",
+        "nginx:1.27"
+      ],
+      "flags": [
+        "--severity-threshold high"
+      ],
+      "extras": [
+        "--compliance-threshold 80",
+        "--severity-threshold low",
+        "framework"
+      ],
+      "why": "--severity-threshold works across every scan view, and Kubescape checks it before any output filter can hide a finding."
+    },
+    {
+      "prompt": "Download the frameworks and controls for scanning on a disconnected network.",
+      "base": [
+        "kubescape",
+        "download",
+        "artifacts"
+      ],
+      "flags": [
+        "--output ./ks-artifacts"
+      ],
+      "extras": [
+        "list",
+        "scan",
+        "--format json"
+      ],
+      "why": "download artifacts fetches the control definitions now, before copying them to a network with no internet route."
+    },
+    {
+      "prompt": "Scan using the artifacts you already downloaded, instead of fetching definitions over the network.",
+      "base": [
+        "kubescape",
+        "scan"
+      ],
+      "flags": [
+        "--use-artifacts-from ./ks-artifacts"
+      ],
+      "extras": [
+        "download",
+        "--output ./ks-artifacts",
+        "list"
+      ],
+      "why": "--use-artifacts-from points the scan at the local copy instead of trying to reach the network.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Before helm install, scan the chart in ./charts/app/ rendered with image tag 1.4.2.",
+      "base": [
+        "kubescape",
+        "scan",
+        "./charts/app/"
+      ],
+      "flags": [
+        "--set image.tag=1.4.2"
+      ],
+      "extras": [
+        "template",
+        "image",
+        "--set image.tag=latest"
+      ],
+      "why": "Kubescape renders a folder with a Chart.yaml the way helm template does and scans the result, so a misconfiguration is caught in review, before it reaches a cluster.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Scan a private image using a username and password instead of a credential helper.",
+      "base": [
+        "kubescape",
+        "scan",
+        "image",
+        "registry.example.test/app:1.4.2"
+      ],
+      "flags": [
+        "-u ci-runner",
+        "-p build-token"
+      ],
+      "extras": [
+        "framework",
+        "-n ci-runner",
+        "--format json"
+      ],
+      "why": "Passing credentials directly covers a registry your Docker configuration has no login for.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "kubectl get workloadconfigurationscans returns a server error. Check whether the aggregated API that serves scan results is available.",
+      "base": [
+        "kubectl",
+        "get",
+        "apiservices"
+      ],
+      "flags": [],
+      "extras": [
+        "pods",
+        "crd",
+        "describe",
+        "deployments"
+      ],
+      "why": "A MissingEndpoints reason here means scan results have nowhere to be stored, whatever the component Pods show.",
+      "level": "advanced"
+    }
+  ]
+}

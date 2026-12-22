@@ -1,0 +1,634 @@
+{
+  "order": [
+    {
+      "title": "Proving a New Test Can Fail at All",
+      "steps": [
+        "Write the test and watch it pass on the current code",
+        "Break the code on purpose, such as flipping a boundary check",
+        "Run the test again and confirm it now fails",
+        "Restore the correct code",
+        "Run the test once more and confirm it passes again"
+      ],
+      "why": "A test you have never watched fail might check nothing or never run. Breaking the code and seeing the failure proves the test can catch that bug, and restoring the code proves it passes for the right reason."
+    },
+    {
+      "title": "The Order a Change Meets Its Checks",
+      "steps": [
+        "A linter reads the code for mistakes without running it",
+        "Unit tests check each behavior alone, in milliseconds",
+        "Integration tests run the code with one real part, such as a database",
+        "End-to-end tests drive the whole deployed system"
+      ],
+      "why": "Each check costs more time than the one before it. Running the cheapest first means a typo fails in seconds, before any slow stage starts, and the slow whole-system tests run only on a change that already passed everything cheaper."
+    },
+    {
+      "title": "Handling a Flaky Test",
+      "steps": [
+        "Detect: confirm the same code both passed and failed",
+        "Set aside: move the test out of the required run",
+        "Give it an owner and a deadline in an issue",
+        "Find the cause, such as time, test order or shared state",
+        "Fix that cause instead of adding a sleep or a retry"
+      ],
+      "why": "Setting the test aside comes before the hunt, so it stops failing the required run and teaching everyone to rerun red builds. An owner and a deadline keep it from rotting there, and the fix comes last because you can remove, rather than hide, only a cause you have found."
+    },
+    {
+      "title": "Proving a Backup Before You Trust It",
+      "steps": [
+        "Archive the configuration directory to a work location",
+        "List the archive to prove it is readable and holds what you expect",
+        "Restore it into a scratch directory",
+        "Compare the restored copy with the original and confirm no output",
+        "Record the archive's checksum, then copy the archive and checksum somewhere durable"
+      ],
+      "why": "A backup file that exists proves nothing until you have read it back, so you list it, restore it to a scratch place and compare before trusting it. The checksum and the durable copy come last, because they protect an archive you have already proven good.",
+      "level": "advanced"
+    },
+    {
+      "title": "Trace a CI-Only Failure to Test Order",
+      "steps": [
+        "Confirm the suite passes on your laptop and fails in CI on the same commit",
+        "Read the shuffle seed CI printed at the top of its run",
+        "Rerun locally with that seed, so the tests run in CI's order",
+        "Watch the same test fail locally, then pass when run alone",
+        "Find the earlier test that leaves state behind",
+        "Give each test its own state, then rerun with the same seed to confirm"
+      ],
+      "why": "You need CI's seed before you can repeat its order, and a repeated failure before you know order is the cause. A test that passes alone and fails after others points at leftover state, and rerunning with the same seed proves the fix.",
+      "level": "advanced"
+    },
+    {
+      "title": "Starting and Stopping a Background Test Server Safely",
+      "steps": [
+        "Check that nothing already listens on the port you chose",
+        "Start the server in the background with output redirected to a log file",
+        "Save its PID immediately from the shell's $! variable",
+        "Wait for it to answer its health check, with a time limit",
+        "Run your tests against it",
+        "Stop the server by that exact PID and confirm the port is free again"
+      ],
+      "why": "The PID only exists once the server starts, and the next background command replaces $!, so you save it at once. Stopping by that PID, not by name or port, cannot hit a real instance that happens to match.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A New Go Test Never Runs",
+      "stages": [
+        {
+          "evidence": "You added a test for Parse. go test -v ./... still passes,\nand your new test is not in the output.",
+          "ask": "Choose the first check.",
+          "options": [
+            [
+              "List the tests go test finds in that package",
+              true,
+              "go test -list . ./portrange prints every test the runner found. That shows whether it sees your test at all, before you guess at anything else."
+            ],
+            [
+              "Add more assertions to the new test function",
+              false,
+              "If the runner never finds the test, extra assertions inside it never run either."
+            ],
+            [
+              "Raise the CI job's time limit to 30 minutes",
+              false,
+              "Nothing points at a slow job. The test is missing from the output, not timing out."
+            ],
+            [
+              "Delete the test and write it again from scratch",
+              false,
+              "Rewriting before you know why the runner skipped it risks repeating the same naming mistake."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ go test -list . ./portrange\nTestParseSpan\nTestParseReversed\nok  \tportrange\t0.002s\n(Your new test is in portrange/parse_check.go.)",
+          "ask": "Your new test is not listed. What does that tell you?",
+          "options": [
+            [
+              "The file name does not end in _test.go",
+              true,
+              "go test reads tests only from files ending _test.go. Go builds parse_check.go as ordinary code, so the function in it never runs and nothing prints an error."
+            ],
+            [
+              "The test is too slow, so go test skipped it",
+              false,
+              "go test does not skip slow tests on its own. A slow test still shows in the list and then runs."
+            ],
+            [
+              "The test has a failing assertion inside it",
+              false,
+              "A failing assertion shows up as FAIL when the test runs. This test is not listed at all, so it never ran."
+            ],
+            [
+              "The package has a compile error somewhere",
+              false,
+              "A compile error stops go test with an error message and no ok line. Here the package built and listed its tests."
+            ]
+          ]
+        },
+        {
+          "evidence": "The new file is portrange/parse_check.go. Its function is\nnamed TestParseEqualEnds.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Rename the file to parse_check_test.go",
+              true,
+              "Go runs tests only from files ending _test.go, and the function name already fits TestXxx. Once it runs, break the code on purpose and watch it fail, to prove the test can catch a bug."
+            ],
+            [
+              "Rename the function to testParseEqualEnds",
+              false,
+              "Go wants functions named TestXxx, with a capital T. Go never runs a lowercase name as a test, and the file name is still wrong."
+            ],
+            [
+              "Run go test with -run TestParseEqualEnds",
+              false,
+              "-run picks among tests the runner already found. It cannot make go test read a file that does not end in _test.go."
+            ],
+            [
+              "Add a t.Log call at the top of the test",
+              false,
+              "Logging inside the test prints only when the test runs. The runner never reaches this function, so nothing prints."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Tests Pass but a Boundary Bug Reaches Production",
+      "stages": [
+        {
+          "evidence": "Every test passes and coverage is high, yet an off-by-one\nbug at the edge of a range still reached production.",
+          "ask": "Choose the first check.",
+          "options": [
+            [
+              "Run mutation testing on the parsing code",
+              true,
+              "Coverage shows which lines ran, not whether any test checked a result. Mutation testing breaks the code on purpose and tells you which changes no test notices."
+            ],
+            [
+              "Raise the global coverage target to 95%",
+              false,
+              "Coverage already shows the line ran. A higher number does not add the check at the edge of the range that was missing."
+            ],
+            [
+              "Add tests for the package's other functions",
+              false,
+              "Tests for other functions cannot catch a missing check in the function that shipped the bug."
+            ],
+            [
+              "Rerun the whole suite with no test cache",
+              false,
+              "A fresh run repeats the same checks, so it passes again. It cannot surface an edge the suite never checked."
+            ]
+          ]
+        },
+        {
+          "evidence": "Mutation run on parse.go:\nline 41: the tool changed 'high <= low' to 'high < low'\nresult: every test still passed",
+          "ask": "What does that result tell you?",
+          "options": [
+            [
+              "No test uses a range whose two ends are equal",
+              true,
+              "The two versions differ only when low equals high. Every test still passed after the change, so no test feeds that case, and that is the missing check."
+            ],
+            [
+              "The mutation tool crashed on this line",
+              false,
+              "The tool ran the suite against the changed code and reports that every test passed. The tool reports a crash as an error, not as a pass."
+            ],
+            [
+              "Line 41 is dead code that nothing calls",
+              false,
+              "Coverage already showed this line runs. The tests reach it and do not check the result at the edge."
+            ],
+            [
+              "Coverage for parse.go is below the floor",
+              false,
+              "Coverage is high. The gap is a line that runs and whose result no test checks, which coverage cannot see."
+            ]
+          ]
+        },
+        {
+          "evidence": "The shipped check reads high <= low, so a one-port range such\nas 8000-8000 is rejected. No test passes equal ends.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Add an 8000-8000 test, watch it fail, then fix",
+              true,
+              "Seeing the new test fail on the shipped code proves it catches this bug. Then change the check to high < low and watch the test pass."
+            ],
+            [
+              "Lower the mutation score needed for this file",
+              false,
+              "That hides the gap mutation testing found instead of closing it."
+            ],
+            [
+              "Raise the coverage requirement for this file",
+              false,
+              "The line is already covered. A coverage number cannot see a missing check on a line that runs."
+            ],
+            [
+              "Change the check to high < low and ship it",
+              false,
+              "The bug goes away today, but no test stops it from coming back."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Go Test Hangs, Then Panics With a Timeout",
+      "stages": [
+        {
+          "evidence": "A Go test run stops making progress. After 10 minutes it\npanics with 'test timed out' and a long list of goroutine\nstack traces.",
+          "ask": "Choose the first command to run.",
+          "options": [
+            [
+              "Run the suspect test alone with -timeout 30s",
+              true,
+              "A short timeout gets you the same goroutine stack traces in seconds instead of waiting out the default ten minutes again."
+            ],
+            [
+              "Add -race to the whole suite and run it again",
+              false,
+              "The race detector finds data races, not a hang. Waiting out the full suite again before narrowing to one test wastes the same ten minutes."
+            ],
+            [
+              "Raise the test binary's timeout to 30m",
+              false,
+              "Raising the timeout only makes the hang take longer to report. It does not find the goroutine that is stuck."
+            ],
+            [
+              "Delete the test and file an issue for later",
+              false,
+              "Deleting the test removes the evidence of the hang before you have read the stack trace that names where it is stuck."
+            ]
+          ]
+        },
+        {
+          "evidence": "goroutine 42 [chan receive]:\n  pkg.worker(...)\n    /src/pkg/worker.go:88",
+          "ask": "What does this stack trace tell you?",
+          "options": [
+            [
+              "Nothing ever sends on that channel, so it waits",
+              true,
+              "A goroutine stuck in chan receive is waiting for a value nobody sends. Finding the missing or conditional send is the defect."
+            ],
+            [
+              "A network call in the test never got an answer",
+              false,
+              "The trace names a channel receive in worker.go, not a network read. A hung network call shows a frame inside a network package instead."
+            ],
+            [
+              "Two goroutines are racing on one shared variable",
+              false,
+              "A data race and a deadlock are different failures. This trace shows a channel wait, which the race detector does not report at all."
+            ],
+            [
+              "The test binary ran out of memory and stalled",
+              false,
+              "An out-of-memory failure kills the process with a different, OOM-specific message, not a goroutine stack dump for a timeout."
+            ]
+          ]
+        },
+        {
+          "evidence": "worker.go sends its result only when a condition holds.\nThe test's input never meets that condition, so nothing is sent.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Send or close the channel on every code path",
+              true,
+              "The receiver waits forever because one path never sends. Closing the channel or sending an error on that path gives the receiver an answer, which removes the hang."
+            ],
+            [
+              "Wrap the receive in a select with a 30s timeout",
+              false,
+              "That turns a silent hang into a fast failure, which helps you see it, but the worker still never answers on that path. The bug stays."
+            ],
+            [
+              "Set timeout-minutes on the CI job to ten",
+              false,
+              "That stops a hung job from holding a runner for six hours, which is worth doing, but the goroutine still waits forever."
+            ],
+            [
+              "Mark the test flaky and move it to quarantine",
+              false,
+              "It is not flaky: it hangs every time on this input. Quarantine would hide a bug that always reproduces."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Test That Still Passes When the Code Is Broken",
+      "context": "To prove the new test works, you break Parse so it returns {0 0}. The test still passes.",
+      "lines": [
+        "package portrange",
+        "",
+        "import \"testing\"",
+        "",
+        "func TestParseSpan(t *testing.T) {",
+        "\twant := Range{8000, 8010}",
+        "\tgot, err := Parse(\"8000-8010\")",
+        "\tif err != nil {",
+        "\t\tt.Fatalf(\"unexpected error: %v\", err)",
+        "\t}",
+        "\tif want != want {",
+        "\t\tt.Errorf(\"Parse = %v, want %v\", got, want)",
+        "\t}",
+        "}"
+      ],
+      "bad": 10,
+      "why": "The check compares want with itself, which is always equal, so the test can never fail on a wrong answer. Comparing got with want makes the broken Parse fail the test, which is why you watch every new test fail once.",
+      "fix": "\tif got != want {"
+    },
+    {
+      "title": "A Sleep That Hopes the Job Is Done",
+      "context": "The test passes on your laptop and fails about one CI run in ten on a busy runner. The job that Start returns has a Wait method that blocks until the job ends.",
+      "lines": [
+        "package worker",
+        "",
+        "import (",
+        "\t\"testing\"",
+        "\t\"time\"",
+        ")",
+        "",
+        "func TestJobFinishes(t *testing.T) {",
+        "\tjob := Start(Options{Limit: 5 * time.Second})",
+        "\ttime.Sleep(100 * time.Millisecond)",
+        "\tif !job.Done() {",
+        "\t\tt.Fatal(\"job not done\")",
+        "\t}",
+        "}"
+      ],
+      "bad": 9,
+      "why": "The sleep guesses how long the job takes. On a busy runner it takes longer, so the check runs too early and the test fails on the same code. Waiting for the job itself makes the result the same on every run.",
+      "fix": "\tjob.Wait()"
+    },
+    {
+      "title": "A Test That Passes Only in the Afternoon",
+      "context": "The same code passes when CI runs in the afternoon and fails at any other time of day. Greeting asks the clock you pass it for the time.",
+      "lines": [
+        "package greet",
+        "",
+        "import (",
+        "\t\"testing\"",
+        "\t\"time\"",
+        ")",
+        "",
+        "var afternoon = time.Date(2026, 1, 15, 15, 0, 0, 0, time.UTC)",
+        "",
+        "func TestGreetingAfternoon(t *testing.T) {",
+        "\tclock := func() time.Time { return time.Now() }",
+        "\tgot := Greeting(clock)",
+        "\tif got != \"Good afternoon\" {",
+        "\t\tt.Errorf(\"Greeting = %q, want Good afternoon\", got)",
+        "\t}",
+        "}"
+      ],
+      "bad": 10,
+      "why": "The clock reads the real time, so the answer depends on when the test runs. A stub clock stuck at a fixed afternoon time gives the same result on every run, at any hour.",
+      "fix": "\tclock := func() time.Time { return afternoon }"
+    },
+    {
+      "title": "A Test Function Name That Fails Before Any Test Runs",
+      "context": "go test ./... stops before running anything, failing with the message malformed name.",
+      "lines": [
+        "package portrange",
+        "",
+        "import \"testing\"",
+        "",
+        "func Testparse(t *testing.T) {",
+        "\tgot, err := Parse(\"8000-8010\")",
+        "\tif err != nil {",
+        "\t\tt.Fatalf(\"unexpected error: %v\", err)",
+        "\t}",
+        "\tif got != (Range{8000, 8010}) {",
+        "\t\tt.Errorf(\"got %v\", got)",
+        "\t}",
+        "}"
+      ],
+      "bad": 4,
+      "why": "go test runs go vet first, and vet rejects a test function name whose letter after Test is lowercase, stopping the whole build with malformed name before any test runs.",
+      "fix": "func TestParse(t *testing.T) {",
+      "level": "advanced"
+    },
+    {
+      "title": "A Workflow That Installs an Older Go Than go.mod Names",
+      "context": "go.mod says go 1.25. The code builds on every laptop, but in CI it fails to compile and the output ends with: note: module requires Go 1.25.",
+      "lines": [
+        "jobs:",
+        "  fast:",
+        "    runs-on: ubuntu-latest",
+        "    timeout-minutes: 10",
+        "    steps:",
+        "      - uses: actions/checkout@<full-commit-sha>",
+        "      - uses: actions/setup-go@<full-commit-sha>",
+        "        with:",
+        "          go-version: \"1.20\"",
+        "      - run: go vet ./...",
+        "      - run: go test -race -shuffle=on ./..."
+      ],
+      "bad": 8,
+      "why": "This job installs the version written in go-version, 1.20, not the one go.mod names, so newer language features fail to compile. Reading go-version-file keeps CI on the version the module declares, even after someone bumps it.",
+      "fix": "          go-version-file: go.mod",
+      "level": "advanced"
+    },
+    {
+      "title": "A Wait Loop That Never Gives Up",
+      "context": "A broken build of the server crashes at startup. The CI job then prints nothing more and sits until the runner kills it hours later.",
+      "lines": [
+        "#!/bin/sh",
+        "set -eu",
+        "./server --port 18080 > server.log 2>&1 &",
+        "pid=$!",
+        "trap 'kill \"$pid\"' EXIT",
+        "until curl -fs -o /dev/null http://127.0.0.1:18080/healthz; do sleep 1; done",
+        "./run-tests.sh"
+      ],
+      "bad": 5,
+      "why": "The loop retries until the health check answers, and a server that crashed never answers, so the script waits forever. A time limit turns the hang into a failure in 30 seconds, and the next thing to read is server.log.",
+      "fix": "timeout 30 sh -c 'until curl -fs -o /dev/null http://127.0.0.1:18080/healthz; do sleep 1; done'",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Before anyone runs the shell script cleanup.sh, check it for known mistakes without running it.",
+      "base": [
+        "shellcheck",
+        "cleanup.sh"
+      ],
+      "flags": [],
+      "extras": [
+        "hadolint",
+        "yamllint",
+        "tflint"
+      ],
+      "why": "ShellCheck is a linter for shell scripts: it reads the script without running it and reports known mistakes, such as a cd that can fail before an rm."
+    },
+    {
+      "prompt": "Write a coverage profile for every Go package to the file cover.out.",
+      "base": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "flags": [
+        "-coverprofile=cover.out"
+      ],
+      "extras": [
+        "-cover",
+        "-race",
+        "-count=1"
+      ],
+      "why": "The profile records which lines ran, so you can review uncovered changed code with go tool cover. It shows what ran, not whether any test checked the result."
+    },
+    {
+      "prompt": "A new Go test never shows up in the output. List the tests in its package without running them.",
+      "base": [
+        "go",
+        "test",
+        "./<package>"
+      ],
+      "flags": [
+        "-list ."
+      ],
+      "extras": [
+        "-run .",
+        "-bench .",
+        "-v"
+      ],
+      "why": "If your test is missing from the list, its name or file does not match what go test collects, and no filter or flag is to blame."
+    },
+    {
+      "prompt": "go test printed (cached) beside every package. Rerun all the Go tests for real, adding no other checks.",
+      "base": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "flags": [
+        "-count=1"
+      ],
+      "extras": [
+        "-cover",
+        "-race",
+        "-v"
+      ],
+      "why": "go test reuses earlier results for unchanged packages and prints (cached), which proves nothing about this run; -count=1 forces a real one."
+    },
+    {
+      "prompt": "Run every Go test in the module with the race detector, in shuffled order.",
+      "base": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "flags": [
+        "-race",
+        "-shuffle=on"
+      ],
+      "extras": [
+        "-cover",
+        "-v",
+        "-count=1"
+      ],
+      "why": "-race catches data races the run exercises, and -shuffle=on exposes tests that pass only in a fixed order. Both belong in every CI job, because both find bugs a plain run hides."
+    },
+    {
+      "prompt": "pytest seems to ignore your new test file. List what pytest collects, without running anything.",
+      "base": [
+        "pytest"
+      ],
+      "flags": [
+        "--collect-only",
+        "-q"
+      ],
+      "extras": [
+        "-v",
+        "-k",
+        "-x"
+      ],
+      "why": "Collection-only mode shows whether pytest even finds your test file, before you chase a filter or a marker.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "The test stage keeps getting slower. Show the ten slowest pytest tests so each gets an owner.",
+      "base": [
+        "pytest"
+      ],
+      "flags": [
+        "--durations=10"
+      ],
+      "extras": [
+        "-q",
+        "-n auto",
+        "--collect-only"
+      ],
+      "why": "Naming the slowest tests gives a slow pipeline stage an owner, instead of leaving the whole stage vaguely slow.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "The suite is slow and the tests are independent. Run pytest with one worker per CPU core.",
+      "base": [
+        "pytest"
+      ],
+      "flags": [
+        "-n auto"
+      ],
+      "extras": [
+        "-q",
+        "--durations=10",
+        "-x"
+      ],
+      "why": "pytest-xdist spreads tests across every core. Hidden shared state already broke any test that fails only in parallel.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "CI printed the shuffle seed 1734816000 for a run that failed only there. Repeat that exact test order locally, with the race detector.",
+      "base": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "flags": [
+        "-race",
+        "-shuffle=1734816000"
+      ],
+      "extras": [
+        "-shuffle=on",
+        "-count=1",
+        "-v"
+      ],
+      "why": "-shuffle=on picks a new order every run, so it may never repeat CI's failure. Passing the seed CI printed runs the tests in the same order, which tells you whether order is the cause.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "A test fails one CI run in twenty. Run that one Go test 100 times, under the race detector and in shuffled order.",
+      "base": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "flags": [
+        "-race",
+        "-shuffle=on",
+        "-count=100",
+        "-run TestName"
+      ],
+      "extras": [
+        "-cover",
+        "-v",
+        "-timeout 30s"
+      ],
+      "why": "A flaky test fails only sometimes, so repeating it makes the failure show up. The race detector and shuffled order bring out the two most common causes, concurrency and test order.",
+      "level": "advanced"
+    }
+  ]
+}

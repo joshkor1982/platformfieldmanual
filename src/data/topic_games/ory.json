@@ -1,0 +1,597 @@
+{
+  "order": [
+    {
+      "title": "A Request Through Oathkeeper",
+      "steps": [
+        "The request arrives at the Oathkeeper proxy port",
+        "Oathkeeper finds the access rule that matches the method and URL",
+        "It checks the session to learn who is calling",
+        "It checks the permission for that caller",
+        "It forwards the request to the backend"
+      ],
+      "why": "Oathkeeper needs a rule before it knows which checks to run, and it must know who is calling before it can ask what they may do. Only a request that passes both checks reaches the backend."
+    },
+    {
+      "title": "Standing Up Kratos in the Compose Lab",
+      "steps": [
+        "Postgres starts and passes its health check",
+        "kratos-migrate connects and creates the database schema",
+        "kratos-migrate exits 0",
+        "Kratos starts and serves against the new schema",
+        "The Kratos health check on admin port 4434 turns healthy"
+      ],
+      "why": "Each depends_on condition waits for the step before it: the migration waits for Postgres to be healthy, Kratos waits for the migration to complete successfully, and the health check can only pass once Kratos is serving. Break any link and everything after it stays down."
+    },
+    {
+      "title": "Proving an Admin Port Is Not Exposed",
+      "steps": [
+        "List the address each admin port listens on with sudo ss -ltnp",
+        "Move any admin port bound to 0.0.0.0 onto loopback",
+        "From a machine outside the network, connect to port 4434",
+        "Confirm the connection is refused or times out",
+        "Repeat the outside test for 4445, 4467 and 4456"
+      ],
+      "why": "The listening address shows the intent, but only a failed connection from outside proves nobody can reach the port. Each admin port needs its own test, because one closed port says nothing about the others."
+    },
+    {
+      "title": "From an Authorization Request to a Token",
+      "steps": [
+        "The client redirects the browser to Hydra's authorization endpoint",
+        "Hydra creates a login challenge and redirects to the login app",
+        "The login app authenticates the user and accepts the login challenge",
+        "Hydra creates a consent challenge and redirects to the consent app",
+        "The app accepts consent and tells Hydra whom to issue tokens for",
+        "Hydra redirects back to the client with an authorization code",
+        "The client exchanges the code for tokens at Hydra's token endpoint"
+      ],
+      "why": "Hydra never shows a login or consent screen itself. It pauses at each challenge until your own app tells it who the user is and whether they agreed, so the login app's decisions have to happen before Hydra can issue anything.",
+      "level": "advanced"
+    },
+    {
+      "title": "Running a Kratos Migration Safely",
+      "steps": [
+        "Restore a recent backup into an isolated database",
+        "Run the migration against the isolated copy",
+        "Verify login, recovery and permission checks in the isolated copy",
+        "Record the production identity count right before the production migration",
+        "Run the migration once against the production database, from the release process",
+        "Count identities again and compare the two numbers"
+      ],
+      "why": "A migration changes persistent identity state, and restarting an older image does not reverse it, so you prove the migration on a copy you can break and record a before-and-after count before you point it at production.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Kratos Never Starts After docker compose up",
+      "stages": [
+        {
+          "evidence": "$ docker compose ps\nNAME              STATUS\nkratos-migrate    Exited (1)\nkratos            Created\nhydra             Up (healthy)",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "Read the log of the kratos-migrate container",
+              true,
+              "The long-running kratos service waits on its migration container to exit 0, so a failed migration explains why kratos never started, and the migration container's own log names the failure."
+            ],
+            [
+              "Read the log of the kratos container",
+              false,
+              "Kratos never started, so this container has no log of its own yet. The migration container blocked it before it could run."
+            ],
+            [
+              "Run docker compose restart to try again",
+              false,
+              "A restart reruns the same migration with the same settings, so it fails the same way, and you still do not know why."
+            ],
+            [
+              "Check whether the postgres container is healthy",
+              false,
+              "Postgres already shows healthy. The failure sits inside the migration step, not in reaching the database."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ docker compose logs kratos-migrate\nkratos-migrate  | Error: pq: password authentication failed for user \"ory\"",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Fix the DSN password, then run compose up again",
+              true,
+              "The migration container failed to authenticate to Postgres. Compose reruns a migration container that failed before, so fixing the DSN and starting again is enough. Correct it for both kratos and kratos-migrate."
+            ],
+            [
+              "Change kratos so it skips the migration step",
+              false,
+              "Kratos refuses to serve traffic against a schema that was never created, so skipping the step only moves the failure later."
+            ],
+            [
+              "Delete the database volume and start fresh",
+              false,
+              "That destroys the Postgres data for every component, not only kratos, to fix a password typo."
+            ],
+            [
+              "Set automigration.enabled to false in config",
+              false,
+              "That setting controls the Helm chart path, not this Compose file, and it still leaves the schema missing."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Login Works but Access Is Denied",
+      "stages": [
+        {
+          "evidence": "App log: user alice authenticated, GET /documents/readme returned 403.\nSession check: valid.",
+          "ask": "Choose the first command to run.",
+          "options": [
+            [
+              "Run keto check for alice, view and readme",
+              true,
+              "This asks Keto the exact question the application should be asking. It tells you whether Keto itself would allow the request before you look anywhere else."
+            ],
+            [
+              "Restart the application pod and retry",
+              false,
+              "Authentication already succeeded and nothing suggests a stuck process. A restart does not change what Keto would answer."
+            ],
+            [
+              "Grant alice the view relation once more",
+              false,
+              "Writing a tuple before you know whether one is missing can hide a different bug, such as the app asking the wrong question."
+            ],
+            [
+              "Check Hydra token introspection for alice",
+              false,
+              "Alice already has a valid session. This failure is about permission, not about an OAuth token."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ keto check User:alice view Document:readme \\\n--read-remote 127.0.0.1:4466\nAllowed",
+          "ask": "Keto says Allowed, but the application still returns 403. Choose the cause.",
+          "options": [
+            [
+              "The app or a cache decides differently",
+              true,
+              "Keto's own answer is correct, so the fault sits between that answer and the 403: a stale cache, a different relation checked, or the Oathkeeper authorizer deciding on its own."
+            ],
+            [
+              "The tuple for alice is missing from Keto",
+              false,
+              "Keto has confirmed that the tuple exists and the check passes, so the tuple is not missing."
+            ],
+            [
+              "Keto is checking in the wrong namespace",
+              false,
+              "The check used the Document namespace the application cares about and returned Allowed for it."
+            ],
+            [
+              "The Keto database migration never ran",
+              false,
+              "A missing migration would make check calls fail outright, not return a clean Allowed."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Login Loops Back to the Login Page",
+      "stages": [
+        {
+          "evidence": "$ curl --silent --dump-header - --output /dev/null \\\nhttps://identity.example.org/self-service/login/browser\nSet-Cookie: csrf_token=...; Domain=identity.example.org; Secure\nLocation: https://app.example.org/login?flow=3fa8",
+          "ask": "The login UI lives on app.example.org. Choose what you check first.",
+          "options": [
+            [
+              "Whether the cookie Domain covers both hosts",
+              true,
+              "A browser sends a cookie back only to the domain it is scoped to. If the UI and Kratos sit on different domains, the session cookie never reaches Kratos again."
+            ],
+            [
+              "Whether the flow id in Location is well formed",
+              false,
+              "The flow id is already present and correctly shaped. The cookie, not the id, decides whether Kratos recognizes the next request."
+            ],
+            [
+              "Whether the user typed the right password",
+              false,
+              "A wrong password returns a form error on the same flow, not a fresh loop back to the start."
+            ],
+            [
+              "Whether the UI server can reach Kratos at all",
+              false,
+              "The response above came back with headers and a Location, so the UI already reached Kratos."
+            ]
+          ]
+        },
+        {
+          "evidence": "Both hosts sit under example.org.\nKratos config: cookies.domain is unset, so the cookie belongs to identity.example.org alone.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Set cookies.domain to the parent, example.org",
+              true,
+              "A cookie scoped to the shared parent domain goes to every host under it, so the UI and Kratos both see the anti-CSRF and session cookies on each request."
+            ],
+            [
+              "Set cookies.same_site to none, domain unset",
+              false,
+              "SameSite decides whether a cookie goes along on cross-site requests, not which hosts it belongs to. A cookie scoped to identity.example.org still never reaches app.example.org."
+            ],
+            [
+              "Turn off cookies.secure so all hosts get it",
+              false,
+              "Secure only blocks plain HTTP. Both hosts already use HTTPS, so this weakens protection and leaves the scope wrong."
+            ],
+            [
+              "Keep the flow id in local storage instead",
+              false,
+              "Kratos browser flows depend on the anti-CSRF cookie. Storing the flow id elsewhere does not make Kratos accept a request that arrives without it."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Clients Reject Tokens With an Invalid Issuer",
+      "stages": [
+        {
+          "evidence": "client log: oidc: issuer did not match the issuer returned by\nprovider, expected \"https://login.example.org/\" got\n\"http://hydra.ory.svc:4444/\"",
+          "ask": "Choose what you read first.",
+          "options": [
+            [
+              "The issuer in Hydra's discovery document",
+              true,
+              "Discovery shows the issuer Hydra advertises right now. Comparing it with what the client expects tells you which side is wrong. Fetch it from https://login.example.org/.well-known/openid-configuration."
+            ],
+            [
+              "The client secret in the secret store",
+              false,
+              "An issuer mismatch is about the URL written into the token, not the credential used to request it."
+            ],
+            [
+              "The TLS certificate on the reverse proxy",
+              false,
+              "A certificate problem fails the TLS handshake itself. Here the request completed and returned a token with the wrong issuer."
+            ],
+            [
+              "The migration state of Hydra's database",
+              false,
+              "Migration state affects whether Hydra can store data, not which URL it writes into a token."
+            ]
+          ]
+        },
+        {
+          "evidence": "discovery document: \"issuer\": \"http://hydra.ory.svc:4444/\"",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Set urls.self.issuer to the public HTTPS URL",
+              true,
+              "Set urls.self.issuer and urls.self.public to the public HTTPS origin and restart Hydra. Hydra signs tokens with the issuer value from its own configuration. Pointing that at the internal container name leaks internal addressing into every token Hydra issues."
+            ],
+            [
+              "Tell every client to accept either issuer",
+              false,
+              "Loosening the client's check papers over a server misconfiguration and accepts tokens that claim to come from an address no client should trust."
+            ],
+            [
+              "Rotate the signing keys Hydra uses for tokens",
+              false,
+              "The keys are not in question here. The issuer string in the token is wrong, and new keys would sign the same wrong string."
+            ],
+            [
+              "Register a new client with a new redirect URI",
+              false,
+              "The redirect URI has nothing to do with the issuer claim. This client's registration is not the problem."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "An Admin API Published Through the Ingress",
+      "context": "Security review finds the Kratos admin API reachable from outside the cluster.",
+      "lines": [
+        "kratos:",
+        "  automigration:",
+        "    enabled: true",
+        "  config:",
+        "    dsn: postgres://kratos:<password>@postgres.ory.svc:5432/kratos",
+        "    serve:",
+        "      admin:",
+        "        base_url: http://kratos-admin.ory.svc:4434/",
+        "ingress:",
+        "  public:",
+        "    enabled: false",
+        "  admin:",
+        "    enabled: true"
+      ],
+      "bad": 12,
+      "why": "The admin API must never be reachable from outside the cluster. Setting ingress.admin.enabled to true publishes it through the Ingress, undoing the loopback-only protection every admin listener needs.",
+      "fix": "    enabled: false"
+    },
+    {
+      "title": "An Oathkeeper Rule That Ignores Form Posts",
+      "context": "GET requests to the orders backend work through the proxy. Every POST returns 404 with the message Requested url does not match any rules.",
+      "lines": [
+        "[",
+        "  {",
+        "    \"id\": \"orders-rule\",",
+        "    \"upstream\": { \"url\": \"http://orders.example.org:8080\" },",
+        "    \"match\": {",
+        "      \"url\": \"http://127.0.0.1:4455/orders/<.*>\",",
+        "      \"methods\": [\"GET\"]",
+        "    },",
+        "    \"authenticators\": [{ \"handler\": \"noop\" }],",
+        "    \"authorizer\": { \"handler\": \"allow\" },",
+        "    \"mutators\": [{ \"handler\": \"noop\" }]",
+        "  }",
+        "]"
+      ],
+      "bad": 6,
+      "why": "Oathkeeper matches a rule by method and URL together. The URL fits, but the rule lists only GET, so a POST matches no rule and Oathkeeper answers 404 before it reaches the backend.",
+      "fix": "      \"methods\": [\"GET\", \"POST\"]"
+    },
+    {
+      "title": "A Schema With No Login Identifier",
+      "context": "Every password registration fails with: could not find any login identifiers. The email field is present and valid.",
+      "lines": [
+        "\"traits\": {",
+        "  \"type\": \"object\",",
+        "  \"properties\": {",
+        "    \"email\": {",
+        "      \"type\": \"string\",",
+        "      \"format\": \"email\",",
+        "      \"ory.sh/kratos\": {",
+        "        \"credentials\": {",
+        "          \"password\": { \"identifier\": false }",
+        "        }",
+        "      }",
+        "    }",
+        "  },",
+        "  \"required\": [\"email\"]",
+        "}"
+      ],
+      "bad": 8,
+      "why": "Kratos only knows which trait a user signs in with because the schema marks it as a password identifier. With identifier set to false, no trait qualifies, so Kratos cannot create a password credential for anyone.",
+      "fix": "          \"password\": { \"identifier\": true }"
+    },
+    {
+      "title": "A Migration That Sometimes Races Postgres",
+      "context": "kratos-migrate occasionally fails on the first docker compose up, before Postgres finishes starting, even though postgres has a health check.",
+      "lines": [
+        "kratos-migrate:",
+        "  image: oryd/kratos:v26.2.0",
+        "  environment:",
+        "    DSN: postgres://ory:<password>@postgres:5432/kratos",
+        "  command: [\"migrate\", \"sql\", \"up\", \"-e\", \"--yes\"]",
+        "  depends_on:",
+        "    postgres:",
+        "      condition: service_started"
+      ],
+      "bad": 7,
+      "why": "service_started only waits for the container process to start, not for Postgres to finish initializing and accept connections. The healthcheck on the postgres service exists so dependents can wait for service_healthy instead.",
+      "fix": "      condition: service_healthy",
+      "level": "advanced"
+    },
+    {
+      "title": "An Oathkeeper Rule That Fails With 500",
+      "context": "Every request through the proxy port returns 500. Oathkeeper reported no error when it started. Its environment enables only the noop authenticator, the allow authorizer and the noop mutator.",
+      "lines": [
+        "[",
+        "  {",
+        "    \"id\": \"demo-rule\",",
+        "    \"upstream\": { \"url\": \"http://backend.example.org:8080\" },",
+        "    \"match\": { \"url\": \"http://127.0.0.1:4455/<.*>\", \"methods\": [\"GET\"] },",
+        "    \"authenticators\": [{ \"handler\": \"cookie_session\" }],",
+        "    \"authorizer\": { \"handler\": \"allow\" },",
+        "    \"mutators\": [{ \"handler\": \"noop\" }]",
+        "  }",
+        "]"
+      ],
+      "bad": 5,
+      "why": "A rule may only name handlers that are enabled. cookie_session is not enabled here, so every request the rule matches fails with a 500, and Oathkeeper reports no configuration error at startup.",
+      "fix": "    \"authenticators\": [{ \"handler\": \"noop\" }],",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Start every service in the Compose lab in the background.",
+      "base": [
+        "docker",
+        "compose",
+        "up"
+      ],
+      "flags": [
+        "-d"
+      ],
+      "extras": [
+        "down",
+        "restart",
+        "logs"
+      ],
+      "why": "up creates and starts every service in compose.yaml, and -d returns the prompt while they run. Each migration container runs first and must exit 0 before its service starts."
+    },
+    {
+      "prompt": "List the lab's containers with each one's state, such as healthy or Exited (0).",
+      "base": [
+        "docker",
+        "compose",
+        "ps"
+      ],
+      "flags": [],
+      "extras": [
+        "logs",
+        "top",
+        "images"
+      ],
+      "why": "ps shows every container in the project with its status. The migration containers show Exited (0) when they succeeded, and the long-running services show healthy."
+    },
+    {
+      "prompt": "Kratos never started and kratos-migrate shows Exited (1). Read the output that names the failure.",
+      "base": [
+        "docker",
+        "compose",
+        "logs",
+        "kratos-migrate"
+      ],
+      "flags": [],
+      "extras": [
+        "kratos",
+        "ps",
+        "restart"
+      ],
+      "why": "The migration container failed, so its own log names the cause, often a wrong DSN password. The kratos service never ran, so it has no log to read."
+    },
+    {
+      "prompt": "From a laptop outside the network, test whether the Kratos admin port on 192.0.2.10 answers, giving up after 5 seconds.",
+      "base": [
+        "curl",
+        "http://192.0.2.10:4434/health/ready"
+      ],
+      "flags": [
+        "--max-time 5"
+      ],
+      "extras": [
+        "--retry 5",
+        "--max-time 50",
+        "http://192.0.2.10:4433/health/ready"
+      ],
+      "why": "The test passes only when this fails with a refused connection or a timeout. 4434 is the Kratos admin port, while 4433 is the public port that is meant to answer."
+    },
+    {
+      "prompt": "Apply every pending Kratos database migration, reading the DSN from the environment, without a confirmation prompt.",
+      "base": [
+        "kratos",
+        "migrate",
+        "sql",
+        "up"
+      ],
+      "flags": [
+        "-e",
+        "--yes"
+      ],
+      "extras": [
+        "status",
+        "dsn",
+        "hydra",
+        "down"
+      ],
+      "why": "-e reads the DSN from the environment instead of the command line, and --yes skips the confirmation prompt so the command can run from a pipeline.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Ask Keto whether alice may view the document readme, through the read API on this host.",
+      "base": [
+        "keto",
+        "check",
+        "User:alice",
+        "view",
+        "Document:readme"
+      ],
+      "flags": [
+        "--read-remote 127.0.0.1:4466",
+        "--insecure-disable-transport-security"
+      ],
+      "extras": [
+        "relation-tuple",
+        "--write-remote 127.0.0.1:4467",
+        "create",
+        "expand"
+      ],
+      "why": "check asks the read API the exact permission question, and Keto answers Allowed or Denied.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Grant alice the view relation on the document readme, through Keto's write API on this host.",
+      "base": [
+        "keto",
+        "relation-tuple",
+        "create",
+        "User:alice",
+        "view",
+        "Document:readme"
+      ],
+      "flags": [
+        "--write-remote 127.0.0.1:4467",
+        "--insecure-disable-transport-security"
+      ],
+      "extras": [
+        "check",
+        "read-remote",
+        "delete",
+        "Document:alice"
+      ],
+      "why": "relation-tuple create writes the tuple to the write API, and --insecure-disable-transport-security is only for a loopback lab with no TLS.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Request a client credentials token for the scope reports.read from the public Hydra endpoint on this host.",
+      "base": [
+        "hydra",
+        "perform",
+        "client-credentials"
+      ],
+      "flags": [
+        "--endpoint http://127.0.0.1:4444",
+        "--scope reports.read"
+      ],
+      "extras": [
+        "create",
+        "introspect",
+        "--grant-type",
+        "auth-code"
+      ],
+      "why": "perform client-credentials authenticates the client itself and returns a token, with no user involved.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Ask Hydra whether the access token saved in token.txt is still active, without putting the token on the command line.",
+      "base": [
+        "curl",
+        "http://127.0.0.1:4445/admin/oauth2/introspect"
+      ],
+      "flags": [
+        "--fail",
+        "--data-urlencode token@token.txt"
+      ],
+      "extras": [
+        "http://127.0.0.1:4444/admin/oauth2/introspect",
+        "--get",
+        "--insecure"
+      ],
+      "why": "Introspection lives on the admin port, 4445, and --data-urlencode reads the token from the file, so it never shows in process listings or shell history. An inactive answer means expired, revoked or unknown.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Register a confidential web client named webapp, with the authorization code and refresh token grants, the scopes openid and offline_access, and the redirect URI https://app.example.org/callback.",
+      "base": [
+        "hydra",
+        "create",
+        "oauth2-client"
+      ],
+      "flags": [
+        "--endpoint http://127.0.0.1:4445",
+        "--name webapp",
+        "--grant-type authorization_code,refresh_token",
+        "--response-type code",
+        "--scope openid,offline_access",
+        "--redirect-uri https://app.example.org/callback"
+      ],
+      "extras": [
+        "--token-endpoint-auth-method none",
+        "perform",
+        "get",
+        "delete-oauth2-client"
+      ],
+      "why": "A confidential client can keep a secret, so unlike a public client it omits --token-endpoint-auth-method none.",
+      "level": "advanced"
+    }
+  ]
+}

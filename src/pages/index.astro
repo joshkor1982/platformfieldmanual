@@ -1,4 +1,5 @@
 ---
+import PageSafety from '../components/PageSafety.astro';
 // The front door: the mark, and the ways in.
 import '../styles/fonts.css';
 import '../styles/pro.css';
@@ -21,6 +22,7 @@ const { lang, t: tr, link } = pageLanguage(Astro.url);
       if (location.hash === '#categories') location.replace(library);
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <PageSafety />
     <ThemeBoot />
     <title>{title}</title>
     <meta name="description" content={tr(description)} />
@@ -37,6 +39,7 @@ const { lang, t: tr, link } = pageLanguage(Astro.url);
       <section class="hero hero-home">
         <HeroLogo />
         <h1>{tr('Built first for platform engineers at the edge.')}</h1>
+        <p class="hero-what">{tr('Free field manuals for platform engineering. Every subject has a manual, a one-page brief, flash cards and practice games. New here? Press Start Here.')}</p>
         <div class="cta">
           <a class="btn" href={link('/category/start/')}>{tr('Start Here')}</a>
           <a class="btn" href={link('/library/')}>{tr('Open the Library')}</a>

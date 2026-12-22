@@ -1,0 +1,218 @@
+{
+  "title": "Linux and systemd",
+  "cards": [
+    {
+      "name": "unit",
+      "group": "unit concepts",
+      "answer": "A small text file describing one thing the init system manages.",
+      "note": "A .service, a .timer, a .mount and a .socket are each their own kind of unit. Packages install unit files under /usr/lib/systemd/system/ while an administrator's own units and drop-ins live under /etc/systemd/system/."
+    },
+    {
+      "name": "enabled versus active",
+      "group": "unit concepts",
+      "answer": "Whether it starts at future boots, versus whether it runs at this moment.",
+      "note": "A unit can be set to start next boot without running today, and the reverse is also true. Mixing the two up is a common reason a fix that worked once does not survive the next reboot."
+    },
+    {
+      "name": "systemctl status",
+      "group": "systemctl commands",
+      "answer": "Shows one unit's current state, recent log lines and its running processes.",
+      "note": "The Loaded: line says whether the unit starts at boot, and the Active: line says what it is doing now. It is the first command to run when a unit behaves oddly."
+    },
+    {
+      "name": "systemctl enable --now",
+      "group": "systemctl commands",
+      "answer": "Hooks a unit into future boots and starts it at this moment, in one step.",
+      "note": "enable alone takes effect only at the next boot, and start alone lasts only until the next reboot. disable --now does the reverse, stopping the unit and unhooking it from boot."
+    },
+    {
+      "name": "timer unit",
+      "group": "unit concepts",
+      "answer": "Starts the service with the same name on a schedule, like a cron job.",
+      "note": "Enable the .timer, not the .service, or nothing ever triggers the job. systemctl list-timers --all shows each timer's last and next run."
+    },
+    {
+      "name": "Restart=on-failure",
+      "group": "service unit settings",
+      "answer": "Starts the program again after it crashes, exits with an error or times out.",
+      "note": "The default is Restart=no, so a unit has to ask for this behavior or a crash leaves it down. A clean stop such as SIGTERM counts as success and never triggers it."
+    },
+    {
+      "name": "a crashed service stays down",
+      "group": "failure modes",
+      "answer": "Usually means the unit relies on the default Restart=no, which never tries again.",
+      "note": "Add Restart=on-failure under [Service] in a drop-in written with systemctl edit. The journal still shows the crash itself, so read it to fix the cause as well."
+    },
+    {
+      "name": "drop-in",
+      "group": "unit concepts",
+      "answer": "A small file that overrides only the specific settings it names.",
+      "note": "Writing a drop-in under /etc/systemd/system/<unit>.d/ keeps a package upgrade from overwriting your change. Every setting the drop-in leaves out keeps its packaged value."
+    },
+    {
+      "name": "Storage=persistent",
+      "group": "journalctl usage",
+      "answer": "Keeps the log on disk instead of losing it at every single reboot.",
+      "note": "Without it, some systems keep the log only in /run/log/journal/, which is memory, and lose every entry at reboot. With it, the journal lives under /var/log/journal/ and journalctl -b -1 can read the boot before."
+    },
+    {
+      "name": "journalctl -xeu",
+      "group": "journalctl usage",
+      "answer": "Jumps to a unit's newest entries with plain explanations added where known.",
+      "note": "Reach for it as soon as a start fails, because -e jumps to the end where the failure sits. The -x catalog text helps when the program's own message is cryptic."
+    },
+    {
+      "name": "systemctl edit",
+      "group": "systemctl commands",
+      "answer": "Writes a new override file for a unit, leaving the packaged file untouched.",
+      "note": "Saving it writes /etc/systemd/system/<unit>.d/override.conf and makes systemd reread its unit files. Only the lines written there change anything; every other setting keeps its packaged value."
+    },
+    {
+      "name": "masking",
+      "group": "unit concepts",
+      "answer": "Points a unit at nothing, so nothing at all can ever start it.",
+      "note": "systemctl mask links the unit to /dev/null, so neither a manual start nor another unit can start it. A forgotten mask is a common reason a service refuses to start with nothing in its own log."
+    },
+    {
+      "name": "control group",
+      "group": "unit concepts",
+      "answer": "A kernel bundle that holds every process one service started.",
+      "note": "Stopping a service ends every process in its bundle, not only the first one. It is also what lets a memory or CPU limit apply to the service as a whole."
+    },
+    {
+      "name": "a hand-edited unit file that seems to have no effect",
+      "group": "systemctl commands",
+      "answer": "systemd still runs its loaded copy until systemctl daemon-reload rereads the file.",
+      "note": "systemctl status warns when the file on disk changed and was not reloaded. systemctl edit reloads on its own, which is one reason to prefer it over editing by hand."
+    },
+    {
+      "name": "ExecStart=",
+      "group": "service unit settings",
+      "answer": "Names the program the service runs; no login shell reads that line.",
+      "note": "Pipes, redirection and variables from your own shell do not work there, because systemd starts the program directly. Set any variable the program needs with Environment= in the unit."
+    },
+    {
+      "name": "Persistent=true",
+      "group": "service unit settings",
+      "answer": "Runs a missed scheduled job as soon as possible once the host restarts.",
+      "note": "Plain cron skips whatever run was missed while the host sat powered off. Persistent=true instead records the last run on disk and catches up at the next boot."
+    },
+    {
+      "name": "a timer did not run",
+      "group": "failure modes",
+      "answer": "Usually means someone enabled the wrong unit, or the host was off at that moment.",
+      "note": "Someone can enable the .service instead of its paired .timer, leaving nothing to trigger it. A host that was powered off at the scheduled moment also skips that run unless Persistent=true is set."
+    },
+    {
+      "name": "a service keeps restarting",
+      "group": "failure modes",
+      "answer": "Usually means a bad configuration, a missing path, or a taken port.",
+      "note": "Read journalctl -u for the program's own error, such as a port already in use that sudo ss -tulpn confirms. Fix that cause, then run systemctl reset-failed before starting it again."
+    },
+    {
+      "name": "StartLimitBurst",
+      "group": "service unit settings",
+      "answer": "Caps how many tries a unit gets in a short window before systemd gives up.",
+      "note": "By default more than 5 starts within 10 seconds marks the unit failed with result start-limit-hit. Fix the cause, then systemctl reset-failed clears the counter."
+    },
+    {
+      "name": "systemctl reset-failed",
+      "group": "systemctl commands",
+      "answer": "Clears a unit's error record and its restart counter, so it may start again.",
+      "note": "A unit that hit the start limit refuses to start until you clear its counter. Run it after fixing the real cause, or the same restart loop begins again."
+    },
+    {
+      "name": "a service will not start and logs nothing",
+      "group": "failure modes",
+      "answer": "Usually means the unit is masked, or its program path does not exist.",
+      "note": "A masked unit points at /dev/null and refuses every start with no error in its own log. Once a mask is ruled out, check the ExecStart= path with systemd-analyze verify."
+    },
+    {
+      "name": "Type=",
+      "group": "service unit settings",
+      "answer": "Tells the init system exactly when a service counts as started.",
+      "note": "A program that backgrounds itself needs Type=forking instead of the Type=simple default, which suits a program that stays in the foreground. The wrong Type= can make a healthy service look like it stopped."
+    },
+    {
+      "name": "systemctl cat",
+      "group": "systemctl commands",
+      "answer": "Prints a unit's packaged file together with every override that changes it.",
+      "note": "Reading the packaged file and its drop-ins together shows the complete effective configuration rather than only the original packaged starting point. The first printed line also names the exact path of the file in effect."
+    },
+    {
+      "name": "scanning a whole host for trouble in its logs",
+      "group": "journalctl usage",
+      "answer": "Filter by severity, which keeps the chosen level and everything more severe.",
+      "note": "journalctl -p warning shows warnings, errors and worse across every unit at once. It skips the routine informational entries that bury a real problem."
+    },
+    {
+      "name": "finding out why a host rebooted overnight",
+      "group": "journalctl usage",
+      "answer": "Read the previous boot with journalctl -b -1, where the last entries before the restart sit.",
+      "note": "Adding -k -p warning narrows it to kernel warnings, which is where storage errors, out-of-memory kills and hung tasks show. Those entries exist only if journald stores the journal on disk."
+    },
+    {
+      "name": "load average",
+      "group": "host triage concepts",
+      "answer": "A time averaged count of work either running or waiting on a resource.",
+      "note": "Load is not a percentage, and it folds in processes stuck waiting on slow storage as well as ones waiting for a free CPU. High load together with mostly idle CPUs in vmstat usually points toward storage rather than toward the CPU.",
+      "level": "advanced"
+    },
+    {
+      "name": "available memory",
+      "group": "host triage concepts",
+      "answer": "Memory free for a fresh request once the kernel gives back reusable cache.",
+      "note": "The free column in free -h looks low mainly because the kernel reuses spare memory as page cache rather than leaving it idle. Falling available memory together with climbing swap use is what real memory pressure looks like.",
+      "level": "advanced"
+    },
+    {
+      "name": "the host boots into emergency mode",
+      "group": "failure modes",
+      "answer": "Usually means a filesystem listed at boot failed to mount or check.",
+      "note": "A missing disk, a renamed device, or a wrong UUID in /etc/fstab without nofail are the usual causes. Root may still be read-only in the emergency shell, so remount it read-write before you edit fstab.",
+      "level": "advanced"
+    },
+    {
+      "name": "writes fail with no space left on device",
+      "group": "failure modes",
+      "answer": "Usually means a full filesystem, deleted files held open, or exhausted inodes.",
+      "note": "If du finds far less than df reports, a process holds deleted files open and lsof +L1 names it. df -i checks inodes, which give the same error with bytes to spare.",
+      "level": "advanced"
+    },
+    {
+      "name": "writes fail with read-only file system",
+      "group": "failure modes",
+      "answer": "Means the kernel itself remounted a filesystem read only after an error.",
+      "note": "A failing underlying device or a corrupted ext4 or XFS journal are the usual reasons the kernel remounts the filesystem read-only on its own. Forcing mount -o remount,rw back to writable before dmesg confirms the cause risks making an already damaged filesystem worse.",
+      "level": "advanced"
+    },
+    {
+      "name": "USE method",
+      "group": "host triage concepts",
+      "answer": "Checks how busy, how backed up and how error prone each resource is.",
+      "note": "Checking Utilization, Saturation and Errors for CPU, memory, disk and network turns a vague slowness complaint into one specific bottleneck. Each of the three checks on one resource, such as vmstat's r column or iostat's await, can point toward a different root cause.",
+      "level": "advanced"
+    },
+    {
+      "name": "journalctl --rotate --vacuum-size",
+      "group": "journalctl usage",
+      "answer": "Archives current log files, then shrinks stored history down to a size cap.",
+      "note": "--rotate has to run first, since --vacuum-size removes only files that are already archived. Whatever it removes is permanently gone, so save any evidence you still need before you run it.",
+      "level": "advanced"
+    },
+    {
+      "name": "transient unit",
+      "group": "service unit settings",
+      "answer": "A service or timer the init system creates on demand and later forgets.",
+      "note": "Starting a long-running command with systemd-run keeps it running even after the person who started it logs out. A failed transient unit's name stays reserved, so run systemctl reset-failed before you reuse that name.",
+      "level": "advanced"
+    },
+    {
+      "name": "machine ID",
+      "group": "host triage concepts",
+      "answer": "A random identifier generated once that many tools treat as a machine's name.",
+      "note": "A disk image copied onto several machines also copies /etc/machine-id, so every clone looks identical to anything keyed on it, such as journald or the DHCP client identifier. Two clones can end up fighting over the same network lease until each one gets its own freshly generated value with systemd-machine-id-setup.",
+      "level": "advanced"
+    }
+  ]
+}

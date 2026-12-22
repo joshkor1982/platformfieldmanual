@@ -1,0 +1,113 @@
+{
+  "title": "Backstage",
+  "one_line": "Backstage is an open source framework for building one internal web portal where engineers find every service, who owns it, what it depends on, and its docs.",
+  "panels": [
+    {
+      "title": "Purpose of a Portal",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Many tools", "Answers scattered", "One portal"]
+      },
+      "bullets": [
+        "Engineers keep asking who owns a service and where its docs live.",
+        "With a dozen tools, those answers sit in a dozen places.",
+        "Backstage gathers them into one searchable internal website."
+      ]
+    },
+    {
+      "title": "The Software Catalog",
+      "diagram": {
+        "kind": "stack",
+        "container": "Entity: payments-api",
+        "nodes": ["Owner", "Dependencies", "Code location", "Docs"],
+        "note": "An entity is a record about a service, not the service itself."
+      },
+      "bullets": [
+        "The catalog is a database of all the software you run.",
+        "Each record, called an entity, describes one service, API, team or person.",
+        "Example: kind Component, name payments-api, owner group:default/payments-team."
+      ]
+    },
+    {
+      "title": "One File per Repo",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["catalog-info.yaml", "Pushed to Git", "Scanned", "In the catalog"]
+      },
+      "bullets": [
+        "Each repository carries a small catalog-info.yaml file describing itself.",
+        "Backstage scans the Git host on a schedule and reads those files.",
+        "Git stays the truth; the catalog is a copy Backstage refreshes."
+      ]
+    },
+    {
+      "title": "Templates Start Services",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Fill in a form", "Repo created", "Added to catalog"]
+      },
+      "bullets": [
+        "A template creates a new service from a form, not a copied repo.",
+        "The new service lands in the catalog automatically.",
+        "Templates publish the supported way to start common work."
+      ]
+    },
+    {
+      "title": "Docs Beside the Code",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Markdown in repo", "TechDocs renders", "Page in Backstage"]
+      },
+      "bullets": [
+        "TechDocs turns Markdown files in a repository into pages in Backstage.",
+        "Docs change with the code instead of going stale in a wiki."
+      ]
+    },
+    {
+      "title": "Plugins Add Features",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Catalog", "Templates", "TechDocs", "CI status", "Kubernetes view"]
+      },
+      "bullets": [
+        "Backstage is built from plugins; the catalog itself is one.",
+        "Teams add plugins to show build status or running workloads per service."
+      ]
+    },
+    {
+      "title": "You Build the App",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["create-app", "Your repo", "Build image", "Deploy"]
+      },
+      "bullets": [
+        "Backstage is a framework; there is no ready production image to download.",
+        "A generator writes the app into your repo, and you own that code.",
+        "It has a React web frontend and a Node.js backend with PostgreSQL."
+      ]
+    },
+    {
+      "title": "Sign-In Ties Ownership",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Person signs in", "Matched to user", "Groups own things"]
+      },
+      "bullets": [
+        "A sign-in provider, such as GitHub, proves who the person is.",
+        "A resolver matches that person to a user entity in the catalog.",
+        "The user's groups decide which services show as theirs."
+      ]
+    }
+  ],
+  "nuggets": [
+    "Back up every database; the catalog lives in backstage_plugin_catalog.",
+    "Unable to resolve user identity: no User entity matches the sign-in.",
+    "A new catalog file appears only after the next scheduled scan.",
+    "A catalog file with no owner fails validation.",
+    "Upgrading packages never changes the files the generator wrote.",
+    "Guest sign-in works in development only, never on a deployed site.",
+    "A user owns nothing until their group matches the service owner.",
+    "Test a catalog file on the import page first."
+  ],
+  "remember": "The Git repository is the truth; the catalog is only a copy."
+}

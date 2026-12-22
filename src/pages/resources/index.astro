@@ -1,4 +1,6 @@
 ---
+import GamesLogo from '../../components/GamesLogo.astro';
+import HeadStars from '../../components/HeadStars.astro';
 // Cool Resources: pick an area, the same way you pick a category of manuals.
 import '../../styles/fonts.css';
 import '../../styles/pro.css';
@@ -19,11 +21,13 @@ const { lang, t: tr, link, description: blurb } = pageLanguage(Astro.url);
     <SiteNav />
     <main id="main">
       <div class="page">
+        <GamesLogo word="COOL RESOURCES" />
         <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/library/')}>{tr('Library')}</a> <span>/</span> {tr('Cool Resources')}</nav>
         <section class="band" aria-labelledby="resHeading" style="padding-top: 8px">
           <div class="band-head">
-            <h2 id="resHeading">{tr('Cool Resources')}</h2>
+            <h1 id="resHeading">{tr('Cool Resources')}</h1>
             <span class="rule" aria-hidden="true"></span>
+            <HeadStars />
           </div>
           <div class="tiles">
             {AREAS.map((a) => (

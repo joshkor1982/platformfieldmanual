@@ -1,0 +1,200 @@
+{
+  "title": "Software Factory",
+  "cards": [
+    {
+      "name": "Software factory",
+      "group": "Factory Concepts",
+      "answer": "Shared tools, policies and practices that make delivery repeatable across teams",
+      "note": "It is the whole system, not one pipeline: the steps, the technology at each, and the rules that run across all of them. A factory earns its cost when the tenth team ships the same way as the first."
+    },
+    {
+      "name": "Build half",
+      "group": "Factory Concepts",
+      "answer": "Turns source code into one tested, scanned and signed package",
+      "note": "It is also called the build plane, and its output is a package with a signature and a parts list, named by one digest. It never deploys, so a deploy problem always lives in the run half."
+    },
+    {
+      "name": "Run half",
+      "group": "Factory Concepts",
+      "answer": "Deploys the exact signed package and watches it in production",
+      "note": "It is also called the run plane, and it never builds, because rebuilding would produce bytes nobody signed. Everything it deploys has to come from the build half, which is why the hand-off between the halves carries the whole security story."
+    },
+    {
+      "name": "Digest",
+      "group": "Factory Concepts",
+      "answer": "A fingerprint computed from a package's bytes, which nobody can move",
+      "note": "A tag such as latest can be moved to point at different bytes, while a digest such as sha256:9f86d081 changes whenever a single byte does. Checking it at the gate proves the running bytes are the ones the build half scanned and signed."
+    },
+    {
+      "name": "Guardrails buy autonomy",
+      "group": "Factory Concepts",
+      "answer": "Automated rules let teams move fast without asking anyone's permission",
+      "note": "When the factory already refuses the dangerous move, such as an unsigned image, nobody has to approve each deploy by hand. Policy as code therefore speeds teams up instead of slowing them down."
+    },
+    {
+      "name": "Source control",
+      "group": "Build Half Steps",
+      "answer": "Keeps every change in Git on a trunk, with pull requests and reviews",
+      "note": "Every later step acts on what lands here, so a change that skipped review reaches production with every other step's approval. Trunk-based development keeps each change small enough to review and integrate daily."
+    },
+    {
+      "name": "CI",
+      "group": "Build Half Steps",
+      "answer": "Builds each change once, runs its tests and produces one package",
+      "note": "CI stands for continuous integration, and building once matters because a second build can pull different dependencies and produce different bytes. The package that passed the tests must be the one that gets scanned, signed and deployed."
+    },
+    {
+      "name": "Scanner",
+      "group": "Build Half Steps",
+      "answer": "Checks a package for known flaws and lists every part inside it",
+      "note": "The list of parts is called a software bill of materials, or SBOM, and the scan compares it with published vulnerabilities. Keeping the list lets you answer whether you run an affected library the day a new flaw is announced."
+    },
+    {
+      "name": "Digital signature",
+      "group": "Build Half Steps",
+      "answer": "Proves who built the package and that nobody changed it since",
+      "note": "Extra claims called attestations can ride along, such as how the package was built and what the scan found. Because both are bound to the digest, changing a single byte of the package breaks them."
+    },
+    {
+      "name": "Registry",
+      "group": "Build Half Steps",
+      "answer": "Stores each package under its fingerprint so anyone can fetch it",
+      "note": "The run half fetches by digest, so the registry must never let stored bytes change under a name. If a package could be overwritten, the signature checked at deploy time would no longer describe what runs."
+    },
+    {
+      "name": "GitOps",
+      "group": "Run Half Steps",
+      "answer": "A controller keeps servers matching the version a repository says to deploy",
+      "note": "A deploy is a reviewed change to Git, and the controller applies it and undoes any manual drift. Nobody types an ad hoc deploy command, so the history of what ran and why lives in Git."
+    },
+    {
+      "name": "Offline packaging",
+      "group": "Run Half Steps",
+      "answer": "Carries the signed image and everything it needs into a disconnected site",
+      "note": "It matters when the target cannot pull from a registry, such as an edge site with no live link. A factory without it often works in the data center and falls apart at the edge."
+    },
+    {
+      "name": "Runtime",
+      "group": "Run Half Steps",
+      "answer": "The cluster that schedules and starts the delivered workloads",
+      "note": "Kubernetes and smaller distributions such as k3s fill this step. It starts only what the admission gate accepted, so the runtime never has to judge a package itself."
+    },
+    {
+      "name": "Monitoring",
+      "group": "Run Half Steps",
+      "answer": "Watches running software and alerts on problems users feel",
+      "note": "Alerts tied to real user symptoms tell you a deploy went bad from production itself. A dashboard nobody reads lets a broken release run until a user reports it."
+    },
+    {
+      "name": "Admission gate",
+      "group": "Shared Services and Culture",
+      "answer": "Checks each workload before the cluster runs it and refuses rule breakers",
+      "note": "The gate checks rules such as no container running as root and every workload having resource limits when a workload tries to enter the cluster. Because the check is automatic, a team gets its answer at deploy time instead of in a review meeting."
+    },
+    {
+      "name": "Platform team",
+      "group": "Shared Services and Culture",
+      "answer": "Builds and runs the factory as a product for internal users",
+      "note": "It keeps a roadmap, offers support and treats other teams as customers. It owns the shared steps, so each product team does not have to build and run its own."
+    },
+    {
+      "name": "Product team",
+      "group": "Shared Services and Culture",
+      "answer": "Builds the organization's software and ships it through the factory",
+      "note": "These teams, also called stream-aligned teams, are the traffic on the standard path the platform team builds. Their adoption is the measure of whether the factory works."
+    },
+    {
+      "name": "Helper team",
+      "group": "Shared Services and Culture",
+      "answer": "Teaches another team a practice such as signing, then moves on",
+      "note": "It is also called an enabling team, and it transfers a capability instead of doing the work forever. Once the other team runs the practice on its own, it moves to the next team."
+    },
+    {
+      "name": "Standard path",
+      "group": "Shared Services and Culture",
+      "answer": "The delivery route made easier than any way around it",
+      "note": "It is also called the paved road, and teams pick it on their own because it costs less than wiring their own tools. A workaround is evidence that it costs more than it gives for some job, so investigate each one."
+    },
+    {
+      "name": "Org chart and factory shape",
+      "group": "Shared Services and Culture",
+      "answer": "Separate groups owning each part produce separate pieces with a gap at each seam",
+      "note": "An organization ships software shaped like its own communication. If source, security and operations sit in three disconnected groups, design the teams on purpose or the factory inherits every gap between them."
+    },
+    {
+      "name": "Why source and CI come first",
+      "group": "Why the Build Order Matters",
+      "answer": "Every later step needs one built and tested package to act on",
+      "note": "Scanning, signing and deploying a package that was never tested only adds proof to something untrusted. Trunk-based development and a build-once pipeline give every later step a sound starting point."
+    },
+    {
+      "name": "Why registry and delivery come before signing",
+      "group": "Why the Build Order Matters",
+      "answer": "Proof attached to a package pays off only once a repeatable path carries it",
+      "note": "Signing a package that someone copies onto a server by hand protects nothing, because no later step looks at it. Storing by digest and deploying from Git first gives the proof a path to travel."
+    },
+    {
+      "name": "Why the gate comes after signing",
+      "group": "Why the Build Order Matters",
+      "answer": "Until packages carry signatures, there is nothing for it to check",
+      "note": "Turning on a signature check before the build half signs anything would block every deploy. Once signing works, the gate turns optional proof into a requirement."
+    },
+    {
+      "name": "Stopping after registry and delivery",
+      "group": "Why the Build Order Matters",
+      "answer": "Deploys still repeat reliably, but packages carry no proof of what they are",
+      "note": "Each step is usable on its own, so an early factory already ships. Adding scan, signing and then policy is what turns a repeatable path into one that can prove the running bytes are trusted."
+    },
+    {
+      "name": "Signatures exist but nothing checks them",
+      "group": "Symptom and Fix",
+      "answer": "Add an admission gate that refuses unsigned or unknown-signer images",
+      "note": "The build half is doing its job, but the cluster accepts anything that reaches it. Until the cluster refuses an unsigned image, signing is a step nobody depends on."
+    },
+    {
+      "name": "Edge deploys fail to pull images",
+      "group": "Symptom and Fix",
+      "answer": "Add a packaging step that carries everything the site needs",
+      "note": "A disconnected site has no live link to the registry, so every pull fails however often it retries. Packaging moves the transfer earlier, and the signatures travel with the bytes."
+    },
+    {
+      "name": "Every team built its own pipeline",
+      "group": "Symptom and Fix",
+      "answer": "Offer one standard path that teams prefer over wiring their own",
+      "note": "Five pipelines mean five places a vulnerability can hide and five answers to every audit question. A mandate without an easier path only teaches teams to route around it."
+    },
+    {
+      "name": "Security review sits at the end of the line",
+      "group": "Symptom and Fix",
+      "answer": "Move the scan, signature and gate into every step of delivery",
+      "note": "A gate that only appears at the finish is theater, and people learn to route around it. Built into every step, security becomes a property of each package instead of a team that says no late."
+    },
+    {
+      "name": "Teams wait weeks on platform tickets",
+      "group": "Symptom and Fix",
+      "answer": "Run the factory as a product with self-service and support",
+      "note": "A factory run as a service desk is slower than the hand-run process it replaced, so teams route around it. Self-service lets a team get the standard setup in minutes, with the guardrails already applied."
+    },
+    {
+      "name": "Golden path",
+      "group": "Factory Concepts",
+      "answer": "The route one change takes from commit to a verified deployment",
+      "note": "The factory supplies the stations, and the golden path is one trip through them. Keeping the two apart helps you tell a gap in one team's pipeline from a gap in the shared system.",
+      "level": "advanced"
+    },
+    {
+      "name": "Identity",
+      "group": "Shared Services and Culture",
+      "answer": "Decides who and what may act, for people and for workloads",
+      "note": "Access goes to a proven identity, not to a shared secret that anyone holding a copy can use. It covers both the engineer pushing a change and the service calling another service.",
+      "level": "advanced"
+    },
+    {
+      "name": "Compliance lives in a spreadsheet",
+      "group": "Symptom and Fix",
+      "answer": "State the controls as code and let the policy station prove them",
+      "note": "A document says what should be true, while a control in code is checked on every deploy. An auditor can then read the factory's own evidence instead of a spreadsheet someone updated by hand.",
+      "level": "advanced"
+    }
+  ]
+}

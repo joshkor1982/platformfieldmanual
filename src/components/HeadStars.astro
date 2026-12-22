@@ -1,0 +1,12 @@
+---
+// The star cluster that closes a section header, at the right end of its rule.
+const { small = false } = Astro.props;
+const star = (x: number, y: number, r: number) => `M${x},${y - r} Q${x},${y} ${x + r},${y} Q${x},${y} ${x},${y + r} Q${x},${y} ${x - r},${y} Q${x},${y} ${x},${y - r} Z`;
+---
+<svg class:list={['head-stars', { small }]} viewBox="0 0 52 22" aria-hidden="true">
+  <path d={star(40, 11, 10)} /><path d={star(20, 7, 4.5)} /><path d={star(8, 15, 3)} />
+</svg>
+<style is:global>
+  .head-stars { flex: none; width: 52px; height: 22px; fill: var(--accent); }
+  .head-stars.small { width: 38px; height: 16px; opacity: .85; }
+</style>

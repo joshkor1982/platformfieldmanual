@@ -1,0 +1,98 @@
+{
+  "title": "NetBird",
+  "one_line": "NetBird joins your machines into one private network over the internet, so any two that a rule allows talk through their own encrypted tunnel.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Laptop 100.64.0.10", "Direct tunnel", "Database 100.64.0.20"] },
+      "bullets": [
+        "NetBird is a mesh VPN: every machine links straight to others.",
+        "Each machine running the NetBird client is called a peer.",
+        "Traffic between two peers never passes through a central gateway."
+      ]
+    },
+    {
+      "title": "The Parts",
+      "diagram": { "kind": "stack", "container": "NetBird services", "nodes": ["Management", "Signal", "Relay", "Sign-in provider"], "note": "Peers dial out to these services; no service ever dials a peer." },
+      "bullets": [
+        "Management gives each peer its address, keys and allowed partners.",
+        "Signal passes connection offers so two peers can find each other.",
+        "Relay carries the traffic only when no direct path works."
+      ]
+    },
+    {
+      "title": "Peer Connections",
+      "diagram": { "kind": "flow", "nodes": ["Dial out", "Swap addresses", "Try direct path", "Else use relay"] },
+      "bullets": [
+        "Because every peer dials out, none needs an open inbound port.",
+        "Two peers swap possible addresses and try a direct path first.",
+        "A strict router or blocked UDP sends traffic through the relay."
+      ]
+    },
+    {
+      "title": "Joining a Machine",
+      "diagram": { "kind": "flow", "nodes": ["Install client", "Log in or key", "Get mesh address"] },
+      "bullets": [
+        "A person joins a laptop by signing in through a browser.",
+        "A server joins with a setup key, a secret that skips login.",
+        "Each peer gets a private address that works only inside the mesh."
+      ]
+    },
+    {
+      "title": "Access Policies",
+      "diagram": { "kind": "flow", "nodes": ["operators", "TCP 443 only", "web-servers"] },
+      "bullets": [
+        "Groups label peers by role, such as operators or web-servers.",
+        "A policy lets one group reach another on a protocol and port.",
+        "NetBird denies any traffic that no policy allows."
+      ]
+    },
+    {
+      "title": "Reaching Other Networks",
+      "diagram": { "kind": "flow", "nodes": ["Your laptop", "Routing peer", "Printer 192.0.2.10"] },
+      "bullets": [
+        "Printers and cloud subnets often cannot run the NetBird client.",
+        "A routing peer inside that network forwards mesh traffic to them."
+      ]
+    },
+    {
+      "title": "Proving It Works",
+      "diagram": { "kind": "flow", "nodes": ["Login works", "Tunnel is up", "App answers"] },
+      "bullets": [
+        "A login proves enrollment; a connected peer proves only the tunnel.",
+        "Only a real response from the application proves the service works.",
+        "A relayed connection still works, but runs slower than direct."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["App silent", "Forbidden works", "Peer listed twice"] },
+      "bullets": [
+        "Connected, app silent: check the port listens, then the policy.",
+        "Forbidden access works: the Default All-to-All policy still exists.",
+        "Peer listed twice after reinstall: delete the stale old record."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "sudo netbird up --management-url <url>", "does": "Connect this machine" },
+    { "code": "netbird status", "does": "Check the daemon is connected" },
+    { "code": "netbird status --detail", "does": "Direct or relayed, per peer" },
+    { "code": "nc -vz 100.64.0.20 443", "does": "Test the app port" },
+    { "code": "sudo netbird up --setup-key-file <file>", "does": "Enroll a server unattended" },
+    { "code": "netbird networks list", "does": "Show selected networks" },
+    { "code": "ip addr show wt0", "does": "Check the tunnel interface" },
+    { "code": "netbird debug bundle --anonymize", "does": "Build a support bundle" }
+  ],
+  "nuggets": [
+    "Adding a narrow policy never cancels the broad Default policy.",
+    "Write your own policies before removing the Default policy.",
+    "Never bake a setup key into a machine image.",
+    "Give setup keys narrow groups, a usage limit and short life.",
+    "Mesh addresses come from 100.64.0.0/10 and exist only inside.",
+    "Several routing peers fail over to each other; none load balance.",
+    "If management goes down, existing tunnels may keep working briefly.",
+    "Linking two fixed sites? One plain WireGuard tunnel is simpler."
+  ],
+  "remember": "A connected peer proves a tunnel, not that the policy or app works."
+}

@@ -1,0 +1,261 @@
+{
+  "title": "Kafka",
+  "cards": [
+    {
+      "name": "topic",
+      "group": "core concepts",
+      "answer": "A named log for one stream of records, such as orders.",
+      "note": "Producers append records to it and consumers read from any point they choose without deleting anything. Each one splits into partitions so several servers share the work."
+    },
+    {
+      "name": "partition",
+      "group": "core concepts",
+      "answer": "One ordered slice of a topic, stored and served apart from the other slices.",
+      "note": "Records keep their order only within one partition, not across the whole topic. Each partition goes to one consumer in a group, so the partition count caps how many consumers can work at once."
+    },
+    {
+      "name": "offset",
+      "group": "core concepts",
+      "answer": "A record's fixed position number inside its partition, which never changes.",
+      "note": "Each consumer remembers the offset it reached, and reading deletes nothing. A consumer can therefore move its offset back and read older records again."
+    },
+    {
+      "name": "broker",
+      "group": "core concepts",
+      "answer": "A Kafka server that stores partitions and serves producers and consumers.",
+      "note": "A cluster runs several brokers so the loss of one does not stop a topic. Every command line tool needs --bootstrap-server with the address of at least one of them."
+    },
+    {
+      "name": "record key",
+      "group": "core concepts",
+      "answer": "A value such as a sensor ID that decides which partition a record lands in.",
+      "note": "Kafka hashes the key, so every event for that sensor lands in one partition, in order. Records with no shared key carry no ordering promise between them."
+    },
+    {
+      "name": "replication factor",
+      "group": "core concepts",
+      "answer": "How many brokers hold a copy of each partition in a topic.",
+      "note": "With a factor of 3, one copy leads and takes the writes while two followers copy from it. Writes confirmed on two of the three copies survive one broker dying."
+    },
+    {
+      "name": "consumer group",
+      "group": "core concepts",
+      "answer": "A named set of consumers that split a topic's partitions among its members.",
+      "note": "Each partition goes to exactly one member, so the work spreads without two members reading the same record. Two groups reading the same topic keep separate offsets and never slow each other."
+    },
+    {
+      "name": "consumer lag",
+      "group": "core concepts",
+      "answer": "The gap between a group's saved offset and the newest record in the log.",
+      "note": "It shows whether consumers keep up with producers, which a running process alone does not. A consumer that runs but stops reading shows a gap that keeps growing."
+    },
+    {
+      "name": "retention",
+      "group": "core concepts",
+      "answer": "Deletes old records by age or size, whether or not anyone read them.",
+      "note": "The default keeps records for seven days with no size limit. A consumer that falls further behind than that loses the records it never read."
+    },
+    {
+      "name": "compaction",
+      "group": "core concepts",
+      "answer": "Keeps only the newest record for each key instead of expiring records by age.",
+      "note": "A compacted topic works like a table of latest values, such as each sensor's current setting. Kafka removes for good any older record that shares a key with a newer one."
+    },
+    {
+      "name": "a fifth consumer on four partitions",
+      "group": "design decisions",
+      "answer": "Sits idle with no partition, since each partition goes to one member.",
+      "note": "Parallelism in a group stops at the partition count. Size partitions for the parallelism you expect in a year rather than adding consumers to a topic that cannot use them."
+    },
+    {
+      "name": "adding partitions later",
+      "group": "design decisions",
+      "answer": "Moves some keys to new partitions, so their order breaks at that moment.",
+      "note": "The key hash now spreads over a different number of partitions, and Kafka can never remove them again. Choose the partition count up front for the work you expect."
+    },
+    {
+      "name": "replaying after a bug fix",
+      "group": "design decisions",
+      "answer": "Move the group's offset back and let the fixed service read the records again.",
+      "note": "Kafka keeps records after they are read, so yesterday's data is still in the log until retention removes it. Stop the group's consumers before you reset its offsets."
+    },
+    {
+      "name": "a job that needs no replay",
+      "group": "design decisions",
+      "answer": "Use a lighter message queue, which costs less to run.",
+      "note": "Kafka earns its cost when many readers share the data or a service must reread old records. A plain queue that deletes each message once read is simpler for one-off work."
+    },
+    {
+      "name": "kafka-topics.sh",
+      "group": "kafka commands",
+      "answer": "Run it to list, create or describe topics and their partitions.",
+      "note": "Its describe output shows each partition's leader, its copies and which copies are in sync. Like every Kafka tool it needs --bootstrap-server with a broker address."
+    },
+    {
+      "name": "kafka-console-producer.sh",
+      "group": "kafka commands",
+      "answer": "Sends lines you type to a topic as test records.",
+      "note": "Each line you type becomes one record. Pair it with the console consumer in a second terminal to prove a topic accepts data and hands it back."
+    },
+    {
+      "name": "kafka-console-consumer.sh",
+      "group": "kafka commands",
+      "answer": "Prints a topic's records to the terminal so you can see what arrived.",
+      "note": "Add --from-beginning to start at the oldest record still kept instead of only new ones. Reading this way deletes nothing, so other consumers still see every record."
+    },
+    {
+      "name": "kafka-consumer-groups.sh",
+      "group": "kafka commands",
+      "answer": "Run it to list groups and read the lag on each partition.",
+      "note": "Describing a group shows the saved offset, the newest offset and the lag for each partition. Its offset reset works only after every consumer in the group has stopped."
+    },
+    {
+      "name": "--bootstrap-server",
+      "group": "kafka commands",
+      "answer": "Gives a command line tool the address of a broker to connect to first.",
+      "note": "Every Kafka tool needs it, as in kafka-topics.sh --bootstrap-server localhost:9092 --list. The tool learns the rest of the cluster from that first broker."
+    },
+    {
+      "name": "lag rising on only a few partitions",
+      "group": "failure modes",
+      "answer": "A few busy keys send most of the records to those partitions.",
+      "note": "Every record with one key lands in one partition, so one busy key loads one consumer. Adding consumers does not help while the work stays on those partitions."
+    },
+    {
+      "name": "lag growing while the consumer runs",
+      "group": "failure modes",
+      "answer": "The consumer is stuck or too slow, even though its process looks alive.",
+      "note": "A process check shows it running, but only its offset shows progress. Alert on growing lag rather than on whether the process is up."
+    },
+    {
+      "name": "broker disk full",
+      "group": "failure modes",
+      "answer": "A busy topic kept records only by age, with no size limit.",
+      "note": "Time retention alone cannot stop a full disk when the write rate grows. Set a size limit with retention.bytes as well, and alert when the disk reaches 70 percent."
+    },
+    {
+      "name": "duplicate rows after a consumer crash",
+      "group": "failure modes",
+      "answer": "After restarting, the consumer read again from its last saved offset.",
+      "note": "A crash between doing the work and saving the offset replays those records. Make each write safe to repeat, such as an upsert, so a replay changes nothing."
+    },
+    {
+      "name": "records gone before a slow consumer read them",
+      "group": "failure modes",
+      "answer": "Retention expired them on schedule while that consumer was far behind.",
+      "note": "Kafka deletes old records whether or not anyone read them. A consumer that falls more than seven days behind on the default setting loses those records."
+    },
+    {
+      "name": "in-sync replica set",
+      "group": "core concepts",
+      "answer": "The group of replicas that are fully caught up with a partition's leader.",
+      "note": "A follower that falls behind drops out of the in-sync replica set until it catches back up. A write made with acks=all succeeds only once enough of the in-sync replica set has confirmed it.",
+      "level": "advanced"
+    },
+    {
+      "name": "min.insync.replicas",
+      "group": "core concepts",
+      "answer": "Sets how many in-sync copies of a partition a write must reach to succeed.",
+      "note": "Together with replication factor and acks=all, min.insync.replicas decides what a cluster can lose without losing a confirmed write. Lowering min.insync.replicas to silence a replica shortage trades the error for possible data loss.",
+      "level": "advanced"
+    },
+    {
+      "name": "acks=all",
+      "group": "design decisions",
+      "answer": "Makes a producer wait until every in-sync replica holds a write before continuing.",
+      "note": "Waiting for every in-sync copy is what lets a cluster lose the leader without losing a write it already confirmed. With acks=1 the leader confirms alone, so a leader crash can lose the write.",
+      "level": "advanced"
+    },
+    {
+      "name": "idempotent producer",
+      "group": "design decisions",
+      "answer": "Numbers its writes so a retry after a timeout does not store a duplicate.",
+      "note": "A timeout does not prove the write failed, so a plain retry can store the record twice. Current Java clients turn idempotence on by default along with acks=all.",
+      "level": "advanced"
+    },
+    {
+      "name": "commit order for a database write",
+      "group": "design decisions",
+      "answer": "Commit the effect first with an upsert, then commit the Kafka offset.",
+      "note": "Committing the offset first can lose the effect if the consumer crashes between the two. Committing the effect first can replay the record, and an idempotent upsert makes that replay harmless.",
+      "level": "advanced"
+    },
+    {
+      "name": "a producer across a flaky link",
+      "group": "design decisions",
+      "answer": "Writes to a local buffer at the site, then forwards while the link is up.",
+      "note": "Producers expect a stable path to the brokers, and a link that drops for minutes leaves them failing writes. A local broker, file spool or outbox table holds the data until it can move.",
+      "level": "advanced"
+    },
+    {
+      "name": "kafka-acls.sh",
+      "group": "kafka commands",
+      "answer": "Run it to grant a principal Write on a topic or Read on a group.",
+      "note": "Its producer shortcut grants Write, Describe and Create on a topic in one step. Quote any wildcard you pass, or the shell expands it before Kafka sees it.",
+      "level": "advanced"
+    },
+    {
+      "name": "kafka-configs.sh",
+      "group": "kafka commands",
+      "answer": "Run it to change topic retention, client quotas or SCRAM users on a live cluster.",
+      "note": "It alters overrides that differ from the broker defaults, per topic, client, user or broker. New SCRAM credentials apply to new connections without a broker restart.",
+      "level": "advanced"
+    },
+    {
+      "name": "principal",
+      "group": "access and quotas",
+      "answer": "The authenticated identity that an access control rule allows or denies.",
+      "note": "A principal is written as User:<name>, a fixed prefix label so ACL tooling can tell a principal apart from a resource name. On an unauthenticated listener every client appears as the same User:ANONYMOUS identity.",
+      "level": "advanced"
+    },
+    {
+      "name": "ACL",
+      "group": "access and quotas",
+      "answer": "A rule that allows or denies one principal an operation on one resource.",
+      "note": "Kafka's default is closed, so a resource with no rule is reachable only by a super user. Grant producers and consumers access by name rather than opening access to everyone by default.",
+      "level": "advanced"
+    },
+    {
+      "name": "super user",
+      "group": "access and quotas",
+      "answer": "A named principal that bypasses every access control rule for administration.",
+      "note": "Brokers and controllers also need a principal with enough rights to talk to each other once the authorizer is on. Securing those inter-broker connections before turning on the authorizer avoids the cluster denying its own traffic.",
+      "level": "advanced"
+    },
+    {
+      "name": "client quota",
+      "group": "access and quotas",
+      "answer": "Caps how many bytes per second one client may produce or consume.",
+      "note": "The limit applies separately on each broker a client talks to, so a client spread across several brokers can exceed the configured rate overall. Going over the limit delays a client's responses instead of returning an error.",
+      "level": "advanced"
+    },
+    {
+      "name": "consumer group ACL",
+      "group": "access and quotas",
+      "answer": "A consumer also needs Read on its group, not only on the topic.",
+      "note": "Granting Read on the topic alone fails with GroupAuthorizationException when the consumer joins its group. The consumer shortcut with a group name grants both in one command.",
+      "level": "advanced"
+    },
+    {
+      "name": "NotEnoughReplicasException",
+      "group": "failure modes",
+      "answer": "Means a partition has fewer in-sync copies than its required minimum.",
+      "note": "A broker outage or a follower falling behind drops it out of the in-sync set until it catches up. Writes made with a weaker acknowledgment setting on the same topic keep succeeding while writes needing every in-sync copy fail.",
+      "level": "advanced"
+    },
+    {
+      "name": "meta.properties not found",
+      "group": "failure modes",
+      "answer": "Means the broker's storage directory was never formatted or lost its data.",
+      "note": "A system that empties a temporary directory at reboot can delete the default data directory along with it. Formatting a brand new directory creates an empty broker, so find out where the real data went first.",
+      "level": "advanced"
+    },
+    {
+      "name": "consumer group stuck rebalancing",
+      "group": "failure modes",
+      "answer": "Happens when a slow consumer keeps getting dropped from its group and rejoining.",
+      "note": "The group drops a member that takes too long between polls, which triggers a move that pauses the whole group under the classic protocol. Processing smaller batches or moving slow work off the poll thread breaks the cycle.",
+      "level": "advanced"
+    }
+  ]
+}

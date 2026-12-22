@@ -1,0 +1,248 @@
+{
+  "title": "Perl",
+  "cards": [
+    {
+      "name": "Sigil",
+      "group": "variable model",
+      "answer": "The symbol before a variable name that shows which kind it is.",
+      "note": "A $ marks one value, @ an ordered list and % key and value pairs. The three are separate, so $count, @count and %count name three unrelated variables."
+    },
+    {
+      "name": "Scalar",
+      "group": "variable model",
+      "answer": "A variable that holds one value, such as a number or a string.",
+      "note": "A scalar name starts with $, as in $count. Reading one item from a list, such as $levels[0], also gives one value, so it takes $ too."
+    },
+    {
+      "name": "Array",
+      "group": "variable model",
+      "answer": "An ordered list of values, counted from zero.",
+      "note": "An array name starts with @, as in @levels, and $levels[0] is its first item. Asked for one value, as in my $n = @levels, an array gives its length instead of its items."
+    },
+    {
+      "name": "Hash",
+      "group": "variable model",
+      "answer": "A set of key and value pairs, looked up by key.",
+      "note": "A hash name starts with %, as in %seen, and $seen{alpha} reads the value stored for the key alpha. It works like a Python dict or a Go map, and its keys come back in no fixed order."
+    },
+    {
+      "name": "use strict",
+      "group": "variable model",
+      "answer": "Makes you declare every variable with my, so a typo stops the script.",
+      "note": "A misspelled name becomes a compile error instead of a silent new variable. Pair it with use warnings, which reports undefined values and text used where a number belongs."
+    },
+    {
+      "name": "eq versus ==",
+      "group": "variable model",
+      "answer": "The first compares text and the second compares numbers; mixing them gives wrong answers.",
+      "note": "A word with no digits counts as 0 in a numeric comparison, so 'ERROR' == 'WARN' is true. Under use warnings Perl prints Argument isn't numeric, which is your hint to switch to eq."
+    },
+    {
+      "name": "Context",
+      "group": "variable model",
+      "answer": "Whether Perl reads an expression as wanting one value or a list.",
+      "note": "The same @items gives its length where Perl wants one value and its items where it wants a list. Writing my $n = @items asks for one value, so $n holds a count."
+    },
+    {
+      "name": "=~ operator",
+      "group": "regex features",
+      "answer": "Tests a string against a pattern, as in $line =~ /ERROR/.",
+      "note": "Inside an if it is true when the pattern matched, so the block runs only for matching lines. A bare /ERROR/ tests the current line, $_, which is how one-liners use it."
+    },
+    {
+      "name": "Capture group",
+      "group": "regex features",
+      "answer": "Parentheses in a pattern that save the matched part for later.",
+      "note": "The first pair saves into $1 and the second into $2, so after /node=(\\w+)/ matches, $1 holds the node name. Read $1 only inside a test that the match succeeded."
+    },
+    {
+      "name": "Substitution operator",
+      "group": "regex features",
+      "answer": "Replaces text that matches a pattern, written s/old/new/.",
+      "note": "Without a modifier it changes only the first match on each line. Adding g, as in s/WARN/WARNING/g, changes every match on the line."
+    },
+    {
+      "name": "Modifier",
+      "group": "regex features",
+      "answer": "A letter after a pattern's closing slash that changes how it matches.",
+      "note": "The i modifier ignores letter case, so /error/i also matches ERROR. The g modifier finds or replaces every match instead of stopping at the first one."
+    },
+    {
+      "name": "Non-greedy .*?",
+      "group": "regex features",
+      "answer": "Matches as little text as it can, stopping at the first possible end.",
+      "note": "A plain .* is greedy and grabs as much as it can, so /\"(.*)\"/ on a line with two quoted words captures both. The lazy form stops at the first closing quote instead."
+    },
+    {
+      "name": "-e flag",
+      "group": "one-liner flags",
+      "answer": "Takes the program from the next argument instead of from a script file.",
+      "note": "perl -e 'print 6 * 7' runs that one line of code and prints 42. Most one-liners join it with -n or -p, written together as -ne or -pe."
+    },
+    {
+      "name": "-c flag",
+      "group": "one-liner flags",
+      "answer": "Checks a script's syntax and stops without running it.",
+      "note": "A clean file prints report.pl syntax OK, the first check for any script that does not start. It also loads every module the script names, so it catches a missing module too."
+    },
+    {
+      "name": "-n flag",
+      "group": "one-liner flags",
+      "answer": "Runs a given program once for every input line, without printing automatically.",
+      "note": "Perl prints nothing for you, unlike -p, which prints $_ after every line. The program calls print itself when it wants a line to appear, as in perl -ne 'print if /ERROR/'."
+    },
+    {
+      "name": "-p flag",
+      "group": "one-liner flags",
+      "answer": "Runs a program on every input line, then automatically prints $_ afterward.",
+      "note": "Any change the program makes to $_ shows up in that automatic print. Use it, as in perl -pe 's/WARN/WARNING/g', when every line should pass through, edited or not."
+    },
+    {
+      "name": "-i flag",
+      "group": "one-liner flags",
+      "answer": "Edits files in place, and with no suffix it keeps no backup.",
+      "note": "Adding a suffix, as in -i.bak, keeps the original beside the edited file. Run the edit without -i first and read the output before you let it rewrite anything."
+    },
+    {
+      "name": "-a flag",
+      "group": "one-liner flags",
+      "answer": "Splits each input line on whitespace into the array @F automatically.",
+      "note": "Fields count from zero, so the third field, awk's $3, is $F[2] in Perl. The -F flag changes the split character, as in -F, for comma-separated lines."
+    },
+    {
+      "name": "Module",
+      "group": "modules",
+      "answer": "Reusable code that a script loads with a use line.",
+      "note": "Writing use JSON::PP; loads that module when the script compiles. Core modules such as JSON::PP ship with Perl itself, so they need no install."
+    },
+    {
+      "name": "CPAN",
+      "group": "modules",
+      "answer": "The public archive of community libraries that Perl users share.",
+      "note": "It holds libraries for jobs the core modules do not cover, such as Path::Tiny for files. You install from it with cpanm, into a folder you own."
+    },
+    {
+      "name": "cpanm",
+      "group": "modules",
+      "answer": "The command-line tool that downloads and installs libraries from the public archive.",
+      "note": "Running cpanm Path::Tiny installs one module, and a cpanfile can list every module a project needs. Point it at a local folder, never at the system's own Perl."
+    },
+    {
+      "name": "perl -MFoo -e 1",
+      "group": "modules",
+      "answer": "Tests whether a library is installed by loading it and running an empty program.",
+      "note": "perl -MJSON::PP -e 1 prints nothing when the module loads. When it is missing, Perl stops with Can't locate JSON/PP.pm in @INC."
+    },
+    {
+      "name": "Filehandle",
+      "group": "file and process handling",
+      "answer": "A variable that open connects to a path for reading or writing.",
+      "note": "open(my $fh, '<', 'app.log') or die opens a file for reading. A loop such as while (my $line = <$fh>) then reads one line at a time, which keeps memory use small."
+    },
+    {
+      "name": "split function",
+      "group": "file and process handling",
+      "answer": "Breaks one string into a list at every match of a pattern.",
+      "note": "split /,/, 'a,b,c' returns the three items a, b and c. join does the reverse, turning a list back into one string with a separator you choose."
+    },
+    {
+      "name": "system function",
+      "group": "file and process handling",
+      "answer": "Runs an external command and waits for that command to finish.",
+      "note": "Pass it a list, as in system('tar', 'czf', $file), so no shell reads the arguments and a stray ; cannot run a second command. It returns 0 when the command succeeded."
+    },
+    {
+      "name": "Backticks",
+      "group": "file and process handling",
+      "answer": "Run a command through the shell and return its output as a string.",
+      "note": "my $who = `whoami`; stores the command's output, newline included. The command goes through a shell, so never put untrusted input inside backticks."
+    },
+    {
+      "name": "global symbol requires explicit package name",
+      "group": "failure modes",
+      "answer": "Under use strict, the script uses a variable it never declared with my, often because of a typo.",
+      "note": "strict turns a misspelled name into a compile error instead of a silent new variable. perl -c script.pl lists every such line, and you fix it with my in the right block or the right spelling."
+    },
+    {
+      "name": "can't locate module in INC",
+      "group": "failure modes",
+      "answer": "A script stops because a named module is missing from every directory in @INC.",
+      "note": "Either the module was never installed, or it sits in a folder Perl does not search. Install it with cpanm into a folder you own, or load that folder's settings so Perl looks there."
+    },
+    {
+      "name": "use of uninitialized value",
+      "group": "failure modes",
+      "answer": "Perl warns because a variable holds undef where a value was expected.",
+      "note": "A regex that did not match, a hash key that was never set, or a function that returned nothing are the usual causes. Check that the match succeeded, as in if (/node=(\\w+)/), before you read $1."
+    },
+    {
+      "name": "capture holds a value from an earlier line",
+      "group": "failure modes",
+      "answer": "A failed match leaves $1 from the last success, so read it only inside the test.",
+      "note": "Capture variables do not clear when a later match fails, so a loop can report one value for many lines. Write print $1 if /node=(\\w+)/ so you read $1 only right after a match that set it."
+    },
+    {
+      "name": "Reference",
+      "group": "variable model",
+      "answer": "A single value that points at some other stored value instead.",
+      "note": "Perl needs a reference to build nested data, since an array or hash placed directly inside another one flattens instead. You create one with a backslash, such as \\@items, and follow it to the value with the arrow ->.",
+      "level": "advanced"
+    },
+    {
+      "name": "Named capture",
+      "group": "regex features",
+      "answer": "A capture read back by a chosen word instead of a number.",
+      "note": "Perl writes a named capture as (?<lvl>\\w+) and reads it back from the %+ hash, such as $+{lvl} or $+{node}, so reordering the pattern never changes which word holds which piece. Every named capture in one match lands together in that same %+ hash.",
+      "level": "advanced"
+    },
+    {
+      "name": "Transliteration operator",
+      "group": "regex features",
+      "answer": "Maps one whole set of characters onto another, one character at a time.",
+      "note": "tr/a-z/A-Z/ uses no regular-expression syntax of its own, unlike s/// or m//. Given an empty replacement list, such as tr/aeiouAEIOU//, tr/// counts the matching characters instead of changing the string.",
+      "level": "advanced"
+    },
+    {
+      "name": "qr operator",
+      "group": "regex features",
+      "answer": "Compiles a pattern once into its own reusable scalar value.",
+      "note": "The qr operator compiles a pattern into a scalar that you can reuse across several matches or insert into a larger pattern, such as qr/foo/x. The x modifier commonly used with qr lets you lay a long pattern across several lines with a # comment on each part.",
+      "level": "advanced"
+    },
+    {
+      "name": "-l flag",
+      "group": "one-liner flags",
+      "answer": "Strips each input line's newline and adds one back to every print.",
+      "note": "Without it, a print of a field from the end of a line carries the newline along, or a print of a counter runs into the next line. It pairs with -a and -n as -lane.",
+      "level": "advanced"
+    },
+    {
+      "name": "-0777 flag",
+      "group": "one-liner flags",
+      "answer": "Use it when a pattern must match across line breaks in a file.",
+      "note": "A pattern running under -0777 can match across lines that an ordinary line-by-line loop, such as perl -ne, cannot see. The m modifier lets ^ match at each line start, and the s modifier lets a dot cross a line break, as in s/^start.*?^end\\n//ms.",
+      "level": "advanced"
+    },
+    {
+      "name": "Here-document",
+      "group": "file and process handling",
+      "answer": "Use it for a usage message or template instead of many print lines.",
+      "note": "The block runs until a marker line you choose, such as REPORT. A double-quoted marker lets variables such as $node expand inside it, while a single-quoted marker keeps the text literal.",
+      "level": "advanced"
+    },
+    {
+      "name": "output order changes between runs",
+      "group": "failure modes",
+      "answer": "Hash keys come back in a random order per process, so sort them before printing.",
+      "note": "Perl randomizes hash order on purpose, so a report that iterates keys %h differs from run to run. Sorting by value also needs a tiebreaker such as $a cmp $b to stay identical.",
+      "level": "advanced"
+    },
+    {
+      "name": "wide character in print",
+      "group": "failure modes",
+      "answer": "A character above 255 reached a filehandle with no UTF-8 encoding layer.",
+      "note": "Perl writes the raw internal form and warns, so the text can display garbled. Add use open qw(:std :encoding(UTF-8)); to a script, or -CS to a one-liner.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,259 @@
+{
+  "title": "Harbor",
+  "cards": [
+    {
+      "name": "Registry",
+      "group": "Images and Names",
+      "answer": "A shared store that servers download, or pull, container images from",
+      "note": "A container image packages an app with everything it needs to run, and a build pushes it to the store so servers can pull it. Harbor adds access control, security scanning, signature checks and cleanup rules on top of a plain one."
+    },
+    {
+      "name": "Project",
+      "group": "Images and Names",
+      "answer": "The first path segment of an image name, which carries every access and cleanup rule",
+      "note": "In registry.example.org/team/app:1.4.2 the project is team, so that segment decides who may pull and which rules apply. Harbor never creates one on push, so a push into a project that does not exist fails."
+    },
+    {
+      "name": "Repository",
+      "group": "Images and Names",
+      "answer": "The named home for one app's images inside a project, such as app",
+      "note": "In registry.example.org/team/app:1.4.2 it is app, the part between the project and the version name. A project holds many of them, and each one holds the versions of one image."
+    },
+    {
+      "name": "Tag",
+      "group": "Images and Names",
+      "answer": "A movable name such as 1.4.2 that points at one image version",
+      "note": "Anyone with push rights can move it by pushing again, and the old image stays pullable by its fingerprint. An immutability rule can freeze it so nobody can move or delete it."
+    },
+    {
+      "name": "Digest",
+      "group": "Images and Names",
+      "answer": "A fingerprint of an image's exact bytes, which never changes",
+      "note": "Pull by it in deployments, written app@sha256:<digest>, so they get exactly the tested image. Sign by it too, because a signature made against a tag can end up describing a different image."
+    },
+    {
+      "name": "docker login",
+      "group": "Everyday Commands",
+      "answer": "Signs the client in to Harbor as a user or robot before a push or pull",
+      "note": "Run it before the first push or pull to a Harbor host, as a person or as a robot account. A pipeline passes the robot's secret on standard input with --password-stdin, so the secret never lands in shell history."
+    },
+    {
+      "name": "docker tag",
+      "group": "Everyday Commands",
+      "answer": "Gives a local image a second name that includes the Harbor host and project",
+      "note": "For example, it turns app:1.4.2 into registry.example.org/team/app:1.4.2, which tells the push where the image goes. It uploads nothing, because the push does the uploading."
+    },
+    {
+      "name": "docker push",
+      "group": "Everyday Commands",
+      "answer": "Uploads a named image into its Harbor project, which must already exist",
+      "note": "Your account needs the Developer role or above in that project, or you log in as a robot with push permission. Pushing a version name that already exists moves it and leaves the old image pullable by digest."
+    },
+    {
+      "name": "docker pull app@sha256:<digest>",
+      "group": "Everyday Commands",
+      "answer": "Fetches the exact tested bytes, even if the tag has since moved",
+      "note": "The @ and the fingerprint replace the colon and version name, so nobody can swap the image underneath you. Put this form in deployments, and keep the version name for people to read."
+    },
+    {
+      "name": "crane digest",
+      "group": "Everyday Commands",
+      "answer": "Prints the fingerprint a tag points at without downloading the image's layers",
+      "note": "crane is a small registry tool, so the check costs one request instead of a full download. Put the result in the deployment so it pulls exactly that image from then on."
+    },
+    {
+      "name": "Developer Role",
+      "group": "Access and Errors",
+      "answer": "The lowest built-in member role that can push images",
+      "note": "The five built-in roles are Project Admin, Maintainer, Developer, Guest and Limited Guest, and every role from this one upward can push. Give it to the people who build and publish images into the project."
+    },
+    {
+      "name": "Guest Role",
+      "group": "Access and Errors",
+      "answer": "A member who can pull images but never push them",
+      "note": "Push starts at Developer, so this role suits a team that only consumes another team's images. Limited Guest can also pull but cannot see the project's members or logs."
+    },
+    {
+      "name": "Robot Account",
+      "group": "Access and Errors",
+      "answer": "A login for pipelines, limited to listed permissions and an expiry date",
+      "note": "Harbor does not store its secret, so copy it when you create one or refresh it later. Its name looks like robot$team+ci-push, so quote the name on the command line, because the shell treats $ as special."
+    },
+    {
+      "name": "401 Unauthorized for a Pipeline",
+      "group": "Access and Errors",
+      "answer": "Often an expired robot, since robots last 30 days by default",
+      "note": "An expired or disabled robot fails exactly like a wrong password, so read the robot's expiry date first. Fix it with a new robot that has a set duration, and put the new secret in the pipeline."
+    },
+    {
+      "name": "x509 Unknown Authority",
+      "group": "Access and Errors",
+      "answer": "The client does not trust the CA that signed Harbor's certificate",
+      "note": "Docker reads the trusted CA for one registry from /etc/docker/certs.d/<host>/ca.crt, and other tools such as Podman and containerd keep their own place. Copy the CA there on every machine that pulls from Harbor."
+    },
+    {
+      "name": "Update Project Member Permission",
+      "group": "Access and Errors",
+      "answer": "A robot permission no pipeline should hold, since it lets the robot promote itself",
+      "note": "A robot that can change membership can make itself Project Admin, and nobody has to approve it. Tag retention permissions carry a similar risk, because they let a pipeline delete images indirectly."
+    },
+    {
+      "name": "Trivy",
+      "group": "Scanning and Signing",
+      "answer": "Harbor's built-in scanner, which lists known security holes in each image",
+      "note": "Its findings carry a severity of low, medium, high or critical, and a project policy can act on them. On a host with no internet, you carry its vulnerability database in by hand."
+    },
+    {
+      "name": "Scan on Push",
+      "group": "Scanning and Signing",
+      "answer": "A project setting that checks each new image for security holes as it arrives",
+      "note": "Without it, a new image carries no report until someone scans it or a Scan All runs. Scan All covers every image in every project and loads the scanner heavily, so it is no substitute."
+    },
+    {
+      "name": "Prevent Vulnerable Images From Running",
+      "group": "Scanning and Signing",
+      "answer": "A project policy that blocks a pull when findings reach a chosen severity",
+      "note": "It turns a scan report into a decision: a pull fails when the image's worst finding is at or above the chosen level. Set it to high, and a high or critical finding stops the pull while a medium one passes."
+    },
+    {
+      "name": "Signature Enforcement",
+      "group": "Scanning and Signing",
+      "answer": "A project setting that blocks pulls of images nobody signed with the chosen tool",
+      "note": "Harbor signs nothing itself; it only stores what Cosign or Notation pushed and checks that it is there. With both tools checked, an image needs both kinds before anyone can pull it."
+    },
+    {
+      "name": "Cosign",
+      "group": "Scanning and Signing",
+      "answer": "A separate tool that signs images, whose output Harbor stores and checks",
+      "note": "Sign by digest, never by tag, because a tag can move after you sign. Harbor keeps the result beside the image it describes and deletes it along with that image."
+    },
+    {
+      "name": "Garbage Collection",
+      "group": "Disk and Backups",
+      "answer": "Removes stored layers that no remaining image uses, which frees disk space",
+      "note": "Deleting an image or a tag frees nothing on disk by itself, because the bytes go only once this runs. It runs without blocking pushes or pulls and skips layers uploaded in the last two hours."
+    },
+    {
+      "name": "Dry Run",
+      "group": "Disk and Backups",
+      "answer": "A preview that lists what a cleanup would delete and deletes nothing",
+      "note": "Garbage collection and retention both offer one, and their real runs delete permanently with no undo. Check the list against the digests you still deploy or keep for rollback before the real run."
+    },
+    {
+      "name": "Read-Only Mode",
+      "group": "Disk and Backups",
+      "answer": "Blocks pushes and deletes while pulls keep working, so a backup stays consistent",
+      "note": "It is a configuration setting, so it survives restarts, and a Velero restore turns it on until someone clears it. While it is on, every push fails with a message that names the mode."
+    },
+    {
+      "name": "Harbor's State",
+      "group": "Disk and Backups",
+      "answer": "The database, the layer storage and the configuration, which a backup copies together",
+      "note": "A backup missing the database leaves layers nobody can name, and one missing storage leaves names for layers nobody has. Put Harbor in read-only mode first so the two agree."
+    },
+    {
+      "name": "Replication",
+      "group": "Disk and Backups",
+      "answer": "Copies images between Harbor and another registry, such as one at a remote site",
+      "note": "It runs in push mode, where Harbor sends, or pull mode, where Harbor fetches. Both ends need the same Harbor release, so upgrade them together."
+    },
+    {
+      "name": "Artifact",
+      "group": "Tags and Policies",
+      "answer": "The manifest and layers an image reference points at",
+      "note": "Deleting one removes its manifest and every tag that pointed at it, unlike removing a single tag which leaves it pullable by digest. Copying one to another project carries any attached signature or SBOM along with it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Immutability Rule",
+      "group": "Tags and Policies",
+      "answer": "Freezes matching tags so nothing can delete or move them",
+      "note": "A project holds at most fifteen of them and they combine with OR, each built from a repository pattern and a tag pattern. It protects tags only, not digests, so an unfrozen tag on the same digest can still be removed.",
+      "level": "advanced"
+    },
+    {
+      "name": "Retention Rule",
+      "group": "Tags and Policies",
+      "answer": "Deletes artifacts a project no longer needs on a schedule",
+      "note": "It deletes manifests only, so the disk space comes back after the next garbage collection run. You cannot undo a run, so do a dry run and read its log before you trust it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Quota",
+      "group": "Tags and Policies",
+      "answer": "A cap on the storage one project may use, in bytes",
+      "note": "A layer shared by two projects counts in both, so the total of all usage can exceed the real disk. A push that would cross it fails when the manifest arrives, and the client reports a quota error.",
+      "level": "advanced"
+    },
+    {
+      "name": "CVE Allowlist",
+      "group": "Scanning and Signing",
+      "answer": "Exempts named vulnerability identifiers from the blocking policy",
+      "note": "A project can switch to its own list instead of the system-wide one that every project uses by default. An entry can carry an expiry date, so an exception never becomes permanent by accident.",
+      "level": "advanced"
+    },
+    {
+      "name": "Accessory",
+      "group": "Scanning and Signing",
+      "answer": "An artifact attached to another and managed alongside it",
+      "note": "A signature or an SBOM takes this shape in Harbor, which lists it under the artifact it describes and deletes it along with that artifact. Replication between two Harbor instances carries it along with its subject.",
+      "level": "advanced"
+    },
+    {
+      "name": "hostname in harbor.yml",
+      "group": "Running Harbor",
+      "answer": "The name clients type, which Harbor builds into the tokens and realm it hands out",
+      "note": "Set it to localhost and Harbor tells every remote client to fetch its token from its own machine. Every name clients use must also appear in the certificate's SAN list.",
+      "level": "advanced"
+    },
+    {
+      "name": "prepare",
+      "group": "Running Harbor",
+      "answer": "Regenerates every component's configuration under common/config/ from harbor.yml",
+      "note": "It overwrites that directory on each run, so the next run erases any hand edit there, including to nginx. Make changes in harbor.yml, or re-apply them after every run.",
+      "level": "advanced"
+    },
+    {
+      "name": "delete_untagged",
+      "group": "Running Harbor",
+      "answer": "A garbage collection option that also removes every artifact with no tag left",
+      "note": "That includes the previous digest of each re-pushed tag and any artifact a deployment still pulls by digest. Dry run first, and check the list against your deployed and rollback digests.",
+      "level": "advanced"
+    },
+    {
+      "name": "Offline Scanner Database",
+      "group": "Running Harbor",
+      "answer": "Carried in by hand, with skip_update set, on a host without internet",
+      "note": "Without skip_update the adapter tries to download a fresh database before each scan and fails. A stale copy does not know recent vulnerabilities, so a clean report from it proves nothing.",
+      "level": "advanced"
+    },
+    {
+      "name": "Proxy Cache Project",
+      "group": "Replication and Proxy Cache",
+      "answer": "A project bound to an upstream that cannot accept pushes",
+      "note": "A pull for an image it does not already hold fetches it from upstream, serves it and keeps a local copy for the next request. A later pull checks the upstream manifest with a cheap request and serves the cached copy when nothing changed.",
+      "level": "advanced"
+    },
+    {
+      "name": "Registry Endpoint",
+      "group": "Replication and Proxy Cache",
+      "answer": "A remote store Harbor can replicate to or cache from",
+      "note": "Each one carries a provider type, a URL and a credential, and testing the connection before saving confirms Harbor can reach it. For a Harbor destination the credential needs write access to the destination project, or every task fails with 401 or 403.",
+      "level": "advanced"
+    },
+    {
+      "name": "Event-Based Trigger",
+      "group": "Replication and Proxy Cache",
+      "answer": "Fires replication automatically on a push or a retag",
+      "note": "Adding the mirror deletions option also copies a deletion to the destination instead of leaving the old copy behind. It never carries signatures, so a signed project needs a manual or scheduled trigger.",
+      "level": "advanced"
+    },
+    {
+      "name": "override",
+      "group": "Replication and Proxy Cache",
+      "answer": "Replaces a same-named artifact already sitting at the destination",
+      "note": "Turn it on in a promotion rule to keep the destination project matching the source when a tag moves. Even with it set, Harbor never overwrites immutable tags at the destination.",
+      "level": "advanced"
+    }
+  ]
+}

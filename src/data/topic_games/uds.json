@@ -1,0 +1,677 @@
+{
+  "order": [
+    {
+      "title": "Delivering an App Bundle to a Disconnected Site",
+      "steps": [
+        "Write uds-bundle.yaml listing the packages in install order",
+        "Build one bundle file with uds create",
+        "Carry the bundle file into the disconnected network",
+        "Install it on the site's cluster with uds deploy",
+        "Check that the app's pods are running"
+      ],
+      "why": "uds create needs the definition file to build from, and only the built file can be carried across. uds deploy runs inside the disconnected network from that file, and the pods exist only after it finishes."
+    },
+    {
+      "title": "A Pod Meets the Policy Engine",
+      "steps": [
+        "A pod with no security settings is sent to the cluster",
+        "The cluster asks the policy engine to check it before storing it",
+        "The policy engine fills in safe defaults, such as not running as root",
+        "The policy engine checks the result against its rules",
+        "The pod is stored and starts as UID 1000, a non-root user",
+        "uds monitor pepr mutated shows what was changed"
+      ],
+      "why": "The policy engine fills in defaults before it checks the rules, so a pod that left its settings empty passes once the defaults are in. That is why it starts as UID 1000, and you can only read the change after it happened."
+    },
+    {
+      "title": "Exposing an App Through the Platform",
+      "steps": [
+        "Read the app's Service port and pod labels",
+        "Write the Package resource's expose entry with that port and those labels",
+        "Apply the Package resource to the cluster",
+        "Wait until the Package phase reads Ready",
+        "Browse to the app's host name and see its page"
+      ],
+      "why": "The expose entry is only right if it uses the real port and labels, so you read those first. The UDS Operator writes the route while the phase is Pending, so the host name answers only after Ready."
+    },
+    {
+      "title": "From a Bundle File to an App on Its Host Name",
+      "steps": [
+        "uds create pins every package by digest into one bundle file",
+        "uds deploy has Zarf set up a registry inside the cluster",
+        "Zarf installs UDS Core, which brings Istio, Keycloak and the UDS Operator",
+        "Zarf installs the app package, which carries a Package resource",
+        "The UDS Operator reads the Package resource and writes routes and login",
+        "The app answers at its host name"
+      ],
+      "why": "Zarf installs packages one at a time in list order, and each needs what came before: images go into the registry, and the operator that wires the app ships inside UDS Core. The host name answers only after the operator writes the route."
+    },
+    {
+      "title": "Granting a Policy Exemption the Right Way",
+      "steps": [
+        "Try to fix the workload's security context first",
+        "If the workload still needs the access, write an Exemption naming only the specific policies it needs",
+        "Scope the Exemption's matcher to the exact namespace and resource name",
+        "Apply the Exemption in the uds-policy-exemptions namespace",
+        "Confirm the exempted pod carries the policy's audit annotation"
+      ],
+      "why": "An exemption lowers the cluster's security posture, so you write one only after fixing the workload's own security context proves not to be enough. The policies and matcher must be narrow before you apply it, and the annotation appears only on pods admitted after the Exemption exists.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The Deploy Hit the Wrong Cluster",
+      "stages": [
+        {
+          "evidence": "uds deploy just ran against a cluster nobody meant to touch.",
+          "ask": "What is your first move.",
+          "options": [
+            [
+              "Read the bundle contents with uds inspect first",
+              false,
+              "Nothing in the bundle chooses the target. uds deploy installs onto whichever cluster the kubeconfig points at, so the bundle's contents cannot explain where it landed."
+            ],
+            [
+              "Run uds zarf tools kubectl config current-context",
+              true,
+              "uds deploy uses the kubeconfig's current context like any Kubernetes tool, so the context that was active is the direct answer. A stale context is almost always the cause, and the lab bundles switch it."
+            ],
+            [
+              "Delete the bundle tarball so it cannot run again",
+              false,
+              "Deleting the file does not undo a deploy that already ran, and it throws away the artifact you would need to remove the deploy cleanly."
+            ],
+            [
+              "Rebuild the bundle with uds create and redeploy it",
+              false,
+              "A rebuilt bundle goes to the same place as the first one. Until you know which context was active, a second deploy repeats the mistake."
+            ]
+          ]
+        },
+        {
+          "evidence": "current-context: k3d-uds\n(the lab cluster, not the intended one)",
+          "ask": "What does this tell you.",
+          "options": [
+            [
+              "The intended cluster is down and cannot be reached",
+              false,
+              "Nothing shows the intended cluster is down. The command ran against a different cluster that was reachable."
+            ],
+            [
+              "uds deploy ignores kubeconfig and picks its own target",
+              false,
+              "uds deploy reads the current context like any other Kubernetes tool. The context on record is the one it used."
+            ],
+            [
+              "The kubeconfig still pointed at the lab cluster",
+              true,
+              "The active context names the lab cluster, so the deploy went there. A lab bundle deploy switches the context to k3d-uds and leaves it there."
+            ],
+            [
+              "The bundle pinned the wrong digest for a package",
+              false,
+              "Digests decide which package content is installed, not which cluster the deploy reaches."
+            ]
+          ]
+        },
+        {
+          "evidence": "Cause confirmed: a stale kubeconfig context from an earlier lab deploy.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Run uds deploy again from the same terminal",
+              false,
+              "The context is still the lab cluster, so the same command lands in the same wrong place."
+            ],
+            [
+              "Delete the lab cluster so one context is left",
+              false,
+              "Deleting the lab cluster does not select the cluster you meant. You still have to choose another context by name, and other contexts may remain."
+            ],
+            [
+              "Add --insecure to the next uds deploy command",
+              false,
+              "--insecure turns off signature and TLS checks. It has no bearing on which cluster context is active."
+            ],
+            [
+              "Switch context with use-context, then deploy again",
+              true,
+              "kubectl config use-context with the right name fixes the immediate mistake. Keeping production kubeconfigs off lab machines stops a lab command from reaching them again."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Package Resource Stays Pending",
+      "stages": [
+        {
+          "evidence": "kubectl get package orders -n orders\nPHASE: Pending (for over 20 minutes)",
+          "ask": "What is your first move.",
+          "options": [
+            [
+              "Delete the Package resource and apply it again",
+              false,
+              "Recreating it starts the same wiring against the same unsolved problem, and it does not tell you what that problem is."
+            ],
+            [
+              "Raise the package's deploy timeout and redeploy",
+              false,
+              "The deploy timeout is how long Zarf waits for an install. It has no say over the operator's wiring of a Package resource that already exists."
+            ],
+            [
+              "Run uds monitor pepr operator --since 10m",
+              true,
+              "Pending means the UDS Operator has not finished wiring, and its own event stream names the error it hit. That narrows the cause faster than guessing."
+            ],
+            [
+              "Read the app's pod logs in the orders namespace",
+              false,
+              "The app's pods can be healthy while the wiring is stuck. Pending is the operator's status, so the reason is in the operator's stream, not the app's logs."
+            ]
+          ]
+        },
+        {
+          "evidence": "operator log: waiting for Keycloak client creation;\nkeycloak service has no ready endpoints",
+          "ask": "What does this tell you.",
+          "options": [
+            [
+              "Keycloak is not ready, so login wiring cannot finish",
+              true,
+              "The operator is waiting for Keycloak to create the app's login client, and Keycloak has no ready pods. The block is a platform dependency, not this app."
+            ],
+            [
+              "The Package spec has a syntax error in a field",
+              false,
+              "The operator is waiting on a dependency, not rejecting the spec. A spec error names the bad field instead."
+            ],
+            [
+              "The orders app's own pods are crashing on start",
+              false,
+              "The log does not mention the orders pods at all. It names Keycloak, which the wiring depends on."
+            ],
+            [
+              "The monitoring layer is missing from the cluster",
+              false,
+              "Nothing in this log mentions monitoring. The dependency it names is Keycloak."
+            ]
+          ]
+        },
+        {
+          "evidence": "kubectl get pods -n keycloak: 0/1 Running, ImagePullBackOff.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Delete the orders Package to clear the Pending phase",
+              false,
+              "Deleting it does not fix Keycloak, which is what the wiring is waiting for. A new Package would wait the same way."
+            ],
+            [
+              "Write an Exemption for pods in the orders namespace",
+              false,
+              "The policy engine refused nothing here. An exemption cannot fix an image pull failure in another namespace."
+            ],
+            [
+              "Create the Keycloak client by hand in the admin console",
+              false,
+              "The operator manages that client and overwrites hand edits on its next pass, and Keycloak is still not running."
+            ],
+            [
+              "Fix Keycloak's image pull and let the operator retry",
+              true,
+              "Once Keycloak's pod pulls its image and becomes ready, the operator retries on its own and finishes the orders Package with no further action."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Package Times Out During Deploy",
+      "stages": [
+        {
+          "evidence": "uds deploy ... timeout waiting for package \"orders\" to become ready",
+          "ask": "What is your first move.",
+          "options": [
+            [
+              "Raise the package's timeout and deploy again",
+              false,
+              "A longer timeout only helps a package that is slow to start. It does nothing if the pods are never created or never scheduled."
+            ],
+            [
+              "Run uds monitor pepr denied --since 15m",
+              true,
+              "A policy denial stops pods from being created, which looks exactly like a timeout. It is one quick command, so rule it out before you chase scheduling or image problems."
+            ],
+            [
+              "Delete the whole bundle and start over",
+              false,
+              "Starting over does not tell you which cause is in play, and it throws away the packages that already deployed."
+            ],
+            [
+              "Log in to the registry again and redeploy",
+              false,
+              "Nothing yet points at the registry. A policy denial or a scheduling problem is at least as likely, and a fresh login checks neither."
+            ]
+          ]
+        },
+        {
+          "evidence": "uds monitor pepr denied: no denials for namespace orders.\nkubectl get pods -n pepr-system: all Running.",
+          "ask": "What does this tell you.",
+          "options": [
+            [
+              "The policy engine is broken since it shows nothing",
+              false,
+              "The engine's pods are all running, so an empty stream is real. It means nothing in this namespace was refused."
+            ],
+            [
+              "The policy engine did not block it; look elsewhere",
+              true,
+              "With the engine's pods running, you can trust an empty denial stream. That rules out policy, so look at scheduling or image pulls next."
+            ],
+            [
+              "The Package resource for orders has an error",
+              false,
+              "A Package resource's wiring is separate from pods failing to start, and nothing here points at it."
+            ],
+            [
+              "The package timeout is too short for its image size",
+              false,
+              "Timing does not matter until you know whether the pods are being scheduled at all. This evidence only rules out policy."
+            ]
+          ]
+        },
+        {
+          "evidence": "kubectl get events -n orders: FailedScheduling: pod has unbound immediate PersistentVolumeClaims.\nkubectl get storageclass: No resources found.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Write an Exemption for the orders namespace pods",
+              false,
+              "The policy engine was already ruled out. An exemption does not give a volume claim anywhere to bind."
+            ],
+            [
+              "Raise --retries to 10 on the deploy and run it again",
+              false,
+              "Retries do not create a storage class. The same claim stays unbound on every attempt."
+            ],
+            [
+              "Give the cluster a default storage class, then retry",
+              true,
+              "The volume claim has no storage class to bind to, so the pod can never be scheduled and the package never becomes ready. With a default class the claim binds and the pod starts."
+            ],
+            [
+              "Run the same deploy again with --resume added",
+              false,
+              "--resume skips packages that already deployed. It does not supply the storage class this package still needs."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Value Set in uds-config.yaml Is Ignored",
+      "stages": [
+        {
+          "evidence": "uds-config.yaml sets ui_message under podinfo to \"production banner\".\nAfter the CI deploy, the podinfo page shows \"staging banner\".",
+          "ask": "Where do you look first.",
+          "options": [
+            [
+              "Rebuild with the new banner as the default value",
+              false,
+              "The package default is the lowest source of all. Something above the file is already winning, and a new default loses to it too."
+            ],
+            [
+              "List every place the CI job supplies UI_MESSAGE",
+              true,
+              "Variables have an order: uds-config.yaml loses to a UDS_ environment variable, which loses to --set. A value nobody wrote in the file came from a higher source."
+            ],
+            [
+              "Write UI_MESSAGE in capitals in uds-config.yaml",
+              false,
+              "UDS reads names in uds-config.yaml case-insensitively, so ui_message already matches UI_MESSAGE."
+            ],
+            [
+              "Read the override path in uds-bundle.yaml",
+              false,
+              "A wrong path would leave the chart's own default on the page, not a different custom value. This value arrived from somewhere."
+            ]
+          ]
+        },
+        {
+          "evidence": "The CI job environment holds UDS_UI_MESSAGE=\"staging banner\", left over from a shared runner template.",
+          "ask": "What is the fix.",
+          "options": [
+            [
+              "Move the value into the shared block of the file",
+              false,
+              "shared sits below variables in the same file, and both lose to the environment variable."
+            ],
+            [
+              "Add the value a second time under variables",
+              false,
+              "A second entry in the file changes nothing while the environment variable outranks everything in the file."
+            ],
+            [
+              "Unset UDS_UI_MESSAGE in the CI job environment",
+              true,
+              "The environment variable outranks the file, so while it is set the file never matters. Remove it, or set it in the job on purpose, so each variable has one source."
+            ],
+            [
+              "Pass --resume on the next deploy of the bundle",
+              false,
+              "--resume skips packages that already deployed. It has no say in which source wins a variable."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Package Resource That Exposes the Wrong Port",
+      "context": "The Package reads Ready, but https://podinfo.uds.dev returns 503 with upstream connect error. The podinfo Service listens on port 9898.",
+      "lines": [
+        "spec:",
+        "  network:",
+        "    expose:",
+        "      - service: podinfo",
+        "        selector:",
+        "          app.kubernetes.io/name: podinfo",
+        "        gateway: tenant",
+        "        host: podinfo",
+        "        port: 8080"
+      ],
+      "bad": 8,
+      "why": "port in an expose entry must be the Service port. The route sends traffic to port 8080 on the podinfo Service, which has no such port, so the gateway has nowhere to deliver it.",
+      "fix": "        port: 9898"
+    },
+    {
+      "title": "A Web App Pod Refused at Admission",
+      "context": "kubectl apply returns an admission webhook denial naming DisallowPrivileged, and no pod is created. The container only serves web pages.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Pod",
+        "metadata:",
+        "  name: web",
+        "  namespace: podinfo",
+        "spec:",
+        "  containers:",
+        "    - name: web",
+        "      image: ghcr.io/stefanprodan/podinfo:6.6.2",
+        "      securityContext:",
+        "        privileged: true"
+      ],
+      "bad": 10,
+      "why": "The policy engine rejects privileged containers, which get full access to the host. A web server needs no host access, so turning privileged mode off lets the pod pass admission with no exemption.",
+      "fix": "        privileged: false"
+    },
+    {
+      "title": "A Package Resource That Never Opens an Outbound Call",
+      "context": "podinfo must call a partner API at api.example.com over HTTPS, but every call from its pods fails. Nothing else in the namespace allows outbound traffic.",
+      "lines": [
+        "spec:",
+        "  network:",
+        "    allow:",
+        "      - direction: Ingress",
+        "        selector:",
+        "          app.kubernetes.io/name: podinfo",
+        "        remoteHost: api.example.com",
+        "        port: 443",
+        "        description: \"Partner API\""
+      ],
+      "bad": 3,
+      "why": "A call from podinfo out to another host is outbound traffic, which is Egress. Outbound traffic stays denied until an Egress entry allows it, so an Ingress entry never opens this call.",
+      "fix": "      - direction: Egress"
+    },
+    {
+      "title": "An Exemption Scoped Wider Than the Workload That Needs It",
+      "context": "A security review finds the exemption waives privileged access for every pod in the node-agent namespace, not only the monitoring agent.",
+      "lines": [
+        "apiVersion: uds.dev/v1alpha1",
+        "kind: Exemption",
+        "metadata:",
+        "  name: node-agent",
+        "  namespace: uds-policy-exemptions",
+        "spec:",
+        "  exemptions:",
+        "    - policies:",
+        "        - DisallowPrivileged",
+        "        - RequireNonRootUser",
+        "      matcher:",
+        "        namespace: node-agent",
+        "        name: \".*\"",
+        "        kind: pod"
+      ],
+      "bad": 12,
+      "why": "The matcher's name is a regular expression on the resource name. \".*\" matches every pod in the namespace, so every workload there gets the same waived policies whether it needs them or not.",
+      "fix": "        name: \"^node-agent-.*\"",
+      "level": "advanced"
+    },
+    {
+      "title": "An Override That Lands Nowhere",
+      "context": "The deployer sets UI_MESSAGE, but the deployed podinfo page still shows the default banner text.",
+      "lines": [
+        "packages:",
+        "  - name: podinfo",
+        "    repository: ghcr.io/defenseunicorns/uds-cli/podinfo",
+        "    ref: 0.0.2",
+        "    overrides:",
+        "      podinfo:",
+        "        podinfo-chart:",
+        "          variables:",
+        "            - name: UI_MESSAGE",
+        "              path: ui.message",
+        "              default: \"hello from a UDS bundle\""
+      ],
+      "bad": 6,
+      "why": "The chart name under the component has to match the Helm chart name Zarf uses inside it, which is podinfo, not podinfo-chart. With the wrong name, UDS has nowhere to apply the override, so the variable never reaches the chart.",
+      "fix": "        podinfo:",
+      "level": "advanced"
+    },
+    {
+      "title": "A Task That Deploys the Wrong Archive",
+      "context": "The deploy task picks up a leftover archive from an earlier build instead of the one the build task wrote.",
+      "lines": [
+        "tasks:",
+        "  - name: build",
+        "    description: Build the Zarf package in this directory",
+        "    actions:",
+        "      - cmd: ./uds zarf package create . --confirm -a ${UDS_ARCH}",
+        "  - name: deploy",
+        "    description: Deploy the package this file names to the current cluster",
+        "    actions:",
+        "      - cmd: ./uds zarf package deploy zarf-package-*.tar.zst --confirm"
+      ],
+      "bad": 8,
+      "why": "A wildcard matches every archive left over from earlier builds, and Zarf accepts only one package source. Naming the exact archive the build task wrote is what guarantees deploy picks the right one.",
+      "fix": "      - cmd: ./uds zarf package deploy zarf-package-${PACKAGE_NAME}-${UDS_ARCH}-${PACKAGE_VERSION}.tar.zst --confirm",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Deploy the lab bundle with the full UDS Core, pinned to release 1.19.0, with no confirmation prompt.",
+      "base": [
+        "uds",
+        "deploy",
+        "k3d-core-demo:1.19.0"
+      ],
+      "flags": [
+        "--confirm"
+      ],
+      "extras": [
+        "k3d-core-slim-dev:1.19.0",
+        "--resume",
+        "--retries 5"
+      ],
+      "why": "k3d-core-demo is the lab bundle with the whole platform; the slim bundle carries only the mesh, policy and login layers. --confirm skips the summary prompt uds deploy otherwise shows before it changes the cluster."
+    },
+    {
+      "prompt": "Build a bundle from the uds-bundle.yaml in the current directory, with no prompt.",
+      "base": [
+        "uds",
+        "create",
+        "."
+      ],
+      "flags": [
+        "--confirm"
+      ],
+      "extras": [
+        "deploy",
+        "inspect",
+        "--list-images"
+      ],
+      "why": "uds create reads uds-bundle.yaml from the directory you name, here the current one, and writes one bundle file. deploy would install a bundle, and inspect only reads one."
+    },
+    {
+      "prompt": "List every container image the bundle defined in uds-bundle.yaml carries, before you build anything.",
+      "base": [
+        "uds",
+        "inspect",
+        "uds-bundle.yaml"
+      ],
+      "flags": [
+        "--list-images"
+      ],
+      "extras": [
+        "--list-variables",
+        "--sbom",
+        "create"
+      ],
+      "why": "inspect can read the definition file itself, so --list-images works before any build. Check the list against what a reviewer or a registry mirror expects while you are still connected."
+    },
+    {
+      "prompt": "Remove everything the podinfo app bundle deployed, from its tarball, with no prompt.",
+      "base": [
+        "uds",
+        "remove",
+        "uds-bundle-podinfo-app-amd64-0.1.0.tar.zst"
+      ],
+      "flags": [
+        "--confirm"
+      ],
+      "extras": [
+        "deploy",
+        "--packages core",
+        "--resume"
+      ],
+      "why": "uds remove uninstalls every package the bundle deployed and deletes their workloads, and removal always needs --confirm. Back up any data you need first."
+    },
+    {
+      "prompt": "Show only the workloads the policy engine rejected in the last five minutes.",
+      "base": [
+        "uds",
+        "monitor",
+        "pepr",
+        "denied"
+      ],
+      "flags": [
+        "--since 5m"
+      ],
+      "extras": [
+        "operator",
+        "mutated",
+        "--follow"
+      ],
+      "why": "denied narrows the stream to rejected workloads; operator would show wiring events, and mutated would show the defaults the engine filled in. --since limits it to a recent window instead of the whole history."
+    },
+    {
+      "prompt": "Upgrade only the core package from the platform bundle tarball, leaving the others alone, with no prompt.",
+      "base": [
+        "uds",
+        "deploy",
+        "uds-bundle-platform-amd64-0.2.0.tar.zst"
+      ],
+      "flags": [
+        "--packages core",
+        "--confirm"
+      ],
+      "extras": [
+        "--packages init",
+        "--resume",
+        "--retries 5"
+      ],
+      "why": "--packages narrows the deploy to the named package, so an upgrade of UDS Core does not redeploy Zarf init or your apps. --confirm skips the summary prompt."
+    },
+    {
+      "prompt": "Build the bundle in the current directory and publish it straight to a registry path, with no prompt.",
+      "base": [
+        "uds",
+        "create",
+        "."
+      ],
+      "flags": [
+        "-o oci://registry.example.test/bundles",
+        "--confirm"
+      ],
+      "extras": [
+        "--signing-key cosign.key",
+        "-v 0.2.0",
+        "--packages core"
+      ],
+      "why": "-o with a registry path builds and publishes the bundle in one step, instead of writing a tarball you would publish separately with uds publish.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Verify a built bundle's signature against a cosign public key, with no deploy.",
+      "base": [
+        "uds",
+        "inspect",
+        "uds-bundle-podinfo-app-amd64-0.1.0.tar.zst"
+      ],
+      "flags": [
+        "--key cosign.pub"
+      ],
+      "extras": [
+        "--signing-key cosign.key",
+        "--list-variables",
+        "--skip-signature-validation"
+      ],
+      "why": "inspect never touches a cluster, so checking the signature here catches a mismatch before you carry the bundle anywhere.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Remove only the podinfo package from the deployed platform bundle, leaving Zarf init and UDS Core in place, with no prompt.",
+      "base": [
+        "uds",
+        "remove",
+        "uds-bundle-platform-amd64-0.2.0.tar.zst"
+      ],
+      "flags": [
+        "--packages podinfo",
+        "--confirm"
+      ],
+      "extras": [
+        "--packages core",
+        "-a arm64",
+        "--resume"
+      ],
+      "why": "--packages narrows the removal to one package instead of uninstalling every package the bundle deployed, and removal always needs --confirm.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Wait for the Deployment named podinfo in namespace podinfo to be reconciled.",
+      "base": [
+        "uds",
+        "zarf",
+        "tools",
+        "wait-for",
+        "resource",
+        "deployment",
+        "podinfo"
+      ],
+      "flags": [
+        "-n podinfo"
+      ],
+      "extras": [
+        "--timeout 10m",
+        "pod",
+        "package"
+      ],
+      "why": "wait-for blocks until the named resource is reconciled, which is what a script or task needs between two deploy steps instead of guessing a fixed sleep.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,161 @@
+{
+  "title": "Keycloak",
+  "one_line": "Keycloak is a login server: applications send users to it to sign in, and it hands them back with signed proof of who they are.",
+  "panels": [
+    {
+      "title": "The Problem Keycloak Solves",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "App needs login",
+          "Keycloak signs in",
+          "App gets proof"
+        ]
+      },
+      "bullets": [
+        "Without it, every application stores passwords and builds its own login page.",
+        "Keycloak handles sign-in once, for every application that trusts it.",
+        "The application never sees the password, only signed proof of identity."
+      ]
+    },
+    {
+      "title": "The Login Flow",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "To Keycloak",
+          "Sign in",
+          "Short code back",
+          "Code for tokens"
+        ]
+      },
+      "bullets": [
+        "The app redirects the browser to Keycloak's login page.",
+        "After sign-in, Keycloak sends the browser back with a one-time code.",
+        "The app trades that code for tokens on a direct server call."
+      ]
+    },
+    {
+      "title": "Tokens Are the Proof",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Access token",
+          "ID token",
+          "Refresh token"
+        ]
+      },
+      "bullets": [
+        "An access token, valid for minutes, lets the app call an API.",
+        "An ID token tells the app itself who signed in.",
+        "A refresh token gets new access tokens without another login."
+      ]
+    },
+    {
+      "title": "APIs Check Locally",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Token arrives",
+          "Signature check",
+          "Issuer and expiry"
+        ]
+      },
+      "bullets": [
+        "Keycloak signs every token and publishes the public keys that verify it.",
+        "An API checks signature and expiry itself, without calling Keycloak.",
+        "Issuer https://auth.example.org/realms/demo must match exactly, with no trailing slash."
+      ]
+    },
+    {
+      "title": "Realms Hold Everything",
+      "diagram": {
+        "kind": "set",
+        "container": "One realm",
+        "nodes": [
+          "Clients",
+          "Users",
+          "Groups",
+          "Roles"
+        ]
+      },
+      "bullets": [
+        "A realm is a separate tenant with its own users, apps and keys.",
+        "A client is one application registered so Keycloak serves it.",
+        "Keep applications out of master, the realm that administers Keycloak."
+      ]
+    },
+    {
+      "title": "Grant Access by Group",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Role",
+          "Given to a group",
+          "User joins group"
+        ]
+      },
+      "bullets": [
+        "A role is a named permission an application checks for.",
+        "Give roles to groups once, then add people to the groups.",
+        "A mapper copies group membership into the token for the app."
+      ]
+    },
+    {
+      "title": "Sessions and Logout",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "One login",
+          "Shared session",
+          "Every app in realm"
+        ]
+      },
+      "bullets": [
+        "One login opens a session that covers every app in the realm.",
+        "Logging a user out ends the session and their refresh tokens.",
+        "Issued access tokens keep working until expiry, so keep them short."
+      ]
+    },
+    {
+      "title": "Common Failures",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Wrong redirect URI",
+          "Issuer mismatch",
+          "Locked-out user"
+        ]
+      },
+      "bullets": [
+        "Login page says Invalid parameter: redirect_uri; register the exact URI sent.",
+        "Apps reject tokens for issuer mismatch: start Keycloak with its public --hostname.",
+        "A locked account still reports wrong password until the lock clears."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Login Basics",
+    "items": [
+      "OAuth 2.0 lets an app call an API without the user's password.",
+      "OpenID Connect adds a standard way to learn who signed in.",
+      "A scope is a name that says what the app is asking for.",
+      "User logins use the authorization code flow with PKCE, a per-login secret.",
+      "A machine calling an API as itself uses the client credentials flow.",
+      "Never use the implicit or password flows in new work.",
+      "A server-side app can keep a secret; a browser app cannot.",
+      "Client libraries read every endpoint from the issuer's discovery URL."
+    ]
+  },
+  "nuggets": [
+    "Register exact redirect URIs; a wildcard lets attackers redirect codes.",
+    "Turn on login events early; LOGIN_ERROR entries explain failed sign-ins.",
+    "An ID token is for the app, never for an API.",
+    "Export a whole realm only with the server stopped.",
+    "Realm-wide logout signs every user out at once.",
+    "accessTokenLifespan=300 sets five-minute access tokens for a realm.",
+    "Never turn off strict hostname checks to silence an error.",
+    "Keycloak has no long-term support line; plan to follow minor releases."
+  ],
+  "remember": "Keycloak proves who someone is; each API checks that proof locally until it expires."
+}

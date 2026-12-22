@@ -1,0 +1,260 @@
+{
+  "title": "Pulumi",
+  "cards": [
+    {
+      "name": "Project",
+      "group": "Core Concepts",
+      "answer": "A directory with a Pulumi.yaml file naming the runtime",
+      "note": "Node.js, Python and Go are typical runtime values that Pulumi.yaml names, alongside the program's entry point file path. One directory holding Pulumi.yaml can still deploy several separate stacks, each with its own configuration and state."
+    },
+    {
+      "name": "Stack",
+      "group": "Core Concepts",
+      "answer": "One deployed copy of a project with its own state",
+      "note": "A dev copy and a prod copy of the exact same project are the usual pair of stacks that a team keeps. Checking which stack is active before running an update matters, since a command always acts on whichever one is selected."
+    },
+    {
+      "name": "pulumi new",
+      "group": "Everyday Commands",
+      "answer": "Creates a project from a template, with its first stack and dependencies",
+      "note": "pulumi new aws-typescript asks for a project name and a stack name, then installs what the program needs. Run it in an empty folder, because that folder becomes the project."
+    },
+    {
+      "name": "pulumi preview",
+      "group": "Everyday Commands",
+      "answer": "Shows what an update would change without touching anything real",
+      "note": "It compares your program with the stack's stored state, so it misses changes someone made by hand. Add --diff to see every old and new value, not only a summary line."
+    },
+    {
+      "name": "pulumi up",
+      "group": "Everyday Commands",
+      "answer": "Shows the preview, asks for a yes, then makes the real changes",
+      "note": "It acts on whichever stack is selected, so check the active stack first. Running it again when everything already matches changes nothing."
+    },
+    {
+      "name": "pulumi stack ls",
+      "group": "Everyday Commands",
+      "answer": "Lists the project's stacks and marks the active one with an asterisk",
+      "note": "Every preview and up acts on the active stack, so this is the check before you change anything. Switch to another stack with pulumi stack select dev."
+    },
+    {
+      "name": "Resource",
+      "group": "Core Concepts",
+      "answer": "One real object a provider manages, identified by a logical name",
+      "note": "A storage bucket is the plain example, tracked across every update by the short logical name the program gives it. Two resources sharing the same type under the same parent must carry different names, or Pulumi cannot build a unique identity."
+    },
+    {
+      "name": "Provider",
+      "group": "Core Concepts",
+      "answer": "A plugin that talks to one platform's API, such as AWS",
+      "note": "Your program never calls the cloud itself: it declares resources, and the plugin makes the API calls. It uses the credentials on the machine that runs the CLI."
+    },
+    {
+      "name": "State",
+      "group": "Core Concepts",
+      "answer": "Pulumi's own record of every resource and its last values",
+      "note": "A chosen backend is where state lives, whether a local file, a cloud bucket or a hosted service. Comparing a program against the stored state is what an ordinary preview does, though it never notices drift in the real world."
+    },
+    {
+      "name": "Backend",
+      "group": "Backend and Secrets Terms",
+      "answer": "Where a stack's state is kept: Pulumi Cloud, a bucket or a folder",
+      "note": "pulumi login with no argument picks Pulumi Cloud, and pulumi login file://~/.pulumi-state keeps state in a local folder. Each stack's state lives in exactly one of these."
+    },
+    {
+      "name": "pulumi config set --secret",
+      "group": "Change and Repair Commands",
+      "answer": "Stores a setting encrypted, and prompts for the value so it stays out of history",
+      "note": "A plain config set stores the value as readable text in the stack's configuration file. Pulumi never guesses which values are sensitive, so mark every password this way."
+    },
+    {
+      "name": "Output",
+      "group": "Core Concepts",
+      "answer": "A resource property whose real value is known only once created",
+      "note": "A generated bucket ID is the classic example, since the program cannot know that value the instant it declares the bucket. Passing an output into another resource as an input is how Pulumi learns the correct order to create them in."
+    },
+    {
+      "name": "pulumi stack output",
+      "group": "Everyday Commands",
+      "answer": "Prints the values the program exported, such as a bucket URL",
+      "note": "An export at the top level of the program publishes each one. Values built from a secret print as [secret] unless you add --show-secrets."
+    },
+    {
+      "name": "pulumi destroy",
+      "group": "Everyday Commands",
+      "answer": "Deletes every real resource the stack manages, with no undo",
+      "note": "To recover, you rebuild from the program and restore data from backups. Read the stack name and the list it shows before you confirm."
+    },
+    {
+      "name": "Pulumi Cloud",
+      "group": "Backend and Secrets Terms",
+      "answer": "The hosted default backend that also prevents concurrent updates",
+      "note": "Signing in with no argument at all is exactly what points the CLI at Pulumi Cloud by default. A second update started against a stack already updating stops at once with a clear conflict error instead of racing the first."
+    },
+    {
+      "name": "Self-managed backend",
+      "group": "Backend and Secrets Terms",
+      "answer": "State storage you run yourself, with no cloud account needed",
+      "note": "A local file path, an S3 bucket or a plain PostgreSQL database are the usual places a team points this at. Locking a stack this way relies only on lock files, since nothing here checks whether the lock holder is still alive."
+    },
+    {
+      "name": "pulumi preview --diff",
+      "group": "Change and Repair Commands",
+      "answer": "Shows the full before and after values for every change",
+      "note": "An ordinary pulumi preview without --diff only prints a short summary line, hiding the actual property values involved. Reading the complete values matters most before a risky update, so a reviewer can confirm exactly what each change touches."
+    },
+    {
+      "name": "Drift",
+      "group": "Core Concepts",
+      "answer": "A change made to a real resource outside Pulumi",
+      "note": "An ordinary preview compares a program only against its stored state, so it never notices drift alone. Running a refresh first pulls the real current values in, after which the next preview can show the honest difference."
+    },
+    {
+      "name": "pulumi refresh --preview-only",
+      "group": "Change and Repair Commands",
+      "answer": "Shows what a refresh would change without ever saving anything",
+      "note": "Checking for drift not yet recorded anywhere is exactly the safe, read only use --preview-only is built for. Nothing about the stack's stored state changes when it runs, unlike an ordinary refresh which does save the new picture."
+    },
+    {
+      "name": "Passphrase provider",
+      "group": "Backend and Secrets Terms",
+      "answer": "Derives an encryption key from a passphrase you supply yourself",
+      "note": "A self-managed backend uses the passphrase provider by default, storing only a salt for the passphrase inside the stack's own configuration file. Losing that passphrase means every secret under it is permanently unrecoverable by design, so rotating them under a fresh provider is the only option."
+    },
+    {
+      "name": "pulumi cancel",
+      "group": "Change and Repair Commands",
+      "answer": "Clears a stuck lock or update after confirming the owner is gone",
+      "note": "A process that died while holding a lock, with nobody left to release it cleanly, is exactly the situation pulumi cancel fixes. Running it while the original process is still alive can let two updates write the same state at once, leaving it inconsistent."
+    },
+    {
+      "name": "Update stops with a 409 Conflict",
+      "group": "When Things Go Wrong",
+      "answer": "Another update holds the stack; confirm it ended before you cancel it",
+      "note": "Pulumi Cloud refuses a second update while one is in progress, often a CI job that is still running or crashed. Cancelling a live update makes it fail part way, so check the console and CI first."
+    },
+    {
+      "name": "CI fails with a secrets decryption error",
+      "group": "When Things Go Wrong",
+      "answer": "The passphrase variable is unset or the credentials cannot use the KMS key",
+      "note": "Read the secretsprovider and encryptionsalt lines in the stack's configuration file to see which provider it uses. A lost passphrase cannot be recovered, so every secret it protected must be rotated."
+    },
+    {
+      "name": "Update says the resource already exists",
+      "group": "When Things Go Wrong",
+      "answer": "It was created outside Pulumi or never recorded, so import it",
+      "note": "Creating it again fails at the provider because the name is taken. Import records the real resource in state and prints code to review against what you intended."
+    },
+    {
+      "name": "Destroy fails on an imported resource",
+      "group": "When Things Go Wrong",
+      "answer": "Import marked it protected in state, so unprotect it by its URN",
+      "note": "There is no protect line in the program to remove, because the flag lives in state. Find the URN with pulumi stack --show-urns, clear the flag, then run the destroy again."
+    },
+    {
+      "name": "URN",
+      "group": "Core Concepts",
+      "answer": "A unique identity string built from stack, type and name",
+      "note": "Stack, project, every parent resource's type, the resource's own type and its logical name are the pieces joined to build a URN. Targeting one single resource for an update, instead of the whole stack, is the main reason to read a URN in full.",
+      "level": "advanced"
+    },
+    {
+      "name": "Secrets provider",
+      "group": "Backend and Secrets Terms",
+      "answer": "The stack component that encrypts and decrypts marked values",
+      "note": "A Pulumi Cloud stack uses the service's own provider by default, and a self-managed stack uses a passphrase. Every command that reads or writes a secret needs access to it, so a CI job without the passphrase variable or the key permission fails.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cloud KMS",
+      "group": "Backend and Secrets Terms",
+      "answer": "An external key service so Pulumi Cloud never sees plain secrets",
+      "note": "AWS KMS, Azure Key Vault, Google Cloud KMS and HashiCorp Vault are the choices, and either backend can use one. Switching re-encrypts every secret in the stack's configuration and state, so it is a one-time move, not a routine task.",
+      "level": "advanced"
+    },
+    {
+      "name": "pulumi up --refresh",
+      "group": "Change and Repair Commands",
+      "answer": "Reads real infrastructure first, then computes and applies the update",
+      "note": "An ordinary pulumi up without --refresh only compares a program against stale stored state, never against the real world. Using --refresh is how a team repairs drift that already exists between a live resource and state nobody has refreshed.",
+      "level": "advanced"
+    },
+    {
+      "name": "pulumi stack --show-urns",
+      "group": "Change and Repair Commands",
+      "answer": "Lists the unique identity string of every resource in a stack",
+      "note": "Finding the exact identity string a later targeted update or an unprotect command needs is the normal reason to run pulumi stack --show-urns. Reading through this list also shows every resource a stack currently manages, without opening the provider's own console at all.",
+      "level": "advanced"
+    },
+    {
+      "name": "pulumi state unprotect",
+      "group": "Change and Repair Commands",
+      "answer": "Removes the delete safeguard from one resource inside stored state",
+      "note": "Protection set with protect: true in the program comes off by editing the program and running up. pulumi import sets protection in state and writes protect: true into its generated code, so remove that line too or the next up protects the resource again.",
+      "level": "advanced"
+    },
+    {
+      "name": "pulumi up --yes runs in a pipeline",
+      "group": "When Things Go Wrong",
+      "answer": "No person sees the preview, so review the program change before it merges",
+      "note": "The flag applies whatever the preview computes without waiting for a person. The review has to happen earlier, for example on the pull request that changes the program.",
+      "level": "advanced"
+    },
+    {
+      "name": "CustomResource",
+      "group": "Resource Model Terms",
+      "answer": "A single real object, such as a bucket, that a provider creates and manages",
+      "note": "Each one maps to one object on the platform, with its own URN and its own entry in state. Grouping several of them behind one reusable name is the separate job of a ComponentResource.",
+      "level": "advanced"
+    },
+    {
+      "name": "ComponentResource",
+      "group": "Resource Model Terms",
+      "answer": "Groups several resources, including other groups, into one logical unit",
+      "note": "Writing a ComponentResource as an ordinary class in whatever language the program already uses is how a team builds one. A Terraform module maps closely onto this concept, bundling several resources behind one reusable name a program can call repeatedly.",
+      "level": "advanced"
+    },
+    {
+      "name": "Pending operation",
+      "group": "Resource Model Terms",
+      "answer": "A resource change whose outcome Pulumi never confirmed",
+      "note": "An interrupted update, killed by a timeout or a lost connection midway, is the usual way a pending operation gets left behind. Refreshing the stack afterward, and confirming whether the resource was created, is what finally clears it out.",
+      "level": "advanced"
+    },
+    {
+      "name": "Policy pack",
+      "group": "Resource Model Terms",
+      "answer": "Code rules a machine checks against every single update automatically",
+      "note": "Written in the same language as the program itself, a policy pack can block a bad resource before Pulumi creates it. Starting a new policy pack at only an advisory level first, before moving it to mandatory, is the safer way to roll it out.",
+      "level": "advanced"
+    },
+    {
+      "name": "CrossGuard",
+      "group": "Policy and Testing Terms",
+      "answer": "Pulumi's own policy as code framework run inside the CLI",
+      "note": "Checking a rule during the actual update itself, rather than reading a plan file afterward, is CrossGuard's real difference. Sentinel and an Open Policy Agent check against a Terraform plan do roughly the same job from outside the tool instead.",
+      "level": "advanced"
+    },
+    {
+      "name": "Enforcement level",
+      "group": "Policy and Testing Terms",
+      "answer": "The setting that decides what a broken policy does",
+      "note": "advisory, mandatory and remediate are the three choices enforcement level offers: warn, block the update, or change the resource so it complies. Starting a new policy at advisory first, before moving it to mandatory, is the safer rollout.",
+      "level": "advanced"
+    },
+    {
+      "name": "Mocked unit test",
+      "group": "Policy and Testing Terms",
+      "answer": "Replaces every provider call with a mock, running in memory",
+      "note": "A mocked unit test runs in milliseconds, cheap enough to run on every change. It cannot catch a real credential or provider error, though, since nothing here reaches a real cloud account.",
+      "level": "advanced"
+    },
+    {
+      "name": "Integration test",
+      "group": "Policy and Testing Terms",
+      "answer": "Deploys a real temporary stack, checks it, then destroys it",
+      "note": "Only an integration test can catch a genuine provider or platform failure that neither a mock nor a policy would. Running it far less often than a mocked test matters, since it is the only kind that costs real money in a cloud account.",
+      "level": "advanced"
+    }
+  ]
+}

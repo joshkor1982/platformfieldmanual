@@ -1,0 +1,414 @@
+{
+  "order": [
+    {
+      "title": "Creating a New Service From a Software Template",
+      "steps": [
+        "A developer fills in the template's form on the Create page",
+        "fetch:template copies the skeleton files and fills in the form's answers",
+        "publish:github creates the repository and pushes those files to it",
+        "catalog:register adds the new repository's catalog-info.yaml to the catalog",
+        "The new service appears in the catalog, owned and documented, from its first commit"
+      ],
+      "why": "Each step depends on what the one before it produced: there is no repository to register until publish has created it, and no files to push until fetch has filled them in."
+    },
+    {
+      "title": "Registering a New catalog-info.yaml in the Catalog",
+      "steps": [
+        "A developer pushes catalog-info.yaml to a new repository",
+        "The discovery provider scans the organization on its schedule",
+        "It finds the new repository and registers the file's location",
+        "Catalog processing reads the file on its own loop",
+        "The entity appears in the catalog"
+      ],
+      "why": "Nothing can be found before it is pushed, and discovery only finds the new location on its scan interval. Catalog processing then reads the file on a separate loop, so the two delays stack instead of one bounding the other."
+    },
+    {
+      "title": "From GitHub Sign-In to the Owned Filter",
+      "steps": [
+        "The person chooses GitHub on the sign-in page",
+        "GitHub proves who the person is and returns their account",
+        "The resolver matches that account to a User entity in the catalog",
+        "Backstage reads the groups listed in that User's memberOf",
+        "The Owned filter lists every entity whose owner is one of those groups"
+      ],
+      "why": "The provider only proves identity; the resolver turns it into a catalog User, and only that User's groups connect the person to anything they own. With GitHub, the resolver matches the account's numeric ID to a github.com/user-id annotation on the User, and a break at any step shows up later as a failed sign-in or an empty Owned filter."
+    },
+    {
+      "title": "Diagnose a New catalog-info.yaml That Never Shows Up",
+      "steps": [
+        "Check whether the discovery provider has scanned since the push",
+        "Check whether the file path matches catalogPath and no filters block excludes the repository",
+        "Check whether catalog.rules allows the entity's kind",
+        "Check whether the file passes validation, such as having spec.owner"
+      ],
+      "why": "A new file passes these gates in this order: the scan must find it, its location must match what the provider looks for, the catalog must accept its kind, and the entity must be valid. The first gate it fails is the cause, so checking in pipeline order stops at the real one.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A New Service Is Missing From the Catalog",
+      "stages": [
+        {
+          "evidence": "Ten minutes ago you pushed catalog-info.yaml to a new repository. Discovery scans the organization every 30 minutes. The service is not in the catalog yet.",
+          "ask": "What is the likely reason?",
+          "options": [
+            [
+              "The next scheduled scan has not run yet",
+              true,
+              "Discovery only finds a new repository when it scans, here every 30 minutes, and catalog processing adds its own delay after that. Ten minutes is too soon to call it broken."
+            ],
+            [
+              "The Git host rejected the push of the file",
+              false,
+              "The push finished and the file is in the repository. Backstage reads it from there on the next scan."
+            ],
+            [
+              "The catalog database lost its recent records",
+              false,
+              "Every other service is still in the catalog. Nothing points at the database; this one file has not been read yet."
+            ],
+            [
+              "The backend must restart to read new files",
+              false,
+              "Backstage scans the Git host on a schedule while it runs. A restart is not how new files get in."
+            ]
+          ]
+        },
+        {
+          "evidence": "Two hours and several scans later, the service is still missing. Pasting the file's URL into the Register Existing Component page reports that spec.owner is missing.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Add an owner group to the file and push it",
+              true,
+              "A catalog file with no owner fails validation, so every scan rejects it. With an owner such as group:default/payments-team, the next scan can add it."
+            ],
+            [
+              "Register the file by hand on the import page",
+              false,
+              "The import page runs the same validation, so it refuses the same file until the owner is there."
+            ],
+            [
+              "Wait for another scheduled scan to pick it up",
+              false,
+              "Several scans already ran. Each one rejects the same invalid file, so another scan changes nothing."
+            ],
+            [
+              "Delete the repository and create it again",
+              false,
+              "A new repository with the same file fails the same validation. The file, not the repository, is missing the owner."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Sign-In Fails With Unable to Resolve User Identity",
+      "stages": [
+        {
+          "evidence": "The GitHub sign-in window completes, but Backstage shows Failed to sign-in, unable to resolve user identity.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Whether a User entity exists for that person",
+              true,
+              "This message means the resolver found no matching User entity, so confirming one exists is the direct next check."
+            ],
+            [
+              "Whether the OAuth App's client secret is still correct",
+              false,
+              "A wrong secret fails earlier, during the sign-in window itself, not after it completes with this specific message."
+            ],
+            [
+              "Whether the person's GitHub account is suspended",
+              false,
+              "The sign-in window already completed, so GitHub itself authenticated the person. The failure is in matching them to a catalog entity."
+            ],
+            [
+              "Whether the frontend sign-in page is configured",
+              false,
+              "The sign-in page already worked enough to reach GitHub and come back. The failure happens after that, in resolving identity."
+            ]
+          ]
+        },
+        {
+          "evidence": "A User entity exists, but it carries no github.com/user-id annotation.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Add github.com/user-id with the person's ID",
+              true,
+              "This is the annotation the resolver matches against, so adding it with the person's numeric GitHub ID, as a quoted string, lets the resolver find them."
+            ],
+            [
+              "Switch the resolver to match on username",
+              false,
+              "Backstage recommends the numeric ID resolver because a username can change. Dropping ID matching for a weaker one is not the fix for missing data."
+            ],
+            [
+              "Turn on dangerouslyAllowSignInWithoutUserInCatalog",
+              false,
+              "Backstage warns this is a security risk in production, and it skips the check instead of fixing the missing annotation."
+            ],
+            [
+              "Delete and register the GitHub OAuth App again",
+              false,
+              "The OAuth App already worked: the sign-in window completed. The missing piece is the User entity's annotation, not the app registration."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "TechDocs Shows Documentation Not Found",
+      "stages": [
+        {
+          "evidence": "A Component's Docs tab reports no documentation, but docs/index.md exists in the repository.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "The entity's backstage.io/techdocs-ref annotation",
+              true,
+              "Without this annotation, TechDocs has no source to look at, which matches a Docs tab that finds nothing even though the file exists."
+            ],
+            [
+              "MkDocs and its plugins installed on your laptop",
+              false,
+              "TechDocs runs its own generator inside Backstage. Your workstation's own MkDocs install has no bearing on it."
+            ],
+            [
+              "The repository's public or private visibility",
+              false,
+              "Visibility does not explain a missing-documentation message. A private repository with a working integration token still works."
+            ],
+            [
+              "The number of entities in the whole catalog",
+              false,
+              "Nothing about catalog size relates to one Component's Docs tab finding no source."
+            ]
+          ]
+        },
+        {
+          "evidence": "The annotation is present and correct. The backend runs in a Kubernetes pod with generator.runIn: docker.",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "The pod has no Docker daemon for the generator",
+              true,
+              "docker mode needs a Docker daemon to start that container, and a Kubernetes pod does not have one."
+            ],
+            [
+              "The integration token for GitHub has expired",
+              false,
+              "A token problem fails at the source-reading step, a different and later cause than the generator failing to start at all."
+            ],
+            [
+              "The publisher stored the pages in the wrong bucket",
+              false,
+              "That cause applies only after a successful build. The generator has not even run yet in docker mode inside a pod."
+            ],
+            [
+              "The Markdown has a syntax error in index.md",
+              false,
+              "A Markdown error would show as a build failure in the log, not as the generator failing to start a container with no daemon available."
+            ]
+          ]
+        },
+        {
+          "evidence": "The team needs this to work in Kubernetes without adding a Docker daemon to the pod.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Switch to runIn: local, or build the pages in CI",
+              true,
+              "Both are documented ways to generate TechDocs pages without needing a Docker daemon inside the pod."
+            ],
+            [
+              "Add privileged mode to the pod's security context",
+              false,
+              "This works around the missing daemon by widening the pod's privileges, instead of using the generator mode Backstage documents for exactly this case."
+            ],
+            [
+              "Install Docker Desktop on the cluster nodes",
+              false,
+              "This is not how a Kubernetes pod gets a Docker daemon, and it is not the documented fix."
+            ],
+            [
+              "Turn off TechDocs for this one component",
+              false,
+              "This removes the feature instead of using one of its two documented ways to run without a Docker daemon."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "The PostgreSQL Container Exits on First Start",
+      "stages": [
+        {
+          "evidence": "The postgres:19.0 container exits at once. Its log mentions a format compatible with pg_ctlcluster.",
+          "ask": "What is the cause?",
+          "options": [
+            [
+              "The volume is mounted at the pre-18 data path",
+              true,
+              "This matches the documented change: PostgreSQL 18 and later store data under a version-named directory and refuse the old data path."
+            ],
+            [
+              "The database password in the environment is wrong",
+              false,
+              "A credential problem produces an authentication error after the server starts, not an exit at once citing a data directory format."
+            ],
+            [
+              "The postgres:19.0 image tag does not exist",
+              false,
+              "A missing tag fails to pull the image at all, a different error than one from a running container's own log."
+            ],
+            [
+              "The container has too little memory to start",
+              false,
+              "Nothing in this message is about memory. It names a data directory format change."
+            ]
+          ]
+        },
+        {
+          "evidence": "The fix must not lose the running lab's data.",
+          "ask": "What do you do?",
+          "options": [
+            [
+              "Mount at /var/lib/postgresql, then upgrade the data",
+              true,
+              "This matches the path the current image expects while keeping an upgrade path for data that already exists under the old one."
+            ],
+            [
+              "Go back to an older image and keep the old mount path",
+              false,
+              "This avoids the fix instead of adopting the path the current image expects, and only delays the same problem."
+            ],
+            [
+              "Delete the volume and start the database fresh",
+              false,
+              "This loses whatever data the old path held, which the stated condition rules out."
+            ],
+            [
+              "Mount the volume at /var/lib/postgresql/data/data",
+              false,
+              "This is not the path the current image expects either, and does not match the documented fix."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Catalog File With the Wrong Kind",
+      "context": "A team adds this catalog-info.yaml to the root of its payments service. Files in other repositories show up after the next scan, but this service never appears in the catalog.",
+      "lines": [
+        "apiVersion: backstage.io/v1alpha1",
+        "kind: Service",
+        "metadata:",
+        "  name: payments-api",
+        "  description: Accepts and settles customer payments.",
+        "spec:",
+        "  type: service",
+        "  lifecycle: production",
+        "  owner: group:default/payments-team"
+      ],
+      "bad": 1,
+      "why": "Service is not one of the catalog's kinds. A service, a library or a website is a Component, and spec.type says which one, so the catalog never accepts an entity of kind Service.",
+      "fix": "kind: Component"
+    },
+    {
+      "title": "A Discovery Provider That Looks for the Wrong File",
+      "context": "Every repository in example-org keeps catalog-info.yaml at its root. A day after discovery was set up, no repository from the organization appears in the catalog, and the provider's scans finish with no errors.",
+      "lines": [
+        "integrations:",
+        "  github:",
+        "    - host: github.com",
+        "      token: ${GITHUB_TOKEN}",
+        "",
+        "catalog:",
+        "  providers:",
+        "    github:",
+        "      myOrg:",
+        "        organization: \"example-org\"",
+        "        catalogPath: \"/catalog.yaml\"",
+        "        schedule:",
+        "          frequency: { minutes: 30 }",
+        "          timeout: { minutes: 3 }"
+      ],
+      "bad": 10,
+      "fix": "        catalogPath: \"/catalog-info.yaml\"",
+      "why": "The provider looks for exactly the path in catalogPath in each repository. No repository has a catalog.yaml file, so every scan finds nothing to register and still reports success."
+    },
+    {
+      "title": "A Developer Who Signs In but Owns Nothing",
+      "context": "jdoe signs in with GitHub with no error, but the Owned filter shows none of the payments team's services.",
+      "lines": [
+        "# users.yaml",
+        "apiVersion: backstage.io/v1alpha1",
+        "kind: User",
+        "metadata:",
+        "  name: jdoe",
+        "  annotations:",
+        "    github.com/user-id: \"1234567\"",
+        "spec:",
+        "  memberOf: [platform/payments-team]",
+        "---",
+        "# payments-api/catalog-info.yaml",
+        "kind: Component",
+        "metadata:",
+        "  name: payments-api",
+        "spec:",
+        "  owner: group:default/payments-team"
+      ],
+      "bad": 8,
+      "why": "Ownership flows through memberOf, and an entity reference includes its namespace. platform/payments-team is a different group from default/payments-team, so jdoe belongs to a group that owns nothing.",
+      "fix": "  memberOf: [payments-team]"
+    },
+    {
+      "title": "A Catalog Rule That Drops the Template Kind",
+      "context": "The Create page never shows the new-service template, even though its location was registered with no error.",
+      "lines": [
+        "catalog:",
+        "  rules:",
+        "    - allow: [Component, API, Resource]",
+        "  locations:",
+        "    - type: url",
+        "      target: https://github.com/example-org/new-svc/template.yaml"
+      ],
+      "bad": 2,
+      "why": "When catalog.rules is present, it replaces the default list in full. Template is not in this list, so the catalog accepts the location but discards the Template entity it points to.",
+      "fix": "    - allow: [Component, API, Resource, Template]",
+      "level": "advanced"
+    },
+    {
+      "title": "A Register Step That Reads the Wrong Step's Output",
+      "context": "A developer runs the New Service template. Fetch Skeleton and Publish succeed and the repository exists on GitHub, but the Register step fails because it gets no repository URL.",
+      "lines": [
+        "  steps:",
+        "    - id: fetch",
+        "      action: fetch:template",
+        "      input:",
+        "        url: ./skeleton",
+        "    - id: publish",
+        "      action: publish:github",
+        "      input:",
+        "        repoUrl: \"${{ parameters.repoUrl }}\"",
+        "    - id: register",
+        "      action: catalog:register",
+        "      input:",
+        "        repoContentsUrl: \"${{ steps.fetch.output.repoContentsUrl }}\"",
+        "        catalogInfoPath: /catalog-info.yaml"
+      ],
+      "bad": 12,
+      "fix": "        repoContentsUrl: \"${{ steps.publish.output.repoContentsUrl }}\"",
+      "why": "Only the publish step creates a repository, so only it can output the repository's contents URL. fetch:template fills in files in the workspace and has no URL to give, so register receives nothing to read catalog-info.yaml from.",
+      "level": "advanced"
+    }
+  ]
+}

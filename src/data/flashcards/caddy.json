@@ -1,0 +1,194 @@
+{
+  "title": "Caddy",
+  "cards": [
+    {
+      "name": "Automatic HTTPS",
+      "group": "Core Concepts",
+      "answer": "gets and renews a certificate for each host name and redirects HTTP to HTTPS",
+      "note": "It turns on only when the site address carries a host name or IP address. Plain HTTP on port 80 gets a 308 redirect, and certificate work never blocks startup."
+    },
+    {
+      "name": "When to Choose Caddy",
+      "group": "Core Concepts",
+      "answer": "a host or a few services that want HTTPS with the least configuration",
+      "note": "One Caddyfile, ACME without a separate tool and a local CA cover that case well. For a Kubernetes cluster edge, no Caddy controller is mainstream, so use a maintained one with cert-manager."
+    },
+    {
+      "name": "Caddyfile",
+      "group": "Core Concepts",
+      "answer": "the human-written configuration format that an adapter converts to JSON before running",
+      "note": "Directives in a site block do not run in the order written, because the adapter sorts them into a fixed order. Use handle or route blocks when a site needs a different order."
+    },
+    {
+      "name": "Site Address",
+      "group": "Core Concepts",
+      "answer": "the line at the top of a block deciding which protocol applies",
+      "note": "A host name or IP address alone means HTTPS with a managed certificate. An http:// prefix, or a port with no host such as :8081, means plain HTTP."
+    },
+    {
+      "name": "Data Directory",
+      "group": "Core Concepts",
+      "answer": "where every certificate, private key and local root live",
+      "note": "It holds the local CA's root key and ACME account keys, so losing it creates a root no client trusts and orders every public certificate again. Mount a named volume or a PVC at /data."
+    },
+    {
+      "name": "Local CA",
+      "group": "Core Concepts",
+      "answer": "a private certificate authority Caddy creates for itself",
+      "note": "It signs certificates for IP addresses and internal names such as .internal and .localhost. Site certificates last 12 hours, so clients must trust its root, never a single site certificate."
+    },
+    {
+      "name": "Admin API",
+      "group": "Core Concepts",
+      "answer": "a REST interface that takes live changes and reloads",
+      "note": "Anyone who reaches it can replace the whole running configuration, so it listens on localhost:2019 by default. In Kubernetes every container in the Pod reaches it, so keep untrusted workloads out or use a Unix socket."
+    },
+    {
+      "name": "ACME Challenge",
+      "group": "ACME and Certificates",
+      "answer": "the check a certificate authority runs before it issues anything",
+      "note": "HTTP-01 and TLS-ALPN-01 make the CA connect back to your server, so a port must be open to the internet. DNS-01 only reads a TXT record, so it works behind a firewall."
+    },
+    {
+      "name": "HTTP-01",
+      "group": "ACME and Certificates",
+      "answer": "fetches a token over plain port 80 at the requested name",
+      "note": "The CA must reach port 80 at the name from the internet, so a firewall that closes 80 breaks it. It is on by default together with TLS-ALPN-01."
+    },
+    {
+      "name": "TLS-ALPN-01",
+      "group": "ACME and Certificates",
+      "answer": "completes a special TLS handshake on port 443 at the requested name",
+      "note": "It lets a server pass a challenge with port 443 open and port 80 closed. Turning on DNS-01 turns it and HTTP-01 off by default."
+    },
+    {
+      "name": "DNS-01",
+      "group": "ACME and Certificates",
+      "answer": "looks up a TXT record published under the requested name itself",
+      "note": "It is the only way to get a wildcard certificate from Let's Encrypt, or a public one for a server the internet cannot reach. It needs a DNS provider module, which the standard image lacks, so you build one with xcaddy."
+    },
+    {
+      "name": "On-Demand TLS",
+      "group": "ACME and Certificates",
+      "answer": "orders a certificate during the first handshake for a name",
+      "note": "It exists for platforms that cannot list customer domains in advance. Without a permission check, anyone who points a DNS name at the server makes Caddy order certificates and spend rate limits."
+    },
+    {
+      "name": "localhost in a Container",
+      "group": "Reverse Proxy and Backends",
+      "answer": "the Caddy container itself, so name the backend by its service name",
+      "note": "reverse_proxy localhost:8080 inside Docker dials Caddy's own container, where nothing listens on 8080, and returns 502. Use the Compose or Kubernetes Service name with the container port, not a published host port."
+    },
+    {
+      "name": "Active Health Check",
+      "group": "Reverse Proxy and Backends",
+      "answer": "a check run on its own fixed timer against a configured path",
+      "note": "health_uri or health_port turns it on, with defaults of a 30-second interval, a 5-second timeout and an expected 200. It finds a dead backend even when no traffic flows to it."
+    },
+    {
+      "name": "X-Forwarded-For",
+      "group": "Reverse Proxy and Backends",
+      "answer": "a header carrying the original client address toward the backend",
+      "note": "Caddy sets it from the address of its own connection and ignores any value a client sends. It passes an incoming value through only when the request comes from a range in trusted_proxies."
+    },
+    {
+      "name": "trusted_proxies",
+      "group": "Reverse Proxy and Backends",
+      "answer": "lists the address ranges whose forwarded headers Caddy believes",
+      "note": "Until you list ranges, logs, the client_ip matcher and backends all see the proxy's address instead of the client's. trusted_proxies_strict reads the header right to left, because a client can write anything on the left."
+    },
+    {
+      "name": "caddy validate",
+      "group": "Operations and Failure Modes",
+      "answer": "loads every module a file names without ever serving traffic",
+      "note": "It catches the same errors a reload would, such as a typo or a module the binary lacks, without touching the running server. Run it with a new image's tag before you upgrade to that image."
+    },
+    {
+      "name": "caddy reload",
+      "group": "Operations and Failure Modes",
+      "answer": "applies a changed configuration through the admin API without restarting",
+      "note": "If the new configuration fails to load, the old one keeps serving and the command exits non-zero. A change also aborts certificate orders in progress, so batch changes instead of reloading every few seconds."
+    },
+    {
+      "name": "502 Versus 503",
+      "group": "Operations and Failure Modes",
+      "answer": "502 means the chosen backend failed; 503 means every backend is marked down",
+      "note": "For a 502, the http.log.error record names the cause, such as no such host or connection refused. For a 503, request the health path on one backend directly and compare it with health_uri."
+    },
+    {
+      "name": "xcaddy",
+      "group": "Operations and Failure Modes",
+      "answer": "the official tool that compiles the server together with named modules",
+      "note": "Caddy has no runtime plugin loading, so you must compile in a module such as a DNS provider. caddy list-modules --skip-standard confirms the custom binary holds it."
+    },
+    {
+      "name": "TLS Ended in Front of Caddy",
+      "group": "Operations and Failure Modes",
+      "answer": "the front proxy must connect over HTTPS, or each request loops on 308",
+      "note": "Caddy redirects every plain HTTP request on a host-name site to HTTPS, even one the browser sent over HTTPS to the proxy. Point the proxy at port 443, or serve the site on an http:// address on purpose."
+    },
+    {
+      "name": "Ask Endpoint",
+      "group": "ACME and Certificates",
+      "answer": "a service you write that approves or refuses one requested name",
+      "note": "Caddy calls it with ?domain=<name> while the client's handshake waits, so it must answer in milliseconds from an indexed lookup. An endpoint that allows every name removes the protection.",
+      "level": "advanced"
+    },
+    {
+      "name": "lb_policy",
+      "group": "Reverse Proxy and Backends",
+      "answer": "the rule deciding which backend a proxied request reaches",
+      "note": "The default is random. least_conn picks the backend with the fewest active requests, client_ip_hash keeps a client on one backend, and first sends everything to the first healthy one.",
+      "level": "advanced"
+    },
+    {
+      "name": "Passive Health Check",
+      "group": "Reverse Proxy and Backends",
+      "answer": "marks a backend down by watching failures of real live requests",
+      "note": "fail_duration turns it on by setting how long Caddy remembers a failure, and max_fails sets how many count. It learns only from live traffic, so a backend nobody calls stays marked up.",
+      "level": "advanced"
+    },
+    {
+      "name": "handle block",
+      "group": "Caddyfile Directives",
+      "answer": "a block where only one matching alternative among several ever runs",
+      "note": "The first matching block wins, and Caddy tries more specific paths first. A final handle with no matcher catches every request the others did not take.",
+      "level": "advanced"
+    },
+    {
+      "name": "route block",
+      "group": "Caddyfile Directives",
+      "answer": "a block whose directives run in exactly the order you write them",
+      "note": "It sets aside the adapter's fixed directive order for everything inside it. Reach for it only when handle blocks, which choose one branch, cannot express the order you need.",
+      "level": "advanced"
+    },
+    {
+      "name": "redir",
+      "group": "Caddyfile Directives",
+      "answer": "sends a client to a new address with a particular status code",
+      "note": "permanent sends 301, which lets clients repeat a POST as a GET at the new address. Use 308 when the client must keep the same method.",
+      "level": "advanced"
+    },
+    {
+      "name": "try_files",
+      "group": "Caddyfile Directives",
+      "answer": "serves the requested file if it exists, otherwise index.html, for single-page apps",
+      "note": "Without it, a deep link such as /settings returns 404 because no file by that name sits on disk. The application's router in the browser needs index.html for every path so it can draw the right page.",
+      "level": "advanced"
+    },
+    {
+      "name": "caddy storage export",
+      "group": "Operations and Failure Modes",
+      "answer": "writes every certificate, key and local root to one archive file",
+      "note": "The archive holds private keys and the local root key, so protect it as a secret. Import it before the first start on a new host, or Caddy creates a new local CA.",
+      "level": "advanced"
+    },
+    {
+      "name": "Shared Storage for Replicas",
+      "group": "Operations and Failure Modes",
+      "answer": "the one way several Caddy instances coordinate certificates and renewals",
+      "note": "Instances on the same storage share certificates and take locks, so they never order the same one twice. Replicas with separate /data each order their own and, with the local CA, each create a different root.",
+      "level": "advanced"
+    }
+  ]
+}

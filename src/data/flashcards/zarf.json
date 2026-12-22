@@ -1,0 +1,216 @@
+{
+  "title": "Zarf",
+  "cards": [
+    {
+      "name": "Package",
+      "group": "How Zarf delivers software",
+      "answer": "One file holding zarf.yaml, the images, the Helm charts and a library list",
+      "note": "Every internet download happens when you build it on the connected side, so the far side needs nothing but this one file. The CPU type and version in its file name tell you which clusters it can run on."
+    },
+    {
+      "name": "Init package",
+      "group": "How Zarf delivers software",
+      "answer": "Gives a cluster its own image store, a registry, plus the Zarf Agent",
+      "note": "zarf init installs it once per cluster, before any other deploy, so later packages have somewhere local to push images. Its version must match the zarf binary, which is why the two cross the gap together."
+    },
+    {
+      "name": "Component",
+      "group": "How Zarf delivers software",
+      "answer": "A named group of parts inside one file, deployed in the order listed",
+      "note": "The deployer can skip an optional one at deploy time without a rebuild. Because they deploy in order, a stopped deploy leaves the earlier ones in place and the later ones missing."
+    },
+    {
+      "name": "Zarf Agent",
+      "group": "How Zarf delivers software",
+      "answer": "Swaps each pod's internet image address for the local registry",
+      "note": "It edits each pod as Kubernetes accepts it, and only when the pod is created. That is why an unchanged chart written for ghcr.io still pulls from the local registry offline."
+    },
+    {
+      "name": "zarf dev find-images",
+      "group": "Building on the connected side",
+      "answer": "Lists every image the charts and manifests reference, before you build",
+      "note": "A missing image shows up only on the far side, where nothing can fetch it, so you run this on the connected side. It cannot see images that an app pulls only at run time."
+    },
+    {
+      "name": "zarf dev lint",
+      "group": "Building on the connected side",
+      "answer": "Checks a zarf.yaml for mistakes before you spend time on a build",
+      "note": "It checks the file against the rules for its format and flags images not pinned to a version. Running it first saves a long image download on a file that would fail anyway."
+    },
+    {
+      "name": "zarf package create",
+      "group": "Building on the connected side",
+      "answer": "Downloads everything zarf.yaml names into one compressed file",
+      "note": "This is the only step that touches the internet, so you run it on the connected side. Zarf keeps downloaded images in a cache, ~/.zarf-cache, so later builds of the same images are faster."
+    },
+    {
+      "name": "Building with -a arm64",
+      "group": "Building on the connected side",
+      "answer": "Pulls the arm64 images so the result runs on arm64 nodes",
+      "note": "The CPU type becomes part of the file name, and a package built for amd64 crashes with exec format error on an arm64 host. Check what the nodes run before you build."
+    },
+    {
+      "name": "zarf package deploy",
+      "group": "Deploying on the far side",
+      "answer": "Installs a built package into an already initialized cluster",
+      "note": "It needs no internet, since every image and chart is inside the file, but the cluster must have run zarf init first. Zarf pushes the images into the local registry, then installs the charts."
+    },
+    {
+      "name": "zarf package list",
+      "group": "Deploying on the far side",
+      "answer": "Shows which packages are installed in the cluster right now",
+      "note": "Run it after a deploy to confirm what Zarf installed. It reports Zarf's own record, not whether every app in those packages is healthy."
+    },
+    {
+      "name": "zarf package inspect images",
+      "group": "Deploying on the far side",
+      "answer": "Lists the images a built file carries, before or after you deploy it",
+      "note": "Run it on the far side to check that every image the app needs made it into the file. It also takes the name of an installed package, to show what runs now."
+    },
+    {
+      "name": "Deploying with --confirm",
+      "group": "Deploying on the far side",
+      "answer": "Answers yes to Zarf's prompts so the command runs without stopping",
+      "note": "That suits a package you built yourself, run from a script. Drop it for a package someone else built, so you read what it installs before you agree."
+    },
+    {
+      "name": "Bill of materials, the SBOM",
+      "group": "Signing and trust",
+      "answer": "Lists every library inside each image the package carries",
+      "note": "SBOM stands for software bill of materials, and Zarf writes it when it builds the package. A scanner such as Trivy, not Zarf, checks those libraries against known security flaws."
+    },
+    {
+      "name": "Package signature",
+      "group": "Signing and trust",
+      "answer": "Proves the file arrived exactly as it was built, with nothing changed",
+      "note": "Zarf signs zarf.yaml, which records a checksum for every file in the package. You sign on the connected side and verify on the far side before you deploy."
+    },
+    {
+      "name": "Default verify mode",
+      "group": "Signing and trust",
+      "answer": "Checks a signed package when you give a key, but lets unsigned ones deploy",
+      "note": "That default means a missing signature never stops a deploy. Add --verify=always wherever an unsigned package must not reach the cluster."
+    },
+    {
+      "name": "zarf package verify",
+      "group": "Signing and trust",
+      "answer": "Checks a package's signature and every file's checksum without deploying it",
+      "note": "Run it on the far side with the public key, cosign.pub, before you deploy. A wrong public key and a changed package fail the same way, so confirm the key first."
+    },
+    {
+      "name": "Deploy Fails Before Any Component Runs",
+      "group": "Failure modes",
+      "answer": "Means kubectl points at another cluster, or init never ran there",
+      "note": "A laptop with settings for several clusters makes the wrong target easy to hit. Check the current context first, then list the pods in the zarf namespace to see whether zarf init ever ran on that cluster."
+    },
+    {
+      "name": "ImagePullBackOff With manifest unknown",
+      "group": "Failure modes",
+      "answer": "Means the file you carried never held that image",
+      "note": "find-images misses images an app pulls only at run time, so they never get listed. Add the image to zarf.yaml, rebuild on the connected side and carry the new file across."
+    },
+    {
+      "name": "Pod Image Still Names ghcr.io",
+      "group": "Failure modes",
+      "answer": "Means the agent skipped that namespace, so nothing rewrote the address",
+      "note": "zarf init marks every namespace that already exists as ignored. Deploy into a namespace the package creates, or relabel the old one to mutate and recreate its pods."
+    },
+    {
+      "name": "Pods Crash With exec format error",
+      "group": "Failure modes",
+      "answer": "Means the package targets one CPU type and the nodes run another",
+      "note": "The CPU type is part of the file name, such as amd64 in zarf-package-web-stack-amd64-1.0.0.tar.zst. Rebuild with -a arm64 when the nodes run arm64."
+    },
+    {
+      "name": "Package values",
+      "group": "How Zarf delivers software",
+      "answer": "Sets configuration such as a domain name without rebuilding anything",
+      "note": "Defaults live in a values file inside the package, and --values or --set-values override them at deploy time. One built package can then serve several sites, while a chart's valuesFiles entry stays fixed at build time.",
+      "level": "advanced"
+    },
+    {
+      "name": "Component actions",
+      "group": "Deploying on the far side",
+      "answer": "Run shell commands on the deploying host at create, deploy or remove time",
+      "note": "They run with the same access as the zarf binary, so they can change things outside the cluster. Read them with zarf package inspect definition before you deploy a package you did not write.",
+      "level": "advanced"
+    },
+    {
+      "name": "The v1beta1 apiVersion line",
+      "group": "Building on the connected side",
+      "answer": "Makes Zarf read the file with values and optional instead of variables and required",
+      "note": "Without the line Zarf reads the file as the older v1alpha1 format, whose support ends in May 2027. zarf dev upgrade converts an old file but drops its comments and refuses removed features.",
+      "level": "advanced"
+    },
+    {
+      "name": "Checksum pin",
+      "group": "Signing and trust",
+      "answer": "Makes the build fail if a downloaded file's content changes",
+      "note": "A component's checksum field holds the SHA-256 of a file Zarf downloads at build time, computed with zarf dev sha256sum. If the upstream file changes, the build stops instead of shipping something nobody reviewed.",
+      "level": "advanced"
+    },
+    {
+      "name": "Agent mutation label",
+      "group": "The registry and the agent",
+      "answer": "Tells the webhook whether to rewrite a namespace's pods",
+      "note": "zarf init labels every namespace that already exists zarf.dev/agent: ignore, because Zarf cannot know their images are in its registry. Changing the label to mutate affects only new pods, so recreate the existing ones.",
+      "level": "advanced"
+    },
+    {
+      "name": "Deploy Waits Then Times Out",
+      "group": "Failure modes",
+      "answer": "Means a resource inside one chart never became ready at all",
+      "note": "Zarf waits up to 15 minutes by default for every resource in a chart to become ready. Fix what the namespace events show, and raise --timeout only when pods are progressing but slow.",
+      "level": "advanced"
+    },
+    {
+      "name": "Deploy Stopped Partway Through",
+      "group": "Failure modes",
+      "answer": "Means some components finished and the rest never ran",
+      "note": "Image pushes and chart installs are safe to repeat, but actions and hooks can rerun a change outside the cluster. Read them with zarf package inspect definition before you run the identical deploy again.",
+      "level": "advanced"
+    },
+    {
+      "name": "Image Pushes Fail or Slow Down",
+      "group": "Failure modes",
+      "answer": "Means the registry pod is unhealthy or its volume is full",
+      "note": "Check the registry pods and the registry volume claim in the zarf namespace. Prune unreferenced images to free space now, and raise registry.persistence.size in the init values for a lasting fix.",
+      "level": "advanced"
+    },
+    {
+      "name": "Rewritten image tag",
+      "group": "The registry and the agent",
+      "answer": "Adds a CRC32 hash of the original name so same-named images cannot collide",
+      "note": "A pod whose image still names ghcr.io missed the rewrite, while one with a -zarf- tag got it. The reference the pod asked for stays in its zarf.dev/original-image annotation.",
+      "level": "advanced"
+    },
+    {
+      "name": "NodePort mode",
+      "group": "The registry and the agent",
+      "answer": "Lets each node's kubelet pull images through a local port",
+      "note": "By default each node pulls from the registry through NodePort 31999 on 127.0.0.1. NFTables, IPv6-only clusters and firewalls between nodes can break that path, which is when proxy mode helps.",
+      "level": "advanced"
+    },
+    {
+      "name": "zarf init Stalls at Seed Registry",
+      "group": "Failure modes",
+      "answer": "Means node-to-node traffic cannot reach the registry pod",
+      "note": "A firewall, missing UDP for VXLAN, NFTables or an IPv6-only cluster stops the NodePort path on 127.0.0.1. Open the traffic and init again, or use proxy mode when localhost NodePorts cannot work at all.",
+      "level": "advanced"
+    },
+    {
+      "name": "Proxy registry mode",
+      "group": "The registry and the agent",
+      "answer": "Routes registry traffic through a per-node proxy over mutual TLS",
+      "note": "It is an alpha feature in v1.1.0 for clusters that cannot reach localhost NodePorts at all. The first proxy init also needs --injector-image, because the injector runs as a DaemonSet on every node.",
+      "level": "advanced"
+    },
+    {
+      "name": "Injector image",
+      "group": "The registry and the agent",
+      "answer": "Names an image every node already has before the registry exists",
+      "note": "The injector starts before Zarf's registry exists, so it needs an image every node has cached or can pull elsewhere, such as the pause image. Cluster state saves it, so only the first proxy init needs it.",
+      "level": "advanced"
+    }
+  ]
+}

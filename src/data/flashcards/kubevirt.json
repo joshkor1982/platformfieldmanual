@@ -1,0 +1,228 @@
+{
+  "title": "KubeVirt",
+  "cards": [
+    {
+      "name": "VirtualMachine",
+      "group": "core objects",
+      "answer": "The record of the VM you want, which stays in the cluster while stopped.",
+      "note": "It plays the role a Deployment plays for pods. Deleting it also deletes the DataVolumes from its dataVolumeTemplates and their disk data, so back up the disk first."
+    },
+    {
+      "name": "VirtualMachineInstance",
+      "group": "core objects",
+      "answer": "A VM instance, or VMI: one running copy of a VM, deleted when it stops.",
+      "note": "It plays the role a Pod plays, and starting the VM again creates a new one. kubectl get vmi lists the running copies and the node each one runs on."
+    },
+    {
+      "name": "virt-launcher pod",
+      "group": "core objects",
+      "answer": "The ordinary pod that holds the QEMU process for one running VM.",
+      "note": "Because it is a normal pod, the usual scheduler places it and any pod blocker, such as a taint or an image pull, stops the VM too. It requests more memory than the guest gets, to cover QEMU itself."
+    },
+    {
+      "name": "when a workload needs a VM",
+      "group": "core objects",
+      "answer": "It needs its own kernel or drivers, or ships only as a VM image.",
+      "note": "A workload that only wants stronger isolation fits better in a pod with a sandboxed runtime or stricter Pod Security. KubeVirt's gain is one control plane, one set of RBAC rules and one upgrade process for both kinds."
+    },
+    {
+      "name": "KVM",
+      "group": "nodes and disks",
+      "answer": "The Linux kernel's hardware virtualization feature, exposed to programs as /dev/kvm.",
+      "note": "QEMU uses it to run guests at close to native speed. Without it a node can fall back to software emulation, and every VM on that node runs much slower."
+    },
+    {
+      "name": "QEMU",
+      "group": "nodes and disks",
+      "answer": "The program that emulates a VM's hardware, running inside the virt-launcher pod.",
+      "note": "It runs as an ordinary Linux process in the pod, one per running VM. It uses KVM on the node for hardware virtualization when the node offers it."
+    },
+    {
+      "name": "virtctl",
+      "group": "access and daily work",
+      "answer": "KubeVirt's command line tool to start, stop and reach VMs.",
+      "note": "kubectl can create and delete VirtualMachine objects, but starting, stopping, consoles, SSH and migration need this tool. Its console and SSH traffic passes through the Kubernetes API server."
+    },
+    {
+      "name": "virt-host-validate",
+      "group": "nodes and disks",
+      "answer": "Checks a node's virtualization devices, such as /dev/kvm, before you install.",
+      "note": "Run it as virt-host-validate qemu on the node itself and look for PASS on each line. Running it first catches a node that cannot host fast VMs before any VM fails there."
+    },
+    {
+      "name": "DataVolume",
+      "group": "core objects",
+      "answer": "Asks CDI for a volume claim of a set size, filled from a named image.",
+      "note": "Placed in a VirtualMachine's dataVolumeTemplates, it creates the disk along with the VM. On WaitForFirstConsumer storage it waits until the VM starts, which is normal and not a stall."
+    },
+    {
+      "name": "CDI",
+      "group": "nodes and disks",
+      "answer": "The Containerized Data Importer, which copies a disk image into an empty volume claim.",
+      "note": "It imports from an HTTP address, a container registry or an uploaded file. A DataVolume is the request that tells it which image to copy and how large a disk to fill."
+    },
+    {
+      "name": "virtctl ssh",
+      "group": "access and daily work",
+      "answer": "Opens SSH to a guest through the API server, with no route to its address.",
+      "note": "Write the target as user@vm/name; virtctl runs your local ssh client. Name the key with -i, since without it the client offers only your agent's keys and default keys."
+    },
+    {
+      "name": "serial console or VNC",
+      "group": "access and daily work",
+      "answer": "Serial suits most cloud images, and VNC suits guests built for a screen.",
+      "note": "A guest built only for a graphical screen writes nothing to the serial console, and a text guest shows nothing over VNC. Press Enter in the serial console to bring back a prompt the guest already printed."
+    },
+    {
+      "name": "virtctl stop --force",
+      "group": "access and daily work",
+      "answer": "Cuts power to the guest instead of asking its operating system to shut down.",
+      "note": "Use it only when a normal stop gets no response, since it can leave the guest file system inconsistent. Either kind of stop deletes the VMI and keeps the VirtualMachine and its disk."
+    },
+    {
+      "name": "labels in the VM template",
+      "group": "access and daily work",
+      "answer": "Labels copied to the virt-launcher pod, which a Service selector can match.",
+      "note": "They sit under spec.template.metadata.labels in the VirtualMachine. Labels on the VirtualMachine's own metadata never reach the pod, so a Service that selects them finds no endpoints even while the VM is Running."
+    },
+    {
+      "name": "live migration",
+      "group": "live migration concepts",
+      "answer": "Moves a running VM to another node without stopping it.",
+      "note": "You use it to drain a node for maintenance without shutting its VMs down. A pod has no equivalent, since Kubernetes deletes a pod and starts a new one elsewhere."
+    },
+    {
+      "name": "masquerade binding",
+      "group": "live migration concepts",
+      "answer": "The pod network binding a VM needs before it can live migrate.",
+      "note": "The upstream default is bridge unless the cluster configuration changes it, so set masquerade on purpose for any VM that must move. Live migration lets you drain a node without shutting its VMs down."
+    },
+    {
+      "name": "ReadWriteMany requirement",
+      "group": "live migration concepts",
+      "answer": "Every PVC disk must be reachable from the source and destination nodes at once.",
+      "note": "During the move both nodes use the same disk, which ReadWriteOnce does not allow. The one exception is a volume that KubeVirt is itself migrating to new storage."
+    },
+    {
+      "name": "migration that never finishes",
+      "group": "live migration concepts",
+      "answer": "The guest writes memory faster than the network can copy it.",
+      "note": "The copy chases a moving target and never catches up. KubeVirt cancels such a move after a timeout, and the VM keeps running on its old node."
+    },
+    {
+      "name": "VM shows ErrorUnschedulable",
+      "group": "when a VM will not start",
+      "answer": "No node has enough free CPU or memory for the VM's launcher pod.",
+      "note": "The launcher pod asks for more memory than the guest gets, to cover QEMU. Read the events with kubectl describe vmi, then lower the VM's requests or add node capacity."
+    },
+    {
+      "name": "DataVolume shows WaitForFirstConsumer",
+      "group": "when a VM will not start",
+      "answer": "Normal: the storage waits for the VM's pod before it creates the disk.",
+      "note": "The import starts once the VM starts and its launcher pod is scheduled. Read its events only on a Failed phase or after a long stretch with no progress."
+    },
+    {
+      "name": "virtctl ssh says Permission denied",
+      "group": "when a VM will not start",
+      "answer": "The guest rejected the key or user; pass -i with your key and the image's user.",
+      "note": "Without -i, the SSH client offers only your agent's keys and default keys. Use the image's documented default user, which for many cloud images is not root."
+    },
+    {
+      "name": "virt-host-validate fails on /dev/kvm",
+      "group": "when a VM will not start",
+      "answer": "The node has no usable hardware virtualization for QEMU to use.",
+      "note": "Check for nested virtualization off at the hypervisor below, CPU virtualization off in firmware, or a missing kvm module. useEmulation works as a last resort, with every VM much slower."
+    },
+    {
+      "name": "virt-operator",
+      "group": "components and upgrades",
+      "answer": "Installs and upgrades the rest of KubeVirt from the manifest you apply.",
+      "note": "Its manifest installs only the operator and the CRDs, and nothing else exists until you apply the KubeVirt custom resource. An upgrade is a newer operator manifest, with nothing deleted first.",
+      "level": "advanced"
+    },
+    {
+      "name": "virt-controller",
+      "group": "components and upgrades",
+      "answer": "Creates a VM's virt-launcher pod when it is set to run and deletes it when not.",
+      "note": "It turns a VM's wanted state into a pod, the way a workload controller turns a Deployment into pods. After that, the normal scheduler and kubelet place and start the pod.",
+      "level": "advanced"
+    },
+    {
+      "name": "virt-handler",
+      "group": "components and upgrades",
+      "answer": "A per node agent that tells libvirt to boot the VMs placed on its node.",
+      "note": "It acts only after the scheduler has placed the virt-launcher pod. It cannot create /dev/kvm, so a node without hardware virtualization fails however healthy the agent is.",
+      "level": "advanced"
+    },
+    {
+      "name": "virt-api",
+      "group": "components and upgrades",
+      "answer": "The KubeVirt API server that validates VM objects and serves their subresources.",
+      "note": "The main API server stores VirtualMachine and VirtualMachineInstance objects itself and forwards only subresources such as console and VNC to virt-api. Its admission webhooks check each object before it is stored, which catches a bad VM definition at apply time.",
+      "level": "advanced"
+    },
+    {
+      "name": "virtctl port-forward",
+      "group": "access and daily work",
+      "answer": "Reaches a port inside the VM through the API server without exposing it.",
+      "note": "It suits administration, such as a quick SSH session on local port 2222. Steady application traffic belongs on a Service, since every virtctl connection rides through the API server.",
+      "level": "advanced"
+    },
+    {
+      "name": "virtctl expose virtualmachine",
+      "group": "access and daily work",
+      "answer": "Creates a Service owned by the VM, so it survives stop and start.",
+      "note": "Since v1.9 the Service gets an ownerReference to what you expose. Exposing the virtualmachineinstance instead deletes the Service at the next stop, because a stop deletes the instance.",
+      "level": "advanced"
+    },
+    {
+      "name": "progressTimeout",
+      "group": "live migration concepts",
+      "answer": "Cancels a move that copies no new data for 150 seconds by default.",
+      "note": "It catches a migration that has stopped making headway at all. It lives under spec.configuration.migrations in the KubeVirt custom resource, next to the total time limit.",
+      "level": "advanced"
+    },
+    {
+      "name": "completionTimeoutPerGiB",
+      "group": "live migration concepts",
+      "answer": "Caps a move's total time, scaled by the size of the guest's memory.",
+      "note": "At the default of 150 seconds per GiB, an 8 GiB guest times out after 1200 seconds. With default settings KubeVirt then cancels the migration.",
+      "level": "advanced"
+    },
+    {
+      "name": "allowAutoConverge",
+      "group": "live migration concepts",
+      "answer": "Slows the guest's CPUs until the memory copy catches up.",
+      "note": "It trades a short slowdown inside the guest for a migration that finishes. It is off by default and lives under spec.configuration.migrations.",
+      "level": "advanced"
+    },
+    {
+      "name": "allowPostCopy",
+      "group": "live migration concepts",
+      "answer": "Moves the VM at the timeout and fetches its remaining memory from the source.",
+      "note": "It lets a busy migration finish, but a network failure during that phase can crash the VM. It is off by default, like auto converge.",
+      "level": "advanced"
+    },
+    {
+      "name": "image-upload says the PVC is not bound",
+      "group": "when a VM will not start",
+      "answer": "The storage class waits for a consumer that an upload alone never provides.",
+      "note": "The upload creates no pod, so WaitForFirstConsumer storage never binds the claim. Run the upload again with --force-bind, and if it cannot connect at all, check the port-forward to cdi-uploadproxy.",
+      "level": "advanced"
+    },
+    {
+      "name": "workloadUpdateMethods",
+      "group": "components and upgrades",
+      "answer": "Chooses whether an upgrade live migrates or evicts running VMs onto the new version.",
+      "note": "By default an upgrade leaves every running VM on its old virt-launcher. With LiveMigrate and Evict both set, KubeVirt migrates what it can and evicts only the rest.",
+      "level": "advanced"
+    },
+    {
+      "name": "KubeVirt upgrade path",
+      "group": "components and upgrades",
+      "answer": "From release N-1 to N only, through the latest patch of each minor version.",
+      "note": "To go from v1.8 to v1.10, upgrade to the latest v1.8 patch, then the latest v1.9, then the latest v1.10. The project documentation supports no shortcut.",
+      "level": "advanced"
+    }
+  ]
+}

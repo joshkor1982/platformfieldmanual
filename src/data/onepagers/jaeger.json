@@ -1,0 +1,103 @@
+{
+  "title": "Jaeger",
+  "one_line": "Jaeger stores traces, the recorded path of one request through every service it touched, and shows each as a timeline so you can find the slow step.",
+  "panels": [
+    {
+      "title": "Role of Jaeger",
+      "diagram": { "kind": "flow", "nodes": ["Request", "Many services", "Spans to Jaeger", "One timeline"] },
+      "bullets": [
+        "One request often passes through many services before it answers.",
+        "No single service log shows where the time went.",
+        "Teams on Grafana and object storage can use Grafana Tempo instead."
+      ]
+    },
+    {
+      "title": "Traces and Spans",
+      "diagram": {
+        "kind": "stack",
+        "container": "One Trace",
+        "nodes": ["Frontend 2000 ms", "Inventory 1950 ms", "Pricing 1900 ms", "Currency 1850 ms"],
+        "note": "The deepest slow span, currency conversion, explains the whole delay."
+      },
+      "bullets": [
+        "A span is one piece of work, such as one call or query.",
+        "A trace is all the spans of one request, nested as a tree.",
+        "Every span shares one trace ID, which ties the pieces together."
+      ]
+    },
+    {
+      "title": "Span Delivery",
+      "diagram": { "kind": "flow", "nodes": ["App library", "OTLP export", "Jaeger receives", "Storage"] },
+      "bullets": [
+        "Your app records spans with OpenTelemetry, a standard tracing toolkit.",
+        "It sends them over OTLP, OpenTelemetry's wire format, to Jaeger."
+      ]
+    },
+    {
+      "title": "Inside Jaeger",
+      "diagram": { "kind": "flow", "nodes": ["Receive spans", "Write to storage", "Query and UI"] },
+      "bullets": [
+        "Jaeger 2 is one program built on the OpenTelemetry Collector.",
+        "Only the storage holds data, so extra copies can share the load."
+      ]
+    },
+    {
+      "title": "Choosing Storage",
+      "diagram": { "kind": "set", "nodes": ["Memory: lab only", "Badger: one disk", "OpenSearch: scale", "Kafka: buffer"] },
+      "bullets": [
+        "The default memory store loses every trace on restart.",
+        "Badger keeps traces on one machine's disk with no extra database.",
+        "OpenSearch or Elasticsearch suits several instances or lots of data."
+      ]
+    },
+    {
+      "title": "Sampling",
+      "diagram": { "kind": "flow", "nodes": ["Request starts", "Keep or drop", "Kept traces stored"] },
+      "bullets": [
+        "Storing every trace costs too much, so most systems keep a share.",
+        "Head sampling decides when a request starts, before anyone knows about errors.",
+        "Tail sampling decides after spans arrive, so it can keep errors."
+      ]
+    },
+    {
+      "title": "Reading a Trace",
+      "diagram": { "kind": "flow", "nodes": ["Search by service", "Open trace", "Follow critical path"] },
+      "bullets": [
+        "Search by service, operation, tags or duration, or paste a trace ID.",
+        "The waterfall nests each span under its caller, sized by duration.",
+        "The critical path is the chain of spans that sets total time."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Lost on restart", "Missing service", "Short lookback", "Wrong port"] },
+      "bullets": [
+        "A service missing from a trace did not pass the trace ID on.",
+        "Search looks back one hour by default; widen it for older traces.",
+        "Sending HTTP to the gRPC port, 4317, makes exports fail."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Jaeger Basics",
+    "items": [
+      "Open the UI on port 16686; an empty search page still works.",
+      "Apps send spans to port 4317 for gRPC or 4318 for HTTP.",
+      "docker run cr.jaegertracing.io/jaegertracing/jaeger:2.23.0 starts a lab instance.",
+      "Configure real storage before trusting Jaeger with production traces.",
+      "Put an OpenTelemetry Collector in front of Jaeger, not the old agent.",
+      "Archived traces are found by trace ID, not by search.",
+      "Port 13133 reports health; port 8888 shows internal metrics."
+    ],
+    "note": "Jaeger receives, stores and shows spans; getting spans out of apps is OpenTelemetry's job."
+  },
+  "nuggets": [
+    "Jaeger 1 is no longer maintained; replace it, do not extend.",
+    "A growing accepted-spans counter does not prove storage kept them.",
+    "Tail sampling needs every span of a trace on one Collector.",
+    "Search tags like error=true with Min Duration 1.5s to find outliers.",
+    "Kafka buffers spans when storage is down; it is not storage.",
+    "The dependency graph needs intact parent links across services."
+  ],
+  "remember": "Spans that never arrived point to the app; arrived but missing points to storage."
+}

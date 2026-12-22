@@ -1,0 +1,256 @@
+{
+  "title": "Testing",
+  "cards": [
+    {
+      "name": "Assertion",
+      "group": "the basics",
+      "answer": "The check inside a test that compares a result with what you expect.",
+      "note": "A test with no assertion runs code and proves nothing about its result. Parse(\"8000-8010\") counts as tested only once an assertion checks that the result is 8000 to 8010."
+    },
+    {
+      "name": "Test runner",
+      "group": "the basics",
+      "answer": "Finds your tests by their names, executes them and reports passes and failures.",
+      "note": "go test, pytest and bats each collect tests by a naming rule. The runner skips a file or function that breaks the rule without an error, so a new test can silently never run."
+    },
+    {
+      "name": "Continuous integration",
+      "group": "the basics",
+      "answer": "A build server that runs every test on each change before it can merge.",
+      "note": "It turns tests from something people remember to run into a gate nobody can skip. It also runs them on a clean machine, which catches what works only on one laptop."
+    },
+    {
+      "name": "A system with no tests",
+      "group": "the basics",
+      "answer": "Its users find the bugs, in production, after each change ships.",
+      "note": "That is the slowest and most expensive place to find a defect. A unit test finds the same bug in milliseconds, before anyone depends on the change."
+    },
+    {
+      "name": "Go test file and function names",
+      "group": "the basics",
+      "answer": "Files end in _test.go, and test functions take names like TestXxx.",
+      "note": "Go reads tests only from files ending _test.go, so a test placed anywhere else never runs. The letter after Test must be uppercase, so Testparse stops the run with malformed name."
+    },
+    {
+      "name": "Repeatable test",
+      "group": "marks of a good test",
+      "answer": "The same code gives the same result on every single run.",
+      "note": "Most tests that break this rule depend on time, randomness, concurrency, test order, shared state or an outside system. A test that is not repeatable is flaky."
+    },
+    {
+      "name": "Isolated test",
+      "group": "marks of a good test",
+      "answer": "Passes when run alone, in any order, or beside other tests.",
+      "note": "It loses this when an earlier test leaves files, rows or settings behind. Give each test its own state, so nothing it needs comes from another test."
+    },
+    {
+      "name": "Readable test",
+      "group": "marks of a good test",
+      "answer": "Its failure message says what broke, without opening a debugger.",
+      "note": "Compare assertion failed with Parse(\"9000-8000\") = {9000 8000}, want an error. The second names the input, the result and what the test expected."
+    },
+    {
+      "name": "Focused test",
+      "group": "marks of a good test",
+      "answer": "Fails for one reason only, so a red result points at one cause.",
+      "note": "A test that checks fifteen unrelated things leaves you guessing which one broke. Split it so that each test checks one behavior."
+    },
+    {
+      "name": "An off-by-one in a parser",
+      "group": "choosing the level for a test",
+      "answer": "A unit test, because it runs in milliseconds and points at the exact line.",
+      "note": "Put each test at the lowest level that can catch the defect you worry about. A boundary in pure logic needs no database or network to show up."
+    },
+    {
+      "name": "SQL that fails only on the real engine",
+      "group": "choosing the level for a test",
+      "answer": "An integration test against the actual database, since a fake cannot copy its rules.",
+      "note": "Integration tests catch bugs at the boundary with a dependency you do not control. A mock or in-memory store only behaves the way its author believed the engine does."
+    },
+    {
+      "name": "Wiring that breaks only once deployed",
+      "group": "choosing the level for a test",
+      "answer": "An end-to-end test, since the defect exists only in the assembled system.",
+      "note": "End-to-end tests are slow and imprecise, so every suite shape says to write few of them. Keep them for wiring and deployment defects no lower test can see."
+    },
+    {
+      "name": "The shape of a healthy suite",
+      "group": "choosing the level for a test",
+      "answer": "Many unit tests, some integration tests and only a few end-to-end tests.",
+      "note": "Cheap, fast tests form the base and slow ones stay few. Put each test at the lowest level that can catch the bug you worry about."
+    },
+    {
+      "name": "Stub",
+      "group": "picking a test double",
+      "answer": "Returns fixed answers, such as a clock stuck at noon.",
+      "note": "Use it to force a state, such as a lookup that always returns not found. It records nothing, so it cannot tell you what your code sent."
+    },
+    {
+      "name": "Fake",
+      "group": "picking a test double",
+      "answer": "A small working copy of a real part, such as an in-memory database.",
+      "note": "It behaves like the real thing without its cost or slowness. It is the best default for databases, queues and clocks, and the best fake is one the owning team maintains."
+    },
+    {
+      "name": "Mock",
+      "group": "picking a test double",
+      "answer": "Checks that your code made the expected calls, and fails the test if not.",
+      "note": "Use it when the call itself is what you care about, such as one alert sent to a paging service. The test is then tied to how the code works, not only to what it returns."
+    },
+    {
+      "name": "Too many mocks in one suite",
+      "group": "picking a test double",
+      "answer": "Tests break on a refactor even though the behavior stayed the same.",
+      "note": "Each mock restates how the code is split up today, so moving a responsibility breaks dozens of tests. Use the real part or a fake where it is fast, and keep mocks for calls that are the contract."
+    },
+    {
+      "name": "Flaky test",
+      "group": "flaky tests",
+      "answer": "Passes on one run and fails on the next, with no code change.",
+      "note": "Rerunning until green teaches people to ignore every red build, so the next real failure gets merged too. Treat it as a defect with a cost, not as noise."
+    },
+    {
+      "name": "Quarantine",
+      "group": "flaky tests",
+      "answer": "Move the test out of the required run, and give it an owner and a deadline.",
+      "note": "It still runs in a job that reports but cannot block a merge, so nobody learns to ignore red builds. Keep it there for days, not months, then fix it or delete it."
+    },
+    {
+      "name": "A sleep added to make a test pass",
+      "group": "flaky tests",
+      "answer": "A slower flaky test, because the timing problem underneath is still there.",
+      "note": "Fix the cause instead: inject the clock, use real synchronization, or give each test its own state. A retry wrapped around the test is not a fix either."
+    },
+    {
+      "name": "A test that fails only in CI",
+      "group": "flaky tests",
+      "answer": "Check the run order, the time zone and missing network access first.",
+      "note": "CI often shuffles the order, runs in another time zone and cannot reach your local database or the internet. Rerun locally the way CI runs to see which one differs."
+    },
+    {
+      "name": "Pre-commit hooks",
+      "group": "the CI pipeline, cheapest first",
+      "answer": "Format and lint checks that run on your own machine in seconds, before you push anything.",
+      "note": "A defect caught while you still hold the whole change in your head costs seconds. The same typo found in CI costs minutes and a switch away from your current task."
+    },
+    {
+      "name": "Fast pull request stage",
+      "group": "the CI pipeline, cheapest first",
+      "answer": "Build, lint and unit tests, in about five minutes, before a merge.",
+      "note": "It blocks the merge and must stay fast enough that people wait for it. When it exceeds its budget, treat the slowness as a defect with an owner."
+    },
+    {
+      "name": "Medium pull request stage",
+      "group": "the CI pipeline, cheapest first",
+      "answer": "Integration tests with real parts such as a database, in about fifteen minutes.",
+      "note": "It runs after the fast stage, so a unit failure stops the change before the slower tests start. It still blocks the merge."
+    },
+    {
+      "name": "Post-merge stage",
+      "group": "the CI pipeline, cheapest first",
+      "answer": "End-to-end tests against a deployed staging copy of the whole system.",
+      "note": "It blocks promotion rather than the merge, because it needs the assembled system. The pipeline creates an ephemeral environment for one pull request or run, then deletes it."
+    },
+    {
+      "name": "Watch a new test fail first",
+      "group": "coverage and missing assertions",
+      "answer": "Without it, a passing test may check nothing, or may never run at all.",
+      "note": "Break the code the test covers, confirm the test fails, then restore the code and watch it pass. Only then is a green result evidence."
+    },
+    {
+      "name": "High coverage with a boundary bug",
+      "group": "coverage and missing assertions",
+      "answer": "The lines ran, but no test checked the result at the edge of the range.",
+      "note": "A check changed from high < low to high <= low can pass every test while rejecting a valid one-port range. The line is covered and the boundary is unchecked."
+    },
+    {
+      "name": "Where to require coverage",
+      "group": "coverage and missing assertions",
+      "answer": "On the lines each pull request touches, not as one global percentage.",
+      "note": "A required global number produces tests that run code without checking anything. Looking at the uncovered lines of a change lets a reviewer decide whether each gap matters."
+    },
+    {
+      "name": "Mutation testing",
+      "group": "coverage and missing assertions",
+      "answer": "Breaks your code on purpose to find checks your tests are missing.",
+      "note": "A tool flips a < to a <= or deletes a line, then reruns your tests. If every test still passes, you have found a change your suite does not notice."
+    },
+    {
+      "name": "Spy",
+      "group": "picking a test double",
+      "answer": "The behavior is an outgoing effect, and you check what happened afterward.",
+      "note": "A spy is a stub that also records how your code called it. You assert on the record, such as one alert sent with the right text, instead of on a return value.",
+      "level": "advanced"
+    },
+    {
+      "name": "The ice-cream cone",
+      "group": "choosing the level for a test",
+      "answer": "A suite that is mostly manual and end-to-end tests over a thin base of unit tests.",
+      "note": "The pyramid, trophy and honeycomb disagree about the middle, but none recommends this shape. Slow, broad tests dominate, so failures arrive late and point at nothing precise.",
+      "level": "advanced"
+    },
+    {
+      "name": "A unit test that opens a shared database",
+      "group": "choosing the level for a test",
+      "answer": "Narrow in scope but large in size, so it can pass and fail on the same code.",
+      "note": "Speed and determinism come from the resources a test uses, not from how much code it covers. Swap the shared database for an in-memory fake, or move the test to the integration stage.",
+      "level": "advanced"
+    },
+    {
+      "name": "Scheduled jobs",
+      "group": "the CI pipeline, cheapest first",
+      "answer": "Fuzzing, mutation testing, soak tests and chaos experiments that take hours.",
+      "note": "They are too slow for a pull request, so they run on a timer. A failure opens an issue with an owner instead of blocking a merge.",
+      "level": "advanced"
+    },
+    {
+      "name": "Write down the expected answer first",
+      "group": "proving a change by hand",
+      "answer": "A status code you did not predict is not evidence that the service works.",
+      "note": "A deploy that reports success or a container that shows Up proves nothing about the answers it gives. Send the request a user sends and compare the reply with your prediction.",
+      "level": "advanced"
+    },
+    {
+      "name": "A cached Go test result",
+      "group": "proving a change by hand",
+      "answer": "Proves nothing about this run, so force a real one with -count=1.",
+      "note": "go test reuses earlier results for unchanged packages and prints cached beside them. A check that passed this way may have tested nothing you just changed.",
+      "level": "advanced"
+    },
+    {
+      "name": "Restore a backup to a scratch directory",
+      "group": "proving a change by hand",
+      "answer": "An archive that exists proves nothing until you have read it back.",
+      "note": "List it, restore it, and compare it with the original before you make the change. A matching restore proves the archive is readable, not that the application starts from it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Stop a test server by its saved PID",
+      "group": "proving a change by hand",
+      "answer": "Killing by name or port can stop a real instance that happens to match.",
+      "note": "Save the PID from the shell variable $!, which the next background command replaces, as soon as the server starts. A trap in a script stops that PID on every exit.",
+      "level": "advanced"
+    },
+    {
+      "name": "A shuffle seed from CI",
+      "group": "flaky tests",
+      "answer": "Repeats the failed run's exact test order locally, to tell an order bug from an environment bug.",
+      "note": "If the failure repeats with that seed, find the test that leaves state behind. If it does not, compare time zone, tool versions and environment variables.",
+      "level": "advanced"
+    },
+    {
+      "name": "Apply a manifest twice",
+      "group": "proving a change by hand",
+      "answer": "The second run must report unchanged, which proves nothing changes on every apply.",
+      "note": "A generated name or timestamp in a manifest shows up as a change on each run. The same check for an Ansible playbook is changed=0 on the second run.",
+      "level": "advanced"
+    },
+    {
+      "name": "A surviving mutant",
+      "group": "coverage and missing assertions",
+      "answer": "The code changed and every test passed, so an assertion may be missing.",
+      "note": "Triage each survivor before adding a test. It may change behavior your suite should catch, match the original exactly, or touch a detail no test should pin down.",
+      "level": "advanced"
+    }
+  ]
+}

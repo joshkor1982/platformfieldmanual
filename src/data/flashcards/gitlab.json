@@ -1,0 +1,260 @@
+{
+  "title": "GitLab",
+  "cards": [
+    {
+      "name": "Pipeline",
+      "group": "Core Ideas",
+      "answer": "The set of jobs GitLab creates for one push or other event",
+      "note": "GitLab builds one on every push, merge request or schedule by reading .gitlab-ci.yml. It groups its jobs into stages that run one after another, and a runner picks up each job."
+    },
+    {
+      "name": "Job",
+      "group": "Core Ideas",
+      "answer": "A named unit of work made of a list of shell commands",
+      "note": "A job belongs to one stage and runs inside the container image set for it. A rules block decides whether it joins a given pipeline at all."
+    },
+    {
+      "name": "Stage",
+      "group": "Core Ideas",
+      "answer": "An ordered group whose jobs all run at the same time",
+      "note": "Jobs inside one run in parallel, while the stages themselves run one after another in the order listed at the top of the file. A later one such as deploy normally waits for every job in the stage before it to finish."
+    },
+    {
+      "name": "Runner",
+      "group": "Core Ideas",
+      "answer": "A separate program that asks the server for work to run",
+      "note": "You install a runner wherever jobs should run, and it dials out to the server instead of the server reaching into it. A job goes only to a runner that carries every tag the job lists."
+    },
+    {
+      "name": "Merge Request",
+      "group": "Core Ideas",
+      "answer": "A proposal to add your branch's changes to the main code",
+      "note": "Reviewers see the change and its pipeline results on one page. Merging only after a green pipeline keeps broken code out of main."
+    },
+    {
+      "name": "Environment",
+      "group": "Core Ideas",
+      "answer": "A named deploy target, such as staging or production",
+      "note": "Jobs that name one create deployments that GitLab records, with history and a rollback button in the UI. A manual job in front of production waits for a person to click before it deploys."
+    },
+    {
+      "name": "Executor",
+      "group": "Core Ideas",
+      "answer": "The method a runner uses to isolate and run each job",
+      "note": "Docker starts one fresh container per job, Kubernetes starts one pod per job, and shell runs the job as the runner's user on the host with no isolation. Docker is the usual choice because each job starts clean."
+    },
+    {
+      "name": "artifacts",
+      "group": "Pipeline File Keywords",
+      "answer": "Files a job uploads to GitLab for later jobs to use",
+      "note": "They are the reliable way to pass a build's output to later jobs, because every runner downloads them from GitLab. An expiry such as expire_in: 1 week keeps storage from filling with old files."
+    },
+    {
+      "name": "cache",
+      "group": "Pipeline File Keywords",
+      "answer": "A per runner speedup for downloads that a job may not find",
+      "note": "Each runner keeps it on its own host by default, so a job that lands on another runner finds nothing and rebuilds. Use it for dependencies keyed on a lockfile, never for a build's output."
+    },
+    {
+      "name": "tags",
+      "group": "Pipeline File Keywords",
+      "answer": "Labels that send a job only to runners carrying all of them",
+      "note": "A job with tags: [arm64, gpu] waits until a runner labelled both arm64 and gpu is online. Untagged jobs need a runner with Run untagged jobs turned on."
+    },
+    {
+      "name": "rules",
+      "group": "Pipeline File Keywords",
+      "answer": "Decides for one job whether it joins this pipeline",
+      "note": "GitLab reads the entries top to bottom, and the first one that matches decides. GitLab leaves a job out of that pipeline when none of its entries match."
+    },
+    {
+      "name": "workflow:rules",
+      "group": "Pipeline File Keywords",
+      "answer": "Decides whether GitLab creates a pipeline for an event at all",
+      "note": "A push that matches none of its entries creates no pipeline, and GitLab shows no message. Check it first when a push produces nothing even though the pipeline file lints clean."
+    },
+    {
+      "name": "CI/CD Variable",
+      "group": "Variables and Secrets",
+      "answer": "A named setting or secret passed into jobs, kept out of the code",
+      "note": "Each job sees it as an environment variable. Secrets belong in Settings, CI/CD, never in .gitlab-ci.yml, where anyone who can read the code sees them."
+    },
+    {
+      "name": "Protected Variable",
+      "group": "Variables and Secrets",
+      "answer": "Reaches only pipelines on guarded branches and tags, such as main",
+      "note": "It stays empty with no warning on any other branch, which is the usual cause of a deploy job failing only on feature branches. That is the point: unreviewed branch code never sees the deploy secret."
+    },
+    {
+      "name": "Masked Variable",
+      "group": "Variables and Secrets",
+      "answer": "Shown as a placeholder in job logs instead of its value",
+      "note": "The value must be one line with no spaces and at least eight characters to qualify. Masking hides only the plain value, so a script that prints it encoded can still leak it."
+    },
+    {
+      "name": "Protected Branch",
+      "group": "Variables and Secrets",
+      "answer": "Usually main: only trusted roles push to it, and guarded secrets reach its jobs",
+      "note": "GitLab rejects a push from anyone else, so changes arrive through a merge request instead. Pipelines on it receive protected variables, which ordinary work branches never see."
+    },
+    {
+      "name": "glab ci lint",
+      "group": "Everyday Commands",
+      "answer": "Checks the pipeline file for syntax errors before you push",
+      "note": "It catches a file that does not parse, at almost no cost. It checks syntax only, so it cannot tell you whether your rules create the jobs you expect."
+    },
+    {
+      "name": "glab ci status",
+      "group": "Everyday Commands",
+      "answer": "Prints whether the current branch's latest pipeline is running, passed or failed",
+      "note": "It is the quick look from the terminal after a push. glab ci view opens the same pipeline in an interactive view when you want to move between its jobs."
+    },
+    {
+      "name": "glab ci trace",
+      "group": "Everyday Commands",
+      "answer": "Streams a job's log live in your terminal while it runs",
+      "note": "Give it a job name or ID, or nothing to pick the job from a list. Watching the log shows where a failing job stops, instead of waiting for the final status."
+    },
+    {
+      "name": "glab mr create --fill",
+      "group": "Everyday Commands",
+      "answer": "Opens a merge request titled and described from your commits",
+      "note": "Run it from the branch you pushed. The --fill flag reads the branch's commit history instead of asking you for a title and description."
+    },
+    {
+      "name": "sudo gitlab-runner verify",
+      "group": "Everyday Commands",
+      "answer": "Checks that this host's registered runners can still log in",
+      "note": "Run it when jobs fail while cloning with an authentication error. A runner deleted in the UI fails this check, and you must create and register it again."
+    },
+    {
+      "name": "Push Creates No Pipeline",
+      "group": "Failure Signals",
+      "answer": "No workflow rule matched the push, or the commit message holds [skip ci]",
+      "note": "GitLab shows no message in either case. Lint the file first, then read workflow:rules and check the last commit message with git log -1."
+    },
+    {
+      "name": "Job Stuck Pending",
+      "group": "Failure Signals",
+      "answer": "No online, free runner carries every tag the job lists",
+      "note": "Compare the job's tags with the runners' tags first. If a runner with every tag exists, it is offline or busy with other jobs."
+    },
+    {
+      "name": "Deploy Fails Only on Feature Branches",
+      "group": "Failure Signals",
+      "answer": "Its secret is a protected variable, which those branches never receive",
+      "note": "Protected variables arrive empty on unprotected branches, and GitLab gives no warning. Check with a script line that prints set or empty, never the value itself."
+    },
+    {
+      "name": "Later Job Cannot Find the Build Output",
+      "group": "Failure Signals",
+      "answer": "The output went into cache, which another runner does not have",
+      "note": "Cache lives on each runner's host, so a job that lands on a different runner finds nothing. Pass build output between jobs as artifacts, which every runner downloads from GitLab."
+    },
+    {
+      "name": "File Variable",
+      "group": "Variables and Secrets",
+      "answer": "Writes its value to a temporary file and points to that path",
+      "note": "Use it for tools such as kubectl and certificate clients that expect a path instead of inline text. The job reads the variable and gets a file location, not the contents.",
+      "level": "advanced"
+    },
+    {
+      "name": "Variable Precedence",
+      "group": "Variables and Secrets",
+      "answer": "A value set for one run beats stored settings, which beat file defaults",
+      "note": "When two sources set the same name, a manual job or Run pipeline value wins over a project variable, which wins over a group variable and the pipeline file. Security policy variables sit above all of them.",
+      "level": "advanced"
+    },
+    {
+      "name": "CI_DEBUG_TRACE",
+      "group": "Variables and Secrets",
+      "answer": "Prints every command and every variable, masked ones included, into the job log",
+      "note": "Turn it on only to chase a hard problem, because the log then holds your secrets in plain text. Delete the job log afterward and rotate anything it printed.",
+      "level": "advanced"
+    },
+    {
+      "name": "needs",
+      "group": "Pipeline File Keywords",
+      "answer": "Starts a job as soon as named jobs finish instead of waiting",
+      "note": "The job skips the wait for the whole previous stage and also downloads the artifacts of the jobs it names. Give both jobs matching rules, so a job never needs one that is missing from the pipeline.",
+      "level": "advanced"
+    },
+    {
+      "name": "extends",
+      "group": "Pipeline File Keywords",
+      "answer": "Reuses a hidden job's settings and lets the new job win",
+      "note": "The extending job's own keys win when both set the same one, but a list such as script is replaced whole rather than merged. Use !reference when you need one job's lines inserted into another's list.",
+      "level": "advanced"
+    },
+    {
+      "name": "Registry Push Denied in CI",
+      "group": "Failure Signals",
+      "answer": "The job used a personal token, or pushed outside the project's registry path",
+      "note": "Log in with $CI_REGISTRY_USER and $CI_REGISTRY_PASSWORD, the short-lived pair GitLab gives each running job. Push under $CI_REGISTRY_IMAGE, because a path outside the project's own namespace is always denied.",
+      "level": "advanced"
+    },
+    {
+      "name": "Two Deploys Overlap",
+      "group": "Failure Signals",
+      "answer": "The deploy job has no resource_group, so concurrent pipelines run it together",
+      "note": "Adding resource_group: production queues the job so deployments to that environment run one at a time. Pair it with when: manual and a protected environment to control when production deploys start and who starts them.",
+      "level": "advanced"
+    },
+    {
+      "name": "Error 500 After an Upgrade",
+      "group": "Failure Signals",
+      "answer": "Migrations did not finish, or someone skipped a required upgrade stop",
+      "note": "The log blames missing columns or tables because the code expects database changes that never ran. Check db:migrate:status and gitlab:background_migrations:list before taking the next step.",
+      "level": "advanced"
+    },
+    {
+      "name": "Error 500 on CI/CD Settings After a Restore",
+      "group": "Failure Signals",
+      "answer": "The secrets file on the host does not match the restored database",
+      "note": "GitLab cannot decrypt the variables and runner tokens, so only those pages fail while the rest works. Copy back the original gitlab-secrets.json, then reconfigure and restart.",
+      "level": "advanced"
+    },
+    {
+      "name": "Puma",
+      "group": "Running GitLab Yourself",
+      "answer": "The web application server that answers browser and API requests",
+      "note": "Every page load and API call goes through it, including the calls runners make to ask for jobs. It writes to the database, so a restore stops it first.",
+      "level": "advanced"
+    },
+    {
+      "name": "Sidekiq",
+      "group": "Running GitLab Yourself",
+      "answer": "The background processor that runs queued work like email",
+      "note": "It handles work that does not need to finish inside a web request, such as sending email and processing pipelines. It also writes to the database, so a restore stops it alongside Puma.",
+      "level": "advanced"
+    },
+    {
+      "name": "Gitaly",
+      "group": "Running GitLab Yourself",
+      "answer": "Stores repositories and serves Git operations to other parts",
+      "note": "Every other component asks it to read and write repository data instead of touching Git files directly. A problem here shows up as clones, pushes and merge requests failing across the instance.",
+      "level": "advanced"
+    },
+    {
+      "name": "gitlab-secrets.json",
+      "group": "Running GitLab Yourself",
+      "answer": "The key file that decrypts variables and runner tokens stored in the database",
+      "note": "The backup archive leaves it out, so save it separately with gitlab.rb. Lose it and you must set every encrypted value again by hand.",
+      "level": "advanced"
+    },
+    {
+      "name": "Same Version Restore",
+      "group": "Running GitLab Yourself",
+      "answer": "A restore target must run the backup's exact GitLab version and edition",
+      "note": "The archive holds a database shaped for one version, and a different version expects different tables. Install the matching version first, restore, then upgrade along the supported path.",
+      "level": "advanced"
+    },
+    {
+      "name": "Required Upgrade Stop",
+      "group": "Running GitLab Yourself",
+      "answer": "A version you must install and let finish migrating before going further",
+      "note": "Since 17.5 the stops fall at x.2, x.5, x.8 and x.11, so 18.7 to 19.6 passes 18.8, 18.11, 19.2 and 19.5. Each stop's background migrations prepare the database for the next version.",
+      "level": "advanced"
+    }
+  ]
+}

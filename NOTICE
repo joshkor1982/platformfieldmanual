@@ -6,7 +6,7 @@ The code in this repository is licensed under the Apache License 2.0 (LICENSE):
 the pfm program, the scripts, and the code of the site.
 
 The manuals are licensed under Creative Commons Attribution 4.0 International
-(LICENSE-MANUALS): their text, diagrams and covers, wherever they appear,
+(LICENSE-MANUALS): their text, diagrams and cover designs, wherever they appear,
 including the PDFs, the EPUBs and the copy inside pfm.
 
 Neither license covers work that belongs to others:
@@ -16,3 +16,30 @@ Neither license covers work that belongs to others:
 - The fonts in public/fonts and .github/readme/fonts, which are under the SIL
   Open Font License. Its text is beside them.
 - The libraries built into pfm. Run "pfm licenses" to read their notices.
+
+The name and the logo are reserved.
+
+"Platform Field Manual", "PFM", the PFM logo and the starred PFM mark identify
+this project and its author. Neither license above grants a right to use them.
+Creative Commons Attribution 4.0 says the same in section 2(b)(2): trademark
+rights are not licensed.
+
+You may:
+
+- Name the project to say where a manual came from, which the attribution
+  terms ask you to do.
+- Share an unchanged PDF or EPUB from a release with its cover as published.
+- Link to the site or the repository and use the name in that link.
+
+You may not, without written permission from the author:
+
+- Call a copy, a fork, a translation or a changed edition "Platform Field
+  Manual" or "PFM", or put the logo on it. Give it its own name and say it is
+  based on the Platform Field Manual.
+- Use the name or the logo in a domain name, an account name, a product or a
+  service, or in any way that suggests this project made, checked or endorses
+  your work.
+
+The only official addresses are https://platformfieldmanual.com and
+https://github.com/joshkor1982/platformfieldmanual. SECURITY.md says how to
+check that a download came from this project.

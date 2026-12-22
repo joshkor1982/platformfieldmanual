@@ -1,0 +1,103 @@
+{
+  "title": "Open Source Repos",
+  "one_line": "Running a public code repository well means a stranger can build your project, trust its releases and contribute to it without ever having to ask you.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Stranger finds it", "Builds it", "Trusts it", "Contributes"] },
+      "bullets": [
+        "A public repository is code, history, issues and releases anyone sees.",
+        "Run well, strangers can use and improve it without asking you.",
+        "A repo with no license or build steps wastes everyone's time."
+      ]
+    },
+    {
+      "title": "The License",
+      "diagram": { "kind": "set", "nodes": ["Permissive: Apache", "Permissive: MIT", "Copyleft: GPL, AGPL"] },
+      "bullets": [
+        "Without a license, nobody may legally reuse the code at all.",
+        "Permissive licenses let others ship your code inside closed products.",
+        "Copyleft requires anyone shipping changes to share them under that license."
+      ]
+    },
+    {
+      "title": "Taking Contributions",
+      "diagram": { "kind": "flow", "nodes": ["Fork", "Signed-off commit", "Review", "Merge"] },
+      "bullets": [
+        "Inbound equals outbound: contributions arrive under the license you ship.",
+        "Each commit carries a DCO sign-off: Signed-off-by: Jane <jane@example.org>.",
+        "A signed commit proves who made it; the sign-off proves consent."
+      ]
+    },
+    {
+      "title": "Protecting Main",
+      "diagram": { "kind": "set", "nodes": ["Code owner review", "Passing checks", "Signed commits", "No force push"] },
+      "bullets": [
+        "Main is the branch every release is cut from.",
+        "A ruleset blocks any merge missing review, checks or signatures.",
+        "Blocking force pushes means nobody can rewrite published history."
+      ]
+    },
+    {
+      "title": "Versions Are Promises",
+      "diagram": { "kind": "set", "nodes": ["MAJOR: breaks", "MINOR: adds", "PATCH: fixes"] },
+      "bullets": [
+        "Semantic versioning: 1.4.0 to 1.5.0 adds; 2.0.0 breaks something.",
+        "A patch release that changes a default breaks that promise.",
+        "Versions starting with 0 may change anything at any time."
+      ]
+    },
+    {
+      "title": "Signed Releases",
+      "diagram": { "kind": "flow", "nodes": ["Signed tag", "CI builds", "Sign checksums", "User verifies"] },
+      "bullets": [
+        "Signing one checksum file covers every file in the release.",
+        "Users verify that signature, then check each download against it.",
+        "Pin dependencies by digest, since a tag can move tomorrow."
+      ]
+    },
+    {
+      "title": "Security Reports",
+      "diagram": { "kind": "flow", "nodes": ["Private report", "Quiet fix", "Agreed publish date"] },
+      "bullets": [
+        "A SECURITY.md file tells reporters how to reach you privately.",
+        "Discussing a flaw in a public issue hands everyone a working attack.",
+        "Publish the fix and the advisory together on an agreed date."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["DCO check fails", "Public vuln report", "Secret in history"] },
+      "bullets": [
+        "DCO check fails: the sign-off email differs from the author email.",
+        "Flaw reported in a public issue: move it to a private advisory.",
+        "Secret found in history: revoke it first; rewrite history after."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Before Going Public",
+    "items": [
+      "Pick one license and add a header to every source file.",
+      "Clean the whole Git history, not only the current files.",
+      "Turn on secret scanning and push protection.",
+      "Add README, CONTRIBUTING, CODE_OF_CONDUCT and SECURITY files.",
+      "Make sure a stranger can build and test from the README.",
+      "Require review, signed commits and passing checks on main.",
+      "Turn on private vulnerability reporting before the first report.",
+      "Pin every workflow action by commit SHA, not a tag."
+    ],
+    "note": "Create the repository private and open it only when every item passes."
+  },
+  "nuggets": [
+    "If nobody will answer reports, keep the repository private.",
+    "GOVERNANCE.md says who decides and how to become a maintainer.",
+    "Never relicense code you did not write.",
+    "Mixing a GPL dependency into a permissive project is risky.",
+    "Keyless signing leaves no long-lived private key to leak.",
+    "An SBOM, a software bill of materials, lists a release's contents.",
+    "A CLA, a signed contributor contract, delays even one-line fixes.",
+    "Give every workflow a read-only token by default."
+  ],
+  "remember": "A public repository is copied the moment it opens, so get it right while private."
+}

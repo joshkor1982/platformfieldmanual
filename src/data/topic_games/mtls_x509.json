@@ -1,0 +1,691 @@
+{
+  "order": [
+    {
+      "title": "Building a Root, an Intermediate and a Leaf",
+      "steps": [
+        "Create the root CA's key and its self-signed certificate",
+        "Use the root key to sign the intermediate CA's certificate",
+        "Move the root key offline, out of daily use",
+        "Use the intermediate's key to sign a server leaf certificate",
+        "Check that the leaf chains through the intermediate to the root"
+      ],
+      "why": "Only a key that already exists above a certificate can sign it, so the root comes first and the leaf last. The root signs only intermediates, so once the intermediate exists the root key can go offline, and the chain check comes last because it needs all three."
+    },
+    {
+      "title": "The Three Checks in One Mutual TLS Connection",
+      "steps": [
+        "The server presents its chain and asks for a client certificate, naming the CAs it accepts",
+        "The client verifies the server's chain and host name against its own trust root",
+        "The client presents its leaf and intermediate and proves it holds the leaf's key",
+        "The proxy validates the client's chain up to the root it trusts",
+        "The proxy matches the client's SAN against its identity policy",
+        "The application decides whether that identity may perform this operation"
+      ],
+      "why": "A name in a SAN means nothing until the chain proves a trusted CA put it there, and authorization needs a verified identity to judge, so chain validation, identity validation and authorization can only run in that order."
+    },
+    {
+      "title": "Rotating a CA Without an Outage",
+      "steps": [
+        "Old CA trusted, old leaves in use",
+        "The bundle with both the old and new CA distributed to every verifier, and confirmed loaded",
+        "New leaves issued from the new CA and loaded by every service and client",
+        "Fresh handshakes in both directions prove the new identities work",
+        "Old leaves expire or are retired",
+        "Old CA removed from the bundle, and the negative tests repeated"
+      ],
+      "why": "Confirming each stage before starting the next keeps a verifier that has not loaded the bundle yet from rejecting a peer that already switched to a new leaf."
+    },
+    {
+      "title": "Building a Two-Tier Lab CA and Issuing From It",
+      "steps": [
+        "Generate the root key",
+        "Self-sign the root certificate with that key, limited by pathlen:1",
+        "Sign the intermediate's request with the root key and certificate, adding pathlen:0 and name constraints",
+        "Verify the intermediate against root.pem under strict rules",
+        "Sign a server leaf's request with the intermediate's key",
+        "Verify the leaf with root.pem as the trust anchor and the intermediate as untrusted chain material"
+      ],
+      "why": "Each signature needs the certificate and key made in the step before it, and each verification can only run once the thing it checks exists; checking the intermediate before issuing from it stops a broken CA from producing leaves no verifier accepts.",
+      "level": "advanced"
+    },
+    {
+      "title": "Issuing a Workload's Client Identity With cert-manager",
+      "steps": [
+        "Confirm the Issuer reports Ready",
+        "Apply a Certificate with the workload's SPIFFE URI and the client auth usage",
+        "cert-manager issues the certificate and stores it in the named Secret",
+        "Decode tls.crt from the Secret and confirm the spiffe URI and TLS Web Client Authentication",
+        "Mount the Secret only into the workload that owns the identity"
+      ],
+      "why": "cert-manager issues only through an Issuer that is ready, you can check what it granted only once the Secret exists, and you hand the identity to the workload only after confirming it carries the client purpose.",
+      "level": "advanced"
+    },
+    {
+      "title": "Keeping a step-ca Certificate Renewed and Loaded",
+      "steps": [
+        "Request the first certificate with step ca certificate, authenticating through a provisioner",
+        "Start step ca renew --daemon under the service manager, with an --exec reload command",
+        "About two-thirds of the way through the lifetime, the daemon renews over mTLS using the current certificate",
+        "The daemon runs the reload command, such as nginx -s reload",
+        "The service reads the new file and presents the renewed certificate on new handshakes"
+      ],
+      "why": "Renewal authenticates with the certificate it replaces, so it must happen before expiry, and a renewed file does nothing until the service reloads it; that is why the daemon renews early and runs the reload itself.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "Verification Fails With unsuitable certificate purpose",
+      "stages": [
+        {
+          "evidence": "The reader workload connects to the ingest proxy and fails.\nThe proxy log shows: error 26, unsuitable certificate purpose.",
+          "ask": "Choose your first move.",
+          "options": [
+            [
+              "Read the certificate's Extended Key Usage",
+              true,
+              "This error is specifically about which purpose the CA issued a certificate for, and Extended Key Usage is the exact field that names it."
+            ],
+            [
+              "Check whether the certificate's chain is broken",
+              false,
+              "Error 26 is a purpose mismatch, a separate check from chain validation, which this error does not report."
+            ],
+            [
+              "Reissue the certificate with a longer lifetime",
+              false,
+              "Lifetime has no bearing on which Extended Key Usage purpose a certificate carries."
+            ],
+            [
+              "Add the issuing CA to more trust stores",
+              false,
+              "Trusting the CA more broadly does not change which purpose the CA gave the leaf itself."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ openssl x509 -in client.pem -noout -ext extendedKeyUsage\nX509v3 Extended Key Usage:\n    TLS Web Server Authentication",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "It is marked for server use, not client use",
+              true,
+              "The output names exactly one purpose, TLS Web Server Authentication, serverAuth, and that purpose does not cover acting as a client in this handshake."
+            ],
+            [
+              "It has no Extended Key Usage set at all",
+              false,
+              "The output names a specific purpose, serverAuth, not an absence of one."
+            ],
+            [
+              "It carries both purposes, and the proxy refused it",
+              false,
+              "This output lists only one purpose, serverAuth, not both."
+            ],
+            [
+              "The name constraints on it are the problem",
+              false,
+              "Name constraints govern which names a CA may issue for; this output is about the certificate's purpose, an unrelated field."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ openssl x509 -in client.pem -noout -ext subjectAltName\nX509v3 Subject Alternative Name:\n    DNS:api.example.internal\n(It is a copy of the API server's own certificate.)",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Issue the reader its own key and client leaf",
+              true,
+              "Each role needs its own key and purpose; a separate leaf with clientAuth and the reader's SPIFFE URI names its owner, carries the right purpose, and cannot be used to impersonate the server."
+            ],
+            [
+              "Add clientAuth to the server's cert and share it",
+              false,
+              "Sharing one key between two services means nobody can tell which one owns it, what to revoke, or how far a leak spreads."
+            ],
+            [
+              "Lower ssl_verify_depth on the proxy to 1",
+              false,
+              "Depth limits how many intermediates the proxy accepts; it does not add a purpose the leaf never had."
+            ],
+            [
+              "Turn off client verification on the proxy",
+              false,
+              "That removes mTLS from the listener instead of giving the reader a proper client identity."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Some Peers Fail After a CA Rotation",
+      "stages": [
+        {
+          "evidence": "New leaves were issued from a new CA, and the old CA was\nremoved from the bundle. Most peers connect; a few fail\nwith unknown ca.",
+          "ask": "Choose your first move.",
+          "options": [
+            [
+              "Read the issuer on the failing peer's certificate",
+              true,
+              "The issuer field directly says which CA signed the leaf the failing peer is still using, which tells apart a peer on the old CA from one that is current."
+            ],
+            [
+              "Check the new CA's key for signs of compromise",
+              false,
+              "Nothing points at the new CA's key itself; most peers from the same rotation still connect."
+            ],
+            [
+              "Roll back the whole rotation across the fleet",
+              false,
+              "Rolling back every peer undoes the ones that already moved correctly, before you know which peers are still behind."
+            ],
+            [
+              "Reissue every certificate in the fleet again",
+              false,
+              "Reissuing everything again does not tell you which specific peers are still presenting the old CA's leaves."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ openssl x509 -in client.pem -noout -issuer -enddate\nissuer=CN=Field Lab Root (old)\nnotAfter=Jan 2 2027 GMT",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "It still presents a leaf from the old, removed CA",
+              true,
+              "The issuer line names the old root, and the old root is exactly what the bundle no longer carries."
+            ],
+            [
+              "The failing peer's certificate has already expired",
+              false,
+              "The printed expiry date is in the future, so expiry is not the cause here."
+            ],
+            [
+              "The failing peer is using the new CA correctly",
+              false,
+              "The issuer line names the old CA, not the new one."
+            ],
+            [
+              "This peer's certificate has no issuer recorded",
+              false,
+              "The output lists a specific issuer, so the field is present and readable."
+            ]
+          ]
+        },
+        {
+          "evidence": "The inventory shows this peer is a batch job that connects once\na week. It was not running when the new leaves were issued.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Restore the old CA, then reissue this peer",
+              true,
+              "Putting the old CA back in the bundle unblocks the lagging peer at once, and moving it to the new CA is what lets the old one go for good; remove the old CA again only after every peer has moved, since a silent peer did not prove it updated."
+            ],
+            [
+              "Leave the bundle and wait for the job to update",
+              false,
+              "The job never received a new leaf, so it presents the old one again next week and fails the same way."
+            ],
+            [
+              "Disable verification for this one peer",
+              false,
+              "That removes the protection mTLS exists for instead of finishing the rotation for one peer."
+            ],
+            [
+              "Delete the peer's old certificate at the CA",
+              false,
+              "A record at the CA does not change the certificate the peer presents at connection time."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Handshake Fails With certificate required",
+      "stages": [
+        {
+          "evidence": "A Python service calls the ingest API, which requires client\ncertificates. Every call fails with:\nssl.SSLError: [SSL: TLSV13_ALERT_CERTIFICATE_REQUIRED] tlsv13 alert certificate required",
+          "ask": "Choose your first move.",
+          "options": [
+            [
+              "Retry by hand with the client cert and key given",
+              true,
+              "Supplying the identity by hand tells apart a client that never offered a certificate from a server that refuses every client, before you touch any configuration."
+            ],
+            [
+              "Check whether the server's certificate expired",
+              false,
+              "The alert names a missing client certificate, not a problem with the server's own certificate."
+            ],
+            [
+              "Lower the proxy's minimum TLS version to 1.2",
+              false,
+              "Changing the protocol version does not supply the missing client certificate; the same demand exists either way."
+            ],
+            [
+              "Disable client certificate checks on the server",
+              false,
+              "That removes the mTLS requirement itself instead of finding out why the client never presented one."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl --fail --show-error --cacert root.pem --cert client-chain.pem --key client.key https://api.example.internal/\n(this succeeds and returns 200)",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The server is fine; the client never sent a cert",
+              true,
+              "A successful request with the identity supplied by hand shows the server works for a correctly presented certificate, which narrows the cause to the original client's own setup."
+            ],
+            [
+              "The server is flaky and sometimes skips verification",
+              false,
+              "A successful request with the identity supplied does not show inconsistent server behavior; it shows the server accepts a correctly presented identity."
+            ],
+            [
+              "The server's accepted client CA list is wrong",
+              false,
+              "An explicit certificate that succeeds rules out a CA list problem, since a mismatched accepted-CA list would have failed this request too."
+            ],
+            [
+              "The root certificate root.pem is invalid",
+              false,
+              "A request that succeeds using that same root certificate as the trust anchor rules out the root being invalid."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ grep -n 'ssl\\.' client.py\n5:context = ssl.create_default_context(cafile=\"root.pem\")\n6:context.minimum_version = ssl.TLSVersion.TLSv1_2\n(no load_cert_chain call anywhere in the file)",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Call load_cert_chain with client-chain.pem",
+              true,
+              "context.load_cert_chain(\"client-chain.pem\", \"client.key\") gives the client an identity to send. The context trusts the server but holds no client certificate, so it had nothing to send when the server asked."
+            ],
+            [
+              "Set check_hostname to False on the context",
+              false,
+              "Host name checking concerns the client's check of the server, and it is passing; turning it off weakens security and still sends no client certificate."
+            ],
+            [
+              "Add the client's CA to the server's list",
+              false,
+              "The curl test already showed the server accepts this identity; the server side is not what is missing."
+            ],
+            [
+              "Reissue the client certificate from the CA",
+              false,
+              "The same certificate worked from curl, so a new one would go unsent for the same reason."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Server Rejects the Client Certificate as unknown ca",
+      "stages": [
+        {
+          "evidence": "A client fails with alert unknown ca.\nThe server log shows a verification error on the client\ncertificate. The server's accepted CA file is client-ca.pem.",
+          "ask": "Choose your first move.",
+          "options": [
+            [
+              "Verify the client chain against the server's CA file",
+              true,
+              "The error means the chain the server received does not reach a CA it trusts, so checking that exact chain against that exact CA file is the direct next step."
+            ],
+            [
+              "Check whether the client certificate has expired",
+              false,
+              "The error named is a chain-trust error, not an expiry error, which has its own distinct message."
+            ],
+            [
+              "Have the client retry the connection a few times",
+              false,
+              "Retrying a connection whose certificate does not chain to a trusted CA fails the same way every time."
+            ],
+            [
+              "Add the client's IP address to a server allow list",
+              false,
+              "An IP allow list has nothing to do with whether a certificate chains to a CA the server trusts."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ openssl verify -CAfile client-ca.pem -untrusted issuer.pem -purpose sslclient client.pem\nclient.pem: OK",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The client likely omits its intermediate",
+              true,
+              "Supplying the intermediate as chain material makes the same CA file verify the leaf, which points at a client that sends only its leaf during the handshake."
+            ],
+            [
+              "The server's CA file names the wrong CA",
+              false,
+              "This exact client-ca.pem file produced OK once the intermediate was supplied, so the server's trusted CA file is not the problem."
+            ],
+            [
+              "The client's certificate itself is invalid",
+              false,
+              "verify reported OK against this CA file and purpose, which means the certificate itself checks out."
+            ],
+            [
+              "The intermediate's name constraints are too strict",
+              false,
+              "A verify with the intermediate supplied as untrusted chain material passed cleanly, which rules out a name-constraint rejection."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ grep cert /etc/app/client.conf\ncert = /etc/app/tls/client.pem\n$ grep -c 'BEGIN CERTIFICATE' /etc/app/tls/client.pem\n1",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Point the client at client-chain.pem instead",
+              true,
+              "The client sends one certificate, its leaf, and the server trusts only the root, so it cannot build the path; client-chain.pem, the leaf followed by the intermediate, lets it connect the leaf to the root it holds."
+            ],
+            [
+              "Append root.pem to the client's certificate file",
+              false,
+              "The root is never needed in the presented chain because the server already holds it; the missing link is the intermediate."
+            ],
+            [
+              "Reissue the client certificate from another CA",
+              false,
+              "The leaf already verifies against the server's CA once the intermediate is supplied, so you need no new CA."
+            ],
+            [
+              "Lower ssl_verify_depth to 1 on the server",
+              false,
+              "A smaller depth accepts fewer intermediates, which makes a missing-intermediate problem harder to fix, not easier."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Proxy Listener That Does Not Require a Client Certificate",
+      "context": "A client with no certificate at all still completes the handshake and reaches the application, even though this deployment requires client certificates.",
+      "lines": [
+        "server {",
+        "    listen 443 ssl;",
+        "    ssl_client_certificate /etc/nginx/tls/client-ca.pem;",
+        "    ssl_verify_client optional;",
+        "    ssl_verify_depth 2;",
+        "}"
+      ],
+      "bad": 3,
+      "why": "optional accepts a connection with no client certificate at all and leaves the check to the application; on rejects every request with an error when the client presents no valid certificate, which is what enforcement at the proxy means.",
+      "fix": "    ssl_verify_client on;"
+    },
+    {
+      "title": "A Server Leaf Issued From Another Service's Extension File",
+      "context": "openssl verify -purpose sslserver -verify_hostname api.example.internal server.pem fails with error 62 at 0 depth lookup: hostname mismatch. The chain and purpose checks pass.",
+      "lines": [
+        "# server.ext, copied from the web service's file",
+        "basicConstraints=critical,CA:FALSE",
+        "keyUsage=critical,digitalSignature",
+        "extendedKeyUsage=serverAuth",
+        "subjectAltName=DNS:web.example.internal",
+        "subjectKeyIdentifier=hash",
+        "authorityKeyIdentifier=keyid,issuer"
+      ],
+      "bad": 4,
+      "why": "A verifier checks the requested host name against the SAN, not the Common Name in the request. This leaf names web.example.internal, so every client that dials api.example.internal rejects it even though the chain is valid.",
+      "fix": "subjectAltName=DNS:api.example.internal"
+    },
+    {
+      "title": "A Certificate Resource Requesting the Wrong Usage",
+      "context": "The decoded Secret shows TLS Web Server Authentication, and the reader workload's connections fail with unsuitable certificate purpose.",
+      "lines": [
+        "apiVersion: cert-manager.io/v1",
+        "kind: Certificate",
+        "metadata:",
+        "  name: field-client",
+        "  namespace: field-lab",
+        "spec:",
+        "  secretName: field-client-tls",
+        "  uris:",
+        "    - spiffe://example.internal/workload/reader",
+        "  usages:",
+        "    - server auth",
+        "  issuerRef:",
+        "    name: lab-issuer"
+      ],
+      "bad": 10,
+      "why": "usages decides which purpose cert-manager requests. server auth asks for the server purpose, but this workload presents the certificate as a client, so it needs client auth.",
+      "fix": "    - client auth"
+    },
+    {
+      "title": "A Name Constraint for the Wrong Domain",
+      "context": "openssl verify on a new leaf for api.example.internal fails with error 47 at 0 depth lookup: permitted subtree violation. The lab domain is example.internal.",
+      "lines": [
+        "# issuer.ext: intermediate CA extensions",
+        "basicConstraints=critical,CA:TRUE,pathlen:0",
+        "keyUsage=critical,keyCertSign,cRLSign",
+        "nameConstraints=critical,permitted;DNS:.example.org",
+        "subjectKeyIdentifier=hash",
+        "authorityKeyIdentifier=keyid,issuer"
+      ],
+      "bad": 3,
+      "why": "The name constraint restricts which DNS names this intermediate may issue for. With .example.org permitted instead of .example.internal, every certificate meant for the lab's own domain falls outside the permitted subtree and fails verification.",
+      "fix": "nameConstraints=critical,permitted;DNS:.example.internal",
+      "level": "advanced"
+    },
+    {
+      "title": "A Python Client That Sends Only Its Leaf",
+      "context": "curl with client-chain.pem and client.key succeeds, but this script fails because the server rejects its certificate with unknown ca.",
+      "lines": [
+        "import ssl",
+        "import urllib.request",
+        "",
+        "context = ssl.create_default_context(cafile=\"root.pem\")",
+        "context.minimum_version = ssl.TLSVersion.TLSv1_2",
+        "context.load_cert_chain(\"client.pem\", \"client.key\")",
+        "",
+        "with urllib.request.urlopen(",
+        "    \"https://api.example.internal/healthz\",",
+        "    context=context,",
+        "    timeout=5,",
+        ") as response:",
+        "    print(response.status)"
+      ],
+      "bad": 5,
+      "why": "client.pem holds only the leaf, and the server trusts only the root, so it cannot connect the two. client-chain.pem carries the intermediate as well, which is what curl sent.",
+      "fix": "context.load_cert_chain(\"client-chain.pem\", \"client.key\")",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "A handshake fails with certificate has expired; print only the expiry date of client.pem and nothing else.",
+      "base": [
+        "openssl",
+        "x509"
+      ],
+      "flags": [
+        "-in client.pem",
+        "-noout",
+        "-enddate"
+      ],
+      "extras": [
+        "-startdate",
+        "-issuer",
+        "-subject"
+      ],
+      "why": "-noout stops openssl printing the encoded certificate, and -enddate prints the notAfter line, the moment the certificate stops being valid."
+    },
+    {
+      "prompt": "Print only the Subject Alternative Name of client.pem, the field that holds its identity, and nothing else.",
+      "base": [
+        "openssl",
+        "x509"
+      ],
+      "flags": [
+        "-in client.pem",
+        "-noout",
+        "-ext subjectAltName"
+      ],
+      "extras": [
+        "-ext extendedKeyUsage",
+        "-enddate",
+        "-issuer"
+      ],
+      "why": "-ext prints only the extension you name, and -noout stops openssl printing the encoded certificate after it; the SAN is where a verifier reads who the certificate names."
+    },
+    {
+      "prompt": "A client fails with certificate required; send one request by hand that presents client-chain.pem with its key client.key, and still checks the server against root.pem.",
+      "base": [
+        "curl",
+        "https://api.example.internal/"
+      ],
+      "flags": [
+        "--cacert root.pem",
+        "--cert client-chain.pem",
+        "--key client.key"
+      ],
+      "extras": [
+        "--insecure",
+        "--cacert client-ca.pem",
+        "--key server.key"
+      ],
+      "why": "--cert and --key present the client identity, and --cacert keeps the server's own identity checked, so the request proves the server accepts this client without turning off checks as --insecure would."
+    },
+    {
+      "prompt": "You used the root key to sign the lab intermediate, issuer.pem; confirm it chains to the root, root.pem.",
+      "tiles": [
+        "openssl",
+        "verify",
+        "-CAfile root.pem",
+        "issuer.pem"
+      ],
+      "extras": [
+        "-purpose sslserver",
+        "-untrusted issuer.pem",
+        "client.pem"
+      ],
+      "why": "-CAfile names the trust anchor, and openssl verify prints OK only when the certificate's signature chain reaches it."
+    },
+    {
+      "prompt": "Before shipping a rotation bundle built from the old and new roots, confirm it holds both by counting its certificates; the answer must be 2.",
+      "tiles": [
+        "grep",
+        "-c",
+        "'BEGIN CERTIFICATE'",
+        "client-ca-bundle.pem"
+      ],
+      "extras": [
+        "-v",
+        "-n",
+        "client-ca.pem"
+      ],
+      "why": "-c prints the number of matching lines, and each certificate in a PEM file starts with one BEGIN CERTIFICATE line, so 2 proves both roots are in the bundle."
+    },
+    {
+      "prompt": "A leaf fails with permitted subtree violation; print the names the issuing intermediate is allowed to sign for.",
+      "base": [
+        "openssl",
+        "x509"
+      ],
+      "flags": [
+        "-in issuer.pem",
+        "-noout",
+        "-ext nameConstraints"
+      ],
+      "extras": [
+        "-ext extendedKeyUsage",
+        "-purpose sslserver",
+        "client.pem"
+      ],
+      "why": "Name constraints appear only on a CA certificate, not a leaf, so reading them from the intermediate tells you which names it may legally issue for.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Prove the client leaf chains to the root through the intermediate and carries the client purpose; a client has no host name to check.",
+      "tiles": [
+        "openssl",
+        "verify",
+        "-x509_strict",
+        "-CAfile root.pem",
+        "-untrusted issuer.pem",
+        "-purpose sslclient",
+        "client.pem"
+      ],
+      "extras": [
+        "-purpose sslserver",
+        "-verify_hostname api.example.internal",
+        "server.pem"
+      ],
+      "why": "A client certificate has no server host name to verify, so this check only confirms the chain and the clientAuth purpose.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Prove the server leaf chains to the root through the intermediate, carries the server purpose, and names api.example.internal, all in one check.",
+      "tiles": [
+        "openssl",
+        "verify",
+        "-x509_strict",
+        "-CAfile root.pem",
+        "-untrusted issuer.pem",
+        "-purpose sslserver",
+        "-verify_hostname api.example.internal",
+        "server.pem"
+      ],
+      "extras": [
+        "-purpose sslclient",
+        "client.pem",
+        "-CAfile client-ca.pem"
+      ],
+      "why": "Testing the chain, the purpose and the host name together in one command proves a verifier enforces all three checks the way a real client would, not only one of them.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Set up a new client to trust step-ca. The CA operator sent you the root fingerprint over a channel you already trust, and you saved it in ROOT_FP.",
+      "base": [
+        "step",
+        "ca",
+        "bootstrap"
+      ],
+      "flags": [
+        "--ca-url https://ca.example.internal",
+        "--fingerprint \"$ROOT_FP\""
+      ],
+      "extras": [
+        "--force",
+        "step ca certificate",
+        "--insecure"
+      ],
+      "why": "Getting the root fingerprint from the CA operator through a trusted channel, never from the CA URL itself, stops a hijacked URL from bootstrapping trust in the wrong root.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "On an offline lab machine with no running step-ca, create a root valid for 30 days with its key written unencrypted.",
+      "base": [
+        "step",
+        "certificate",
+        "create",
+        "lab-root",
+        "root.crt",
+        "root.key"
+      ],
+      "flags": [
+        "--profile root-ca",
+        "--not-after 720h",
+        "--no-password --insecure"
+      ],
+      "extras": [
+        "--ca root.crt",
+        "--ca-key root.key",
+        "intermediate-ca"
+      ],
+      "why": "no-password and insecure together let the tool write a lab key unencrypted; for a real CA, leave both out and the tool prompts for a password instead.",
+      "level": "advanced"
+    }
+  ]
+}

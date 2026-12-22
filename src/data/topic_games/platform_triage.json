@@ -1,0 +1,572 @@
+{
+  "order": [
+    {
+      "title": "Spending the First Five Minutes",
+      "steps": [
+        "Confirm which cluster you are on and record the UTC time",
+        "Reproduce one failing request and save its exact error",
+        "Work out whether one client, one service or many are affected",
+        "Check host pressure and node readiness on the affected path",
+        "Follow the first failing dependency, keeping evidence before any change"
+      ],
+      "why": "Every later check depends on the one before it: you cannot reproduce on the right cluster until you confirm the environment, you cannot judge scope without a repeatable failure, and the scope tells you which hosts and nodes are on the affected path."
+    },
+    {
+      "title": "Following One Request Down the Failing Layers",
+      "steps": [
+        "The load balancer returns 503 because it has no healthy backend",
+        "The backend pods keep crashing and restarting",
+        "The pods crash because the database refuses their connections",
+        "The database refuses connections because its disk is full"
+      ],
+      "why": "The user sees the symptom at the entry proxy, three layers above the cause. Each layer fails only because the one below it did, so you follow the first failing dependency down until you reach a layer that fails on its own."
+    },
+    {
+      "title": "Making a Repair You Can Verify",
+      "steps": [
+        "Name the cause the evidence points at",
+        "Write down who is affected, the result you expect and how to undo the change",
+        "Save the current configuration, then make one reversible change",
+        "Repeat the original failing request from an affected client",
+        "Keep watching past the next retry or token expiry before you call it recovered"
+      ],
+      "why": "A prediction you write after the change bends to fit whatever happened, so you write it before the change. A cached answer can make the first retest pass while the fault returns at the next refresh, so watching comes last."
+    },
+    {
+      "title": "Diagnosing an Identity Failure in Order",
+      "steps": [
+        "Confirm you can connect to the service at all",
+        "Confirm TLS verifies",
+        "Confirm the request is authenticated, which a 401 says it is not",
+        "Confirm the request is authorized, which a 403 says it is not"
+      ],
+      "why": "401 and 403 mean different things and point at different fixes. Checking connection and TLS first rules out a transport problem before you read a 401 or 403 as an identity-provider problem.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Diagnostic Command Made the Outage Worse",
+      "stages": [
+        {
+          "evidence": "The API server is answering slowly. A teammate wants to\nrun kubectl get pods -A -o yaml to see everything at\nonce. Users report failures only in the web namespace.",
+          "ask": "Choose what you run instead.",
+          "options": [
+            [
+              "kubectl -n web get pods -o wide",
+              true,
+              "Users fail only in web, so a query bounded to that namespace answers the question while asking the struggling API server for a fraction of the data."
+            ],
+            [
+              "kubectl get events -A -o wide",
+              false,
+              "Events from every namespace is another unbounded read against the same overloaded API server, and most of it has nothing to do with web."
+            ],
+            [
+              "kubectl run dbg -it --image=busybox",
+              false,
+              "A new pod adds scheduling and image pull work, and during a registry problem it can fail before it tests anything. Use diagnostic pods that already exist."
+            ],
+            [
+              "kubectl get pods -A -o yaml, only once",
+              false,
+              "Read-only is not free. Listing every pod in every namespace as YAML is a large request, and an overloaded API server pays for it."
+            ]
+          ]
+        },
+        {
+          "evidence": "API latency jumped at 10:14:05. The incident note shows\nan unbounded kubectl get across all namespaces at\n10:14:02.",
+          "ask": "Choose the next move.",
+          "options": [
+            [
+              "Run the same query again to confirm the cause",
+              false,
+              "The timestamps already line up. Repeating an unbounded query against an overloaded server risks a second slowdown to prove the first."
+            ],
+            [
+              "Restart the API server to shed the load",
+              false,
+              "Restarting the control plane is disruptive and throws away its state. The load came from a query that has finished; bounded queries stop it recurring."
+            ],
+            [
+              "Stop all kubectl reads until the incident ends",
+              false,
+              "Triage depends on reading state. A ban blocks the response instead of making the reads cheap."
+            ],
+            [
+              "Log it, and bound later queries by namespace",
+              true,
+              "The note now shows the diagnosis added load. Limiting every later query by namespace, label or --tail, and reading the cheapest source first, keeps triage from hurting the component you are trying to understand."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "kubectl Hangs or Is Refused During the Outage",
+      "stages": [
+        {
+          "evidence": "$ kubectl get pods -n web\nUnable to connect to the server: dial tcp 192.0.2.10:6443:\ni/o timeout",
+          "ask": "Choose what you run first.",
+          "options": [
+            [
+              "kubectl get pods -A to test every other namespace",
+              false,
+              "The error is the client failing to reach the API server at all, so every namespace fails the same way, and an unbounded query adds load if the server is struggling."
+            ],
+            [
+              "Log out, log in again and retry kubectl",
+              false,
+              "The server checks credentials only after the connection succeeds. A connection timeout happens before the server ever sees who you are."
+            ],
+            [
+              "kubectl get --raw='/livez' --request-timeout=5s",
+              true,
+              "A probe with a five-second limit fails fast and tells you whether the API server answers at all, instead of tying up the next five minutes on a command that hangs."
+            ],
+            [
+              "kubectl describe nodes to see node status",
+              false,
+              "Every kubectl command goes through the API server, which is what timed out. Describing nodes would hang the same way."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get --raw='/livez' --request-timeout=5s\nUnable to connect to the server: context deadline\nexceeded",
+          "ask": "Choose what this tells you.",
+          "options": [
+            [
+              "Your role lacks permission to read pods",
+              false,
+              "A permission problem returns Forbidden after the server accepts the connection. Here the connection never completed."
+            ],
+            [
+              "Your credentials expired and need renewing",
+              false,
+              "Expired credentials return Unauthorized, which needs a working connection. A timeout comes before any credential check."
+            ],
+            [
+              "Nothing answers, so check hosts and the network",
+              true,
+              "A timeout on a bounded probe means nothing answered. Repeating kubectl cannot complete, so the next useful checks are on the hosts and the network path."
+            ],
+            [
+              "Your clock is wrong and needs to be stepped",
+              false,
+              "A clock problem shows up as an x509 certificate error after a connection, not as no answer at all. Stepping a clock as a reflex can also break leases and tokens."
+            ]
+          ]
+        },
+        {
+          "evidence": "From a jump host inside the cluster network, the same\nprobe returns ok in 40 ms. From your workstation it still\ntimes out.",
+          "ask": "Choose where you look next.",
+          "options": [
+            [
+              "The API server's own logs on the control plane",
+              false,
+              "The jump host has just proved the API server answers in 40 ms. Its logs look healthy, because the fault sits between your workstation and the server."
+            ],
+            [
+              "Your workstation's path to 192.0.2.10:6443",
+              true,
+              "The jump host is your control: same probe, different position, different result. The difference is the path, such as the VPN, a firewall rule or a route."
+            ],
+            [
+              "Another kubectl context, then the same probe",
+              false,
+              "The address in the error is the right cluster, since the jump host reaches it. Changing context only points you somewhere else."
+            ],
+            [
+              "A fresh kubeconfig from the cloud console",
+              false,
+              "A kubeconfig holds the address and credentials, and the address already works from the jump host. A timeout is not a credential problem."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Every Health Check Is Green but Users Still Fail",
+      "stages": [
+        {
+          "evidence": "The dashboard and /healthz both report healthy. Users\nreport that the report page fails to load.",
+          "ask": "Choose what you do first.",
+          "options": [
+            [
+              "Restart the monitoring agent; its data may be stale",
+              false,
+              "The check reporting green is consistent with it working on whatever narrow path it tests. A restart does not tell you whether that path is the one users need."
+            ],
+            [
+              "Run /healthz and the report page from one client",
+              true,
+              "If the health check passes and the real operation fails on the same client, the check does not cover the broken path. That one comparison tells you where to look next."
+            ],
+            [
+              "Curl the report page from a pod in the namespace",
+              false,
+              "Users come through the entry proxy. A probe from inside the cluster skips the proxy and may pass while users still fail, so it tests a different path."
+            ],
+            [
+              "Lower the alert threshold so red shows sooner",
+              false,
+              "A threshold changes when the same incomplete check alerts. It does not tell you whether the check covers the user's operation."
+            ]
+          ]
+        },
+        {
+          "evidence": "/healthz returns 200 in 4 ms. The report request returns\n504 Gateway Timeout after 30 seconds. /healthz never\nqueries the database; the report page does.",
+          "ask": "Choose where you look next.",
+          "options": [
+            [
+              "Raise the proxy timeout above 30 seconds",
+              false,
+              "A 504 means the proxy got no timely answer from upstream. A longer timeout makes users wait longer for the same slow backend and hides the cause."
+            ],
+            [
+              "Restart the database to clear the slow query",
+              false,
+              "A restart may clear the symptom for a while, but it throws away the sessions and locks that would show why the query is slow."
+            ],
+            [
+              "Make /healthz fail until the database is fixed",
+              false,
+              "That changes the dashboard, not the outage. You still do not know why the report query is slow."
+            ],
+            [
+              "Database connections and any blocked sessions",
+              true,
+              "The report path is the one that touches the database, so the database's first checks come next: whether connections are used up and whether a session is blocked."
+            ]
+          ]
+        },
+        {
+          "evidence": "pg_stat_activity lists every database session:\nSELECT state, count(*) FROM pg_stat_activity\n  idle    96\n  active   4\nThe database allows 100 connections. The blocked-session\nquery returns no rows.",
+          "ask": "Choose what this tells you.",
+          "options": [
+            [
+              "The database is short of CPU and needs a bigger host",
+              false,
+              "Only four sessions are working. The database is doing little; it has run out of connection slots, not compute."
+            ],
+            [
+              "Idle connections fill the limit, so compare pool sizes",
+              true,
+              "Idle connections can fill the limit while the database does little work. Pool size times replica count, compared with the limit, shows which application holds them before anyone raises it."
+            ],
+            [
+              "A lock blocks the report query; end that session",
+              false,
+              "The blocked-session query returned no rows, so no session waits on a lock right now. The evidence points at connection count instead."
+            ],
+            [
+              "Raise the limit to 500 connections and close it out",
+              false,
+              "A higher limit hides whatever holds the idle connections, and the database pays memory for every extra slot. Find the holder first."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Restart Fixed It, Then It Came Back",
+      "stages": [
+        {
+          "evidence": "Day one: restart at 09:00, failure back at 13:00.\nDay two: restart at 10:30, failure back at 14:30.\nNo deploy happened on either day.",
+          "ask": "Choose what you check first.",
+          "options": [
+            [
+              "A cron job that runs every day at 13:00",
+              false,
+              "On day two the failure came back at 14:30. The clock time moved with the restart, so a fixed schedule does not explain it."
+            ],
+            [
+              "Something that fills up four hours after start",
+              true,
+              "The gap from restart to failure is the same both days while the clock time differs. That points at something that builds up from process start, such as a pool or a token, so compare it with the intervals in the system."
+            ],
+            [
+              "Whether replicas can carry the afternoon load",
+              false,
+              "A capacity shortage does not reset with a restart and return on a fixed timer. The repeating gap points at state that builds up."
+            ],
+            [
+              "What the dashboards show at this moment",
+              false,
+              "The restart cleared the errors, so the service looks healthy now. Current state says nothing about what builds up over the four hours."
+            ]
+          ]
+        },
+        {
+          "evidence": "Database connections from the service climb steadily\nafter each restart and reach the pool maximum of 50 at\nthe four-hour mark. Requests then wait and time out.",
+          "ask": "Choose what you do now.",
+          "options": [
+            [
+              "Add a timer that restarts it every three hours",
+              false,
+              "A timed restart hides the leak, and any change in load moves the fill time past the schedule. The cause stays unfound."
+            ],
+            [
+              "Raise the pool maximum to 200 and close it",
+              false,
+              "A bigger pool only moves the failure later and can exhaust the database's own connection limit. Whatever holds connections open is still leaking."
+            ],
+            [
+              "Restart now and close the incident as resolved",
+              false,
+              "That repeats the mitigation and throws away the same evidence again, so the next recurrence starts from nothing."
+            ],
+            [
+              "Save logs and a connection count, then restart",
+              true,
+              "The evidence of what holds the connections lives in the process the restart replaces. Keep it, and record the restart as a mitigation so the root-cause question stays open."
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Diagnostic Session That Can Write to Production",
+      "context": "During the incident an engineer mistypes in a diagnostic psql session meant to be read-only, and an UPDATE against live order data succeeds.",
+      "lines": [
+        "[incident-ro]",
+        "host=db.example.internal",
+        "port=5432",
+        "dbname=orders",
+        "user=app_write",
+        "$ psql 'service=incident-ro'"
+      ],
+      "bad": 4,
+      "why": "A diagnostic session must connect as a read-only role, so a mistyped command while investigating cannot change production data. app_write is the application's write role, so this session can run UPDATE.",
+      "fix": "user=incident_ro"
+    },
+    {
+      "title": "A Blocking-Session Check That Ends the Session Instead",
+      "context": "Running this query during triage ends a session that might be the one a user is waiting on, instead of only showing what is blocked.",
+      "lines": [
+        "$ psql 'service=incident-ro'",
+        "SELECT state, count(*)",
+        "FROM pg_stat_activity",
+        "GROUP BY state",
+        "ORDER BY count(*) DESC;",
+        "SELECT pid, pg_terminate_backend(pid) AS blocked_by",
+        "FROM pg_stat_activity",
+        "WHERE cardinality(pg_blocking_pids(pid)) > 0;"
+      ],
+      "bad": 5,
+      "why": "A triage query must only read. pg_blocking_pids(pid) lists the sessions blocking each waiting one, while pg_terminate_backend(pid) kills the waiting session, which destroys the evidence and may drop a user's transaction.",
+      "fix": "SELECT pid, pg_blocking_pids(pid) AS blocked_by"
+    },
+    {
+      "title": "A TLS Test That Cannot Catch a Broken Chain",
+      "context": "This test passes with 200 OK, yet browsers report a certificate error for app.example.internal after this morning's certificate change.",
+      "lines": [
+        "$ kubectl config current-context",
+        "production-cluster",
+        "$ date -u",
+        "Mon Dec  9 14:02:11 UTC 2026",
+        "$ curl --resolve app.example.internal:443:192.0.2.20 -k \\",
+        "    https://app.example.internal/healthz",
+        "HTTP/1.1 200 OK"
+      ],
+      "bad": 4,
+      "why": "-k skips certificate verification, so the request succeeds even when the chain is broken and the test hides the failure it exists to catch. --cacert verifies the chain against the expected root instead.",
+      "fix": "$ curl --resolve app.example.internal:443:192.0.2.20 --cacert lab-root.pem \\"
+    },
+    {
+      "title": "A Password File psql Quietly Ignores",
+      "context": "The diagnostic session keeps asking for a password, though the engineer stored it in .pgpass.",
+      "lines": [
+        "$ touch ~/.pgpass",
+        "$ vi ~/.pgpass",
+        "$ chmod 0644 ~/.pgpass",
+        "$ ls -l ~/.pgpass",
+        "-rw-r--r-- 1 opuser opuser 52 Dec 9 10:02 /home/opuser/.pgpass",
+        "$ psql 'service=incident-ro'"
+      ],
+      "bad": 2,
+      "why": "libpq ignores a password file that group or other users can read, printing only a warning, so psql falls back to asking. Mode 0600 keeps the file private to its owner, and only then does psql use it.",
+      "fix": "$ chmod 0600 ~/.pgpass",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Before you run anything during an outage, print only the name of the context kubectl will use.",
+      "base": [
+        "kubectl",
+        "config",
+        "current-context"
+      ],
+      "flags": [],
+      "extras": [
+        "view",
+        "get-contexts",
+        "use-context"
+      ],
+      "why": "A terminal left open since yesterday may still point at another cluster. current-context prints only the name, so you can confirm it before every command."
+    },
+    {
+      "prompt": "Pod web-7d9f has one container, and it keeps restarting. Read the last 100 lines the crashed instance wrote, before another restart replaces it.",
+      "base": [
+        "kubectl",
+        "logs",
+        "web-7d9f"
+      ],
+      "flags": [
+        "--previous",
+        "--tail=100"
+      ],
+      "extras": [
+        "-f",
+        "--since=1h",
+        "--timestamps"
+      ],
+      "why": "--previous reads the instance that crashed last, which holds the error; the current instance has only started. --tail bounds the read."
+    },
+    {
+      "prompt": "The application cannot resolve app.example.internal. Ask the DNS server at 192.0.2.53 for the A record directly, bypassing the host's resolver.",
+      "base": [
+        "dig",
+        "@192.0.2.53",
+        "app.example.internal",
+        "A"
+      ],
+      "flags": [],
+      "extras": [
+        "@127.0.0.53",
+        "AAAA",
+        "MX"
+      ],
+      "why": "The @ names the server to ask, so the query skips the host's own resolver. Comparing the answer with the host's normal path separates a resolver configuration problem from a wrong answer at the server."
+    },
+    {
+      "prompt": "A deploy reported success but the old version still answers. List every listening TCP socket with the process that owns it.",
+      "base": [
+        "sudo",
+        "ss"
+      ],
+      "flags": [
+        "-ltnp"
+      ],
+      "extras": [
+        "-lunp",
+        "-tn",
+        "-s"
+      ],
+      "why": "-l shows listening sockets, -t TCP, -n numbers instead of names, and -p the owning process, which needs sudo for other users' processes. The owner is the first clue to a stale process or a forgotten copy."
+    },
+    {
+      "prompt": "Three engineers changed things during the outage. List the recorded pod-template revisions of Deployment web in the web namespace.",
+      "base": [
+        "kubectl",
+        "rollout",
+        "history",
+        "deployment/web"
+      ],
+      "flags": [
+        "-n web"
+      ],
+      "extras": [
+        "undo",
+        "restart",
+        "status"
+      ],
+      "why": "Only pod-template changes, such as a new image, create a revision. Scaling, deleted pods and ConfigMap edits leave no entry, so a short history does not prove nobody changed anything."
+    },
+    {
+      "prompt": "Before you touch anything, show which server address and user your current kubectl context points at, without the rest of the file.",
+      "base": [
+        "kubectl",
+        "config",
+        "view"
+      ],
+      "flags": [
+        "--minify"
+      ],
+      "extras": [
+        "current-context",
+        "get-contexts",
+        "use-context"
+      ],
+      "why": "--minify trims the output to the context in use, so you can compare its server address with the environment that is failing before you run anything against it.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "kubectl hangs. Probe whether the API server is alive, with a limit so the probe itself cannot hang.",
+      "base": [
+        "kubectl",
+        "get"
+      ],
+      "flags": [
+        "--raw='/livez'",
+        "--request-timeout=5s"
+      ],
+      "extras": [
+        "--watch",
+        "-A",
+        "--all-namespaces"
+      ],
+      "why": "--request-timeout bounds how long the client waits, so a down control plane fails in five seconds and you can move on to host and network checks.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Process 4821 owns the port. Show when it started and its full command line, to compare with the deploy time.",
+      "base": [
+        "ps"
+      ],
+      "flags": [
+        "-o pid,ppid,user,lstart,args",
+        "-p 4821"
+      ],
+      "extras": [
+        "-ef",
+        "aux",
+        "pgrep"
+      ],
+      "why": "lstart is the process start time. A start time before the deploy means the process never restarted, so it still runs the old code.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "The web Service in the web namespace exists but requests fail. List the EndpointSlices that belong to it.",
+      "base": [
+        "kubectl",
+        "get",
+        "endpointslices"
+      ],
+      "flags": [
+        "-n web",
+        "-l kubernetes.io/service-name=web"
+      ],
+      "extras": [
+        "service",
+        "pods",
+        "--all-namespaces"
+      ],
+      "why": "The label selects only this Service's slices. A slice can exist with no endpoints or only unready ones, which breaks routing with no DNS fault at all.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Pods cannot pull images. Probe the registry API root at registry.example.internal with no credentials, keeping only the response headers.",
+      "base": [
+        "curl",
+        "https://registry.example.internal/v2/"
+      ],
+      "flags": [
+        "--silent",
+        "--show-error",
+        "--dump-header -",
+        "--output /dev/null"
+      ],
+      "extras": [
+        "--insecure",
+        "--user admin",
+        "-X POST"
+      ],
+      "why": "A 200, or a 401 with an authentication challenge, proves the registry is reachable and speaks the protocol. Turning off verification with --insecure would hide a TLS failure instead of finding it.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+# Run the three test suites on every pull request and every push to main:
+# the unit tests of src/lib, the content checkers, and the journey tests that
+# play the built site in Chromium on a desktop and a phone screen.
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  # A new push to a pull request replaces its older run; runs on main all finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Unit, checker and journey tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install the site's packages
+        run: npm ci
+      - name: Unit tests
+        run: npm run test:unit
+      - name: Checker tests
+        run: npm run test:checkers
+      - name: Build the site
+        run: npm run build
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Journey tests
+        run: npm run test:journey
+      - name: Keep the report of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journey-report
+          path: |
+            test-results/
+            coverage/journey.json
+          if-no-files-found: ignore
+          retention-days: 7

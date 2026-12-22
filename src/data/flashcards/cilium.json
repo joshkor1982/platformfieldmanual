@@ -1,0 +1,229 @@
+{
+  "title": "Cilium",
+  "cards": [
+    {
+      "name": "CNI",
+      "group": "Core Concepts",
+      "answer": "the network plugin every cluster needs to give pods addresses and connect them",
+      "note": "Installing or replacing it is the one step that can cut every pod off the network, so start on a new lab cluster built without one. Nodes report NotReady until a CNI is running."
+    },
+    {
+      "name": "eBPF",
+      "group": "Core Concepts",
+      "answer": "small programs loaded into the kernel that inspect and forward packets",
+      "note": "Because the programs stay loaded in each kernel, existing local forwarding usually keeps working while the API server is unreachable. New pods, new identities and agent restarts still need the control plane."
+    },
+    {
+      "name": "Agent",
+      "group": "Core Concepts",
+      "answer": "the pod on every node that loads and updates that node's kernel programs",
+      "note": "It keeps one node's eBPF programs in step with what Kubernetes declares, so a fault on one node usually lives in that node's agent. Its detailed status shows controller and health failures for that node alone."
+    },
+    {
+      "name": "Operator",
+      "group": "Core Concepts",
+      "answer": "the one cluster-wide part that handles shared work such as handing out addresses",
+      "note": "It runs as a few pods for the whole cluster rather than one per node, so a fault seen on only one node points at that node's agent instead. Cluster wide address allocation is the kind of job it owns."
+    },
+    {
+      "name": "Hubble",
+      "group": "Core Concepts",
+      "answer": "records each flow's source, destination, port and verdict so you can see it",
+      "note": "A failed curl says only that a request failed; Hubble shows the source and destination identity, port and verdict, which tells you where it stopped. Each agent records its own node's flows, and Relay joins them."
+    },
+    {
+      "name": "Security Identity",
+      "group": "Core Concepts",
+      "answer": "a number Cilium gives each group of pods that share the same labels",
+      "note": "Policy is written against identities rather than addresses, so relabeling a pod can change what it may reach while its address stays the same. That is why the lab's negative control relabels the client."
+    },
+    {
+      "name": "Kubernetes NetworkPolicy",
+      "group": "Network Layers and Policy Models",
+      "answer": "allow-only rules; once a pod is selected, only allowed traffic reaches it",
+      "note": "Selecting a pod for one direction pushes that pod into default deny for that direction alone. Every policy that selects the same pod only adds more allows, since one policy can never subtract what another grants."
+    },
+    {
+      "name": "Baseline Request",
+      "group": "Network Layers and Policy Models",
+      "answer": "a plain request proven to work before any policy is added",
+      "note": "A broken application and a blocking policy both look like a failed request. Proving the request works first gives every later deny and allow test something to compare against."
+    },
+    {
+      "name": "Negative Control",
+      "group": "Network Layers and Policy Models",
+      "answer": "a test that must fail if the policy works as intended",
+      "note": "Relabeling the allowed client so it no longer matches, then seeing the request fail, proves the allow comes from the label match. A policy test that only ever passes proves nothing."
+    },
+    {
+      "name": "CiliumNetworkPolicy",
+      "group": "Network Layers and Policy Models",
+      "answer": "Cilium's own rule type, which can also allow HTTP methods and paths",
+      "note": "Plain NetworkPolicy stops at ports, so allowing GET on / while refusing POST needs this resource and its Envoy proxy. Delete any overlapping L4 allow first, because while it exists every request on the port passes."
+    },
+    {
+      "name": "ingressDeny egressDeny",
+      "group": "Network Layers and Policy Models",
+      "answer": "explicit rules that subtract access even when another policy allows it",
+      "note": "Plain NetworkPolicy is allow only, so one policy can never take away what another grants. These rules in a CiliumNetworkPolicy win over any allow, which is how you block one caller that a broad allow lets in."
+    },
+    {
+      "name": "Hubble Relay",
+      "group": "Hubble and Diagnostics",
+      "answer": "the component that gathers recorded flows from every node into one view",
+      "note": "Relay dials the Hubble server in every agent on TCP 4244, and the hubble CLI reads Relay at 127.0.0.1:4245 through a port-forward. A blocked 4244 on one node silently hides that node's flows."
+    },
+    {
+      "name": "hubble observe",
+      "group": "Hubble and Diagnostics",
+      "answer": "prints recorded flows, filtered by pod, namespace, port or verdict",
+      "note": "Add --follow to watch flows live while you retry a request, or --verdict DROPPED to see only what was blocked. Each line names the source, destination and the reason a flow was dropped."
+    },
+    {
+      "name": "Flow Verdict",
+      "group": "Hubble and Diagnostics",
+      "answer": "the forwarded or dropped result Hubble records for one single flow",
+      "note": "FORWARDED or DROPPED, with a reason such as Policy denied, tells a policy drop apart from a broken application. An empty result does not prove no traffic occurred, so check hubble status first."
+    },
+    {
+      "name": "cilium connectivity test",
+      "group": "Hubble and Diagnostics",
+      "answer": "creates its own client and server pods and sends real traffic between them",
+      "note": "It proves the network works end to end after an install or upgrade. Run it on a lab cluster only, because it creates its own namespace and generates real traffic."
+    },
+    {
+      "name": "cilium sysdump",
+      "group": "Hubble and Diagnostics",
+      "answer": "a support archive of agent state, logs and configuration from every node",
+      "note": "When an agent fails, collect the archive before you restart it, because a restart replaces the state you need to diagnose. It gathers every node at once, so you also capture the nodes that look healthy for comparison."
+    },
+    {
+      "name": "DNS Fails After the First Egress Policy",
+      "group": "Common Failures",
+      "answer": "outbound rules now block port 53; add an allow for name lookups",
+      "note": "Once any policy selects a pod for outgoing traffic, Cilium drops everything not allowed, and name lookups are ordinary outgoing traffic. Add an egress allow for UDP and TCP 53 to the kube-dns pods."
+    },
+    {
+      "name": "Policy Changes Nothing",
+      "group": "Common Failures",
+      "answer": "its selector matches no pod labels, so it applies to no one",
+      "note": "A policy affects only the pods its selector picks, and a label no pod carries picks none. Compare the selector with the output of kubectl get pods --show-labels."
+    },
+    {
+      "name": "Traffic Passes After a New Deny",
+      "group": "Common Failures",
+      "answer": "an existing connection may survive the change; retry from a fresh one",
+      "note": "A connection opened before the policy can keep working after it, which makes a correct deny look broken. Retest with a new connection before you look for another policy that allows the traffic."
+    },
+    {
+      "name": "Same Node Works, Cross Node Fails",
+      "group": "Common Failures",
+      "answer": "a firewall is likely blocking the tunnel port, UDP 8472 for VXLAN",
+      "note": "In tunnel mode, pod traffic between nodes travels inside one UDP port, so pods on a single node still reach each other. Check health with cilium-health status, then open the port between the nodes."
+    },
+    {
+      "name": "Large Downloads Hang",
+      "group": "Common Failures",
+      "answer": "packets are bigger than the smallest link on the path allows",
+      "note": "Tunnel and encryption headers make each packet larger, so small requests pass while big transfers stall. Let ICMP fragmentation needed messages through the firewall, or set Cilium's MTU to the smallest link on the path."
+    },
+    {
+      "name": "L3 L4 L7",
+      "group": "Network Layers and Policy Models",
+      "answer": "address, then protocol and port, then the actual application request",
+      "note": "Cilium enforces L3 and L4 for every pod and sends traffic that matches an L7 HTTP rule through an Envoy proxy on the node. It cannot read L7 inside traffic already encrypted end to end, such as Istio mTLS.",
+      "level": "advanced"
+    },
+    {
+      "name": "policyEnforcementMode",
+      "group": "Network Layers and Policy Models",
+      "answer": "a cluster wide setting deciding what an unselected pod may still do",
+      "note": "Left at its default value, a pod stays unrestricted until a policy with a direction section selects it. Setting policyEnforcementMode to always denies everything no policy allows, even for a pod no policy ever selects.",
+      "level": "advanced"
+    },
+    {
+      "name": "cilium-dbg",
+      "group": "Hubble and Diagnostics",
+      "answer": "the in pod debug tool run directly inside one agent container",
+      "note": "Before Cilium 1.15 the in-pod tool was named cilium, so an old runbook that runs cilium status inside the agent pod means cilium-dbg today. On current releases, cilium is the workstation CLI.",
+      "level": "advanced"
+    },
+    {
+      "name": "Ring Buffer",
+      "group": "Hubble and Diagnostics",
+      "answer": "a fixed size store where Hubble's newest flows overwrite the oldest",
+      "note": "It lives only on each node and new flows overwrite the oldest, so it is not an audit record. Export the flows an incident needs while they are still there, and leave out payload detail you do not need.",
+      "level": "advanced"
+    },
+    {
+      "name": "Tunnel Mode",
+      "group": "Networking Mechanics",
+      "answer": "wraps pod traffic in VXLAN or Geneve packets between separate nodes",
+      "note": "It needs no routing changes from the physical network, at the cost of packet overhead. Native routing drops that overhead but needs the network between nodes to route every pod address range.",
+      "level": "advanced"
+    },
+    {
+      "name": "VXLAN Geneve",
+      "group": "Networking Mechanics",
+      "answer": "two separate encapsulation formats carrying one packet inside another",
+      "note": "VXLAN uses UDP 8472 and Geneve uses UDP 6081, and a firewall that blocks the chosen port breaks only cross-node traffic. Pods on the same node keep talking because their packets never enter the tunnel.",
+      "level": "advanced"
+    },
+    {
+      "name": "Path MTU",
+      "group": "Networking Mechanics",
+      "answer": "the largest packet size that passes intact along one route",
+      "note": "Tunnel and encryption headers shrink the largest packet a pod can send below the link's limit. When a firewall blocks the messages path MTU discovery needs, small requests work and large transfers stall.",
+      "level": "advanced"
+    },
+    {
+      "name": "Load Balancer IPAM",
+      "group": "Networking Mechanics",
+      "answer": "assigns addresses to LoadBalancer Services from one declared address pool",
+      "note": "It is installed by default but assigns nothing until you create a pool. A Service stuck with a pending external address usually means no pool exists or the pool has no free addresses.",
+      "level": "advanced"
+    },
+    {
+      "name": "BGP Control Plane",
+      "group": "Networking Mechanics",
+      "answer": "lets nodes peer with nearby switches and advertise addresses outward",
+      "note": "It is off by default and only advertises addresses outward; it never programs the datapath inside the cluster. Nodes start sessions toward their peers and do not listen for incoming ones, so the switch must accept node addresses as neighbors.",
+      "level": "advanced"
+    },
+    {
+      "name": "kube-proxy Replacement",
+      "group": "Operations and Istio",
+      "answer": "letting Cilium itself resolve a Service address to one backend pod",
+      "note": "The Helm default leaves it off, which is also the mode Cilium recommends beside Istio. When Cilium does replace kube-proxy, the pre-flight and install need k8sServiceHost and k8sServicePort to reach the API server.",
+      "level": "advanced"
+    },
+    {
+      "name": "Pre-flight Check",
+      "group": "Operations and Istio",
+      "answer": "pulls new images onto every node and validates policies before upgrading",
+      "note": "Its DaemonSet pulls the new images onto every node and must match the cilium DaemonSet's READY count before you upgrade, so agents never wait on downloads. A pre-flight Deployment stuck at 0/1 means an existing policy fails validation.",
+      "level": "advanced"
+    },
+    {
+      "name": "upgradeCompatibility",
+      "group": "Operations and Istio",
+      "answer": "the first Cilium minor version a given running cluster originally ran",
+      "note": "Set it before an upgrade so the new version keeps the settings the running datapath depends on. Pair it with a comparison of the cluster's current values against the values file in version control.",
+      "level": "advanced"
+    },
+    {
+      "name": "cni.exclusive",
+      "group": "Operations and Istio",
+      "answer": "whether Cilium removes every other CNI configuration found on a node",
+      "note": "At its default of true, Cilium deletes Istio's CNI configuration as soon as both run on a node, and ambient pods stop being redirected. Set it to false when another CNI plugin must share the node.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cluster Mesh",
+      "group": "Operations and Istio",
+      "answer": "connects several separate Cilium clusters so pods can reach other clusters",
+      "note": "It does not make a remote Service local when the link between clusters is down. Decide which Services need local endpoints during an outage, and where DNS resolves while the link is down.",
+      "level": "advanced"
+    }
+  ]
+}

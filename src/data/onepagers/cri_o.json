@@ -1,0 +1,96 @@
+{
+  "title": "CRI-O",
+  "one_line": "CRI-O is a small program that runs containers for Kubernetes on each machine, built to do that one job and nothing else.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Kubernetes agent", "CRI-O", "Running containers"] },
+      "bullets": [
+        "Kubernetes decides what should run but never starts containers itself.",
+        "On each machine, its agent, the kubelet, asks a runtime to do it.",
+        "CRI-O is a runtime that answers only those Kubernetes requests."
+      ]
+    },
+    {
+      "title": "Reasons to Choose CRI-O",
+      "diagram": { "kind": "set", "nodes": ["CRI-O: kubelet only", "containerd: any tool"] },
+      "bullets": [
+        "containerd also serves Docker and other tools; CRI-O serves only Kubernetes.",
+        "A smaller surface means less code exposed to attack.",
+        "Pick containerd by default unless your platform, like OpenShift, uses CRI-O."
+      ]
+    },
+    {
+      "title": "The Parts",
+      "diagram": { "kind": "set", "nodes": ["crio", "conmon", "crun", "crictl"] },
+      "bullets": [
+        "crio is the service that takes requests from the kubelet.",
+        "conmon is a tiny watcher process holding each running container.",
+        "crun creates the container; crictl is your tool to inspect state."
+      ]
+    },
+    {
+      "title": "Pod Startup",
+      "diagram": { "kind": "flow", "nodes": ["Sandbox", "Network", "Pull image", "Start container"] },
+      "bullets": [
+        "A pod is one or more containers that share a network.",
+        "CRI-O first starts a tiny pause container that holds that network.",
+        "A network plugin wires it up, then the app containers join."
+      ]
+    },
+    {
+      "title": "Restarts Are Safe",
+      "diagram": { "kind": "flow", "nodes": ["crio restarts", "conmon holds on", "Containers run on"] },
+      "bullets": [
+        "Because conmon holds each container, restarting crio stops nothing running.",
+        "CRI-O reconnects to its containers when it starts again."
+      ]
+    },
+    {
+      "title": "Versions Move Together",
+      "diagram": { "kind": "flow", "nodes": ["Drain machine", "Upgrade CRI-O", "Restart", "Return to service"] },
+      "bullets": [
+        "A Kubernetes v1.37 cluster runs CRI-O 1.37.x; minor versions match.",
+        "Upgrade CRI-O alongside Kubernetes, one machine at a time.",
+        "Draining first moves pods to other machines so they keep running."
+      ]
+    },
+    {
+      "title": "Other Runtimes per Pod",
+      "diagram": { "kind": "flow", "nodes": ["Pod", "Runtime class", "Chosen runtime"] },
+      "bullets": [
+        "Most pods use the default runtime and need no change.",
+        "A runtime class lets one pod pick a different runtime.",
+        "Kata Containers runs a risky pod inside its own small virtual machine."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["ContainerCreating", "Node NotReady", "Wrong socket", "Short image name"] },
+      "bullets": [
+        "Pods stuck in ContainerCreating: check the pause image pull and network plugin.",
+        "Node NotReady: crictl info shows NetworkReady false; fix the network plugin.",
+        "Ambiguous short name error: use registry.example.test/myapp:1.0, not myapp:1.0."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "sudo systemctl status crio", "does": "Check the service runs" },
+    { "code": "sudo crio --version", "does": "Show the version" },
+    { "code": "sudo crio config > /dev/null", "does": "Validate the config" },
+    { "code": "sudo crictl info", "does": "Check runtime readiness" },
+    { "code": "sudo crictl pods", "does": "List pods" },
+    { "code": "sudo crictl ps -a", "does": "List all containers" },
+    { "code": "sudo crictl pull <image>", "does": "Test an image download" },
+    { "code": "sudo crictl rmi --prune", "does": "Remove unused images" }
+  ],
+  "nuggets": [
+    "Never change cgroup_manager on a node that already ran pods.",
+    "Tested patch releases within one minor version can skip the drain.",
+    "crun, not runc, is the default runtime on current releases.",
+    "Draining a node does not move data on local volumes.",
+    "Set runtime-endpoint unix:///var/run/crio/crio.sock in /etc/crictl.yaml.",
+    "Copy the pause image into a local registry before going offline."
+  ],
+  "remember": "CRI-O runs Kubernetes containers and nothing else, in step with Kubernetes versions."
+}

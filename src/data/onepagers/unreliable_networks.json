@@ -1,0 +1,123 @@
+{
+  "title": "Unreliable Networks",
+  "one_line": "An unreliable network is a link you cannot count on to be up, fast or wide, and it breaks software built for a fast office network.",
+  "panels": [
+    {
+      "title": "Unreliable Links Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Built on a fast LAN", "Sent to a site", "Breaks there"]
+      },
+      "bullets": [
+        "An unreliable network is a link you cannot count on being there.",
+        "Ships, mines, clinics and wind farms often depend on such links.",
+        "Software tested only on fast, always-on networks fails there in new ways."
+      ]
+    },
+    {
+      "title": "Four Kinds of Trouble",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["Fully down", "Flapping", "Slow", "Narrow"]
+      },
+      "bullets": [
+        "Down means no path at all, for minutes or for weeks.",
+        "Flapping means the link drops and returns every few minutes.",
+        "Slow means long round trips; narrow means little bandwidth to share."
+      ]
+    },
+    {
+      "title": "Keep Working Alone",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Site works alone", "Queue on disk", "Send when back"]
+      },
+      "bullets": [
+        "Each site keeps serving its own users while the link is down.",
+        "Data bound for the central hub waits in a local queue.",
+        "When the link returns, the queue drains, deleting only acknowledged data."
+      ]
+    },
+    {
+      "title": "Bound Every Queue",
+      "diagram": {
+        "kind": "stack",
+        "container": "Outage Queue",
+        "nodes": ["Size cap", "Age cap", "Drop order", "Drop count"],
+        "note": "The site counts every drop, so no data vanishes silently."
+      },
+      "bullets": [
+        "An unlimited queue fills the disk and stops the whole site.",
+        "Drop old telemetry first, and never drop alarms or transactions silently.",
+        "Site stops writing after a long outage: check free space with df -h."
+      ]
+    },
+    {
+      "title": "Retry Without Storms",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Failure", "Wait random time", "Double the cap", "Retry"]
+      },
+      "bullets": [
+        "Clients retrying on one fixed timer swamp the link all together.",
+        "Waiting a random time under a doubling cap spreads them out.",
+        "Symptom: connection count swings every second after the link returns."
+      ]
+    },
+    {
+      "title": "Duplicates Happen",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Send", "Ack lost", "Send again", "Repeat ignored"]
+      },
+      "bullets": [
+        "If the acknowledgement is lost, the sender resends a delivered message.",
+        "A fixed ID on each message lets the receiver ignore repeats."
+      ]
+    },
+    {
+      "title": "Time and Timeouts",
+      "diagram": {
+        "kind": "set",
+        "nodes": ["LAN timeouts", "Clock ordering", "Wrong boot date"]
+      },
+      "bullets": [
+        "A satellite round trip takes about 480 milliseconds, so LAN timeouts fail.",
+        "Order each source's events by sequence number, not by clock time.",
+        "A wrong boot date breaks TLS; check the clock with timedatectl."
+      ]
+    },
+    {
+      "title": "One Cluster per Site",
+      "diagram": {
+        "kind": "flow",
+        "nodes": ["Site cluster", "Copy data", "Site cluster"]
+      },
+      "bullets": [
+        "A cluster that votes across sites stalls when the link splits it.",
+        "Run one cluster per site and copy data between them."
+      ]
+    }
+  ],
+  "core": {
+    "title": "A Site-Ready Design",
+    "items": [
+      "Each site knows what it does offline for an hour, day and week.",
+      "Each connection's direction is known, so firewalls allow it.",
+      "Every message carries an ID, source, sequence number and schema version.",
+      "The largest real payload has crossed the real network path.",
+      "Timeouts come from measured round trips, not office defaults.",
+      "Time, name lookup and certificates work without the central site.",
+      "Someone is alerted when a source goes silent or a queue drops."
+    ]
+  },
+  "nuggets": [
+    "500 KB at 256 kbit/s takes 15.6 seconds to send.",
+    "Ping works, large messages hang: test ping -M do -s 1472.",
+    "Keep the standard 1500-byte packet size unless every hop is proven.",
+    "Linux TCP keepalive first probes after 2 hours; NATs forget sooner.",
+    "Telemetry can crowd out real data on a narrow link.",
+    "Test with simulated delay and loss before shipping to a site."
+  ],
+  "remember": "Design every site to work alone, then catch up safely when the link returns."
+}

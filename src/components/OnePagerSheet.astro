@@ -1,0 +1,325 @@
+---
+// One one-pager sheet: numbered panels with a small diagram each, an optional
+// command strip or central list, the facts to know cold and a one-line note.
+// The sheet page shows it full size; the index shows it small as a preview.
+import CategoryIcon from './CategoryIcon.astro';
+
+const { sheet, preview = false } = Astro.props;
+// In a preview the title is not a heading, so the index keeps one h1.
+const Title = preview ? 'p' : 'h1';
+// Text may mark a command, file or flag with backticks; show those as code.
+const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const rich = (t) => esc(t).replace(/`([^`]+)`/g, '<code class="op-inline">$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+// The site's four-point star, as on the start page.
+const star = (r) => `M0,${-r} Q0,0 ${r},0 Q0,0 0,${r} Q0,0 ${-r},0 Q0,0 0,${-r} Z`;
+---
+<article class="op-sheet op-visual" aria-labelledby={preview ? undefined : 'opTitle'} aria-hidden={preview ? 'true' : undefined}>
+  <div class="op-brand">
+    <span class="op-mark">
+      <img class="op-mark-l" src="/pfm-mark-ink.png" alt="Platform Field Manual" width="1213" height="271" />
+      <img class="op-mark-d" src="/pfm-mark-new.png" alt="Platform Field Manual" width="1213" height="271" />
+    </span>
+    <span class="op-brandline">One-Pager · {sheet.section}</span>
+    <svg class="op-stars" viewBox="0 0 120 44" aria-hidden="true">
+      <path transform="translate(92 22)" d={star(20)} />
+      <path transform="translate(54 12)" d={star(9)} />
+      <path transform="translate(30 30)" d={star(6)} />
+      <path transform="translate(8 14)" d={star(4)} />
+    </svg>
+  </div>
+  <header class="op-head">
+    {sheet.logo
+      ? <span class="tile-icon op-logo" aria-hidden="true" style={`--logo: url(/cncf-logos/${sheet.logo}.svg)`}></span>
+      : <CategoryIcon name={sheet.icon} />}
+    <div>
+      <Title id={preview ? undefined : 'opTitle'} class="op-title">{sheet.title}</Title>
+      <p class="op-one" set:html={rich(sheet.one_line)} />
+    </div>
+  </header>
+  <div class="op-stripes" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="op-panels">
+    {sheet.panels.map((panel, i) => (
+      <section class="op-panel">
+        <h2>{panel.title}</h2>
+        <div class={`op-dia op-${panel.diagram.kind}`}>
+          <div class={panel.diagram.container ? 'op-box' : 'op-nobox'}>
+            {panel.diagram.container && <span class="op-boxlabel">{panel.diagram.container}</span>}
+            <div class="op-nodes">
+              {panel.diagram.nodes.map((node, n) => (
+                <>
+                  {n > 0 && panel.diagram.kind === 'flow' && <span class="op-arrow" aria-hidden="true">→</span>}
+                  <span class={`op-node op-c${n % 4}`}>{node}</span>
+                </>
+              ))}
+            </div>
+          </div>
+          {panel.diagram.note && <p class="op-dnote" set:html={rich(panel.diagram.note)} />}
+        </div>
+        <ul class="op-list">
+          {panel.bullets.map((bullet) => <li set:html={rich(bullet)} />)}
+        </ul>
+      </section>
+    ))}
+  </div>
+  {sheet.commands && (
+    <section class="op-wide">
+      <h2>{sheet.commands_title ?? 'Essential Commands'}</h2>
+      <dl class="op-cmds">
+        {sheet.commands.map((c) => (<div><dt><code>{c.code}</code></dt><dd>{c.does}</dd></div>))}
+      </dl>
+    </section>
+  )}
+  {sheet.core && (
+    <section class="op-wide">
+      <h2>{sheet.core.title}</h2>
+      <ol class="op-list op-corewide">
+        {sheet.core.items.map((item) => <li set:html={rich(item)} />)}
+      </ol>
+      {sheet.core.note && <p class="op-note" set:html={rich(sheet.core.note)} />}
+    </section>
+  )}
+  <footer class="op-nuggets">
+    <div>
+      <h2>Know These Cold</h2>
+      <ul>
+        {sheet.nuggets.map((nugget) => <li set:html={rich(nugget)} />)}
+      </ul>
+    </div>
+    <p class="op-sticky"><svg viewBox="-10 -10 20 20" aria-hidden="true"><path d={star(10)} /></svg><span set:html={rich(sheet.remember)} /></p>
+  </footer>
+  <p class="op-sign" aria-hidden="true"><i></i><span>Platform Field Manual</span><svg viewBox="-10 -10 20 20"><path d={star(10)} /></svg><span>The Whole Subject on One Page</span><i></i></p>
+</article>
+<script>
+  // Fit each sheet to its page: size it a step at a time until its content
+  // just reaches the foot. A sheet is fitted when it comes into view.
+  document.documentElement.classList.add('op-fitting');
+  const fit = (sheet) => {
+    if (matchMedia('(max-width: 760px)').matches) return;
+    const set = (zoom) => sheet.style.setProperty('--fit', zoom.toFixed(2));
+    const over = () => sheet.scrollHeight > sheet.clientHeight + 1;
+    let zoom = 1;
+    set(zoom);
+    // A dense sheet shrinks until it fits; a sparse one grows until it fills.
+    if (over()) {
+      while (over() && zoom > 0.7) set(zoom -= 0.02);
+    } else {
+      while (!over() && zoom < 1.5) set(zoom += 0.02);
+      set(zoom -= 0.02);
+    }
+  };
+  const sheets = document.querySelectorAll('.op-sheet.op-visual');
+  const seen = new IntersectionObserver((entries) => {
+    for (const entry of entries) if (entry.isIntersecting) { fit(entry.target); seen.unobserve(entry.target); }
+  }, { rootMargin: '600px' });
+  sheets.forEach((sheet) => seen.observe(sheet));
+  // Paper has its own type sizes, so it needs its own fit. Lay the sheet out
+  // once with the print rules at the printed width, shrink it until it is one
+  // page tall, and keep that figure for the printer. Nothing is painted.
+  const printFit = (sheet) => {
+    let rules = '';
+    // Rules for a narrow screen do not apply on paper: switch them off while measuring.
+    const narrow = [];
+    for (const css of document.styleSheets) {
+      let list; try { list = css.cssRules; } catch { continue; }
+      for (const rule of list) {
+        if (!(rule instanceof CSSMediaRule)) continue;
+        const media = rule.media.mediaText;
+        if (media === 'print') for (const inner of rule.cssRules) rules += inner.cssText;
+        else if (media.includes('max-width') && matchMedia(media).matches) { narrow.push([rule, media]); rule.media.mediaText = 'not all'; }
+      }
+    }
+    const restore = () => narrow.forEach(([rule, media]) => { rule.media.mediaText = media; });
+    if (!rules) { restore(); return; }
+    const probe = document.createElement('style');
+    probe.textContent = rules;
+    document.head.appendChild(probe);
+    const box = sheet.parentElement, was = box.style.cssText;
+    box.style.cssText = 'width: 7.7in; max-width: none; padding: 0; margin: 0;';
+    const page = 9.9 * 96 + 2;
+    let zoom = 1;
+    sheet.style.setProperty('--print-fit', '1');
+    while (sheet.getBoundingClientRect().height > page && zoom > 0.6) sheet.style.setProperty('--print-fit', (zoom -= 0.02).toFixed(2));
+    box.style.cssText = was;
+    probe.remove();
+    restore();
+  };
+  if (sheets.length === 1) {
+    document.fonts?.ready.then(() => printFit(sheets[0]));
+    addEventListener('load', () => printFit(sheets[0]));
+    addEventListener('beforeprint', () => printFit(sheets[0]));
+    document.fonts?.ready.then(() => fit(sheets[0]));
+    addEventListener('resize', () => fit(sheets[0]));
+  }
+</script>
+<style is:global>
+  .op-page { max-width: 1000px; }
+  .op-tools { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1.5rem 0 1rem; }
+  .op-sheet { background: var(--bg-raised); border: 2px solid var(--fg-strong); border-radius: 18px 18px 18px 6px; box-shadow: 5px 5px 0 var(--accent); padding: 1.6rem 1.9rem 1.5rem; margin-bottom: 3rem; color: var(--fg-body); }
+  .op-head { display: flex; align-items: center; gap: .9rem; border-bottom: 2px solid var(--rule-gold); padding-bottom: .8rem; }
+  .pfm .op-head .tile-icon { width: 40px; height: 40px; margin: 0; }
+  .pfm .op-head .tile-icon svg { width: 38px; height: 38px; }
+  .pfm .tile-icon.op-logo { background: var(--accent); -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
+  .op-kicker { margin: 0; font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: var(--brand-gold); font-weight: 600; }
+  .op-head :is(h1, p.op-title) { margin: 0; font-size: 1.9rem; line-height: 1.1; color: var(--fg-strong); font-family: var(--font-display); }
+  .op-sheet p.op-one { font-size: 1.08rem; line-height: 1.45; color: var(--fg-strong); margin: .9rem 0 1.1rem; font-weight: 500; }
+  .op-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.8rem; }
+  .op-sheet h2 { font-size: .78rem; letter-spacing: .1em; text-transform: uppercase; color: var(--brand-gold); margin: .9rem 0 .3rem; font-family: var(--font-display); }
+  .op-sheet section:first-child h2 { margin-top: 0; }
+  .op-sheet p, .op-sheet li, .op-sheet dd { font-size: .9rem; line-height: 1.45; margin: 0; }
+  .op-list { margin: 0; padding-left: 1.1rem; }
+  .op-list li { margin-bottom: .3rem; }
+  .op-inline { font-size: .86em; padding: 0 .25em; background: var(--bg-page); border: 1px solid var(--line-color); border-radius: 4px; color: var(--fg-strong); }
+  .op-list code.op-cmd { display: block; margin-top: .15rem; padding: .15rem .45rem; font-size: .78rem; background: var(--bg-page); border: 1px solid var(--line-color); border-radius: 6px; color: var(--fg-strong); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .op-sheet p.op-note { margin-top: .3rem; font-style: italic; }
+  .op-terms { margin: 0; }
+  .op-terms dt { font-weight: 700; font-size: .9rem; color: var(--fg-strong); }
+  .op-terms dd { margin: 0 0 .35rem; }
+  .op-when { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.8rem; margin-top: .9rem; padding-top: .8rem; border-top: 1px solid var(--line-color); }
+  .op-when h2 { margin-top: 0; }
+  .op-remember { margin-top: 1rem; padding: .7rem 1rem; border: 2px solid var(--fg-strong); border-radius: 12px 12px 12px 4px; background: var(--bg-page); }
+  .op-remember h2 { margin: 0 0 .2rem; }
+  .op-remember p { font-size: 1rem; font-weight: 600; color: var(--fg-strong); }
+  @media screen and (max-width: 760px) { .op-cols, .op-when { grid-template-columns: 1fr; } .op-cols > div + div { margin-top: .9rem; } }
+  .op-visual .op-head { align-items: flex-start; }
+  .op-visual p.op-one { margin: .3rem 0 0; font-size: 1rem; }
+  .op-panels { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.8rem; }
+  .op-panel { padding: .75rem 0 .7rem; border-bottom: 1px solid var(--line-color); min-width: 0; }
+  .op-visual h2 { display: flex; align-items: center; gap: .5rem; font-size: .86rem; margin: 0 0 .5rem; }
+  .op-dia { display: flex; align-items: center; gap: .7rem; margin-bottom: .45rem; }
+  .op-box { position: relative; border: 1.5px dashed var(--fg-body); border-radius: 10px; padding: .75rem .55rem .5rem; margin-top: .45rem; }
+  .op-boxlabel { position: absolute; top: -.6rem; left: .6rem; padding: 0 .35rem; background: var(--bg-raised); font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-strong); }
+  .op-nodes { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .35rem; }
+  .op-stack .op-nodes { display: grid; grid-template-columns: 1fr 1fr; }
+  .op-stack .op-box, .op-stack .op-nobox { flex: 0 0 58%; }
+  .op-node { border: 1.5px solid var(--accent); border-radius: 7px 7px 7px 3px; padding: .16rem .5rem; font-family: var(--font-display); font-size: .78rem; font-weight: 600; color: var(--fg-strong); background: var(--bg-page); text-align: center; white-space: nowrap; }
+  .op-node.op-c1 { border-color: var(--brand-gold); }
+  .op-node.op-c2 { border-color: var(--fg-strong); }
+  .op-node.op-c3 { border-color: var(--fg-body); border-style: dashed; }
+  .op-arrow { color: var(--accent); font-weight: 700; }
+  .op-sheet p.op-dnote { font-size: .84rem; font-style: italic; }
+  .op-wide { padding: .75rem 0 .7rem; border-bottom: 1px solid var(--line-color); }
+  .op-cmds { margin: 0; columns: 2; column-gap: 1.8rem; }
+  .op-cmds div { display: flex; justify-content: space-between; gap: .6rem; break-inside: avoid; padding: .08rem 0; align-items: baseline; }
+  .op-cmds dt code { font-size: .78rem; color: var(--fg-strong); }
+  .op-cmds dd { margin: 0; font-size: .82rem; text-align: right; white-space: nowrap; }
+  .op-corewide { columns: 2; column-gap: 2.4rem; }
+  .op-corewide li { break-inside: avoid; }
+  .op-nuggets { display: flex; gap: 1.2rem; align-items: center; margin-top: .9rem; padding: .7rem 1rem; border: 2px solid var(--fg-strong); border-radius: 12px 12px 12px 4px; background: var(--bg-page); }
+  .op-nuggets > div { flex: 1; min-width: 0; }
+  .op-nuggets h2 { margin-bottom: .35rem; }
+  .op-nuggets ul { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 1.6rem; }
+  .op-nuggets li { position: relative; padding-left: 1.25rem; margin-bottom: .2rem; break-inside: avoid; }
+  .op-nuggets li::before { content: '✓'; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
+  .op-sheet p.op-sticky { flex: 0 0 24%; padding: .6rem .7rem; background: var(--accent); color: #fff; font-weight: 700; font-size: .92rem; line-height: 1.3; border-radius: 3px; transform: rotate(-2deg); text-align: center; }
+  /* The seventies treatment: the PFM mark, four-point stars, racing stripes,
+     boxes with three round corners and one tight one, and a hard offset shadow. */
+  .op-visual { --star: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'%3E%3Cpath d='M0,-10 Q0,0 10,0 Q0,0 0,10 Q0,0 -10,0 Q0,0 0,-10 Z'/%3E%3C/svg%3E"); border-radius: 26px 26px 26px 8px; }
+  .op-brand { display: flex; align-items: center; gap: .9rem; margin-bottom: .7rem; }
+  .op-mark img { height: 30px; width: auto; display: block; }
+  .op-mark-d { display: none !important; }
+  :root[data-theme='dark'] .op-mark-l { display: none; }
+  :root[data-theme='dark'] .op-mark-d { display: block !important; }
+  .op-brandline { font-family: var(--font-display); font-size: .74rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--brand-gold); padding-left: .9rem; border-left: 3px solid var(--accent); }
+  .op-stars { margin-left: auto; width: 120px; height: 44px; fill: var(--accent); }
+  .op-visual .op-head { border-bottom: 0; padding-bottom: .2rem; align-items: center; }
+  .op-visual .op-head :is(h1, p.op-title) { font-size: 2.5rem; letter-spacing: -.01em; }
+  .ufm .op-visual .op-head .tile-icon, .pfm .op-visual .op-head .tile-icon { width: 52px; height: 52px; }
+  .op-stripes { display: grid; gap: 3px; margin: .55rem 0 .2rem; }
+  .op-stripes i { display: block; height: 6px; border-radius: 3px; background: var(--accent); }
+  .op-stripes i:nth-child(2) { height: 4px; opacity: .6; }
+  .op-stripes i:nth-child(3) { height: 2px; opacity: .32; }
+  .op-visual .op-panel { border-bottom: 0; padding: .85rem 0 .35rem; }
+  .op-visual h2 { color: var(--fg-strong); font-size: .92rem; letter-spacing: .08em; }
+  .op-visual .op-panel h2::after, .op-visual .op-wide h2::after { content: ''; flex: 1; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--accent), transparent); opacity: .55; }
+  .op-visual .op-node { border-radius: 9px 9px 9px 3px; border: 1.5px solid var(--fg-strong); padding: .18rem .6rem; box-shadow: 2px 2px 0 var(--accent); }
+  .op-visual .op-node.op-c1, .op-visual .op-node.op-c2 { border-color: var(--fg-strong); }
+  .op-visual .op-node.op-c3 { border-style: solid; border-color: var(--fg-strong); }
+  .op-visual .op-nodes { gap: .4rem .45rem; }
+  .op-visual .op-box { border: 1.5px solid var(--fg-strong); border-radius: 16px 16px 16px 5px; }
+  .op-visual .op-boxlabel { color: var(--brand-gold); }
+  .op-visual .op-list { list-style: none; padding-left: 0; }
+  .op-visual .op-panel .op-list li { position: relative; padding-left: 1.05rem; }
+  .op-visual .op-panel .op-list li::before { content: ''; position: absolute; left: 0; top: .42em; width: .55rem; height: .55rem; background: var(--accent); -webkit-mask: var(--star) center / contain no-repeat; mask: var(--star) center / contain no-repeat; }
+  .op-visual ol.op-corewide { list-style: decimal; padding-left: 1.4rem; }
+  .op-visual ol.op-corewide li::marker { color: var(--brand-gold); font-weight: 700; font-family: var(--font-display); }
+  .op-visual .op-wide { border-bottom: 0; border-top: 0; }
+  .op-visual .op-nuggets { border-radius: 20px 20px 20px 6px; box-shadow: 4px 4px 0 var(--accent); }
+  .op-visual .op-nuggets li::before { content: ''; top: .3em; width: .8rem; height: .8rem; background: var(--accent); -webkit-mask: var(--star) center / contain no-repeat; mask: var(--star) center / contain no-repeat; }
+  .op-sheet p.op-sticky { display: flex; flex-direction: column; align-items: center; gap: .25rem; border-radius: 14px 14px 14px 4px; border: 2px solid var(--fg-strong); box-shadow: 3px 3px 0 var(--fg-strong); }
+  .op-sticky svg { width: 1.1rem; height: 1.1rem; fill: currentColor; }
+  .op-sheet p.op-sign { display: flex; align-items: center; gap: .6rem; margin-top: 1rem; font-family: var(--font-display); font-size: .68rem; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--brand-gold); white-space: nowrap; }
+  .op-sign i { flex: 1; height: 2px; background: var(--accent); opacity: .5; }
+  .op-sign svg { width: .8rem; height: .8rem; fill: var(--accent); }
+  /* In the dark theme a sheet sits on the same stock as the book covers. */
+  :root[data-theme='dark'] .pfm .op-sheet.op-visual { --bg-raised: #22304a; background: #22304a; --brand-gold: #ff8674; }
+  :root[data-theme='dark'] .pfm .op-sheet.op-visual .op-arrow { color: #ff8674; }
+  :root[data-theme='dark'] .pfm .op-sheet.op-visual p.op-sticky { background: #b93c33; }
+  /* Every sheet is one page: fixed page proportions, the bottom box pinned to
+     the foot. The script below shrinks a dense sheet until it fits; without
+     the script a dense sheet grows taller instead. */
+  .op-sheet.op-visual { box-sizing: border-box; display: flex; flex-direction: column; aspect-ratio: 210 / 297; zoom: var(--fit, 1); width: 100%; }
+  .op-fitting .op-sheet.op-visual { min-height: 0; }
+  .op-visual .op-panels { flex: 1 1 auto; align-content: space-between; }
+  .op-visual .op-nuggets { margin-top: auto; }
+  .op-visual > .op-wide + .op-nuggets, .op-visual > .op-panels + .op-nuggets { margin-top: auto; }
+  @media screen and (max-width: 760px) { .op-sheet p.op-sign { flex-wrap: wrap; justify-content: center; white-space: normal; text-align: center; } .op-sign i { display: none; }
+    .op-sheet.op-visual { aspect-ratio: auto; zoom: 1; width: auto; }
+    .op-panels { grid-template-columns: 1fr; } .op-cmds, .op-corewide, .op-nuggets ul { columns: 1; } .op-nuggets { flex-direction: column; } }
+  @page { size: letter; margin: 0.4in; }
+  @media print {
+    .topnav, .skip-link, .op-tools, footer.site, astro-dev-toolbar { display: none !important; }
+    main, .page { padding: 0 !important; margin: 0 !important; }
+    html, body, .pfm { background: #fff !important; }
+    .op-page { max-width: none; padding: 0; margin: 0; }
+    .op-sheet { box-shadow: none; border: 1.5px solid #14181d; margin: 0; background: #fff; padding: .7rem 1.1rem .7rem; }
+    .op-head { padding-bottom: .5rem; }
+    .op-head :is(h1, p.op-title) { font-size: 18pt; }
+    .op-sheet h2 { margin: .45rem 0 .15rem; font-size: 7.2pt; }
+    .op-sheet p, .op-sheet li, .op-sheet dd, .op-terms dt { font-size: 8.1pt; line-height: 1.27; }
+    .op-sheet p.op-one { font-size: 9.8pt; margin: .45rem 0 .55rem; }
+    .op-list li { margin-bottom: .18rem; }
+    .op-terms dd { margin-bottom: .22rem; }
+    .op-inline { font-size: .86em; padding: 0 .25em; background: var(--bg-page); border: 1px solid var(--line-color); border-radius: 4px; color: var(--fg-strong); }
+  .op-list code.op-cmd { font-size: 8pt; padding: .08rem .4rem; }
+    .op-visual h2 { font-size: 8pt; margin: 0 0 .28rem; }
+    .op-visual p.op-one { font-size: 9pt; margin: .2rem 0 0; }
+    .op-panel, .op-wide { padding: .4rem 0 .36rem; }
+    .op-node { font-size: 7.4pt; padding: .08rem .4rem; background: #fff; }
+    .op-boxlabel { background: #fff; font-size: 6.2pt; }
+    .op-box { padding: .5rem .45rem .35rem; margin-top: .35rem; }
+    .op-dia { margin-bottom: .28rem; }
+    .op-sheet p.op-dnote { font-size: 7.6pt; }
+    .op-cmds div { padding: 0; line-height: 1.25; }
+    .op-cmds dt, .op-sheet .op-cmds dd { line-height: 1.25; }
+    .op-nuggets { break-inside: avoid; }
+    .op-nuggets li { margin-bottom: .08rem; }
+    .op-cmds dt code { font-size: 6.5pt; white-space: nowrap; }
+    .op-cmds dd { font-size: 7pt; }
+    .op-cmds { column-gap: 1.2rem; }
+    .op-visual .op-panel { padding-top: .36rem; }
+    .op-visual .op-list li { margin-bottom: .1rem; }
+    .op-nuggets li, .op-sheet .op-nuggets li { font-size: 7.7pt; line-height: 1.2; }
+    .op-visual .op-wide { padding: .36rem 0 .2rem; }
+    .op-nuggets { margin-top: .5rem; padding: .45rem .8rem; background: #fff; }
+    .op-sheet p.op-sticky { font-size: 8.6pt; padding: .4rem .5rem; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    :root, :root[data-theme='dark'] { --fg-body: #14181d; --fg-strong: #0a1017; --accent: #9b1c1c; --brand-gold: #9b1c1c; --rule-gold: #b8453f; --bg-page: #fff; --bg-raised: #fff; --line-color: #dcd5cc; }
+    .op-mark-l { display: block !important; } .op-mark-d { display: none !important; }
+    .op-sheet.op-visual { zoom: var(--print-fit, 1) !important; width: auto !important; aspect-ratio: auto; min-height: calc(9.9in / var(--print-fit, 1)) !important; }
+    .op-visual, .op-visual * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .op-brand { margin-bottom: .3rem; } .op-mark img { height: 19px; } .op-brandline { font-size: 6.4pt; } .op-stars { width: 84px; height: 30px; }
+    .op-visual .op-head :is(h1, p.op-title) { font-size: 21pt; }
+    .pfm .op-visual .op-head .tile-icon, .ufm .op-visual .op-head .tile-icon { width: 38px; height: 38px; }
+    .op-stripes { margin: .3rem 0 .05rem; gap: 2px; } .op-stripes i { height: 4px; } .op-stripes i:nth-child(2) { height: 3px; } .op-stripes i:nth-child(3) { height: 1.5px; }
+    .op-visual .op-panel { padding: .42rem 0 .12rem; }
+    .op-visual h2 { font-size: 8.2pt; }
+    .op-visual .op-node { padding: .05rem .36rem; font-size: 6.9pt; box-shadow: 1.5px 1.5px 0 var(--accent); }
+    .op-visual .op-nodes { gap: .25rem .22rem; flex-wrap: nowrap; }
+    .op-visual .op-set .op-nodes { flex-wrap: wrap; }
+    .op-arrow { font-size: 7pt; }
+    .op-visual .op-nuggets { box-shadow: 3px 3px 0 var(--accent); }
+    .op-sheet p.op-sign { margin-top: .5rem; font-size: 5.8pt; }
+    .op-when { margin-top: .6rem; padding-top: .55rem; }
+    .op-remember { margin-top: .6rem; padding: .5rem .8rem; }
+    .op-remember p { font-size: 10pt; }
+  }
+</style>

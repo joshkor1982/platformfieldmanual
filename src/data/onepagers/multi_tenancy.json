@@ -1,0 +1,163 @@
+{
+  "title": "Multi-Tenancy",
+  "one_line": "Multi-tenancy means several teams or customers share one Kubernetes cluster, with rules that stop any one of them from seeing, changing or starving the others.",
+  "panels": [
+    {
+      "title": "Multi-Tenancy Defined",
+      "diagram": {
+        "kind": "set",
+        "container": "One shared cluster",
+        "nodes": [
+          "Team A",
+          "Team B",
+          "Nightly batch job"
+        ]
+      },
+      "bullets": [
+        "A Kubernetes cluster is a pool of machines that runs apps.",
+        "A tenant is one team or customer using part of it.",
+        "Sharing saves money, but every tenant depends on the others."
+      ]
+    },
+    {
+      "title": "Three Ways to Harm",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "See its data",
+          "Change its apps",
+          "Starve its capacity"
+        ]
+      },
+      "bullets": [
+        "One tenant might read another's secrets or call its database.",
+        "It might delete another tenant's apps or shared settings.",
+        "A runaway batch job can fill every machine with no attack."
+      ]
+    },
+    {
+      "title": "Soft or Hard Tenancy",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Soft: stop mistakes",
+          "Hard: stop attacks"
+        ]
+      },
+      "bullets": [
+        "Teams in one company mostly need protection from mistakes.",
+        "Paying customers need protection from each other on purpose.",
+        "Hard tenancy also needs separate machines or sandboxed containers."
+      ]
+    },
+    {
+      "title": "The Namespace Boundary",
+      "diagram": {
+        "kind": "stack",
+        "container": "One tenant namespace",
+        "nodes": [
+          "Access rules (RBAC)",
+          "Resource quota",
+          "Default-deny network",
+          "Pod security"
+        ],
+        "note": "Each control attaches to one namespace and stops at its edge."
+      },
+      "bullets": [
+        "A namespace is a named area of the cluster for one tenant.",
+        "Access rules give a team rights in its own namespaces only.",
+        "A quota caps the CPU, memory and pods a namespace may use."
+      ]
+    },
+    {
+      "title": "Network Isolation",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Default deny",
+          "Allow own namespace",
+          "Allow DNS"
+        ]
+      },
+      "bullets": [
+        "By default every app, or pod, can reach every other pod.",
+        "The network plugin enforces policies; some plugins ignore them.",
+        "Prove isolation with a real connection that must fail."
+      ]
+    },
+    {
+      "title": "Shared Cluster Objects",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Machines (nodes)",
+          "Custom types (CRDs)",
+          "Storage classes"
+        ]
+      },
+      "bullets": [
+        "Some cluster objects belong to no namespace, so all tenants share them.",
+        "Two tenants cannot install different versions of one custom type.",
+        "Containers on one machine share one kernel across tenants."
+      ]
+    },
+    {
+      "title": "Stronger Models",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Namespaces",
+          "Capsule",
+          "vCluster",
+          "Separate clusters"
+        ]
+      },
+      "bullets": [
+        "Capsule groups namespaces into a tenant that creates its own.",
+        "vCluster gives a tenant its own virtual cluster and custom types.",
+        "Separate clusters isolate fully but leave spare capacity idle."
+      ]
+    },
+    {
+      "title": "Prove It Holds",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Try to read",
+          "Try to connect",
+          "Exceed quota",
+          "All refused"
+        ]
+      },
+      "bullets": [
+        "A stored policy proves nothing until the cluster refuses a real test.",
+        "Test reads, connections and quota from inside a tenant.",
+        "A pass looks like: User alice cannot list pods in team-b."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Building a Tenant",
+    "items": [
+      "Give each tenant its own namespaces, labeled with its name.",
+      "Bind each team's group to a role in its namespaces only.",
+      "Never give a tenant a cluster-wide role binding.",
+      "Set a quota and default limits in every tenant namespace.",
+      "Apply default-deny network policy, then allow what is needed.",
+      "Label tenant namespaces with the restricted pod security profile.",
+      "Give tenant pods a default priority that never evicts others.",
+      "Onboard tenants from a template in Git, not by hand."
+    ]
+  },
+  "nuggets": [
+    "A Deployment stuck at 8/25 with no error usually hit quota.",
+    "Quotas apply per namespace, not per tenant.",
+    "A tenant with edit rights can delete its own default deny.",
+    "Overcommitted quotas bet that tenants never peak together.",
+    "A quota without default limits refuses pods that set none.",
+    "Flannel alone stores network policies but enforces none.",
+    "A separate control plane does not isolate a shared machine.",
+    "Make the platform team the only installer of custom types."
+  ],
+  "remember": "Ask who must not affect whom, then pick the cheapest model that stops it."
+}

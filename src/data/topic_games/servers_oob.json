@@ -1,0 +1,341 @@
+{
+  "order": [
+    {
+      "title": "Reset a Hung Host Through the BMC",
+      "steps": [
+        "Try SSH to the host and see it time out",
+        "Open the remote console through the BMC and read the screen",
+        "Power cycle the host through the BMC",
+        "Watch the host boot on the remote console",
+        "Log in over SSH and confirm the service runs again"
+      ],
+      "why": "SSH failing is what sends you to the BMC, which still answers when the host does not. Reading the screen before the power cycle keeps any error message the cycle would erase, and watching the boot shows whether the host comes back or stops at a firmware prompt."
+    },
+    {
+      "title": "Install an Operating System Through Virtual Media",
+      "steps": [
+        "Put the installer ISO on a web server the BMC can reach",
+        "Insert the ISO as virtual media and confirm the BMC shows it inserted",
+        "Set a one-time boot override to the virtual CD",
+        "Restart the host and watch the installer start on the remote console",
+        "Eject the ISO when the installation finishes"
+      ],
+      "why": "The BMC fetches the ISO itself, so the file has to sit where the BMC can reach it before you insert it. You arm the one-time override only once the media is present, so its single boot is not spent on an empty drive, and ejecting last keeps the next ordinary reboot from starting the installer again."
+    },
+    {
+      "title": "Roll Out a Firmware Update Across the Fleet",
+      "steps": [
+        "List the firmware versions every server runs today",
+        "Pick the target versions for one hardware model",
+        "Update one lab server and run real load on it for days",
+        "Update a canary group of a few production servers in different racks",
+        "Update the rest of the fleet in waves, draining each host first"
+      ],
+      "why": "You cannot pick a baseline without knowing what runs where, and each later stage puts more servers at risk than the one before. The lab has to hold before the canary touches production, and the canary has to hold before the waves touch the fleet."
+    },
+    {
+      "title": "Bring a New Rack's BMCs Under Control",
+      "steps": [
+        "Sweep the management subnet for addresses answering on HTTPS",
+        "Ask each address for its Redfish service root to confirm it is a BMC and learn the model",
+        "Match each address to a physical server by serial number or locate LED",
+        "Change the default credentials on that BMC",
+        "Replace the BMC's self-signed certificate with one from your internal authority"
+      ],
+      "why": "Each step needs what the one before found: addresses to query, confirmed BMCs to match, and a known server before you change it. The factory password goes before the certificate because anyone who knows it can take the BMC, and the certificate swap is an authenticated change you then make under your own credentials.",
+      "level": "advanced"
+    },
+    {
+      "title": "Give a Port Four SR-IOV Virtual Functions",
+      "steps": [
+        "Turn on the IOMMU and SR-IOV in the server's firmware",
+        "Boot and confirm /sys/kernel/iommu_groups holds a non-zero count of groups",
+        "Write 0 to the port's sriov_numvfs to clear any existing functions",
+        "Write 4 to sriov_numvfs",
+        "Confirm ip link show lists four vf lines under the port",
+        "Set the count again at every boot from your network configuration"
+      ],
+      "why": "Virtual functions need the IOMMU, which firmware turns on and Linux can only report after a boot. The kernel refuses to change a non-zero count directly, so 0 comes before 4, and the count resets at reboot, so the last step makes it stick.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The Host Reinstalls Itself at Every Reboot",
+      "stages": [
+        {
+          "evidence": "A host finished installing last week. Every time it reboots since, it starts the network installer again and wipes its disk.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Read the boot override setting the BMC holds", true, "A boot override left on Continuous sends every boot back to the network. One read, such as sudo ipmitool chassis bootparam get 5, shows whether that is the cause before you touch the disk or the installer."],
+            ["Replace the disk with the installed system", false, "The install worked; the firmware never tries the disk because it keeps choosing the network. The installer wipes a new disk the same way at the next reboot."],
+            ["Rebuild the installer image from scratch", false, "The installer works, which is why it keeps installing. The question is why the host keeps choosing it at every boot."],
+            ["Read the logs of the installed system", false, "The installed system never gets to run, because each boot goes to the network first. Its logs cannot say why the host picked the installer."]
+          ]
+        },
+        {
+          "evidence": "The BMC reports the boot override target Pxe, with the override set to Continuous.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Clear the boot override, then reboot it", true, "Continuous repeats the override at every boot until someone clears it. With it cleared the host follows its normal boot order to the disk, and the next install uses Once."],
+            ["Unplug the host's network cable for good", false, "The host would reach its disk only after the network boot fails, and it would lose its network too. The override is still set the day the cable goes back."],
+            ["Run the installer again with new settings", false, "The installer is not at fault; it runs because the firmware keeps choosing it. Another run ends in the same loop."],
+            ["Change the normal boot order in setup", false, "The override wins over the normal boot order, so a new order changes nothing while Continuous stays set."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The BMC Does Not Answer While the Host Runs",
+      "stages": [
+        {
+          "evidence": "The BMC's web page and ping both time out. The host itself runs normally, and you can log in to it over SSH.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Run sudo ipmitool lan print 1 on the host", true, "Run on the host, ipmitool reaches the BMC through the kernel driver, with no network path or BMC password needed. It shows the BMC's address, where the address came from, its MAC and its VLAN."],
+            ["Power cycle the server to wake the BMC", false, "The host is healthy and serving, so a power cycle causes an outage. The BMC runs on standby power, so it may not even restart, and you still would not know why it went quiet."],
+            ["Check the password saved in your BMC tool", false, "A timeout happens before you try any login, so the password plays no part yet. A wrong password gives an authentication error, not silence."],
+            ["Ping the host on its production address", false, "You already reach the host over SSH, so this proves nothing new. The BMC sits on a separate network with its own address."]
+          ]
+        },
+        {
+          "evidence": "lan print 1 shows IP Address Source: DHCP Address, and an IP address that differs from the one recorded for this BMC.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Set a fixed BMC address and write it down", true, "DHCP handed the BMC a new address, so you were calling the old one. A fixed address, set in the BMC setup screen or with ipmitool lan set, keeps it where your records point."],
+            ["Cold reset the BMC from the host itself", false, "The BMC works; it moved. A restart asks DHCP again and may get yet another address."],
+            ["Swap the network cable on the BMC port", false, "The BMC got an address from DHCP, so its port and cable carry traffic. The address changed, not the link."],
+            ["Open the firewall to the old BMC address", false, "Nothing answers at the old address any more, so a rule toward it reaches nobody."]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Virtual Media Disconnects After a Reboot",
+      "stages": [
+        {
+          "evidence": "The installer boots from virtual media, reboots for its second stage, then the console shows no bootable device.",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Read the virtual media slot's settings", true, "The slot shows whether the BMC still holds the ISO after the reboot, and its EjectPolicy shows which rule governs it. That one read separates a dropped mount from every other cause."],
+            ["Rebuild the installer ISO from source", false, "The first stage booted from this ISO, so its contents work. Something between the stages lost it."],
+            ["Change the boot order in firmware setup", false, "Boot order cannot pick a drive the BMC is no longer presenting. Find out whether the media is still there first."],
+            ["Set the boot override to Continuous", false, "That makes every boot try the virtual CD, which does not help if the BMC dropped the media, and leaves the host reinstalling itself later."]
+          ]
+        },
+        {
+          "evidence": "The slot reads Inserted: false and EjectPolicy: OnPowerOff. This BMC's firmware rejects a change to Persistent.",
+          "ask": "Choose the fix.",
+          "options": [
+            ["Provision this host over PXE and iPXE", true, "A network boot fetches what each stage needs fresh, so nothing has to survive the reboot. Where virtual media is the only option, an installer that loads into memory in one stage avoids the problem too."],
+            ["Reinsert the ISO and start again", false, "The policy is unchanged, so the next host reset drops the media at the same point."],
+            ["Set the boot override again mid-install", false, "The override picks the drive to boot, but the drive is gone after the reset, so the override points at nothing."],
+            ["Cold reset the BMC before stage two", false, "A BMC restart does not change its eject policy, and restarting the BMC mid-install drops virtual media too."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "ipmitool Cannot Establish an RMCP+ Session",
+      "stages": [
+        {
+          "evidence": "Since ipmitool was upgraded to 1.8.19, every command to this one BMC fails; other BMCs still answer.\n$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E chassis power status\nError: Unable to establish IPMI v2 / RMCP+ session",
+          "ask": "Choose what to check first.",
+          "options": [
+            ["Retry the same command with -C 3 added", true, "Since 1.8.19 the default is suite 17, and older BMC firmware often offers only suite 3. If suite 3 works with the same account, the cipher is the cause; if it fails too, look at the account."],
+            ["Reset the operator account's password", false, "A wrong password prints the same error, but the same credentials worked before the upgrade. The cipher retry tests the one thing that changed, in one command."],
+            ["Roll ipmitool back to the old version", false, "That might get you in, but it hides the cause and keeps an old client around. The new client still reaches other BMCs, so the question is what this one BMC offers."],
+            ["Power cycle the chassis behind the BMC", false, "That takes the host down without evidence the BMC is broken, and a BMC that lacks suite 17 still lacks it after a power cycle."]
+          ]
+        },
+        {
+          "evidence": "chassis power status with -C 3 added succeeds and returns the power state.",
+          "ask": "Choose what this means and the fix.",
+          "options": [
+            ["Old firmware lacks suite 17; update it", true, "Suite 3 working where suite 17 failed points at older BMC firmware without the newer suite. Until the update, use -C 3 only on the isolated management network."],
+            ["The operator account's password is wrong", false, "Suite 3 already succeeded with the same credentials, so the password is not the problem."],
+            ["IPMI over LAN is turned off on this BMC", false, "IPMI over LAN clearly works, since the suite 3 session succeeded."],
+            ["A firewall is blocking UDP port 623", false, "A blocked port would fail with both cipher suites, not only one of them."]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Health Check That Reboots the Host",
+      "context": "This script is meant only to read a server's state, but every time it runs, the host goes down and comes back up.",
+      "lines": [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "BMC=192.0.2.10",
+        "echo \"Power:\"",
+        "ipmitool -I lanplus -H \"$BMC\" -U operator -E chassis power cycle",
+        "echo \"Sensors:\"",
+        "ipmitool -I lanplus -H \"$BMC\" -U operator -E sdr elist",
+        "echo \"Events:\"",
+        "ipmitool -I lanplus -H \"$BMC\" -U operator -E sel elist"
+      ],
+      "bad": 4,
+      "why": "chassis power cycle turns the host off and on again. A script that only reads state needs chassis power status, while sdr elist and sel elist are safe because they only read.",
+      "fix": "ipmitool -I lanplus -H \"$BMC\" -U operator -E chassis power status"
+    },
+    {
+      "title": "The Host Reinstalls Itself at Every Reboot",
+      "context": "The installation finished, but the host boots the installer again at every reboot since, even long after the install was done.",
+      "lines": [
+        "{",
+        "  \"Boot\": {",
+        "    \"BootSourceOverrideTarget\": \"Cd\",",
+        "    \"BootSourceOverrideEnabled\": \"Continuous\",",
+        "    \"BootSourceOverrideMode\": \"UEFI\"",
+        "  }",
+        "}"
+      ],
+      "bad": 3,
+      "why": "Continuous repeats the override on every boot until someone clears it, so the host reinstalls itself again at the next reboot. Once applies the override for a single boot only.",
+      "fix": "    \"BootSourceOverrideEnabled\": \"Once\","
+    },
+    {
+      "title": "The Monitoring Account Can Change BMC Settings",
+      "context": "A security review finds that the account the IPMI exporter uses can change BMC settings, not only read sensors.",
+      "lines": [
+        "modules:",
+        "  default:",
+        "    user: \"monitor\"",
+        "    pass: \"<monitor-password>\"",
+        "    driver: \"LAN_2_0\"",
+        "    privilege: \"admin\"",
+        "    timeout: 10000",
+        "    collectors:",
+        "      - bmc",
+        "      - ipmi",
+        "      - chassis",
+        "      - sel"
+      ],
+      "bad": 5,
+      "why": "The exporter only reads sensors, so its account needs the IPMI user privilege, the read-only level. With admin, anyone who reads this file's password can power hosts off, mount an ISO or flash firmware.",
+      "fix": "    privilege: \"user\""
+    },
+    {
+      "title": "An Active-Backup Bond That Never Fails Over",
+      "context": "This host uses an active-backup bond across two switches. When the cable on the active port ens1f0 was pulled, the host dropped off the network instead of moving to ens1f1.",
+      "lines": [
+        "network:",
+        "  version: 2",
+        "  ethernets:",
+        "    ens1f0: {}",
+        "    ens1f1: {}",
+        "  bonds:",
+        "    bond0:",
+        "      interfaces: [ens1f0, ens1f1]",
+        "      addresses: [198.51.100.21/24]",
+        "      parameters:",
+        "        mode: active-backup",
+        "        primary: ens1f0",
+        "        mii-monitor-interval: 0"
+      ],
+      "bad": 12,
+      "why": "mii-monitor-interval sets how often, in milliseconds, the bond checks each port's link. At 0 the bond never checks, so it never learns the active port died and never moves traffic to the backup.",
+      "fix": "        mii-monitor-interval: 100",
+      "level": "advanced"
+    },
+    {
+      "title": "UEFI Hosts Fail to PXE Boot With a Mode Mismatch",
+      "context": "BIOS-mode hosts PXE boot fine on this provisioning network, but every UEFI host fails with a boot mode and boot file disagreement.",
+      "lines": [
+        "interface=eth1",
+        "bind-interfaces",
+        "dhcp-range=192.0.2.100,192.0.2.199,255.255.255.0,12h",
+        "dhcp-match=set:bios,option:client-arch,0",
+        "dhcp-match=set:efi-x64,option:client-arch,7",
+        "dhcp-match=set:efi-x64,option:client-arch,9",
+        "dhcp-userclass=set:ipxe,iPXE",
+        "dhcp-boot=tag:bios,tag:!ipxe,undionly.kpxe",
+        "dhcp-boot=tag:efi-x64,tag:!ipxe,undionly.kpxe",
+        "dhcp-boot=tag:ipxe,http://192.0.2.5/boot.ipxe",
+        "enable-tftp",
+        "tftp-root=/srv/tftp"
+      ],
+      "bad": 8,
+      "why": "ipxe.efi is the UEFI build of iPXE. Sending UEFI firmware the BIOS binary undionly.kpxe instead disagrees with its boot mode, so the firmware refuses to run it.",
+      "fix": "dhcp-boot=tag:efi-x64,tag:!ipxe,ipxe.efi",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Support asks for the serial number of the server you are logged in to. Show the model and serial numbers the BMC stores.",
+      "base": ["sudo", "ipmitool", "fru", "print"],
+      "flags": [],
+      "extras": ["mc", "info", "sel"],
+      "why": "fru print shows the model and the board, chassis and product serial numbers that support asks for. mc info shows the BMC's own firmware version instead."
+    },
+    {
+      "prompt": "Before a firmware update, find which BMC firmware version the server you are logged in to runs.",
+      "base": ["sudo", "ipmitool", "mc", "info"],
+      "flags": [],
+      "extras": ["fru", "print", "lan"],
+      "why": "mc info reports on the BMC, which ipmitool calls the management controller, including its firmware version. fru print shows serial numbers, not firmware."
+    },
+    {
+      "prompt": "A fan alarm fired on the server you are logged in to. List every sensor with its reading right now.",
+      "base": ["sudo", "ipmitool", "sdr", "elist"],
+      "flags": [],
+      "extras": ["sel", "fru", "print"],
+      "why": "sdr elist lists fans, temperatures and voltages with their current readings and status. sel elist reads the stored event log instead, which holds past faults rather than readings."
+    },
+    {
+      "prompt": "The server you are logged in to rebooted twice overnight with nothing in its system logs. Read the hardware event log the BMC keeps.",
+      "base": ["sudo", "ipmitool", "sel", "elist"],
+      "flags": [],
+      "extras": ["sdr", "fru", "info"],
+      "why": "The SEL keeps hardware faults that came and went, such as a memory module logging errors, which the host's own logs never see. sdr elist shows only the sensor readings at this moment."
+    },
+    {
+      "prompt": "The BMC's web page and ping time out, but the host runs and you are logged in to it. Read the BMC's network settings on LAN channel 1.",
+      "base": ["sudo", "ipmitool", "lan", "print", "1"],
+      "flags": [],
+      "extras": ["fru", "mc", "info"],
+      "why": "Run on the host with no -H, ipmitool talks to the BMC in-band through the kernel IPMI driver, so it needs no network path or BMC password. Check the IP address, its source, the MAC and the VLAN ID."
+    },
+    {
+      "prompt": "The host at 192.0.2.10 is hung and ignores a graceful shutdown. Hard-reset it over IPMI as operator.",
+      "tiles": ["ipmitool", "-I lanplus", "-H 192.0.2.10", "-U operator", "-E", "chassis power reset"],
+      "extras": ["chassis power cycle", "chassis power soft", "sol activate"],
+      "why": "reset hard-resets the host at once, like its reset button, and loses anything not written to disk. soft asks the hung OS to shut down, which it ignores, and cycle cuts power for a moment, which is harsher than the hang needs.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Make only the next boot of the UEFI host at 192.0.2.10 come from the network, so it returns to its disk after the install.",
+      "tiles": ["ipmitool", "-I lanplus", "-H 192.0.2.10", "-U operator", "-E", "chassis bootdev pxe", "options=efiboot"],
+      "extras": ["chassis bootdev cdrom", "options=persistent", "chassis bootparam get 5"],
+      "why": "bootdev applies to the next boot only, and options=efiboot sets the override in UEFI mode to match the firmware. options=persistent would repeat the network boot at every restart and reinstall the host.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "The BMC stopped answering on the network while its host still runs. Restart only the BMC, from the host itself.",
+      "base": ["sudo", "ipmitool", "mc", "reset", "cold"],
+      "flags": [],
+      "extras": ["chassis", "power", "lan"],
+      "why": "mc reset cold restarts only the BMC, and the host keeps running while the console, virtual media and sensors go away for a few minutes. chassis power reset would restart the host instead.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Prove that 9000-byte packets cross the path to 198.51.100.22 without fragmenting, with three pings.",
+      "tiles": ["ping", "-c 3", "-M do", "-s 8972", "198.51.100.22"],
+      "extras": ["-s 9000", "-s 1472", "-f"],
+      "why": "-M do forbids fragmentation, and 8972 is 9000 minus 28 bytes of IP and ICMP headers, so a reply proves every hop carries a full jumbo frame. -s 9000 builds a packet larger than the MTU and fails even on a correct path.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "The controller reports media errors on physical disk 0, but smartctl /dev/sda shows nothing wrong. Read disk 0 behind the MegaRAID controller.",
+      "tiles": ["sudo", "smartctl", "-x", "-d megaraid,0", "/dev/sda"],
+      "extras": ["--scan", "-d cciss,0", "/dev/sdb"],
+      "why": "Behind a RAID controller the operating system only sees the virtual drive, so -d megaraid,0 is what reaches the physical disk's own SMART data.",
+      "level": "advanced"
+    }
+  ]
+}

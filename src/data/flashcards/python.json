@@ -1,0 +1,256 @@
+{
+  "title": "Python",
+  "cards": [
+    {
+      "name": "f-string",
+      "group": "Everyday Syntax",
+      "answer": "Text in quotes with an f in front that fills in values written in braces",
+      "note": "f\"{count} lines\" prints the current value of count followed by the word lines. Inside the braces you can put any expression, such as {len(items)} or {total * 2}."
+    },
+    {
+      "name": "first, *rest = items",
+      "group": "Everyday Syntax",
+      "answer": "Puts the leading item in one name and all the others in a list",
+      "note": "first, *rest = [1, 2, 3, 4] sets first to 1 and rest to [2, 3, 4]. The starred name always receives a list, even when nothing is left over for it."
+    },
+    {
+      "name": "The name _",
+      "group": "Everyday Syntax",
+      "answer": "A placeholder for a value you receive but do not plan to use",
+      "note": "host, _, port = text.partition(\":\") keeps the host and the port and throws the separator away. Python treats _ as an ordinary name, so the convention is only a signal to anyone reading the code."
+    },
+    {
+      "name": "*args",
+      "group": "Everyday Syntax",
+      "answer": "Collects extra positional arguments into a tuple inside the function",
+      "note": "def log(*args) accepts log(\"a\"), log(\"a\", \"b\") and any longer call, with every value in the tuple args. In a call, f(*row) does the reverse and spreads each item of row into its own argument."
+    },
+    {
+      "name": "**kwargs",
+      "group": "Everyday Syntax",
+      "answer": "Collects extra keyword arguments, written name=value, into a dict inside the function",
+      "note": "def connect(**kwargs) accepts connect(host=\"db\", port=5432) and receives a dict with those two keys. In a call, g(**config) does the reverse and passes each key of config as a keyword argument."
+    },
+    {
+      "name": "Truthiness",
+      "group": "Core Language Ideas",
+      "answer": "Empty values such as 0, None and an empty list count as false in an if",
+      "note": "So if items: means the list is not empty, with no need to compare its length with zero. When 0 or an empty string is a legal value, write if x is not None: instead."
+    },
+    {
+      "name": "Comprehension",
+      "group": "Core Language Ideas",
+      "answer": "Builds a list, dict or set from another collection in one line",
+      "note": "[n * n for n in range(10) if n % 2 == 0] squares the even numbers below ten in one expression. When it needs a second loop or an if else, a plain loop reads better."
+    },
+    {
+      "name": "Context manager",
+      "group": "Core Language Ideas",
+      "answer": "Runs setup on entry and cleanup on exit, even after an error",
+      "note": "with open(path) as f: closes the file when the block ends, even if the code inside raises an exception. Open every file, socket and lock this way so nothing is left open by mistake."
+    },
+    {
+      "name": "Generator",
+      "group": "Core Language Ideas",
+      "answer": "Produces values one at a time instead of loading them all",
+      "note": "A function that uses yield anywhere in its body automatically becomes a generator, pausing between values while it keeps its state. Reading a multi gigabyte log file line by line without filling up memory all at once is the classic reason to use a generator."
+    },
+    {
+      "name": "Virtual environment",
+      "group": "Environment and Packaging Terms",
+      "answer": "A disposable folder holding a project's own interpreter links and packages",
+      "note": "It keeps one project's packages away from the system Python and from every other project. Throwing it away and rebuilding it from the declared dependencies is always safe, so never edit files inside it by hand."
+    },
+    {
+      "name": "pyproject.toml",
+      "group": "Environment and Packaging Terms",
+      "answer": "The standard file that names a package's dependencies and supported Python versions",
+      "note": "A project's name, its minimum Python version and its dependencies all live in this one file. uv add writes a new dependency into it for you, and uv sync reads it."
+    },
+    {
+      "name": "Lock file",
+      "group": "Environment and Packaging Terms",
+      "answer": "Records the exact version of every package, so every install matches",
+      "note": "uv writes it as uv.lock next to pyproject.toml, and uv sync installs exactly the versions it records. Commit it, so a teammate's laptop and the CI runner install the same versions as yours."
+    },
+    {
+      "name": "uvx",
+      "group": "Environment and Packaging Terms",
+      "answer": "Downloads, caches and runs a tool once with no permanent install",
+      "note": "Running ruff through uvx lints code without adding ruff to the project's dependencies. Later runs reuse the cached copy instead of downloading the tool again."
+    },
+    {
+      "name": "python3 --version",
+      "group": "Command-Line Flags and Env Vars",
+      "answer": "Prints which release of the interpreter this command starts",
+      "note": "Run it first when a script behaves differently on two machines, because python3 can point at a different release on each. In a project, compare it with the release that pyproject.toml asks for."
+    },
+    {
+      "name": "python3 -m venv .venv",
+      "group": "Command-Line Flags and Env Vars",
+      "answer": "Creates a private package folder for the project in the current directory",
+      "note": "Activate it with source .venv/bin/activate, and pip then installs into that folder instead of the system Python. A cron job or systemd unit calls .venv/bin/python by its full path instead."
+    },
+    {
+      "name": "PYTHONUNBUFFERED",
+      "group": "Command-Line Flags and Env Vars",
+      "answer": "Makes Python write each line of output as it is printed, not in blocks",
+      "note": "Log lines written inside a container reach a log collector right as they happen with PYTHONUNBUFFERED set, rather than sitting invisibly in a buffer first. Setting it once in a Dockerfile or a manifest is enough, since it reaches every Python process that container starts."
+    },
+    {
+      "name": "python3 -m pdb -c continue",
+      "group": "Command-Line Flags and Env Vars",
+      "answer": "Runs at full speed and stops only when an exception happens",
+      "note": "Sitting through every line of a long running script one at a time inside the debugger is what pdb -c continue lets you skip. Landing directly at the line that raised the uncaught exception, with every local variable still available to inspect, is the whole point."
+    },
+    {
+      "name": "logging",
+      "group": "Standard Library and Tooling",
+      "answer": "Writes leveled, timestamped messages instead of plain print statements",
+      "note": "A cron job or a container must log through logging rather than print, since only logging attaches a timestamp and a level to each line. Passing values as arguments to the call, instead of an f-string, means a debug line costs almost nothing when debug output is off."
+    },
+    {
+      "name": "pathlib",
+      "group": "Standard Library and Tooling",
+      "answer": "Treats file and folder locations as objects instead of plain strings",
+      "note": "Building a path with the slash operator and asking the object about itself replaces joining and splitting plain strings by hand. The resulting code runs the same way on every operating system, unlike the older os.path string functions it replaces."
+    },
+    {
+      "name": "subprocess.run",
+      "group": "Standard Library and Tooling",
+      "answer": "Starts an external program and captures its output and exit code",
+      "note": "Passing the command as a list of arguments means no shell parses it, so a file name cannot smuggle in a second command. capture_output with text returns the output as a string you can strip and use."
+    },
+    {
+      "name": "ruff",
+      "group": "Standard Library and Tooling",
+      "answer": "Lints and formats Python code, replacing several older tools",
+      "note": "Running the checker before review lets a reviewer focus on logic instead of style nitpicks the tool already caught. The fix flag edits files directly, so a safe workflow commits first and then reviews the diff the fixes produced."
+    },
+    {
+      "name": "Type hint",
+      "group": "Testing and Type Checking Terms",
+      "answer": "A label saying what kind of value a name should hold, ignored when the code runs",
+      "note": "Nothing about the interpreter itself enforces a type hint at run time, it only matters to a separate checker that reads it. Annotating every function's parameters and return value, while leaving a local variable alone, is the small starting rule worth following."
+    },
+    {
+      "name": "pytest",
+      "group": "Testing and Type Checking Terms",
+      "answer": "Finds your small check functions, runs them and shows which ones failed",
+      "note": "A test is a plain function whose name starts with test_, in a file whose name starts with test_, that checks results with assert. When an assert fails, it prints the values on both sides."
+    },
+    {
+      "name": "mypy",
+      "group": "Testing and Type Checking Terms",
+      "answer": "Reads the hints in your code and reports mismatched values before it runs",
+      "note": "Passing a str where a function promised an int becomes a check failure instead of a crash in production. Run it with --strict, which also rejects functions that carry no hints at all."
+    },
+    {
+      "name": "Fixture",
+      "group": "Testing and Type Checking Terms",
+      "answer": "A function that builds something a test needs before it runs",
+      "note": "A test receives a fixture by naming it as a parameter, with no special import or base class needed. The built in tmp_path fixture gives every test a private temporary directory, so file code can be tested with no files touched."
+    },
+    {
+      "name": "ModuleNotFoundError after a clean install",
+      "group": "Symptoms and Their Causes",
+      "answer": "The program starts a different interpreter from the one that has the package",
+      "note": "A systemd unit, cron job or container often starts the system python3, not the project's .venv/bin/python. Write the full path to the environment's interpreter in the unit or crontab."
+    },
+    {
+      "name": "pip refuses with externally-managed-environment",
+      "group": "Symptoms and Their Causes",
+      "answer": "The command targeted the system Python; use the project's .venv instead",
+      "note": "The operating system owns that interpreter, and a package installed there with sudo pip can break its own tools. Create a .venv or use uv, and never override the check with --break-system-packages."
+    },
+    {
+      "name": "A file name runs a second command",
+      "group": "Symptoms and Their Causes",
+      "answer": "The call used shell=True on a string that held outside data",
+      "note": "With a shell, text such as a semicolon in a file name starts a new command. Pass a list of arguments and leave shell at its default of False."
+    },
+    {
+      "name": "docker logs shows lines late, in bursts",
+      "group": "Symptoms and Their Causes",
+      "answer": "Python holds output in a buffer when it is not writing to a terminal",
+      "note": "A container's standard output is a pipe, so Python fills a block before writing anything out. Set PYTHONUNBUFFERED=1 in the image, or run python3 -u, to write each line as it is printed."
+    },
+    {
+      "name": "Dataclass",
+      "group": "Core Language Ideas",
+      "answer": "Generates init, repr and equality from annotated fields automatically",
+      "note": "Writing those same dunder methods by hand for plain data is the repetitive work the dataclass decorator removes. Adding frozen makes every instance read only, while adding slots removes the per instance dict and saves memory.",
+      "level": "advanced"
+    },
+    {
+      "name": "pipx",
+      "group": "Environment and Packaging Terms",
+      "answer": "Installs a command line tool into an isolated environment",
+      "note": "A linter or a formatter written in Python is never a dependency of your project, it is a program you run. Putting only that tool's command onto your PATH, while keeping its dependencies separate from your project's, is pipx's one job.",
+      "level": "advanced"
+    },
+    {
+      "name": "parametrize",
+      "group": "Testing and Type Checking Terms",
+      "answer": "Runs one test body once for each value in a list",
+      "note": "One test function written with parametrize covers three separate bad input cases and reports each on a separate line. Writing that same table driven test by hand instead, the way a Go test file usually does, would take noticeably more code.",
+      "level": "advanced"
+    },
+    {
+      "name": "GIL",
+      "group": "Concurrency Terms",
+      "answer": "Lets only one thread run Python code at any given moment",
+      "note": "Threads doing work that waits on a network connection overlap fine despite the GIL, since waiting releases it for a moment. Processor bound Python work instead needs separate processes, each with a copy of the GIL, to use more than one core.",
+      "level": "advanced"
+    },
+    {
+      "name": "ThreadPoolExecutor",
+      "group": "Concurrency Terms",
+      "answer": "Spreads a handful of waiting calls across reusable workers in one process",
+      "note": "Firing off only a handful of network calls at once, rather than thousands held open for a long time, is where ThreadPoolExecutor earns its keep. ThreadPoolExecutor stays simpler to write and fast enough as long as the threads spend their time waiting, not computing.",
+      "level": "advanced"
+    },
+    {
+      "name": "Coroutine",
+      "group": "Concurrency Terms",
+      "answer": "A function defined with async def that pauses at each await",
+      "note": "Giving control back to the scheduler at every pause point is what lets one thread drive thousands of open connections at once. Nothing about a coroutine helps with processor bound work, since a tight loop with no await never pauses.",
+      "level": "advanced"
+    },
+    {
+      "name": "Event loop",
+      "group": "Concurrency Terms",
+      "answer": "The scheduler that runs the next coroutine while one waits",
+      "note": "Holding a thousand mostly idle open sockets at once on one thread is the kind of service the event loop runs well. A tight, purely processor bound loop that never reaches await blocks the event loop, stalling every other coroutine waiting behind it.",
+      "level": "advanced"
+    },
+    {
+      "name": "TaskGroup",
+      "group": "Concurrency Terms",
+      "answer": "Runs several coroutines together and waits for every one to finish",
+      "note": "If one task raises, the group cancels the others and raises an ExceptionGroup holding the error. No task can outlive the block that started it, which is the same discipline as errgroup in Go.",
+      "level": "advanced"
+    },
+    {
+      "name": "python3 -X dev",
+      "group": "Command-Line Flags and Env Vars",
+      "answer": "Shows hidden warnings and adds extra runtime checks for testing",
+      "note": "Deprecation and resource warnings that stay silent during a run both surface clearly once -X dev is on. Running a production workload with -X dev is a poor idea, since every extra check it adds also makes the program slower.",
+      "level": "advanced"
+    },
+    {
+      "name": "pip fails with CERTIFICATE_VERIFY_FAILED",
+      "group": "Symptoms and Their Causes",
+      "answer": "A TLS inspecting proxy signs traffic with a CA Python does not trust",
+      "note": "Add the proxy's CA certificate to a bundle with the public roots and point SSL_CERT_FILE at it. Turning verification off hides every later interception too.",
+      "level": "advanced"
+    },
+    {
+      "name": "mypy --strict passes but a type error crashes",
+      "group": "Symptoms and Their Causes",
+      "answer": "Outside data arrives as Any, or an ignore comment or cast hides a mismatch",
+      "note": "Type hints are not enforced at run time, and JSON or environment values are not checked at all. Parse outside data into a dataclass at the boundary and keep tests for run time behavior.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,605 @@
+{
+  "order": [
+    {
+      "title": "Sending and Reading a First Test Record",
+      "steps": [
+        "Create the topic orders with kafka-topics.sh --create",
+        "Describe orders to confirm its partitions and copies exist",
+        "Type one line into kafka-console-producer.sh for orders",
+        "Read it back with kafka-console-consumer.sh --from-beginning"
+      ],
+      "why": "A topic must exist before records can land in it, and describing it proves the create worked. The consumer reads from the oldest kept record, so the line typed earlier prints."
+    },
+    {
+      "title": "The Path of One Keyed Record Through Kafka",
+      "steps": [
+        "A producer sends a record with the key sensor-7",
+        "Kafka hashes the key to pick one partition of the topic",
+        "The broker that leads that partition appends the record at the next offset",
+        "The group member that owns that partition reads the record",
+        "The consumer saves the offset it reached, so it resumes there after a restart"
+      ],
+      "why": "The key decides the partition, so every sensor-7 record lands in one place, in order. Reading deletes nothing; the consumer only remembers how far it got."
+    },
+    {
+      "title": "Replaying Records After a Bug Fix",
+      "steps": [
+        "Stop every consumer in the group",
+        "Reset the group's offsets back to before the bug",
+        "Start the consumers running the fixed code",
+        "Watch the group's lag fall back toward zero"
+      ],
+      "why": "An offset reset works only while the group has no running members, and the fixed code must be what reads the replayed records. Falling lag shows the group has caught up."
+    },
+    {
+      "title": "Starting a Single-Node KRaft Broker",
+      "steps": [
+        "Generate a cluster ID with kafka-storage.sh random-uuid",
+        "Format the storage directory with that cluster ID",
+        "Start the broker, which also acts as the controller",
+        "Create a topic with an explicit partition count"
+      ],
+      "why": "Formatting writes the cluster ID into log.dirs, and the broker refuses to start on an unformatted directory. You can create a topic only once a broker is running to accept the request.",
+      "level": "advanced"
+    },
+    {
+      "title": "Acknowledging a Produce Request With acks=all",
+      "steps": [
+        "The producer sends the record to the partition leader",
+        "The leader appends the record to its own log",
+        "Each in-sync follower fetches the new record from the leader",
+        "The leader waits until every in-sync replica has the record",
+        "The leader sends the producer an acknowledgment"
+      ],
+      "why": "acks=all only confirms a write once every in-sync replica holds it, which is what lets the cluster lose a broker without losing a write it already confirmed.",
+      "level": "advanced"
+    },
+    {
+      "title": "Moving to a Topic With Fewer Partitions",
+      "steps": [
+        "Create site-a.readings.v2 with the partition count you need",
+        "Switch every producer to write to site-a.readings.v2",
+        "Let the consumers finish the old topic until its lag reaches zero",
+        "Point the consumers at site-a.readings.v2",
+        "Delete the old topic once nothing reads it"
+      ],
+      "why": "Kafka cannot remove partitions, so the only way down is a new topic. Producers move first so the old topic stops growing, and you delete it only after consumers drain it, or you lose its unread records.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Fifth Consumer That Does Nothing",
+      "stages": [
+        {
+          "evidence": "The billing group runs five consumers on the topic orders.\nFour of them process records. consumer-5 runs with no errors\nbut has processed nothing since it started.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Count the partitions of orders with kafka-topics.sh",
+              true,
+              "Each partition goes to one member of a group, so the partition count is the most members that can work at once. Describing the topic answers that in one line."
+            ],
+            [
+              "Search the logs of consumer-5 for an error message",
+              false,
+              "It runs with no errors, so the logs are likely to show a healthy member. The question is whether there is any partition left for it to own."
+            ],
+            [
+              "Restart consumer-5 so that it joins the group again",
+              false,
+              "It is already in the group. A restart makes it rejoin to the same situation, and it moves partitions around for the other members too."
+            ],
+            [
+              "Move consumer-5 into a group of its own",
+              false,
+              "A separate group keeps its own offsets and reads every record, so billing would process each order twice."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic orders\nTopic: orders  PartitionCount: 4  ReplicationFactor: 3",
+          "ask": "Why does consumer-5 get no records?",
+          "options": [
+            [
+              "Each partition goes to one member, and all four are taken",
+              true,
+              "A group never splits one partition between two members. With four partitions, a fifth member sits idle until another member leaves."
+            ],
+            [
+              "The broker lets each group hold only four consumers",
+              false,
+              "There is no such limit on members. The limit on useful members comes from the topic's partition count."
+            ],
+            [
+              "consumer-5 joined last, so it waits for the others to finish",
+              false,
+              "Members do not take turns. consumer-5 gets a partition only if another member leaves the group."
+            ],
+            [
+              "consumer-5 lacks permission to read the orders topic",
+              false,
+              "A denied read returns an authorization error. consumer-5 shows no error and is a member of the group."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Consumer Lag That Keeps Growing",
+      "stages": [
+        {
+          "evidence": "$ kafka-consumer-groups.sh --describe --group archive\nPARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG  CONSUMER-ID\n0          1200            1500            300  consumer-1\n1          900             2400            1500 -",
+          "ask": "Lag keeps rising. What do you read first?",
+          "options": [
+            [
+              "Which partitions show a dash under CONSUMER-ID",
+              true,
+              "A dash means no member owns that partition. That single fact separates a slow group, where every partition has an owner, from a group that is short a consumer or has lost one."
+            ],
+            [
+              "Raise the consumers' poll interval to stop timeouts",
+              false,
+              "Nothing here shows a timeout yet. Change a setting only after the output tells you which problem you have."
+            ],
+            [
+              "Raise retention.ms on the topic so records are kept",
+              false,
+              "Retention only changes how long records stay before deletion. It does not change how fast the group reads them."
+            ],
+            [
+              "Add a broker to give the cluster more capacity",
+              false,
+              "Nothing here points at the broker. The symptom is in the group's consumption, not in the broker's ability to serve requests."
+            ]
+          ]
+        },
+        {
+          "evidence": "Partition 1 has no owner (CONSUMER-ID is a dash) and the largest lag.",
+          "ask": "What do you do next?",
+          "options": [
+            [
+              "Get the stopped consumer running and read its logs",
+              true,
+              "A partition with no owner means a member crashed or left the group. Getting a consumer back onto that partition is what stops its lag from growing further."
+            ],
+            [
+              "Reset the group's offsets to the newest record",
+              false,
+              "Resetting to latest skips every unread record on that partition instead of catching up on it, which is a bigger loss than the current lag."
+            ],
+            [
+              "Add partitions to the topic to spread the load",
+              false,
+              "More partitions give the group more to split, but they do not put a consumer back on the partition that already has none."
+            ],
+            [
+              "Raise max.poll.interval.ms on the consumers",
+              false,
+              "That setting helps a group that keeps dropping a slow member. Here partition 1 has no member at all, so there is nothing for the setting to apply to."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Broker That Will Not Start",
+      "stages": [
+        {
+          "evidence": "$ bin/kafka-server-start.sh config/server.properties\nNo `meta.properties` found in /var/lib/kafka\n(have you run `kafka-storage.sh` to format the directory?)",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Check which directory log.dirs names in server.properties",
+              true,
+              "The error names a directory, but confirm with grep '^log.dirs' config/server.properties that it is the one the broker uses before you format anything."
+            ],
+            [
+              "Run kafka-storage.sh format against /tmp/kraft-combined-logs",
+              false,
+              "Formatting the wrong directory, or one that still holds real data, creates a fresh empty broker and can orphan the data that was there."
+            ],
+            [
+              "Restart the broker again without changing anything",
+              false,
+              "The directory is unformatted. Starting it again hits the same check and fails the same way."
+            ],
+            [
+              "Restore the directory from last night's backup",
+              false,
+              "Nothing yet says data was lost. If log.dirs points somewhere other than the directory in the error, the real data may be intact, so check the setting before restoring anything."
+            ]
+          ]
+        },
+        {
+          "evidence": "The directory in log.dirs is empty. This is a new single-node lab, with no data to lose.",
+          "ask": "What do you do?",
+          "options": [
+            [
+              "Format this directory with a new cluster ID",
+              true,
+              "A new lab has nothing to lose, so generating a cluster ID and running kafka-storage.sh format --standalone on the configured directory is the direct fix, the same step the quick start runs."
+            ],
+            [
+              "Copy meta.properties from another broker's directory",
+              false,
+              "Each cluster has its own cluster ID written into meta.properties. Copying one from a different cluster points this broker at a cluster it does not belong to."
+            ],
+            [
+              "Change log.dirs to a path that has a meta.properties file",
+              false,
+              "That hides the real problem, which is that this broker's own directory was never formatted, and it may point the broker at the wrong data."
+            ],
+            [
+              "Point log.dirs back at the default under /tmp",
+              false,
+              "Many systems empty /tmp at boot, so the broker would lose every topic at the next reboot and hit this same error again."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Producers Failing With NotEnoughReplicasException",
+      "stages": [
+        {
+          "evidence": "producer log: NotEnoughReplicasException\nMessages are rejected since there are fewer in-sync\nreplicas than required.\n(Producers using acks=1 on the same topic still succeed.)",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "List the partitions that are under their in-sync minimum",
+              true,
+              "kafka-topics.sh --describe --under-min-isr-partitions lists exactly the partitions whose in-sync replica count has dropped below min.insync.replicas, the condition the error names."
+            ],
+            [
+              "Lower min.insync.replicas so the write is accepted",
+              false,
+              "That removes the protection instead of explaining it, and trades the error for the chance of losing a write that is not safely copied."
+            ],
+            [
+              "Switch every producer to acks=1 until it clears",
+              false,
+              "acks=1 only confirms a write once the leader has it, so it hides the same under-replication instead of fixing it, and a lost leader can then lose the write."
+            ],
+            [
+              "Describe the consumer group that reads the topic",
+              false,
+              "The failure is on the write side. Consumer offsets and lag say nothing about how many replicas hold each partition."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kafka-topics.sh --describe --topic site-a.readings\nPartition: 2  Replicas: 1,2,3  Isr: 1,3",
+          "ask": "Broker 2 is missing from Isr. What do you do?",
+          "options": [
+            [
+              "Find why broker 2 fell behind and bring it back",
+              true,
+              "The ISR only grows back when the missing replica catches up with the leader. Fixing whatever took broker 2 down, such as a disk or network fault, restores the in-sync copy count."
+            ],
+            [
+              "Remove broker 2 from the partition's replica list",
+              false,
+              "That lowers the replication factor instead of restoring it, and leaves the partition with one fewer real copy than it is supposed to have."
+            ],
+            [
+              "Restart the leader broker to force a new election",
+              false,
+              "The leader is serving writes correctly. Restarting it does not bring broker 2 back into the ISR and risks a new leader election for no reason."
+            ],
+            [
+              "Raise the replication factor to 4 for more copies",
+              false,
+              "Broker 2 is still out of sync, and a new replica must copy the whole partition before it can join the ISR. Bring the existing replica back first."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Topic Create That Fails on a One-Broker Lab",
+      "context": "On a lab with a single broker, the script stops at the create with an error that the replication factor is larger than the 1 available broker.",
+      "lines": [
+        "#!/bin/sh",
+        "set -e",
+        "BOOT=localhost:9092",
+        "kafka-topics.sh --bootstrap-server \"$BOOT\" --create \\",
+        "  --topic orders --partitions 3 --replication-factor 3",
+        "kafka-topics.sh --bootstrap-server \"$BOOT\" --describe --topic orders"
+      ],
+      "bad": 4,
+      "why": "Each copy of a partition must live on a different broker, so a lab with one broker can hold only one copy. Production clusters use 3 copies on 3 brokers.",
+      "fix": "  --topic orders --partitions 3 --replication-factor 1"
+    },
+    {
+      "title": "Two Billing Workers That Bill Every Order Twice",
+      "context": "Two copies of the billing worker are meant to split the orders topic between them. Instead each copy processes every order, so billing charges every customer twice.",
+      "lines": [
+        "services:",
+        "  billing-a:",
+        "    image: registry.example.org/billing:1.4",
+        "    environment:",
+        "      KAFKA_BOOTSTRAP: broker-01.example.org:9092",
+        "      KAFKA_TOPIC: orders",
+        "      KAFKA_GROUP: billing",
+        "  billing-b:",
+        "    image: registry.example.org/billing:1.4",
+        "    environment:",
+        "      KAFKA_BOOTSTRAP: broker-01.example.org:9092",
+        "      KAFKA_TOPIC: orders",
+        "      KAFKA_GROUP: billing-b"
+      ],
+      "bad": 12,
+      "why": "Consumers share a topic's partitions only when they use the same group name. Two different groups keep separate offsets, so each one reads every record.",
+      "fix": "      KAFKA_GROUP: billing"
+    },
+    {
+      "title": "A New Service That Skips the Orders Already Written",
+      "context": "A brand new reporting service must process every order already in the topic. It starts with no errors, but it handles only orders written after it started.",
+      "lines": [
+        "bootstrap.servers=broker-01.example.org:9092",
+        "group.id=reporting",
+        "key.deserializer=org.apache.kafka.common.serialization.StringDeserializer",
+        "value.deserializer=org.apache.kafka.common.serialization.StringDeserializer",
+        "auto.offset.reset=latest",
+        "enable.auto.commit=false"
+      ],
+      "bad": 4,
+      "why": "A new group has no saved offset, so auto.offset.reset decides where it starts. latest starts at the end of the log and skips every record already there.",
+      "fix": "auto.offset.reset=earliest"
+    },
+    {
+      "title": "A Producer That Loses Confirmed Writes",
+      "context": "The topic has replication factor 3 and min.insync.replicas=2. After the leader broker crashed, records the producer had already seen confirmed are missing from the topic.",
+      "lines": [
+        "# producer.properties for the api service",
+        "bootstrap.servers=broker-01.example.com:9094",
+        "client.id=api",
+        "key.serializer=org.apache.kafka.common.serialization.StringSerializer",
+        "value.serializer=org.apache.kafka.common.serialization.StringSerializer",
+        "acks=1",
+        "linger.ms=5"
+      ],
+      "bad": 5,
+      "why": "acks=1 confirms a write as soon as the leader has it, before any follower copies it, so a leader crash loses it. min.insync.replicas only protects writes sent with acks=all.",
+      "fix": "acks=all",
+      "level": "advanced"
+    },
+    {
+      "title": "A Topic Where Every acks=all Write Fails",
+      "context": "Every acks=all producer write to this topic fails at once with NotEnoughReplicasException, even though all three brokers are healthy and every replica is in sync.",
+      "lines": [
+        "apiVersion: kafka.strimzi.io/v1beta2",
+        "kind: KafkaTopic",
+        "metadata:",
+        "  name: site-a-readings",
+        "  labels:",
+        "    strimzi.io/cluster: lab",
+        "spec:",
+        "  partitions: 6",
+        "  replicas: 3",
+        "  config:",
+        "    min.insync.replicas: 4",
+        "    retention.ms: 604800000"
+      ],
+      "bad": 10,
+      "why": "A min.insync.replicas above the replication factor can never be met. With only 3 replicas, no write can ever reach 4 in-sync copies, so the cluster rejects every acks=all write regardless of broker health.",
+      "fix": "    min.insync.replicas: 2",
+      "level": "advanced"
+    },
+    {
+      "title": "A Broker That Advertises an Address No Remote Client Can Reach",
+      "context": "A client on another host bootstraps on the INTERNAL listener, port 9092, and receives metadata. Every produce or fetch after that hangs until it times out.",
+      "lines": [
+        "node.id=1",
+        "process.roles=broker,controller",
+        "listeners=INTERNAL://:9092,EXTERNAL://:9094,CONTROLLER://:9093",
+        "advertised.listeners=INTERNAL://localhost:9092,EXTERNAL://b1.example.com:9094",
+        "inter.broker.listener.name=INTERNAL",
+        "controller.listener.names=CONTROLLER",
+        "controller.quorum.voters=1@b1.example.com:9093",
+        "log.dirs=/var/lib/kafka/data"
+      ],
+      "bad": 3,
+      "why": "The bootstrap connection only fetches metadata. The client then connects to the address the broker advertises for that listener, and INTERNAL advertises localhost, so a client on another host connects to itself and finds no broker.",
+      "fix": "advertised.listeners=INTERNAL://b1.internal.example.com:9092,EXTERNAL://b1.example.com:9094",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "On the lab broker, print the name of every topic and nothing else.",
+      "base": [
+        "kafka-topics.sh"
+      ],
+      "flags": [
+        "--bootstrap-server localhost:9092",
+        "--list"
+      ],
+      "extras": [
+        "--describe",
+        "--create",
+        "--delete"
+      ],
+      "why": "--list prints one topic name per line. --describe with no topic prints every partition of every topic, which is far more than names."
+    },
+    {
+      "prompt": "Show how many partitions the topic orders has and which brokers hold its copies.",
+      "base": [
+        "kafka-topics.sh"
+      ],
+      "flags": [
+        "--bootstrap-server localhost:9092",
+        "--describe",
+        "--topic orders"
+      ],
+      "extras": [
+        "--list",
+        "--alter",
+        "--create"
+      ],
+      "why": "--describe prints a line per partition with its leader, its Replicas and its Isr, the copies that are in sync."
+    },
+    {
+      "prompt": "Print every record still kept in the topic orders, starting from the oldest one.",
+      "base": [
+        "kafka-console-consumer.sh"
+      ],
+      "flags": [
+        "--bootstrap-server localhost:9092",
+        "--topic orders",
+        "--from-beginning"
+      ],
+      "extras": [
+        "--partition 0",
+        "--max-messages 10",
+        "--offset latest"
+      ],
+      "why": "Without --from-beginning a new console consumer waits at the end of the log and prints only new records. Reading this way deletes nothing."
+    },
+    {
+      "prompt": "Show the lag and owning consumer for every partition of the group archive.",
+      "base": [
+        "kafka-consumer-groups.sh"
+      ],
+      "flags": [
+        "--bootstrap-server localhost:9092",
+        "--describe",
+        "--group archive"
+      ],
+      "extras": [
+        "--list",
+        "--state",
+        "--members",
+        "--reset-offsets"
+      ],
+      "why": "--describe with --group prints one row per partition, with CURRENT-OFFSET, LOG-END-OFFSET and LAG."
+    },
+    {
+      "prompt": "On the single-broker lab, create a topic named site-a.readings with 6 partitions.",
+      "base": [
+        "kafka-topics.sh"
+      ],
+      "flags": [
+        "--bootstrap-server localhost:9092",
+        "--create",
+        "--topic site-a.readings",
+        "--partitions 6"
+      ],
+      "extras": [
+        "--delete",
+        "--alter",
+        "--list",
+        "--replication-factor 3"
+      ],
+      "why": "--partitions sets how far a consumer group can spread the work, and Kafka can raise it later but never lower it. Asking for replication factor 3 on one broker fails, since each copy needs its own broker."
+    },
+    {
+      "prompt": "No write has failed yet, but you want an early warning. List every partition that has lost at least one in-sync replica.",
+      "base": [
+        "kafka-topics.sh"
+      ],
+      "flags": [
+        "--bootstrap-server localhost:9092",
+        "--describe",
+        "--under-replicated-partitions"
+      ],
+      "extras": [
+        "--under-min-isr-partitions",
+        "--list",
+        "--alter"
+      ],
+      "why": "A partition shows up here as soon as one replica falls out of the ISR. --under-min-isr-partitions only lists the ones already below min.insync.replicas, where acks=all writes fail.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Preview resetting the group archive to the earliest retained offset of site-a.readings, without changing anything yet.",
+      "base": [
+        "kafka-consumer-groups.sh"
+      ],
+      "flags": [
+        "--bootstrap-server localhost:9092",
+        "--group archive",
+        "--topic site-a.readings",
+        "--reset-offsets",
+        "--to-earliest",
+        "--dry-run"
+      ],
+      "extras": [
+        "--execute",
+        "--by-duration P1D",
+        "--to-latest",
+        "--list"
+      ],
+      "why": "--dry-run is the default for --reset-offsets. It prints what would change and commits nothing until you repeat the command with --execute.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Grant the principal app-1 producer access to site-a.readings.",
+      "base": [
+        "kafka-acls.sh"
+      ],
+      "flags": [
+        "--bootstrap-server broker-01.example.com:9094",
+        "--command-config admin.properties",
+        "--add",
+        "--allow-principal User:app-1",
+        "--producer",
+        "--topic site-a.readings"
+      ],
+      "extras": [
+        "--consumer",
+        "--list",
+        "--group archive",
+        "--remove"
+      ],
+      "why": "--producer grants the Write, Describe and Create permissions a producer needs on the topic, in one step.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Set a producer byte-rate quota of 1048576 bytes per second for the client app-1.",
+      "base": [
+        "kafka-configs.sh"
+      ],
+      "flags": [
+        "--bootstrap-server localhost:9092",
+        "--entity-type clients",
+        "--entity-name app-1",
+        "--alter",
+        "--add-config producer_byte_rate=1048576"
+      ],
+      "extras": [
+        "--describe",
+        "--entity-type topics",
+        "--delete-config",
+        "consumer_byte_rate=2097152"
+      ],
+      "why": "--entity-type clients together with --entity-name names which client the quota applies to; --alter --add-config sets the rate in bytes per second.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Generate a reassignment plan that spreads the topics listed in topics.json across brokers 1, 2 and 3.",
+      "base": [
+        "kafka-reassign-partitions.sh"
+      ],
+      "flags": [
+        "--bootstrap-server localhost:9092",
+        "--topics-to-move-json-file topics.json",
+        "--broker-list 1,2,3",
+        "--generate"
+      ],
+      "extras": [
+        "--execute",
+        "--verify",
+        "--throttle 50000000",
+        "--additional"
+      ],
+      "why": "--generate only prints a proposed assignment. Nothing moves until you save it and run --execute.",
+      "level": "advanced"
+    }
+  ]
+}

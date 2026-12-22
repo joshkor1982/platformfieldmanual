@@ -1,0 +1,221 @@
+{
+  "title": "Cosign",
+  "cards": [
+    {
+      "name": "Image tag",
+      "group": "Images and digests",
+      "answer": "A friendly name such as app:1.4.0 that a push can move later",
+      "note": "Anyone who can push to the repository can point the same name at different bytes. That is why cosign never relies on it to say which image it signed."
+    },
+    {
+      "name": "Image digest",
+      "group": "Images and digests",
+      "answer": "A sha256 fingerprint of the exact image bytes that never moves",
+      "note": "Change one byte of the image and this fingerprint changes too. Cosign always signs it, so a signature covers exactly one set of bytes."
+    },
+    {
+      "name": "Container registry",
+      "group": "Images and digests",
+      "answer": "The server you pull images from, where cosign also stores signatures",
+      "note": "Cosign stores each signature beside its image in the same repository unless you tell it otherwise. Signing therefore needs push access, not only pull access."
+    },
+    {
+      "name": "Signing by tag",
+      "group": "Images and digests",
+      "answer": "Covers only the bytes the name pointed at when cosign ran",
+      "note": "If the tag later moves to a rebuilt image, the old signature stays valid for the old bytes and the new image has none. Sign the digest from the build output instead."
+    },
+    {
+      "name": "Key pair signing",
+      "group": "Signing modes",
+      "answer": "Signs with a private key you alone hold and protect",
+      "note": "Key pair signing needs no identity provider and works fully offline, but every cost of protecting and rotating that one key falls on you. You hand the public half of the same pair to anyone who later needs to check a signature."
+    },
+    {
+      "name": "Keyless signing",
+      "group": "Signing modes",
+      "answer": "Signs using a proven identity instead of any stored private key",
+      "note": "A temporary key exists only for the moment of signing, a certificate authority certifies it against a login token, and cosign discards the temporary key right after. No long-lived key remains anywhere for an attacker to steal."
+    },
+    {
+      "name": "Attestation",
+      "group": "Signing modes",
+      "answer": "States specific facts about a digest, signed by an identity",
+      "note": "The predicate might describe exactly how something was built or precisely which packages it contains, wrapped in an in-toto Statement and signed in a DSSE envelope. A valid signature on an attestation says nothing about whether its contents are acceptable without a further policy check."
+    },
+    {
+      "name": "Blob signing",
+      "group": "Signing modes",
+      "answer": "Signs a file rather than an image, with no registry to use",
+      "note": "Because a plain file has nowhere built in to store a signature, cosign writes the proof to its own separate bundle file instead. That bundle then ships alongside the original file so any later verifier has both pieces together."
+    },
+    {
+      "name": "Fulcio",
+      "group": "Sigstore core pieces",
+      "answer": "Issues a short-lived certificate that binds a key to an identity",
+      "note": "A login through an identity provider proves who is asking, and Fulcio checks that proof before issuing anything. The certificate Fulcio returns lasts only ten minutes, yet a bundle built from it can still verify correctly years later."
+    },
+    {
+      "name": "Rekor",
+      "group": "Sigstore core pieces",
+      "answer": "An append only public log that records every signature made",
+      "note": "Each entry's hash feeds into a tree with a signed root, so anyone can detect a changed or removed past entry at once. A verifier checks that Rekor logged the signature while its certificate was still valid, which is what lets a short-lived certificate verify long afterward."
+    },
+    {
+      "name": "Bundle",
+      "group": "Sigstore core pieces",
+      "answer": "One document carrying a signature with everything needed to check it",
+      "note": "A certificate or key hint, the transparency log proof and any timestamp all travel together inside this single JSON document. Carrying every proof this way means a verifier with the document in hand needs no further network call to confirm it."
+    },
+    {
+      "name": "TUF",
+      "group": "Sigstore core pieces",
+      "answer": "Delivers the trusted Sigstore keys that cosign initialize downloads and refreshes",
+      "note": "TUF hands out the current keys and certificates belonging to Fulcio, Rekor and the timestamp service together. Running cosign initialize once pulls this trust material locally and separates a network problem from an actual verification failure."
+    },
+    {
+      "name": "cosign sign",
+      "group": "cosign commands",
+      "answer": "Signs one image digest and pushes the result to its registry",
+      "note": "The signature lands in the image's repository unless COSIGN_REPOSITORY names another, and cosign needs push access to wherever it lands. Sign the digest, not a tag, because a tag can later move to different bytes."
+    },
+    {
+      "name": "cosign verify",
+      "group": "cosign commands",
+      "answer": "Checks a signature on an image against a chosen trust policy",
+      "note": "An exit code of zero after running cosign verify means at least one signature it found satisfied everything the policy required. If you need a flag that skips a proof check, that proof is usually missing."
+    },
+    {
+      "name": "cosign tree",
+      "group": "cosign commands",
+      "answer": "Lists every signature, attestation and SBOM attached to one image",
+      "note": "cosign tree reads whichever attachment format the image carries, whether that is the legacy tag style or the OCI 1.1 referrers style. Running cosign tree first, before you verify anything, shows whether anything is attached to the image at all."
+    },
+    {
+      "name": "crane digest",
+      "group": "cosign commands",
+      "answer": "Prints the sha256 fingerprint that a tag points at right now",
+      "note": "crane is a small registry client from the same project cosign is built on. Run it right before you sign, then sign the fingerprint it printed, not the tag."
+    },
+    {
+      "name": "cosign attest",
+      "group": "cosign commands",
+      "answer": "Wraps a stated fact in a signed envelope and attaches it",
+      "note": "cosign attest wraps the predicate in an in-toto Statement whose subject always names the one digest it describes. A separate later command can evaluate the wrapped facts themselves against a written policy, beyond checking that the signature is valid."
+    },
+    {
+      "name": "cosign clean",
+      "group": "cosign commands",
+      "answer": "Deletes the signatures and attestations attached to an image",
+      "note": "Once it runs, every verification of that image fails, and the only way back is to sign again. Use it rarely, such as to clear test signatures."
+    },
+    {
+      "name": "cosign initialize",
+      "group": "cosign commands",
+      "answer": "Refreshes the trusted Sigstore keys that verification depends on",
+      "note": "A machine that has not run cosign for months can fail verification with expired metadata errors. Running this refreshes the local cache, which holds only downloaded copies."
+    },
+    {
+      "name": "Certificate identity",
+      "group": "Verification identity concepts",
+      "answer": "The exact workflow or account name a verifier requires on the certificate",
+      "note": "Pinning this value, rather than trusting any valid signature, is what makes keyless verification mean something in practice. A regular expression form of the same check accepts a whole matching pattern of workflows instead of only one exact name."
+    },
+    {
+      "name": "Certificate OIDC issuer",
+      "group": "Verification identity concepts",
+      "answer": "The login provider that a verifier must see named on the certificate",
+      "note": "Checking --certificate-oidc-issuer alongside the identity stops cosign from accepting a token from an untrusted provider as proof. A verification that names an identity but leaves out its matching issuer checks far less than it looks like."
+    },
+    {
+      "name": "Workflow ref",
+      "group": "Verification identity concepts",
+      "answer": "The branch or tag ending a workflow identity, such as refs/tags/v1.4.0",
+      "note": "A run from refs/heads/main and a run from refs/tags/v1.4.0 are different signer identities. A verify command pinned to main rejects a release built from a tag."
+    },
+    {
+      "name": "Match-anything identity pattern",
+      "group": "Verification identity concepts",
+      "answer": "Accepts any signer at all, so it proves only that somebody signed",
+      "note": "It is useful once, to print the real identity a certificate holds when a check fails. Never ship it as the fix, because it stops checking who signed."
+    },
+    {
+      "name": "Ambient credential",
+      "group": "Verification identity concepts",
+      "answer": "A login token a CI runner already holds for its own job",
+      "note": "Cosign tries a short list of known providers in turn and picks whichever one has a usable token ready for that job. A job missing the one permission that grants this kind of token fails at the signing step with no credential to exchange."
+    },
+    {
+      "name": "Admission webhook",
+      "group": "Cluster enforcement concepts",
+      "answer": "A service the API server asks before it ever stores a new pod",
+      "note": "It accepts or rejects each pod based on its images and their attached signatures. With failurePolicy set to Fail, a single replica that goes down blocks every matching pod, so run more than one."
+    },
+    {
+      "name": "policy.sigstore.dev/include=true",
+      "group": "Cluster enforcement concepts",
+      "answer": "The namespace label that turns on signature checks for its pods",
+      "note": "Policy-controller checks only namespaces that carry it. Removing it switches enforcement off there, so do it only to restore service and record that you did."
+    },
+    {
+      "name": "Policy-controller",
+      "group": "Cluster enforcement concepts",
+      "answer": "Sigstore's own admission webhook built specifically for Kubernetes clusters",
+      "note": "It resolves a pod's image tags to digests, then rejects or warns according to the ClusterImagePolicy that applies. It checks only namespaces labeled policy.sigstore.dev/include=true, so an unlabeled namespace admits anything."
+    },
+    {
+      "name": "ClusterImagePolicy",
+      "group": "Cluster enforcement concepts",
+      "answer": "Names the images and signers a cluster wide webhook must accept",
+      "note": "A ClusterImagePolicy lists which images it covers alongside which authorities it is willing to accept as valid signers of those images. A softer Warn mode attaches a warning instead of rejecting the pod, which suits the first rollout of a new rule."
+    },
+    {
+      "name": "signatureFormat: bundle",
+      "group": "Cluster enforcement concepts",
+      "answer": "Lets a cluster policy read what cosign v3 writes by default",
+      "note": "Policy-controller's default, legacy, reads only the older tag style that cosign v2 wrote. Without this setting a v3 signature looks like no signature at all."
+    },
+    {
+      "name": "KMS-backed signing",
+      "group": "Signing modes",
+      "answer": "Signs using a key a cloud service holds and never exports",
+      "note": "A URI such as awskms:///alias/cosign-release goes wherever a key file path would, in sign and verify alike. A build agent allowed only to sign through the service never gets to read the raw key.",
+      "level": "advanced"
+    },
+    {
+      "name": "Air-gapped signing",
+      "group": "Signing modes",
+      "answer": "Signing and verifying with no reachable public signing infrastructure",
+      "note": "A disconnected network cannot reach the public certificate authority or transparency log that the ordinary keyless flow depends on. The usual answer is running a private version of that same infrastructure, or instead signing with a key and carrying its public half across the gap by hand.",
+      "level": "advanced"
+    },
+    {
+      "name": "cosign verify-attestation",
+      "group": "cosign commands",
+      "answer": "Checks an attestation's signer, then can test its stated facts against a policy",
+      "note": "Its --type flag must name the predicate type that cosign attest recorded, or cosign reports none even though one exists. A valid signature alone says nothing about whether the stated facts are acceptable.",
+      "level": "advanced"
+    },
+    {
+      "name": "Inclusion proof",
+      "group": "Verification identity concepts",
+      "answer": "The set of hashes proving one entry sits inside the transparency log",
+      "note": "A verifier can use it to confirm the log recorded a signature at a specific point in time, without trusting the signer's own clock. Bundled with a signature, this proof removes the need for a separate call to the log.",
+      "level": "advanced"
+    },
+    {
+      "name": "Signed certificate timestamp",
+      "group": "Verification identity concepts",
+      "answer": "A receipt proving a public certificate log recorded the certificate",
+      "note": "Checking this receipt is one more step a verifier takes beyond checking the certificate against the certificate authority's own root. Treat any insecure flag that skips this check as a sign that some other proof is missing.",
+      "level": "advanced"
+    },
+    {
+      "name": "ImageValidatingPolicy",
+      "group": "Cluster enforcement concepts",
+      "answer": "A cluster policy type that verifies image signatures using expressions",
+      "note": "Kyverno writes its rules as CEL expressions that call verifyImageSignatures for each container image. It must also match the pods/ephemeralcontainers subresource, or kubectl debug can attach an unsigned image.",
+      "level": "advanced"
+    }
+  ]
+}

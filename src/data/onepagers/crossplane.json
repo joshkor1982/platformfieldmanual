@@ -1,0 +1,95 @@
+{
+  "title": "Crossplane",
+  "one_line": "Crossplane lets you create and manage cloud resources, such as storage buckets and databases, by writing Kubernetes objects that it keeps in sync with the cloud.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["You declare it", "Crossplane", "Cloud API", "Real resource"] },
+      "bullets": [
+        "Kubernetes keeps running apps matching what you wrote down.",
+        "Crossplane extends that same idea to resources outside the cluster.",
+        "You describe a bucket or database; Crossplane makes the cloud match."
+      ]
+    },
+    {
+      "title": "The Control Loop",
+      "diagram": { "kind": "flow", "nodes": ["Wanted state", "Check cloud", "Fix difference", "Repeat"] },
+      "bullets": [
+        "A controller is a program that compares wanted and real state forever.",
+        "When someone changes the resource by hand, Crossplane changes it back.",
+        "This loop runs all the time, not only when someone applies."
+      ]
+    },
+    {
+      "title": "Providers",
+      "diagram": { "kind": "set", "nodes": ["AWS", "Azure", "Google Cloud", "Kubernetes"] },
+      "bullets": [
+        "A provider is a plugin that teaches Crossplane one outside system.",
+        "It adds new object kinds and the controller that calls that system.",
+        "Install only the providers for the systems you manage."
+      ]
+    },
+    {
+      "title": "One Object, One Resource",
+      "diagram": { "kind": "flow", "nodes": ["Bucket, us-east-1", "provider-aws-s3", "Real S3 bucket"] },
+      "bullets": [
+        "A managed resource is one object matched to one real cloud resource.",
+        "Synced True means the last check worked; Ready True means it exists.",
+        "Deleting the object also deletes the real resource and its data."
+      ]
+    },
+    {
+      "title": "Your Own Simple API",
+      "diagram": { "kind": "flow", "nodes": ["Team asks: database", "Template runs", "Cloud resources"] },
+      "bullets": [
+        "A platform team defines a new kind, such as a small database.",
+        "A Composition is the template that turns its few fields into resources.",
+        "App teams ask for what they need without learning every cloud setting."
+      ]
+    },
+    {
+      "title": "Compared to Terraform",
+      "diagram": { "kind": "set", "nodes": ["Crossplane: always", "Terraform: on apply"] },
+      "bullets": [
+        "Terraform changes resources only when someone runs it.",
+        "Terraform shows a plan first; Crossplane has no plan step.",
+        "Many teams build the cluster with Terraform, then run Crossplane inside."
+      ]
+    },
+    {
+      "title": "Basic Usage",
+      "diagram": { "kind": "flow", "nodes": ["Install", "Add provider", "Add credentials", "Create objects"] },
+      "bullets": [
+        "Install Crossplane into a cluster with Helm, a Kubernetes package tool.",
+        "Each provider needs cloud credentials before it can create anything.",
+        "Render a Composition locally to preview what it creates."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["Synced False", "Not healthy", "No matches for kind", "Stuck deleting"] },
+      "bullets": [
+        "SYNCED False: read the message; usually wrong credentials or missing permission.",
+        "Provider HEALTHY stays False: describe its package revision for the error.",
+        "no matches for kind: the provider is not ready or apiVersion is wrong."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "helm install crossplane <repo>/crossplane", "does": "Install Crossplane" },
+    { "code": "kubectl get providers,functions", "does": "Check provider health" },
+    { "code": "kubectl get xrd", "does": "List your custom APIs" },
+    { "code": "crossplane composition render <files>", "does": "Preview a template" },
+    { "code": "crossplane resource trace <kind> <name>", "does": "Trace what a request made" },
+    { "code": "kubectl describe <kind> <name> -n <ns>", "does": "Read why it fails" }
+  ],
+  "nuggets": [
+    "Use buckets.s3.aws.m.upbound.io; the short name bucket matches two kinds.",
+    "Synced True, Ready False: databases can take many minutes to appear.",
+    "Set management policy to Observe to adopt without changing.",
+    "Pin provider versions; never pull a movable tag with Always.",
+    "Crossplane cannot create the cluster it runs in.",
+    "A bucket still holding objects can block deletion indefinitely."
+  ],
+  "remember": "Crossplane keeps checking the cloud and undoes anything that differs from your objects."
+}

@@ -1,0 +1,99 @@
+{
+  "title": "etcd",
+  "one_line": "etcd is a small database that stores keys and values on several machines at once, and Kubernetes keeps its entire cluster state in it.",
+  "panels": [
+    {
+      "title": "etcd Defined",
+      "diagram": { "kind": "flow", "nodes": ["kubectl request", "API server", "etcd stores it"] },
+      "bullets": [
+        "etcd stores keys and values, copied across three or five machines.",
+        "Each Kubernetes object is a key, like /registry/pods/default/web.",
+        "Lose etcd and the cluster forgets everything it was told."
+      ]
+    },
+    {
+      "title": "Members and a Leader",
+      "diagram": { "kind": "set", "container": "etcd Cluster", "nodes": ["Leader", "Follower", "Follower"] },
+      "bullets": [
+        "Each member is one etcd process with its own data on disk.",
+        "Members elect one leader, and every write goes through it.",
+        "If the leader fails, the remaining members elect a new one."
+      ]
+    },
+    {
+      "title": "Committing a Write",
+      "diagram": { "kind": "flow", "nodes": ["Leader logs it", "Copies sent", "Majority saved", "Committed"] },
+      "bullets": [
+        "The leader records each change in a log file before applying it.",
+        "A write counts only after a majority of members store it.",
+        "A slow member does not block writes; it catches up later."
+      ]
+    },
+    {
+      "title": "Quorum Keeps It Safe",
+      "diagram": { "kind": "set", "container": "Failures Survived", "nodes": ["3 members: lose 1", "4 members: lose 1", "5 members: lose 2"] },
+      "bullets": [
+        "Quorum is the majority of members needed to elect or commit.",
+        "Run an odd number; a fourth member adds votes, not safety.",
+        "Below quorum the cluster refuses every write, even with healthy survivors."
+      ]
+    },
+    {
+      "title": "Free Up Space",
+      "diagram": { "kind": "flow", "nodes": ["History grows", "Compact", "Defragment", "File shrinks"] },
+      "bullets": [
+        "etcd keeps every old version of every key until you compact.",
+        "Compaction frees space inside the file but does not shrink it.",
+        "At the 2 GiB default quota, writes fail: database space exceeded."
+      ]
+    },
+    {
+      "title": "Back Up With Snapshots",
+      "diagram": { "kind": "flow", "nodes": ["Snapshot one member", "Save the file", "Restore if lost"] },
+      "bullets": [
+        "A snapshot copies every key from one live member into a file.",
+        "A restore throws away every write made after the snapshot.",
+        "Restore every member from the same snapshot, at the same time."
+      ]
+    },
+    {
+      "title": "Replace a Dead Member",
+      "diagram": { "kind": "flow", "nodes": ["Remove dead member", "Add new member", "Copies data"] },
+      "bullets": [
+        "One dead member out of three is a repair, not a restore.",
+        "Remove the dead member first, then add its replacement.",
+        "The new member copies all data from the healthy ones."
+      ]
+    },
+    {
+      "title": "Slow Disks Hurt",
+      "diagram": { "kind": "flow", "nodes": ["Slow disk", "Late heartbeat", "New election"] },
+      "bullets": [
+        "A leader sends regular heartbeats so followers know it is alive.",
+        "A slow disk delays heartbeats, so the leader keeps changing.",
+        "Keep disk syncs under 10 ms: local SSD, never network storage."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "etcdctl endpoint health --cluster", "does": "Check every member's health" },
+    { "code": "etcdctl endpoint status --cluster -w table", "does": "Show leader and database size" },
+    { "code": "etcdctl member list -w table", "does": "List every member" },
+    { "code": "etcdctl get <prefix> --prefix --keys-only", "does": "List keys under a prefix" },
+    { "code": "etcdctl alarm list", "does": "Check for a space alarm" },
+    { "code": "etcdctl compact <revision>", "does": "Drop old history" },
+    { "code": "etcdctl defrag --cluster", "does": "Shrink every member's file" },
+    { "code": "etcdctl --endpoints=<ep> snapshot save <file>", "does": "Take a snapshot" }
+  ],
+  "nuggets": [
+    "It answers only key and prefix lookups; not a general database.",
+    "Clear a space alarm in order: compact, defragment, then disarm.",
+    "Raising the quota buys room but frees nothing.",
+    "A live data directory is always newer than any snapshot.",
+    "Mixing restored and unrestored members produces two disagreeing clusters.",
+    "A removed member cannot rejoin with its old data.",
+    "Take a snapshot against exactly one endpoint, never all of them.",
+    "Kubernetes compacts etcd every five minutes on its own."
+  ],
+  "remember": "Replace a failed member; restore a snapshot only when quorum is lost."
+}

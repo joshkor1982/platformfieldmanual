@@ -1,0 +1,149 @@
+{
+  "title": "Velero Backup and Restore",
+  "section": "UDS Stack Games",
+  "blurb": "Backup concepts, restore operations and the UDS Core defaults and backends.",
+  "prompt": "What does this do?",
+  "order": 210,
+  "cards": [
+    {
+      "name": "Backup",
+      "group": "concepts",
+      "answer": "Copies the cluster's objects to a bucket outside the cluster at one moment",
+      "note": "It is a velero.io/v1 resource in the velero namespace, and only one in the Completed phase can feed a restore. Watch it with kubectl get backup -w until the phase leaves InProgress."
+    },
+    {
+      "name": "Restore",
+      "group": "concepts",
+      "answer": "Recreates objects from a completed capture, optionally scoped to chosen namespaces",
+      "note": "Velero never overwrites a resource that already exists, so delete the target PVC, and its PV under a Retain policy, before restoring volume data. A Completed phase with missing resources usually points to the wrong namespace scope."
+    },
+    {
+      "name": "Schedule",
+      "group": "concepts",
+      "answer": "Takes backups automatically at set times, such as every night at 03:00",
+      "note": "UDS Core names its schedule velero-udsbackup and runs it at 0 3 * * *, which is daily at 03:00 UTC. Override schedules.udsbackup.schedule in the bundle, for example 0 */6 * * * for every six hours."
+    },
+    {
+      "name": "TTL",
+      "group": "concepts",
+      "answer": "Sets how long Velero keeps each backup before deleting it automatically",
+      "note": "UDS Core sets 240h, a 10-day window, and garbage collection runs hourly to delete expired captures. Retention drives snapshot counts, so daily runs kept for 10 days need at least 10 snapshots per volume."
+    },
+    {
+      "name": "BackupStorageLocation",
+      "group": "concepts",
+      "answer": "Points Velero at the bucket, region and credentials where captured data lands",
+      "note": "UDS Core defines one entry named default with the aws provider and s3ForcePathStyle true, filled from VELERO_BUCKET variables. Its phase must read Available, and Unavailable usually means a wrong bucket, bad credentials or blocked egress."
+    },
+    {
+      "name": "Node agent",
+      "group": "concepts",
+      "answer": "Runs on every machine and copies the files that apps wrote to their volumes",
+      "note": "The Velero server saves the cluster objects, while this per-node piece uploads volume data by a separate route. A backup can therefore finish with every object saved and no volume data at all."
+    },
+    {
+      "name": "On-demand backup",
+      "group": "operations",
+      "answer": "Triggers an immediate run that copies the daily job settings, outside the cron timing",
+      "note": "With the Velero CLI, run velero backup create --from-schedule velero-udsbackup -n velero, or apply an equivalent manifest with kubectl. Set snapshotVolumes to true only after enabling AWS EBS or vSphere CSI snapshots."
+    },
+    {
+      "name": "Namespace-level restore",
+      "group": "operations",
+      "answer": "Brings back a single application while every other workload keeps running untouched",
+      "note": "Set includedNamespaces on the Restore, or pass --include-namespaces with --wait to velero restore create. Run kubectl describe backup first to confirm the target appears under Included Namespaces and the item count looks right."
+    },
+    {
+      "name": "PartiallyFailed",
+      "group": "operations",
+      "answer": "Backup phase meaning Velero did not capture some of what you asked for",
+      "note": "It is not a success, even though most of the backup exists. Read velero backup logs and velero backup describe --details to find what is missing."
+    },
+    {
+      "name": "RPO",
+      "group": "concepts",
+      "answer": "Measures how much recent data you can afford to lose after a failure",
+      "note": "With the default daily schedule, you can lose up to a day of changes between the last capture and a failure. For targets measured in seconds, the UDS Core docs advise application-level replication alongside Velero."
+    },
+    {
+      "name": "RTO",
+      "group": "concepts",
+      "answer": "Measures how long a service can stay down before recovery must finish",
+      "note": "It shapes the recovery plan, from restoring one namespace to provisioning new infrastructure and restoring everything. Prove it with a drill: capture a test namespace, delete it, restore it, then confirm the deployment and ConfigMap return."
+    },
+    {
+      "name": "Cluster-level restore",
+      "group": "operations",
+      "answer": "Rebuilds all workloads onto fresh infrastructure after a catastrophic failure",
+      "note": "Provision the new infrastructure first, then restore all namespaces from the most recent completed capture. The default schedule excludes kube-system and velero, so a restore never brings those two namespaces back."
+    },
+    {
+      "name": "Point-in-time restore",
+      "group": "operations",
+      "answer": "Rolls back to a copy older than corruption that went unnoticed for a while",
+      "note": "Pick an older Completed entry from kubectl get backup sorted by .status.startTimestamp. The TTL limits how far back you can reach, which is 10 days under the UDS Core default."
+    },
+    {
+      "name": "Out-of-scope state",
+      "group": "operations",
+      "answer": "In-memory caches, external databases and any changes made since the last run",
+      "note": "Velero takes point-in-time copies rather than continuous replication, so a data loss window always exists. Databases and object stores outside the cluster need their own protection, even when in-cluster applications depend on them."
+    },
+    {
+      "name": "VolumeSnapshotLocation",
+      "group": "concepts",
+      "answer": "Tells Velero which provider takes disk snapshots of persistent volumes",
+      "note": "UDS Core leaves this setting commented out because snapshotsEnabled is false by default. The vSphere guide adds one named default with provider velero.io/csi, and kubectl get volumesnapshotlocation -n velero confirms it exists.",
+      "level": "advanced"
+    },
+    {
+      "name": "UDS Core backup defaults",
+      "group": "uds",
+      "answer": "Captures objects only, skips kube-system and velero, and includes cluster-scoped resources",
+      "note": "Volume data stays out until you enable snapshots, so a restore recreates the PVC but not its contents. The bucket variables default to an in-cluster MinIO dev instance, so set every VELERO_BUCKET value for production.",
+      "level": "advanced"
+    },
+    {
+      "name": "uds-velero-config",
+      "group": "uds",
+      "answer": "Narrows storage egress from anywhere down to one in-cluster service or CIDR range",
+      "note": "By default the Package CR lets Velero reach any destination for storage, plus the Kubernetes API and Prometheus scraping on port 8085. Set storage.internal for in-cluster MinIO or storage.egressCidr for a known address range.",
+      "level": "advanced"
+    },
+    {
+      "name": "velero-plugin-for-aws",
+      "group": "uds",
+      "answer": "Init container that adds the S3-compatible object store provider behind the default location",
+      "note": "UDS Core loads it beside the Azure plugin as init containers that copy binaries into a shared plugins volume. The unicorn flavor swaps both for FIPS builds from cgr.dev, while the upstream flavor uses the public velero/ images at v1.15.0.",
+      "level": "advanced"
+    },
+    {
+      "name": "velero-plugin-for-microsoft-azure",
+      "group": "uds",
+      "answer": "Init container that lets the server write to Blob containers with a storage account key",
+      "note": "Configure it through bundle overrides rather than Zarf variables, with provider azure plus storageAccount, resourceGroup and subscriptionId. The bucket field holds the Blob container name, and VELERO_AZURE_CLOUD_CREDENTIALS carries the key.",
+      "level": "advanced"
+    },
+    {
+      "name": "AWS EBS snapshots",
+      "group": "uds",
+      "answer": "Captures persistent disk contents on EKS through the native cloud provider API",
+      "note": "Turn on snapshotsEnabled and schedules.udsbackup.template.snapshotVolumes, and grant the IAM role EC2 snapshot permissions scoped to cluster-owned tags. Verify with .status.volumeSnapshotsCompleted on a finished run, and expect it to match the PVC count.",
+      "level": "advanced"
+    },
+    {
+      "name": "vSphere CSI snapshots",
+      "group": "uds",
+      "answer": "Captures disk contents on RKE2 through a labeled VolumeSnapshotClass and a feature flag",
+      "note": "The driver allows 3 snapshots per block volume by default, which runs out after three daily runs, so set global-max-snapshots-per-block-volume to 12. The class needs the velero.io/csi-volumesnapshot-class label for Velero to find it.",
+      "level": "advanced"
+    },
+    {
+      "name": "IRSA",
+      "group": "uds",
+      "answer": "Gives the server pod temporary AWS credentials through an annotated service account",
+      "note": "Set credentials.useSecret to false and override the whole backupStorageLocation, because the default entry references a credential Secret. The IAM trust policy pins the sub claim to system:serviceaccount:velero:velero-server, so no other account can assume the role.",
+      "level": "advanced"
+    }
+  ]
+}

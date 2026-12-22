@@ -1,0 +1,69 @@
+{
+  "title": "Capacity Math",
+  "one_line": "Capacity math compares what a system needs, such as bytes per day or pods, with the hardware you have, so you know when it fills and what to buy.",
+  "panels": [
+    {
+      "title": "Demand Versus Capacity",
+      "diagram": { "kind": "set", "nodes": ["Will it fit", "How long it lasts", "What to order", "How long it takes"] },
+      "bullets": ["Every answer compares demand, like bytes per day, with real capacity.", "Headroom is the gap you keep on purpose for spikes and failures.", "Done early, it tells you when to buy before anything runs out."]
+    },
+    {
+      "title": "Get Units Right",
+      "diagram": { "kind": "set", "nodes": ["Bits vs bytes", "1000 vs 1024", "Mi vs m"] },
+      "bullets": ["Network speeds count bits; disk sizes count bytes, eight times larger.", "A 4 TB drive shows 3.64 TiB because tools count in 1024s.", "In Kubernetes memory, a lowercase m means thousandths of a byte."]
+    },
+    {
+      "title": "Raw Is Not Usable",
+      "diagram": { "kind": "flow", "nodes": ["3 TB of logs", "Three copies", "Space reserves", "12.6 TB to buy"] },
+      "bullets": ["Copies, filesystem reserves and fill limits all shrink usable space.", "Thirty days at 100 GB a day needs about 12.6 TB raw.", "Plan to 75 percent full; software stops writing before 100."]
+    },
+    {
+      "title": "Time Until Full",
+      "diagram": { "kind": "flow", "nodes": ["Space to stop point", "Divide by growth", "Days left"] },
+      "bullets": ["Days left is free space before the stop point over daily growth.", "Order more when days left nears purchase plus install time.", "Compound growth fills disks sooner than a straight-line guess predicts."]
+    },
+    {
+      "title": "Fitting a Pod",
+      "diagram": { "kind": "flow", "nodes": ["Node capacity", "Minus reserved", "Minus requests", "Room left"] },
+      "bullets": ["The scheduler places pods by their requested resources, not actual use.", "Memory shortages kill processes; CPU shortages only make them wait.", "A tight CPU limit slows requests while average use looks low."]
+    },
+    {
+      "title": "Sizing the Node Count",
+      "diagram": { "kind": "flow", "nodes": ["CPU, memory, pods", "Take the largest", "Add one node"] },
+      "bullets": ["Size for whichever of CPU, memory or pod count runs out first.", "The extra node, called N+1, keeps everything running when one fails.", "Check that the largest pods fit on one node, not only in total."]
+    },
+    {
+      "title": "Transfer Time",
+      "diagram": { "kind": "flow", "nodes": ["Size in bytes", "Times 8 for bits", "Over real speed"] },
+      "bullets": ["Moving 2 TB over 100 Mbps takes two days, not two hours.", "Real links deliver less than their label after overhead and sharing."]
+    },
+    {
+      "title": "Spot The Usual Failures",
+      "diagram": { "kind": "set", "nodes": ["Disk full early", "Transfer too slow", "Pods evicted"] },
+      "bullets": ["Disk full early: new writes or deleted files still open; run lsof +L1.", "Slow transfer: bits mistaken for bytes, or a slower link; measure with iperf3.", "Evicted pods, DiskPressure: node disk under 10 percent free; check images, logs."]
+    }
+  ],
+  "core": {
+    "title": "Fast Answers",
+    "items": [
+      "A 1 TB disk holds about 931 GiB.",
+      "1 Gbps carries about 117 MB/s of real data.",
+      "100 Mbps moves about 1 TB a day; 1 Gbps about 10 TB.",
+      "Three-copy storage keeps a third of raw, before fill limits.",
+      "Plan disks to 75 to 80 percent full.",
+      "Nodes needed: the largest of CPU, memory and pod need, plus one.",
+      "Rack heat in BTU per hour is watts times 3.412."
+    ]
+  },
+  "nuggets": [
+    "A 20 TB disk rebuild at 100 MB/s takes 55 hours.",
+    "Four replicated nodes: fill past 67.5 percent and recovery stalls.",
+    "Setting JVM -Xmx equal to the container limit gets it killed.",
+    "Pods can stay pending on half-empty nodes because requests fill them.",
+    "A small lab pod address range cannot grow without a rebuild.",
+    "Window size over round-trip time caps one TCP connection.",
+    "Recompute growth monthly; an old forecast gives a wrong order date.",
+    "Size from a busy day, never the average one."
+  ],
+  "remember": "Plan with usable capacity, not raw, and order before the headroom runs out."
+}

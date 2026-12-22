@@ -1,0 +1,574 @@
+{
+  "order": [
+    {
+      "title": "Installing Linkerd for the First Time",
+      "steps": [
+        "Run linkerd check --pre against the cluster",
+        "Install the Linkerd CRDs with linkerd install --crds",
+        "Install the control plane with linkerd install",
+        "Run linkerd check until every check passes",
+        "Annotate a namespace with linkerd.io/inject: enabled and restart its workloads"
+      ],
+      "why": "The pre-check finds a missing permission or unsupported Kubernetes version before anything changes. The control plane needs its CRDs to exist first, and meshing workloads only makes sense once linkerd check shows a healthy control plane."
+    },
+    {
+      "title": "Meshing a Workload and Proving Encryption",
+      "steps": [
+        "Annotate the namespace with linkerd.io/inject: enabled",
+        "Restart the Deployment so the webhook injects new pods",
+        "Confirm the new pod lists a linkerd-proxy container",
+        "Check linkerd viz edges for a check mark in SECURED between the meshed pods"
+      ],
+      "why": "The injector only adds the proxy to pods Kubernetes creates after the annotation exists, so a restart, not the annotation alone, meshes an already running workload. linkerd viz edges then proves the encryption instead of assuming it."
+    },
+    {
+      "title": "Restricting Access to a Live Service Safely",
+      "steps": [
+        "Apply a Server for the port with accessPolicy: audit",
+        "Run linkerd viz authz to see the requests the Server would deny",
+        "Apply an AuthorizationPolicy for each legitimate caller it shows",
+        "Confirm linkerd viz authz shows no unexpected unauthorized requests",
+        "Remove accessPolicy: audit so the Server enforces the default deny"
+      ],
+      "why": "Audit mode counts the requests the Server would deny while still letting them through, so you learn every real caller before deny can break one. You cannot see who would be denied until the Server exists, and you cannot safely enforce until you authorize every caller you saw."
+    },
+    {
+      "title": "The Certificate Chain Behind a Helm Install",
+      "steps": [
+        "Create the trust anchor certificate and key with step",
+        "Create the issuer certificate, signed by the trust anchor",
+        "Install the control plane chart with both files passed through --set-file",
+        "linkerd-identity signs each new proxy's workload certificate with the issuer",
+        "Two meshed proxies verify each other's certificates back to the trust anchor"
+      ],
+      "why": "Each certificate carries the signature of the one above it, and proxies trust only the anchor. An issuer that the installed anchor did not sign produces workload certificates no proxy accepts.",
+      "level": "advanced"
+    },
+    {
+      "title": "Rotating the Trust Anchor Without an Outage",
+      "steps": [
+        "Save the current trust anchor from the linkerd-identity-trust-roots ConfigMap",
+        "Create a new anchor and bundle it together with the current one",
+        "Install the bundle so every proxy trusts both anchors, then restart workloads",
+        "Create a new issuer signed by the new anchor and install it, then restart workloads again",
+        "Install the new anchor alone to remove the old one, then restart workloads a final time"
+      ],
+      "why": "A proxy that trusts only the old anchor rejects certificates signed under the new one. Every proxy must trust both anchors before you roll out a new issuer, or connections break.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Pod With No Proxy",
+      "stages": [
+        {
+          "evidence": "The namespace shop was annotated linkerd.io/inject=enabled yesterday.\n$ kubectl get pod web-abc -n shop -o jsonpath='{.spec.initContainers[*].name}{\"\\n\"}{.spec.containers[*].name}'\n\nweb",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Whether the pod started before the namespace annotation",
+              true,
+              "The proxy-injector only adds the proxy to pods Kubernetes creates after the annotation exists. A pod that predates the annotation stays unmeshed until it restarts, which is the most common reason for a missing proxy."
+            ],
+            [
+              "Whether the proxy-injector pods in linkerd are running",
+              false,
+              "Checking the injector's own health matters once you know the webhook should have run for this pod. Here the simpler, more likely cause is worth ruling out first."
+            ],
+            [
+              "Whether the Gateway API CRDs are installed in the cluster",
+              false,
+              "Gateway API CRDs affect HTTPRoute objects. They have no bearing on whether a pod gets the proxy sidecar."
+            ],
+            [
+              "Whether linkerd viz edges shows the web pod as secured",
+              false,
+              "Edges report mTLS between pods that are already meshed. A pod with no proxy at all has nothing yet to report on that front."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl rollout restart deployment web -n shop\n$ kubectl get pod web-xyz -n shop -o jsonpath='{.spec.initContainers[*].name}{\"\\n\"}{.spec.containers[*].name}'\n\nweb",
+          "ask": "The restart did not help. What do you do next?",
+          "options": [
+            [
+              "Look for linkerd.io/inject: disabled on the pod or Deployment",
+              true,
+              "A disabled annotation on the pod or its workload overrides the namespace annotation. Read the pod's metadata.annotations; finding it explains a restart that still produces an unmeshed pod."
+            ],
+            [
+              "Add the label linkerd.io/inject=enabled to the namespace",
+              false,
+              "Injection reads an annotation, not a label. Adding a label changes nothing the webhook looks at."
+            ],
+            [
+              "Raise the proxy's CPU and memory in the Helm values",
+              false,
+              "Resource sizing affects an already-injected proxy's limits. It does not explain why no proxy was added at all."
+            ],
+            [
+              "Run linkerd check --proxy against the shop namespace",
+              false,
+              "That checks the proxies that exist. This pod has none, so the check has nothing to say about why the webhook skipped it."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Requests Denied Once a Server Exists",
+      "stages": [
+        {
+          "evidence": "$ kubectl apply -f api-server.yaml\nserver.policy.linkerd.io/api-http created\nWithin seconds, every caller of api on port 8080 gets HTTP 403.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "linkerd viz authz -n shop deploy/api",
+              true,
+              "authz shows which requests each authorization allows and how many the Server rejects, so it confirms the Server is the cause and shows whether any authorization covers the callers."
+            ],
+            [
+              "kubectl delete server api-http -n shop",
+              false,
+              "Deleting the Server removes the protection it was meant to add. It does not tell you who the legitimate callers are."
+            ],
+            [
+              "kubectl rollout restart deployment api -n shop",
+              false,
+              "Restarting the api Deployment does not change which AuthorizationPolicies exist for its Server."
+            ],
+            [
+              "linkerd viz edges deployment -n shop",
+              false,
+              "edges reports whether connections are encrypted with mTLS. It does not show which ones are authorized."
+            ]
+          ]
+        },
+        {
+          "evidence": "linkerd viz authz shows the api-http Server with no authorization,\nand every request to it counted as unauthorized.\nThe only caller of api is the web Deployment, running as ServiceAccount web.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Add an AuthorizationPolicy naming web's ServiceAccount",
+              true,
+              "A Server denies every caller that no AuthorizationPolicy allows. A policy against the api-http Server that names the web ServiceAccount, the identity authz already shows, is the direct fix."
+            ],
+            [
+              "Set the Server's accessPolicy to audit permanently",
+              false,
+              "Audit mode is for finding every legitimate caller before enforcing. Leaving it on forever means the Server never denies anything."
+            ],
+            [
+              "Add the web pods' labels to the Server's podSelector",
+              false,
+              "podSelector picks the pods being protected, not the callers. Adding web there puts web's own port under the same deny and still authorizes nobody."
+            ],
+            [
+              "Create a NetworkPolicy that allows web to reach api on 8080",
+              false,
+              "The 403 comes from the api pod's proxy, which checks the caller's identity. A NetworkPolicy lets packets through that the proxy still rejects."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Requests Fail Through the Mesh but Work Direct to the Pod",
+      "stages": [
+        {
+          "evidence": "$ curl pod-ip:8080/orders\n200 OK\n$ curl http://api.shop:8080/orders\n504 Gateway Timeout",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "List the Servers, policies and HTTPRoutes in shop",
+              true,
+              "A Server with no AuthorizationPolicy for the caller, a route naming the wrong backend, and a timeout shorter than the response are the likely causes. kubectl get server,authorizationpolicy,httproute -n shop rules the first two in or out in one pass."
+            ],
+            [
+              "Check linkerd viz edges for an unsecured link to api",
+              false,
+              "edges says whether connections use mTLS. An unsecured connection still carries the request, so it does not explain a 504."
+            ],
+            [
+              "Run linkerd check --proxy for unhealthy proxies in shop",
+              false,
+              "It confirms the proxies are healthy and hold current certificates. A healthy proxy that applies a rule which ends the request passes this check."
+            ],
+            [
+              "kubectl rollout restart the api Deployment in shop",
+              false,
+              "Restarting a healthy pod that already answers direct requests does not change a routing, timeout, or authorization mismatch at the Service level."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ kubectl get server,authorizationpolicy,httproute -n shop\nNo resources found in shop namespace.\n$ kubectl get service api -n shop -o jsonpath='{.metadata.annotations}'\n{\"timeout.linkerd.io/request\":\"100ms\"}\nDirect requests to the pod take about 400 ms.",
+          "ask": "No policy or route exists. What is the fix?",
+          "options": [
+            [
+              "Raise or remove the Service's 100ms timeout annotation",
+              true,
+              "The proxy cuts off any request that runs past timeout.linkerd.io/request and answers 504. A 100 ms limit on a call that takes 400 ms fails every time, while a direct request never passes through that limit."
+            ],
+            [
+              "Add retry.linkerd.io/http=5xx to the api Service",
+              false,
+              "Every retry hits the same 100 ms limit and fails again, while adding load to the backend."
+            ],
+            [
+              "Create an AuthorizationPolicy for the calling workload",
+              false,
+              "No Server exists, so nothing denies the caller. An authorization denial would also return 403, not a timeout."
+            ],
+            [
+              "Roll the api Deployment so its pods start fresh",
+              false,
+              "The pod already answers in 400 ms when called directly. A restart does not change the timeout the proxy applies."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A Certificate Expiry Warning",
+      "stages": [
+        {
+          "evidence": "$ linkerd check\nx issuer cert is valid for at least 60 days\n  issuer certificate will expire on 2027-01-15",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "Whether you installed with Helm and your own certificates",
+              true,
+              "The rotation procedure differs: a CLI install with no certificate flags uses one certificate as both anchor and issuer, which needs the trust-anchor rotation procedure instead of the issuer-only one."
+            ],
+            [
+              "Roll every meshed workload so their proxies get new certificates",
+              false,
+              "Restarting meshed workloads gives proxies new workload certificates from the same issuer. It does not renew the issuer certificate that signs them."
+            ],
+            [
+              "linkerd check --proxy to see which proxies are affected",
+              false,
+              "Every proxy depends on the same issuer, so all of them are affected. What decides the next step is which rotation procedure applies, and that depends on how you created the certificates."
+            ],
+            [
+              "helm uninstall and reinstall linkerd-control-plane",
+              false,
+              "Reinstalling discards the running mesh's identity trust relationships. Rotating the certificate in place is the documented, much safer path."
+            ]
+          ]
+        },
+        {
+          "evidence": "You installed with Helm and created your own trust anchor and issuer with step.\nOnly the issuer certificate is reported as expiring soon.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Sign a new issuer with the same trust anchor and helm upgrade",
+              true,
+              "Only the issuer is expiring, and the trust anchor's key is still available to sign a new one. Rotating only the issuer, then running helm upgrade with the new issuer files, is the simpler of the two procedures."
+            ],
+            [
+              "Create a new trust anchor and bundle it with the old one",
+              false,
+              "That is the trust-anchor rotation procedure, needed only when the anchor itself is expiring. Here only the issuer is."
+            ],
+            [
+              "Wait for the proxies to renew their own certificates",
+              false,
+              "Proxies renew their 24-hour workload certificates automatically, but only against a living issuer. Once the issuer itself expires, there is nothing left for them to renew against."
+            ],
+            [
+              "Lower the workload certificate validity to 1 hour",
+              false,
+              "Shortening workload certificate lifetime does not address the issuer certificate that signs them running out."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Retry Route That Charges Twice",
+      "context": "This route is meant to make the proxy retry only the payments Service's reads, which are GETs. After a backend blip, payments charged some customers twice.",
+      "lines": [
+        "apiVersion: gateway.networking.k8s.io/v1",
+        "kind: HTTPRoute",
+        "metadata:",
+        "  name: payments-reads",
+        "  annotations:",
+        "    retry.linkerd.io/http: 5xx",
+        "spec:",
+        "  parentRefs:",
+        "    - name: payments",
+        "      kind: Service",
+        "      group: core",
+        "      port: 8080",
+        "  rules:",
+        "    - matches:",
+        "        - method: POST",
+        "      backendRefs:",
+        "        - name: payments",
+        "          port: 8080"
+      ],
+      "bad": 14,
+      "why": "The retry applies to every request the route matches. Matching POST retries the charge itself, which is not safe to send twice; retry only idempotent requests, such as a GET that reads data.",
+      "fix": "        - method: GET"
+    },
+    {
+      "title": "A Server That Locks Out Every Caller at Once",
+      "context": "api is live. The plan was to watch who calls it for a day before enforcing, but every caller got HTTP 403 the moment you applied this Server.",
+      "lines": [
+        "apiVersion: policy.linkerd.io/v1beta3",
+        "kind: Server",
+        "metadata:",
+        "  name: api-http",
+        "  namespace: shop",
+        "spec:",
+        "  podSelector:",
+        "    matchLabels:",
+        "      app: api",
+        "  port: 8080",
+        "  accessPolicy: deny"
+      ],
+      "bad": 10,
+      "why": "deny is the default, so this Server refuses every caller no AuthorizationPolicy allows from the moment it exists. audit counts the requests it would deny but lets them through, which is how you find every caller first.",
+      "fix": "  accessPolicy: audit"
+    },
+    {
+      "title": "An AuthorizationPolicy That Never Attaches",
+      "context": "The Server api-http protects port 8080 on the api pods. This policy applied without error, but web still gets HTTP 403.",
+      "lines": [
+        "apiVersion: policy.linkerd.io/v1alpha1",
+        "kind: AuthorizationPolicy",
+        "metadata:",
+        "  name: api-from-web",
+        "  namespace: shop",
+        "spec:",
+        "  targetRef:",
+        "    group: policy.linkerd.io",
+        "    kind: Server",
+        "    name: api",
+        "  requiredAuthenticationRefs:",
+        "    - name: web",
+        "      kind: ServiceAccount"
+      ],
+      "bad": 9,
+      "why": "targetRef names the Server object the policy authorizes, not the Deployment behind it. No Server is called api, so the policy attaches to nothing and api-http keeps denying web.",
+      "fix": "    name: api-http"
+    },
+    {
+      "title": "A Canary Split That Never Happens",
+      "context": "Callers use the web Service on port 8080. The route applies without error, but every request still goes to web and none to web-canary.",
+      "lines": [
+        "apiVersion: gateway.networking.k8s.io/v1",
+        "kind: HTTPRoute",
+        "metadata:",
+        "  name: web-split",
+        "spec:",
+        "  parentRefs:",
+        "    - name: web-split",
+        "      kind: Service",
+        "      group: core",
+        "      port: 8080",
+        "  rules:",
+        "    - backendRefs:",
+        "        - name: web",
+        "          port: 8080",
+        "          weight: 90",
+        "        - name: web-canary",
+        "          port: 8080",
+        "          weight: 10"
+      ],
+      "bad": 6,
+      "why": "parentRefs names the Service whose traffic the route takes over, not the route itself. No Service is called web-split, so no proxy applies the 90 and 10 split to calls for web.",
+      "fix": "    - name: web"
+    },
+    {
+      "title": "A Timeout That Never Takes Effect",
+      "context": "After adding a timeout annotation to the web Service, slow requests are still not cut off at 300 milliseconds.",
+      "lines": [
+        "apiVersion: v1",
+        "kind: Service",
+        "metadata:",
+        "  name: web",
+        "  namespace: shop",
+        "  annotations:",
+        "    timeout.linkerd.io/request: \"300\"",
+        "spec:",
+        "  selector:",
+        "    app: web",
+        "  ports:",
+        "    - port: 8080"
+      ],
+      "bad": 6,
+      "why": "The proxy reads this annotation as a duration with a unit. A bare 300 is not read as 300 milliseconds, so the limit you meant never takes effect.",
+      "fix": "    timeout.linkerd.io/request: \"300ms\"",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "Check the whole cluster before installing Linkerd for the first time.",
+      "base": [
+        "linkerd",
+        "check"
+      ],
+      "flags": [
+        "--pre"
+      ],
+      "extras": [
+        "--proxy",
+        "--crds",
+        "install"
+      ],
+      "why": "--pre finds a missing permission or unsupported Kubernetes version before you change anything in the cluster."
+    },
+    {
+      "prompt": "Mesh every pod created from now on in the namespace shop.",
+      "base": [
+        "kubectl",
+        "annotate",
+        "namespace",
+        "shop",
+        "linkerd.io/inject=enabled"
+      ],
+      "flags": [],
+      "extras": [
+        "label",
+        "linkerd.io/inject=disabled",
+        "deployment"
+      ],
+      "why": "The annotation marks the namespace so the proxy-injector webhook adds the sidecar to every pod Kubernetes creates in it from now on."
+    },
+    {
+      "prompt": "shop is annotated, but the web Deployment's pods started before that. Mesh them.",
+      "base": [
+        "kubectl",
+        "rollout",
+        "restart",
+        "deployment/web"
+      ],
+      "flags": [
+        "-n shop"
+      ],
+      "extras": [
+        "status",
+        "undo",
+        "deployment/api"
+      ],
+      "why": "The injector only adds the proxy when Kubernetes creates a pod, so running pods stay unmeshed until a restart replaces them."
+    },
+    {
+      "prompt": "You restarted the meshed workloads. Check the control plane and every injected proxy.",
+      "base": [
+        "linkerd",
+        "check"
+      ],
+      "flags": [
+        "--proxy"
+      ],
+      "extras": [
+        "--pre",
+        "version",
+        "viz"
+      ],
+      "why": "This also confirms each proxy reached the control plane and holds a current certificate."
+    },
+    {
+      "prompt": "Show the golden metrics for every Deployment in shop.",
+      "base": [
+        "linkerd",
+        "viz",
+        "stat",
+        "deploy"
+      ],
+      "flags": [
+        "-n shop"
+      ],
+      "extras": [
+        "edges",
+        "tap",
+        "authz"
+      ],
+      "why": "stat reports success rate, request rate and latency percentiles, the three numbers that say whether a service is healthy."
+    },
+    {
+      "prompt": "Show which connections between Deployments in shop use mTLS.",
+      "base": [
+        "linkerd",
+        "viz",
+        "edges",
+        "deployment"
+      ],
+      "flags": [
+        "-n shop"
+      ],
+      "extras": [
+        "stat",
+        "tap",
+        "authz"
+      ],
+      "why": "The SECURED column shows a check mark only when both ends of a connection are meshed."
+    },
+    {
+      "prompt": "Before enforcing the api-http Server, see which requests to the api Deployment in shop it would deny.",
+      "base": [
+        "linkerd",
+        "viz",
+        "authz",
+        "deploy/api"
+      ],
+      "flags": [
+        "-n shop"
+      ],
+      "extras": [
+        "edges",
+        "stat",
+        "tap"
+      ],
+      "why": "authz shows which requests each authorization allows and how many the Server rejects, so you can authorize every real caller before deny takes effect."
+    },
+    {
+      "prompt": "Every request to the web Service in shop is a read that is safe to repeat. Make the proxy retry requests that fail with a 5xx status.",
+      "base": [
+        "kubectl",
+        "annotate",
+        "service",
+        "web",
+        "retry.linkerd.io/http=5xx"
+      ],
+      "flags": [
+        "-n shop"
+      ],
+      "extras": [
+        "timeout.linkerd.io/request=300ms",
+        "deployment",
+        "label"
+      ],
+      "why": "A retry annotation on a Service applies to every request to it, so it belongs there only when all of them are safe to repeat. The proxy retries each failed request once by default.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Confirm that linkerd-identity loaded a newly rotated issuer certificate.",
+      "base": [
+        "kubectl",
+        "get",
+        "events"
+      ],
+      "flags": [
+        "--field-selector reason=IssuerUpdated",
+        "-n linkerd"
+      ],
+      "extras": [
+        "cm",
+        "pods",
+        "-n shop"
+      ],
+      "why": "An IssuerUpdated event confirms the control plane picked up the new issuer before you restart any workloads to switch their proxies onto it.",
+      "level": "advanced"
+    }
+  ]
+}

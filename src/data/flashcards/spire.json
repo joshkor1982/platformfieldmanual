@@ -1,0 +1,266 @@
+{
+  "title": "SPIRE",
+  "cards": [
+    {
+      "name": "SPIFFE ID",
+      "group": "Core Identity Concepts",
+      "answer": "The URI-style name that identifies one program inside a trust domain",
+      "note": "It looks like spiffe://example.org/ns/payments/sa/api, with the trust domain first and a path after it. The path is case sensitive, so Payments and payments are two different names."
+    },
+    {
+      "name": "Trust domain",
+      "group": "Core Identity Concepts",
+      "answer": "One organization's own signing keys and the names they issue",
+      "note": "It is the host part of every SPIFFE ID, such as example.org, and it never changes once in use. Two trust domains can swap bundles to check each other's names, but neither can issue the other's."
+    },
+    {
+      "name": "SVID",
+      "group": "Core Identity Concepts",
+      "answer": "The short-lived certificate that carries a program's name, signed by SPIRE",
+      "note": "It lasts one hour by default, and the agent renews it at about half its life. A program shows it to peers in mutual TLS, where both sides check each other."
+    },
+    {
+      "name": "Trust bundle",
+      "group": "Core Identity Concepts",
+      "answer": "The set of public keys a program uses to check other names",
+      "note": "SPIRE hands it out beside every SVID, so no program configures a key file by hand. A copy saved to a file goes stale at the next key change, so programs should keep reading it from the agent."
+    },
+    {
+      "name": "Workload API",
+      "group": "Core Identity Concepts",
+      "answer": "The local socket where a program asks its agent for an identity",
+      "note": "The program presents nothing, because the agent asks the operating system who is calling. That is why anyone may open the socket: matching facts, not file permissions, decide who gets an identity."
+    },
+    {
+      "name": "spire-server",
+      "group": "Architecture",
+      "answer": "Holds the signing keys and registration rules for one trust domain",
+      "note": "Agents dial it, and programs never talk to it directly. Several servers can share one database, so the domain stays up when one of them fails."
+    },
+    {
+      "name": "spire-agent",
+      "group": "Architecture",
+      "answer": "Runs on every machine, proves it, and hands identities to local programs",
+      "note": "It always dials out to the server, and programs only talk to the agent on their own machine. Because it caches identities ahead of time, programs keep working through a short server outage."
+    },
+    {
+      "name": "Registration entry",
+      "group": "Architecture",
+      "answer": "A rule saying which caller facts earn which SPIFFE ID",
+      "note": "Every fact in the rule must be true of the caller, such as namespace payments and service account api. Use the fewest facts that pick out exactly one program."
+    },
+    {
+      "name": "Attestation",
+      "group": "Architecture",
+      "answer": "Proving who a machine or program is from facts the platform knows",
+      "note": "The agent first proves its machine to the server, then asks the operating system about each program that calls it. Nothing secret has to be copied onto the machine for this to work."
+    },
+    {
+      "name": "spire-server healthcheck",
+      "group": "Everyday Commands",
+      "answer": "Confirms the central signing service is up and answering",
+      "note": "Run it first when many programs fail at once, because every agent renews identities from this one place. spire-agent healthcheck runs the same check against one machine's agent."
+    },
+    {
+      "name": "spire-server agent list",
+      "group": "Everyday Commands",
+      "answer": "Lists every machine that has proven itself so far",
+      "note": "A new machine missing from this list never finished proving itself. Together with the two healthchecks, it is one of three checks that a setup works."
+    },
+    {
+      "name": "spire-agent api fetch x509",
+      "group": "Everyday Commands",
+      "answer": "Shows which identity the caller would receive, as a certificate",
+      "note": "Run it as the program's own user, so the agent sees the same facts the program would show. If no rule matches, it prints no identity issued instead."
+    },
+    {
+      "name": "spire-server entry show",
+      "group": "Everyday Commands",
+      "answer": "Prints the registration rule for a given name, with its facts",
+      "note": "Compare its facts with what the agent saw about the caller when an identity is missing. One fact that differs, such as the service account, is enough to stop a match."
+    },
+    {
+      "name": "spire-server bundle show -format spiffe",
+      "group": "Everyday Commands",
+      "answer": "Exports this domain's public keys for another domain to trust",
+      "note": "Two domains swap this output once to start trusting each other's names. Only public keys leave, so neither side can issue identities in the other's domain."
+    },
+    {
+      "name": "Why identity outages arrive late",
+      "group": "What Goes Wrong",
+      "answer": "Programs keep cached certificates, then all fail together as those expire",
+      "note": "When the server stops, nothing breaks at first, and then every SVID expires within one lifetime, an hour with the defaults. Alert on expiry and sync, not only on whether the server is up."
+    },
+    {
+      "name": "The error no identity issued",
+      "group": "What Goes Wrong",
+      "answer": "No registration rule matches the facts about the caller",
+      "note": "The agent knows who is calling, but no rule asks for those facts. Compare what the agent saw with the rule that spire-server entry show prints."
+    },
+    {
+      "name": "Pods left on the default service account",
+      "group": "What Goes Wrong",
+      "answer": "Every such pod in the namespace shares one name",
+      "note": "SPIRE names a pod from its namespace and service account, so pods that never set serviceAccountName all look alike. Give each program its own service account and a rule that names it."
+    },
+    {
+      "name": "Payments and payments in an ID path",
+      "group": "What Goes Wrong",
+      "answer": "Two different names, because uppercase and lowercase differ there",
+      "note": "A rule for /ns/Payments never matches a program named under /ns/payments. Pick one spelling for paths and keep it, because every tool compares the exact text."
+    },
+    {
+      "name": "A trust bundle copied to a file by hand",
+      "group": "What Goes Wrong",
+      "answer": "Goes stale at the next key change, so peers see unknown authority",
+      "note": "The server replaces its signing key on a schedule, and the copied file never learns the new one. Read the bundle from the agent instead, so every new key arrives by itself."
+    },
+    {
+      "name": "join_token",
+      "group": "Node Attestation Methods",
+      "answer": "Proves possession of a one-time token generated for bootstrapping",
+      "note": "An agent attested this way carries no selectors beyond its own ID, so give each token a readable alias to use as a parent. A token works once and expires 600 seconds after generation by default.",
+      "level": "advanced"
+    },
+    {
+      "name": "k8s_psat",
+      "group": "Node Attestation Methods",
+      "answer": "Proves a projected Kubernetes service account token the API confirms",
+      "note": "Three settings must all agree for k8s_psat to succeed: the mounted token's audience, the agent's named cluster, and the server's matching cluster entry. k8s_psat is the one the production Helm chart selects by default, needing no manually generated bootstrap tokens.",
+      "level": "advanced"
+    },
+    {
+      "name": "tpm_devid",
+      "group": "Node Attestation Methods",
+      "answer": "Proves a device identity certificate whose key lives inside a TPM chip",
+      "note": "The private key is created inside the chip and cannot leave it, so the certificate proves which physical machine is asking. It suits hardware shipped to a site nobody can visit.",
+      "level": "advanced"
+    },
+    {
+      "name": "x509pop",
+      "group": "Node Attestation Methods",
+      "answer": "Proves possession of a key behind an existing host certificate",
+      "note": "A fleet that already issues host certificates can reuse them to attest agents, with no new bootstrap secret to deliver. The sshpop attestor does the same for fleets with SSH host certificates.",
+      "level": "advanced"
+    },
+    {
+      "name": "unix workload attestor",
+      "group": "Workload Attestation and Registration",
+      "answer": "Produces selectors from a caller's user and group identifiers",
+      "note": "It identifies a caller by the user and group the kernel reports, such as unix:user:api. With discover_workload_path it also reads the binary's path and hash, which usually requires the agent to run as root.",
+      "level": "advanced"
+    },
+    {
+      "name": "k8s workload attestor",
+      "group": "Workload Attestation and Registration",
+      "answer": "Produces selectors from a pod's namespace, service account and labels",
+      "note": "An entry matching only k8s:ns and k8s:sa is the usual narrow pattern. Remember that any other pod in that namespace running as that service account, such as a debugging pod, receives the same identity.",
+      "level": "advanced"
+    },
+    {
+      "name": "Node selector",
+      "group": "Workload Attestation and Registration",
+      "answer": "A fact about a machine that the server records during attestation",
+      "note": "Examples are a cluster name or an allowed node label, such as k8s_psat:cluster:prod-east. A node alias entry matches every agent that carries its selectors, so one entry can cover a whole cluster.",
+      "level": "advanced"
+    },
+    {
+      "name": "Node alias",
+      "group": "Workload Attestation and Registration",
+      "answer": "One shared entry that lets many agents all issue the same identity",
+      "note": "Creating one entry carrying the dedicated node flag together with node selectors is what produces a node alias. Workload entries can then name that alias as their parent, so a workload receives its identity no matter which node schedules it.",
+      "level": "advanced"
+    },
+    {
+      "name": "ClusterSPIFFEID",
+      "group": "Workload Attestation and Registration",
+      "answer": "A custom resource template that the controller turns into entries",
+      "note": "The controller manager watches pods and creates, updates and deletes entries from this template, so nobody writes entries by hand as pods come and go. It processes only resources whose className matches its own, and silently ignores the rest.",
+      "level": "advanced"
+    },
+    {
+      "name": "ca_ttl",
+      "group": "Rotation and TTLs",
+      "answer": "The lifetime of the server's signing certificate authority key",
+      "note": "The server prepares the next CA when half of it remains and switches signing at one sixth, so this value sets how long consumers have to learn a new CA. The default is 24 hours.",
+      "level": "advanced"
+    },
+    {
+      "name": "default_x509_svid_ttl",
+      "group": "Rotation and TTLs",
+      "answer": "The default one-hour lifetime of an X.509 workload credential",
+      "note": "Keep it at or under one sixth of ca_ttl, capped at seven days, or the server clips SVIDs during rotation. Agents renew each cached SVID at about half of its lifetime.",
+      "level": "advanced"
+    },
+    {
+      "name": "availability_target",
+      "group": "Rotation and TTLs",
+      "answer": "An agent setting that renews a credential early to survive an outage",
+      "note": "Setting availability_target to at least twenty four hours means a server outage shorter than that target costs the workload nothing. The leftover grace period, the credential's full lifetime minus this target value, must still measure at least twelve hours for the setting to hold.",
+      "level": "advanced"
+    },
+    {
+      "name": "localauthority x509 taint",
+      "group": "Rotation and TTLs",
+      "answer": "Marks an old authority so agents rotate every credential it signed early",
+      "note": "Running localauthority x509 taint still leaves the marked authority inside the trust bundle for now, only forcing an accelerated rotation rather than removing anything. Revoking that same marked authority afterward, once the accelerated rotation finishes everywhere, is the later step that removes it from the bundle permanently.",
+      "level": "advanced"
+    },
+    {
+      "name": "Federation",
+      "group": "Federation",
+      "answer": "Lets a workload in one domain validate an SVID from another domain",
+      "note": "Only public CA material crosses between the two sides under federation, and neither side gains any power to issue identities inside the other's domain. Accepting a peer's bundle this way authorizes nothing by itself, since a separate decision still has to grant any access.",
+      "level": "advanced"
+    },
+    {
+      "name": "Bundle endpoint",
+      "group": "Federation",
+      "answer": "An HTTPS listener one server exposes so a peer can fetch its trust keys",
+      "note": "The https_spiffe profile serves it with the server's own SVID, so a new peer needs a bootstrap bundle to trust the first connection. The https_web profile uses a certificate the system store already trusts and needs no bootstrap.",
+      "level": "advanced"
+    },
+    {
+      "name": "federates_with block",
+      "group": "Federation",
+      "answer": "Names one peer trust domain and where to fetch its bundle",
+      "note": "Keep its refresh hint well under ca_ttl, so a prepared CA reaches every peer before it activates. The first bundle still has to be exchanged once, out of band, through a channel both sides trust.",
+      "level": "advanced"
+    },
+    {
+      "name": "spire-server bundle list",
+      "group": "Federation",
+      "answer": "Shows the keys of every federated peer held at this moment",
+      "note": "Run it on each federation peer after a CA rotation to confirm the peer holds your refreshed bundle. A peer that still holds only the old bundle rejects every SVID on the new chain.",
+      "level": "advanced"
+    },
+    {
+      "name": "SDS",
+      "group": "Mesh and Operations",
+      "answer": "Envoy's API for receiving certificates on the agent socket",
+      "note": "Envoy connects to the same socket the Workload API uses, gets attested like any other workload, and receives its certificate and validation context as resources the agent rotates in place. Nothing about SDS writes a file to disk or needs a sidecar restart when a certificate changes underneath it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Upstream authority",
+      "group": "Mesh and Operations",
+      "answer": "A plugin that chains SPIRE's root under a CA you already run",
+      "note": "The server becomes an intermediate under a root your other systems already trust, through plugins such as vault, cert-manager or aws_pca. Rebuilding the SPIRE server then does not change the root every consumer pins.",
+      "level": "advanced"
+    },
+    {
+      "name": "Server backup pair",
+      "group": "Mesh and Operations",
+      "answer": "The datastore and the disk KeyManager key file, backed up together",
+      "note": "A lost datastore forces every agent to re-attest and every registration entry to be recreated from scratch. A lost key file forces a brand new root CA that every consumer which pinned the old one must now learn, unless an upstream authority already owns that root.",
+      "level": "advanced"
+    },
+    {
+      "name": "Clock skew",
+      "group": "Mesh and Operations",
+      "answer": "Makes a freshly issued certificate look expired or not yet valid",
+      "note": "The verifier checks X.509 validity against its own clock, so a host 20 minutes behind rejects a certificate minted a moment ago. Fix the time source, because a longer TTL does not help a clock that runs behind.",
+      "level": "advanced"
+    }
+  ]
+}

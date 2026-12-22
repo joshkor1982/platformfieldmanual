@@ -1,0 +1,160 @@
+{
+  "title": "mTLS and X.509",
+  "one_line": "Mutual TLS, or mTLS, is an encrypted connection where both the server and the client prove who they are with signed digital certificates before data moves.",
+  "panels": [
+    {
+      "title": "Mutual TLS Defined",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Server shows cert",
+          "Client shows cert",
+          "Both verified"
+        ]
+      },
+      "bullets": [
+        "TLS encrypts a connection and lets the client check the server.",
+        "Mutual TLS also makes the client prove who it is.",
+        "Services, devices and admin APIs use it to know their callers."
+      ]
+    },
+    {
+      "title": "Certificates Are Signed IDs",
+      "diagram": {
+        "kind": "stack",
+        "container": "One certificate",
+        "nodes": [
+          "Name (SAN)",
+          "Purpose (EKU)",
+          "Validity dates",
+          "Issuer's signature"
+        ],
+        "note": "The holder also proves it owns the matching private key."
+      },
+      "bullets": [
+        "A certificate authority, or CA, signs each certificate it issues.",
+        "The SAN, not the old Common Name, holds spiffe://example.internal/gateway/site-3.",
+        "The purpose field marks it for server use or client use."
+      ]
+    },
+    {
+      "title": "The Chain of Trust",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Root CA (offline)",
+          "Intermediate CA",
+          "Leaf certificate"
+        ]
+      },
+      "bullets": [
+        "The root signs only intermediates and stays offline.",
+        "Intermediates sign the leaf certificates that services present.",
+        "Separate intermediates for servers and clients limit one mistake's reach."
+      ]
+    },
+    {
+      "title": "Three Separate Checks",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Chain trusted",
+          "Identity matches",
+          "Action allowed"
+        ]
+      },
+      "bullets": [
+        "TLS itself only checks that the chain reaches a trusted CA.",
+        "Checking which identity is calling needs an explicit name rule.",
+        "The site-3 gateway may send site 3 data, not run every site."
+      ]
+    },
+    {
+      "title": "Enforcing at the Proxy",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Client cert",
+          "Proxy verifies",
+          "App authorizes"
+        ]
+      },
+      "bullets": [
+        "A proxy such as nginx or Envoy can require client certificates.",
+        "It passes the verified identity to the service behind it.",
+        "The service still decides what that identity may do."
+      ]
+    },
+    {
+      "title": "Revoking a Certificate",
+      "diagram": {
+        "kind": "set",
+        "nodes": [
+          "Revocation list",
+          "Live status check",
+          "Short lifetime"
+        ]
+      },
+      "bullets": [
+        "Revocation cancels a certificate before its expiry date.",
+        "Most TLS libraries do not fetch revocation data on their own.",
+        "Short-lived certificates that stop renewing work even offline."
+      ]
+    },
+    {
+      "title": "Automatic Workload Identity",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Workload checked",
+          "Short cert issued",
+          "Auto rotated"
+        ]
+      },
+      "bullets": [
+        "With many services, SPIRE issues certificates automatically.",
+        "It identifies each workload from facts it can observe.",
+        "Certificates are short-lived and renew before they expire."
+      ]
+    },
+    {
+      "title": "Replacing a Root CA",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          "Old root",
+          "Old + new bundle",
+          "New root only"
+        ]
+      },
+      "bullets": [
+        "During the overlap, every verifier trusts both roots.",
+        "Move every service to new certificates, then test both directions.",
+        "Remove the old root only after every peer has moved."
+      ]
+    }
+  ],
+  "core": {
+    "title": "Running mTLS Well",
+    "items": [
+      "Issue client certificates from a private CA, not a public one.",
+      "Keep the root CA's key offline and use it rarely.",
+      "Issue separate certificates for server and client purposes.",
+      "Test that a bad certificate is rejected, not only that good ones pass.",
+      "Write down whether each verifier checks revocation.",
+      "Start renewals early enough to outlast the longest link outage.",
+      "Keep clocks accurate, because every validity check depends on time."
+    ]
+  },
+  "nuggets": [
+    "Public CAs are dropping client certificate support.",
+    "A 403 after a good handshake is policy, not TLS.",
+    "Connections already open can outlive an expired certificate.",
+    "'certificate has expired': check renewal, then the reload, then the clock.",
+    "A compromised CA is an emergency, not a scheduled rotation.",
+    "Federation shares trust bundles, not blanket authorization.",
+    "Renewing a leaf needs only a reload of one service.",
+    "Verify error 20 usually means a missing intermediate certificate."
+  ],
+  "remember": "A valid client certificate proves who is calling, not what they may do."
+}

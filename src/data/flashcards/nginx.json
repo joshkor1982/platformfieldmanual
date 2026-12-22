@@ -1,0 +1,246 @@
+{
+  "title": "nginx",
+  "cards": [
+    {
+      "name": "Reverse proxy",
+      "group": "core concepts",
+      "answer": "Accepts client connections and forwards each request to an application.",
+      "note": "Clients only talk to nginx, never to the backend reached through `proxy_pass`, so it can terminate TLS, add headers such as `X-Forwarded-For`, and pick an upstream. That same position lets it cache responses, rate limit and serve static files without the application seeing any of it."
+    },
+    {
+      "name": "Server block",
+      "group": "core concepts",
+      "answer": "One site on the nginx host, chosen by the host name a client asks for.",
+      "note": "nginx keeps the server blocks whose `listen` address and port match the connection, then narrows by SNI during the TLS handshake and by the `Host` header against `server_name` afterward. Several server blocks can share one `listen` address while answering for different `server_name` values."
+    },
+    {
+      "name": "Location",
+      "group": "core concepts",
+      "answer": "Handling rules for one set of request paths, such as /api/, inside a site.",
+      "note": "nginx matches an exact `location = /healthz` first, then the longest prefix such as `location /api/`, then `~` or `~*` regular expressions in file order. A `proxy_set_header` in `location /` does not pass to sibling `location /api/`, so a shared setting belongs in `server` or `http`."
+    },
+    {
+      "name": "Upstream",
+      "group": "core concepts",
+      "answer": "A named group of backend servers nginx forwards requests to.",
+      "note": "An `upstream` block such as `field_app` lists `server 127.0.0.1:9000;` lines, so the route and the backend address change independently. Adding `keepalive 16;` lets nginx reuse those backend connections instead of opening a new one per request."
+    },
+    {
+      "name": "Worker process",
+      "group": "core concepts",
+      "answer": "Handles the actual client and backend connections for requests.",
+      "note": "Several worker processes run at once under the master process, each accepting connections on the `listen` addresses named in a `server` block. A reload replaces them gradually, so traffic never stops while the swap finishes."
+    },
+    {
+      "name": "sudo nginx -t",
+      "group": "everyday commands",
+      "answer": "Checks the configuration files for syntax errors without touching the running service.",
+      "note": "Run it after every edit and before every reload. It cannot prove that the app answers or that a certificate is trusted, so finish with a real request."
+    },
+    {
+      "name": "sudo nginx -T",
+      "group": "everyday commands",
+      "answer": "Prints the whole configuration on disk with every include expanded.",
+      "note": "Read this output instead of guessing from file names, and search it for your edit when a change has no effect. It shows the files on disk, which is not always what the running workers use."
+    },
+    {
+      "name": "sudo systemctl reload nginx",
+      "group": "everyday commands",
+      "answer": "Starts new workers on the new configuration while the old ones finish their requests.",
+      "note": "A valid change takes effect without dropping traffic. If the new configuration is invalid, nginx logs the error and keeps running the old one, so read the error log afterward."
+    },
+    {
+      "name": "Error log",
+      "group": "everyday commands",
+      "answer": "Names the reason a request failed, such as a refused backend connection.",
+      "note": "Most packages write it to /var/log/nginx/error.log, and sudo tail -f shows new lines as they arrive. Read it before you change permissions, timeouts or anything else."
+    },
+    {
+      "name": "Access log",
+      "group": "everyday commands",
+      "answer": "Records every request nginx handled, with its status, one line each.",
+      "note": "It shows what each client asked for and the status it got back. With upstream fields added to the format, it also shows which backend answered and how long it took."
+    },
+    {
+      "name": "Host header",
+      "group": "request routing",
+      "answer": "The site name a client asks for, which nginx compares with server_name.",
+      "note": "nginx matches the `Host` header against each server's `server_name` values, exact names first, then wildcards, then regular expressions. A `Host` that matches nothing reaches the server marked `default_server`, or the first one defined, which is why a typo often shows the wrong site."
+    },
+    {
+      "name": "default_server",
+      "group": "request routing",
+      "answer": "The site that answers any host name that no server block lists.",
+      "note": "Adding `default_server` to a `listen` line gives every `Host` header that matches no `server_name` somewhere predictable to land. Returning 444, which closes the connection with no response, or 404 there instead of the real site makes a naming mistake visible at once."
+    },
+    {
+      "name": "location = /healthz",
+      "group": "request routing",
+      "answer": "Matches only that one exact path, and wins before any other path rule.",
+      "note": "The equals sign marks an exact match, so /healthz/ or /healthz2 do not reach it. Use it for a fixed path such as a health check that must never fall into a broader rule."
+    },
+    {
+      "name": "location /api/",
+      "group": "request routing",
+      "answer": "A prefix match; when no regex matches, the longest matching prefix wins.",
+      "note": "nginx notes the longest prefix that matches a path, then tries the regular-expression locations. If none of them matches, the noted prefix handles the request."
+    },
+    {
+      "name": "location ~ \\.php$",
+      "group": "request routing",
+      "answer": "A regular expression rule, tried in file order; the first match wins.",
+      "note": "A tilde marks a case-sensitive regular expression and ~* a case-insensitive one. A matching regex beats the longest prefix, so an early broad regex can capture paths you meant for a prefix."
+    },
+    {
+      "name": "return 444",
+      "group": "request routing",
+      "answer": "Closes the connection without sending the client any response.",
+      "note": "Put it in the default server so a request for a name nobody configured fails at once. Without it, a typo in a host name quietly shows some other real site."
+    },
+    {
+      "name": "proxy_pass",
+      "group": "directives and settings",
+      "answer": "Forwards a matched request to the app, such as http://field_app.",
+      "note": "`proxy_pass http://field_app/;` with a trailing slash strips the matched `location /api/` prefix, so `/api/orders` reaches the backend as `/orders`; dropping the slash forwards the path unchanged. Mixing the two up is one of the most common routing mistakes in a proxy configuration."
+    },
+    {
+      "name": "proxy_set_header Host $host",
+      "group": "directives and settings",
+      "answer": "Passes the name the client asked for on to the app.",
+      "note": "Without this line nginx sends the upstream group's name, such as field_app, which many applications reject. Include it in every location that proxies, because locations do not inherit settings from each other."
+    },
+    {
+      "name": "client_max_body_size",
+      "group": "directives and settings",
+      "answer": "The largest upload nginx accepts, 1 MB unless you raise it.",
+      "note": "A body larger than `client_max_body_size`, 1 MB by default, is refused with a 413 before the backend ever sees it. Raising it only in the `server` or `location` that accepts large uploads avoids opening every other route to the same larger limit."
+    },
+    {
+      "name": "proxy_read_timeout",
+      "group": "directives and settings",
+      "answer": "The longest gap nginx waits between reads from a backend.",
+      "note": "`proxy_read_timeout`, 60 seconds by default, bounds the gap between two reads from the backend, not the whole response, so a slow trickle can still finish. An SSE or WebSocket route needs a higher value, such as 75s, set above the application's own heartbeat interval."
+    },
+    {
+      "name": "413 Request Entity Too Large",
+      "group": "failure modes",
+      "answer": "An upload is bigger than nginx allows, so the app never sees it.",
+      "note": "nginx refuses the body itself, at 1 MB by default, so the backend never sees the request and its log shows nothing. Raise `client_max_body_size` only in the `server` or `location` that accepts uploads, not globally."
+    },
+    {
+      "name": "502 Bad Gateway",
+      "group": "failure modes",
+      "answer": "nginx could not get a valid response from the backend.",
+      "note": "The error log names the reason: `connect() failed (111: Connection refused)` means nothing listens on that address, and `upstream prematurely closed connection` means the backend crashed mid-response. Testing the backend directly with the same name and CA, as with `openssl s_client`, usually finds the real cause."
+    },
+    {
+      "name": "504 Gateway Timeout",
+      "group": "failure modes",
+      "answer": "The backend never answered within the time nginx allowed it.",
+      "note": "The backend did not answer within `proxy_read_timeout`, 60 seconds by default, though a proxy further in front of nginx may enforce its own shorter deadline first. Comparing `$upstream_response_time` in the access log against the application's own timings separates a slow backend from a proxy setting."
+    },
+    {
+      "name": "Address already in use",
+      "group": "failure modes",
+      "answer": "Startup fails because another program holds the port nginx wants.",
+      "note": "The error log shows `bind() to 0.0.0.0:80 failed (98: Address already in use)`, and `sudo ss -ltnp 'sport = :80'` names which process owns that port. Stopping an old master with `nginx -s quit`, or moving the conflicting process, clears the failure."
+    },
+    {
+      "name": "404 only behind the proxy",
+      "group": "failure modes",
+      "answer": "The app gets a different path than expected; check proxy_pass's trailing slash.",
+      "note": "A trailing slash on proxy_pass replaces the matched location prefix, so /api/orders can reach the app as /orders. Compare the app's own request log with the URL the client sent."
+    },
+    {
+      "name": "Master process",
+      "group": "core concepts",
+      "answer": "Reads the configuration and manages the separate worker processes.",
+      "note": "Running `sudo systemctl reload nginx` tells the master process to start new workers under the new configuration while old workers finish requests already in flight. That is what lets a valid change take effect without dropping any connection.",
+      "level": "advanced"
+    },
+    {
+      "name": "Context",
+      "group": "core concepts",
+      "answer": "A configuration block that holds a related set of directives.",
+      "note": "Contexts nest as main, `events`, `http`, `server`, `location` and `stream`, and each directive is valid only in the contexts its documentation lists. Packages include `conf.d/*.conf` inside `http`, so a file dropped there must hold `server` blocks, not another `http` block.",
+      "level": "advanced"
+    },
+    {
+      "name": "try_files",
+      "group": "request routing",
+      "answer": "Checks for a file, then a directory, before giving up.",
+      "note": "`try_files $uri $uri/ =404;` looks under `root`, which appends the whole request URI, so `/guide/a.html` maps to `/srv/field-docs/guide/a.html`. A 404 for a file you can see on disk usually means `root` or `alias` maps the URI somewhere else.",
+      "level": "advanced"
+    },
+    {
+      "name": "SNI",
+      "group": "request routing",
+      "answer": "The name a client sends during the handshake before encryption starts.",
+      "note": "nginx can use the SNI name to pick the `server` block and the certificate the client sees, before the request itself is even readable. The `Host` header then confirms the server against `server_name`, so the two checks can disagree when a certificate covers the wrong name.",
+      "level": "advanced"
+    },
+    {
+      "name": "proxy_buffering",
+      "group": "directives and settings",
+      "answer": "Lets nginx gather a backend response in buffers before passing it on.",
+      "note": "Setting `proxy_buffering off` on an SSE or streaming `location` lets each event reach the client as soon as the backend sends it, instead of waiting for a complete response. Leaving it on everywhere else protects slow clients from a slow backend.",
+      "level": "advanced"
+    },
+    {
+      "name": "proxy_ssl_verify",
+      "group": "directives and settings",
+      "answer": "Controls whether nginx checks the backend's certificate.",
+      "note": "Off by default, `proxy_ssl_verify` lets nginx accept any certificate a backend presents, which only encrypts the connection without checking who answers. Turning it on with `proxy_ssl_trusted_certificate` and `proxy_ssl_name` makes that backend connection trustworthy, not only private.",
+      "level": "advanced"
+    },
+    {
+      "name": "set_real_ip_from",
+      "group": "directives and settings",
+      "answer": "Lists the addresses nginx trusts to supply a real client address.",
+      "note": "Only a connection from an address listed in `set_real_ip_from`, such as `192.0.2.5`, gets `$remote_addr` replaced with the value `real_ip_header X-Forwarded-For` names. Trusting every source instead lets any client forge the address that logs and rate limits rely on.",
+      "level": "advanced"
+    },
+    {
+      "name": "X-Forwarded-Proto",
+      "group": "TLS and headers",
+      "answer": "Tells the backend whether the client used http or https at the proxy.",
+      "note": "nginx sets it from $scheme, because the backend only ever sees nginx's plain connection. Without it, an application behind TLS termination can think every request is plain HTTP and redirect back to itself in a login loop.",
+      "level": "advanced"
+    },
+    {
+      "name": "Upgrade header",
+      "group": "TLS and headers",
+      "answer": "Asks the server to switch the connection to another protocol.",
+      "note": "Because `Upgrade` is a hop-by-hop header, nginx forwards it only with an explicit `proxy_set_header Upgrade $http_upgrade;` line paired with `Connection`. Leaving that out is the most common reason a WebSocket's `101 Switching Protocols` handshake fails only behind the proxy.",
+      "level": "advanced"
+    },
+    {
+      "name": "proxy_ssl_name",
+      "group": "TLS and headers",
+      "answer": "Sets the name nginx sends as SNI and checks in the backend certificate.",
+      "note": "It belongs to the TLS layer, while the `Host` header picks the application's virtual host, so the two often match but are set separately. A wrong value fails verification, which shows as an SSL error in the log and a 502 for the client.",
+      "level": "advanced"
+    },
+    {
+      "name": "PROXY protocol",
+      "group": "TLS and headers",
+      "answer": "Carries the client address in a short header before the actual stream.",
+      "note": "Unlike `X-Forwarded-For`, PROXY protocol also works for non-HTTP traffic since it sits below the application protocol. Both ends enable it, with `listen 443 proxy_protocol;` and `real_ip_header proxy_protocol;`, on a listener ordinary clients cannot reach directly.",
+      "level": "advanced"
+    },
+    {
+      "name": "ssl_verify_client",
+      "group": "TLS and headers",
+      "answer": "Requires a client to present a certificate trusted by a chosen authority.",
+      "note": "Setting `ssl_verify_client on` with `ssl_client_certificate` proves the client holds a private key matching a certificate in that CA bundle, recorded in `$ssl_client_verify` and `$ssl_client_s_dn`. A verified identity still says nothing about what that client may do, which the application must decide separately.",
+      "level": "advanced"
+    },
+    {
+      "name": "Permission denied pod crash loop",
+      "group": "failure modes",
+      "answer": "A non-root container cannot write its own temporary or process files.",
+      "note": "The pod log shows `mkdir() \"/var/cache/nginx/client_temp\" failed (13: Permission denied)`, because those directories and the PID file under `/run` belong to root. Mounting writable `emptyDir` volumes at those paths, and listening on a port above 1024 such as 8080, lets the same image run without root.",
+      "level": "advanced"
+    }
+  ]
+}

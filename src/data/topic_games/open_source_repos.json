@@ -1,0 +1,564 @@
+{
+  "order": [
+    {
+      "title": "Fix a Missing Sign-Off on Your Own Pull Request",
+      "steps": [
+        "Read the failing DCO check on the pull request",
+        "Find the commit with no Signed-off-by line",
+        "Amend that commit with git commit --amend --no-edit -s",
+        "Push the rewritten commit with git push --force-with-lease",
+        "Watch the DCO check run again and pass"
+      ],
+      "why": "You cannot fix a commit until the check tells you a sign-off is missing and you find which one. Amending rewrites the commit, so it has to be pushed with --force-with-lease before the check can read the new trailer."
+    },
+    {
+      "title": "Handle a Vulnerability Report From Receipt to Advisory",
+      "steps": [
+        "The reporter sends the flaw privately, as SECURITY.md asks",
+        "You confirm the flaw and agree a publish date with the reporter",
+        "You develop the fix out of public view",
+        "On the agreed date, you merge the fix and release it",
+        "You publish the advisory and credit the reporter"
+      ],
+      "why": "Every step before the release keeps the details private, because a public description is a working attack on every unpatched deployment. The advisory goes public last, once users have a fixed release to upgrade to."
+    },
+    {
+      "title": "Sign a Release So a User Can Check It",
+      "steps": [
+        "A maintainer pushes a signed tag for the release",
+        "CI builds the release files from that tag",
+        "CI writes one checksum file listing every file's hash",
+        "CI signs that one checksum file",
+        "The user verifies the signature on the checksum file",
+        "The user checks each download against the checksum file"
+      ],
+      "why": "One signature over the checksum file covers every file, so the file must list every hash before it is signed. A user checks the signature before the hashes, because an unverified checksum file could have been swapped along with the downloads."
+    },
+    {
+      "title": "The Chain of Proof From Contribution to Verified Download",
+      "steps": [
+        "A contributor signs and signs off a commit, then opens a pull request from a fork",
+        "The ruleset on main holds the pull request until CI, the DCO check and a code owner approval all pass",
+        "The change merges into main, which accepts only signed commits and blocks force pushes",
+        "A maintainer cuts a signed tag from main",
+        "The release job signs one checksum manifest keyless through Sigstore and publishes the release",
+        "A user verifies the manifest signature, then checks each downloaded file against the manifest"
+      ],
+      "why": "Each link depends on the one before it. The ruleset has nothing to gate until the pull request exists, there is nothing to tag until the change has merged, and a user has nothing to verify until the release is signed and published.",
+      "level": "advanced"
+    },
+    {
+      "title": "Respond to a Secret Found in Public History",
+      "steps": [
+        "Revoke and rotate the exposed credential",
+        "Find every commit that holds the value with git log --all -S",
+        "Rewrite those commits to remove the value from history",
+        "Turn on secret scanning and push protection so the next secret is refused"
+      ],
+      "why": "Clones and mirrors already hold the old history, so only rotation makes the leaked value useless, and it comes first. You cannot rewrite commits until you have found them, and push protection guards future pushes, not the past.",
+      "level": "advanced"
+    },
+    {
+      "title": "Publish a Release by Hand Under Release Immutability",
+      "steps": [
+        "Push the signed tag v1.4.0 to GitHub",
+        "Create the release as a draft with --verify-tag",
+        "Upload the files, SHA256SUMS and its signature bundle to the draft",
+        "Publish the draft with gh release edit --draft=false",
+        "A user checks the release attestation with gh release verify"
+      ],
+      "why": "--verify-tag refuses to run until the tag exists on GitHub. Publishing locks the assets, so every file must be uploaded while the release is still a draft, and the attestation a user checks exists only once the release is published.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "A Vulnerability Report Arrives as a Public Issue",
+      "stages": [
+        {
+          "evidence": "An hour ago a stranger opened a public issue that describes an\nauthentication bypass, with working reproduction steps.",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "Move it to a draft advisory, delete the issue",
+              true,
+              "Copy the details into a draft security advisory, then have an admin delete the issue. The advisory keeps the details where you can work on them privately, and deleting the issue stops new readers; closing is not enough, because a closed issue stays readable."
+            ],
+            [
+              "Close the issue, asking the reporter to email you",
+              false,
+              "A closed issue stays readable by anyone, so the working attack remains public."
+            ],
+            [
+              "Edit out the reproduction steps, leave it open",
+              false,
+              "The description of the flaw stays public, and an edited issue can keep its earlier text in history. The whole report belongs in the private advisory."
+            ],
+            [
+              "Keep the issue open until the fix is released",
+              false,
+              "Every reader gets a working attack against every unpatched deployment for as long as it stays up."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ gh api repos/<owner>/<repo>/private-vulnerability-reporting\n{\"enabled\":false}\nSECURITY.md exists in docs/, and the README does not link it.",
+          "ask": "Why did the report go public?",
+          "options": [
+            [
+              "The reporter had no private way to reach you",
+              true,
+              "Private reporting is off and the policy is not linked from the README, so a first-time reporter has no obvious private path. That explains the public issue without guessing at bad intent."
+            ],
+            [
+              "The reporter wanted it public on purpose",
+              false,
+              "Nothing here shows intent. A missing private path is the simpler explanation and the one you can fix."
+            ],
+            [
+              "SECURITY.md is in a folder GitHub does not read",
+              false,
+              "GitHub reads SECURITY.md from the root, .github/ or docs/, so docs/ works. The gap is the setting and the missing link."
+            ],
+            [
+              "The advisory process on GitHub is broken",
+              false,
+              "The advisory process never started, because the report never reached it. The entry point is what failed."
+            ]
+          ]
+        },
+        {
+          "evidence": "The details were public for an hour before the issue was\ndeleted. Your SECURITY.md promises a fix within 30 days.",
+          "ask": "What do you change now?",
+          "options": [
+            [
+              "Fix it sooner and give reporters a private door",
+              true,
+              "Anyone could have copied the details in that hour, so treat them as known and shorten the fix timeline. Turn on private reporting, link SECURITY.md from the README and add a security contact link to the issue template chooser."
+            ],
+            [
+              "Keep the 30-day target; the issue is gone",
+              false,
+              "Deleting the issue does not recall copies people made while it was public. Treat the flaw as known and fix it faster."
+            ],
+            [
+              "Publish the advisory now, before a fix exists",
+              false,
+              "That announces the flaw to everyone while users have nothing to upgrade to. Publish when the fix is released, sooner than planned but not before."
+            ],
+            [
+              "Turn off issues so nobody can post one again",
+              false,
+              "That stops honest users from reporting bugs too, and it does not give a security reporter a private path."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The DCO Check Fails on a Pull Request",
+      "stages": [
+        {
+          "evidence": "The DCO status check fails and blocks the merge on a pull\nrequest with three commits.",
+          "ask": "What do you do first?",
+          "options": [
+            [
+              "Read each commit's author and sign-off emails",
+              true,
+              "Run git log with the Signed-off-by trailer beside each author email. A commit with nothing after the sign-off field has no trailer at all, and a commit whose two emails differ is a mismatch, so reading both side by side separates the two likely causes."
+            ],
+            [
+              "Rerun the CI workflow on the same commits",
+              false,
+              "The DCO check reads the commits themselves, not transient CI state. Rerunning it reads the same missing or mismatched trailers and fails the same way."
+            ],
+            [
+              "Ask the contributor to close and reopen it",
+              false,
+              "Closing and reopening does not change what trailers the existing commits carry. The same commits would still be missing or mismatched."
+            ],
+            [
+              "Merge it anyway and fix the sign-offs later",
+              false,
+              "The check exists specifically to block an unsigned-off commit from landing. Overriding it defeats the purpose of requiring DCO in the first place."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ git log --format='%h %ae | %(trailers:key=Signed-off-by,\nvalueonly,separator=; )' origin/main..HEAD\na1b2c3d jane@work.example |\ne4f5a6b jane@home.example | Jane Developer <jane@work.example>",
+          "ask": "What do these two lines show?",
+          "options": [
+            [
+              "One has no sign-off; one has a mismatched email",
+              true,
+              "Nothing after the | means no Signed-off-by trailer. On the second line the author is the home address and the sign-off is the work address, which the DCO check treats as a mismatch."
+            ],
+            [
+              "Both commits carry a correct sign-off line",
+              false,
+              "The first line has nothing after the |, so that commit carries no trailer at all, and the second line shows two different addresses."
+            ],
+            [
+              "The DCO check on the repository is misconfigured",
+              false,
+              "The output shows real problems in the commits' own trailers. The check is reading them correctly."
+            ],
+            [
+              "The commits are unsigned, so the check fails",
+              false,
+              "A cryptographic signature and a DCO sign-off are separate records. The DCO check reads only the Signed-off-by trailer."
+            ]
+          ]
+        },
+        {
+          "evidence": "Both commits are Jane's own work, and her correct address is\njane@work.example.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Set the work email on both commits and sign off",
+              true,
+              "Both commits are Jane's own work, so each gets the author jane@work.example and a matching Signed-off-by line, for example with git commit --amend --no-edit --reset-author -s at each stop of an interactive rebase. Push the rewritten commits with --force-with-lease, which refuses to overwrite anything someone else pushed meanwhile."
+            ],
+            [
+              "Add sign-offs to every commit with rebase --signoff",
+              false,
+              "That adds a sign-off to every commit, which fixes the missing trailer, but the older commit's author stays the home address and still disagrees with its sign-off."
+            ],
+            [
+              "Amend the newest commit to add a sign-off",
+              false,
+              "That adds a trailer to the newest commit only. The older commit keeps its mismatch, so the check still fails."
+            ],
+            [
+              "Loosen the DCO check so any email passes",
+              false,
+              "The check exists to tie each sign-off to the commit's author. Weakening a required check to let one pull request through lets every later mismatch through too."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Ruleset Change Locks Maintainers Out",
+      "stages": [
+        {
+          "evidence": "After a ruleset edit, every push to main is refused, even\nfor maintainers who could push before.",
+          "ask": "Where do you look first?",
+          "options": [
+            [
+              "The combined rules that now apply to main",
+              true,
+              "Run gh ruleset check main. A ruleset edit can lose a rule, gain one by mistake, or reference a status check that no workflow produces. Reading the combined current rules shows exactly what changed, rather than guessing which edit caused it."
+            ],
+            [
+              "GitHub's status page, for a platform outage",
+              false,
+              "The timing, right after a ruleset edit, and the fact that maintainers specifically lost access they had before, points at the edit itself rather than a platform-wide problem."
+            ],
+            [
+              "Whether the maintainers' SSH keys expired",
+              false,
+              "A key problem would show as an authentication failure, not a rule-based rejection naming a required status check or a blocked push."
+            ],
+            [
+              "Whether someone deleted the main branch",
+              false,
+              "The symptom is pushes being refused, not the branch being missing. A deleted branch is a different, more drastic failure than a rule rejecting a push."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ gh ruleset check main -R <owner>/<repo>\n(a required status check named ci/build-legacy appears,\nbut no workflow in the repository produces that name)",
+          "ask": "What does this tell you?",
+          "options": [
+            [
+              "A required check nothing produces can never pass",
+              true,
+              "A required status check that no job ever produces can never pass, so every pull request, and depending on the rule's scope every push, stays blocked waiting for a result that will never arrive."
+            ],
+            [
+              "The CI workflow fails on every pull request",
+              false,
+              "A failing workflow would still produce a result, even if it fails. A check that never runs at all under that name is a different problem: nothing is even trying to report it."
+            ],
+            [
+              "The bypass list on the ruleset is now empty",
+              false,
+              "An empty bypass list is the recommended, intentional state. It is not itself the cause of a required check that nothing can ever satisfy."
+            ],
+            [
+              "Maintainers lost their admin role in the edit",
+              false,
+              "Nothing here is about role assignment. The blocking cause named here is specifically a required check name that does not match any real job."
+            ]
+          ]
+        },
+        {
+          "evidence": "A copy of the ruleset from before the edit was saved\nearlier, as ruleset-before.json.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Put back the saved copy of the ruleset",
+              true,
+              "Repository and organization admins can still edit rulesets while the rules block ordinary pushes. Restoring ruleset-before.json, trimmed with jq to the fields an update accepts, puts back the working configuration directly."
+            ],
+            [
+              "Delete the ruleset and start again from scratch",
+              false,
+              "Deleting the ruleset removes every rule it enforces, including the legitimate ones, a bigger step back than restoring the known-working configuration you already have saved."
+            ],
+            [
+              "Add every maintainer to the ruleset bypass list",
+              false,
+              "Anyone on the bypass list can merge without following any rule, so this trades one broken rule for no rules at all for those people."
+            ],
+            [
+              "Wait for the ci/build-legacy check to report",
+              false,
+              "No workflow produces that name, so the check never reports and every pull request waits forever."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "Release Signature Verification Fails",
+      "stages": [
+        {
+          "evidence": "A user runs the cosign verify-blob command from the v1.4.0\nrelease notes. It fails: the expected identity does not match\nthe certificate.",
+          "ask": "What do you check first?",
+          "options": [
+            [
+              "The identity in the bundle's certificate",
+              true,
+              "Read the identity that signed the bundle from the certificate's subject alternative name. It tells you whether the published command expects the wrong identity, or whether something other than your release workflow signed the manifest."
+            ],
+            [
+              "Whether cosign is installed and up to date",
+              false,
+              "cosign ran and reported a specific identity mismatch, so the tool works. The question is which identity it found."
+            ],
+            [
+              "Run sha256sum --check on the downloaded files",
+              false,
+              "Checking files against a manifest whose signature has not verified proves nothing, because whoever swapped the files could swap the manifest too."
+            ],
+            [
+              "Re-sign the manifest and replace the bundle",
+              false,
+              "Re-signing before you know who signed it destroys the evidence and may cover for a signer that is not yours."
+            ]
+          ]
+        },
+        {
+          "evidence": "The certificate names\n.../workflows/release.yml@refs/tags/v1.4.0\nThe release notes' command expects\n.../workflows/release.yml@refs/heads/main",
+          "ask": "What does this tell you?",
+          "options": [
+            [
+              "The published command expects the wrong ref",
+              true,
+              "The identity is the workflow file plus the ref it ran on. The signer is release.yml at the release tag, which is what you expect, so your real workflow signed it. The published command, which names refs/heads/main, is wrong."
+            ],
+            [
+              "An attacker signed the release from main",
+              false,
+              "The certificate names your own release workflow at the expected tag. A signer outside your release process would show a different workflow or ref."
+            ],
+            [
+              "cosign checked against the wrong public key",
+              false,
+              "Keyless signing has no long-lived key. Verification compares identities, and this output shows the identity."
+            ],
+            [
+              "The bundle file was only partly downloaded",
+              false,
+              "A truncated bundle would fail to parse. This one parsed and produced a readable identity."
+            ]
+          ]
+        },
+        {
+          "evidence": "Release immutability is on for the repository.",
+          "ask": "What is the fix?",
+          "options": [
+            [
+              "Fix the ref in the notes and test the command",
+              true,
+              "Notes stay editable under release immutability, so you can fix the command without touching the locked assets. Testing on a clean machine proves users can run it."
+            ],
+            [
+              "Loosen the command so that it accepts any ref",
+              false,
+              "Then a signature from a test run on any branch would also pass, which weakens the check users rely on."
+            ],
+            [
+              "Tell users to skip verification for this release",
+              false,
+              "That removes the one check that catches a signer who is not you."
+            ],
+            [
+              "Replace the release assets with newly signed copies",
+              false,
+              "Release immutability locks published assets, and the signature was fine. Only the documented command was wrong."
+            ]
+          ]
+        },
+        {
+          "evidence": "Next month the same check on v1.5.0 shows the signer as\n.../workflows/build-test.yml@refs/heads/feature-x",
+          "ask": "What do you do?",
+          "options": [
+            [
+              "Treat it as untrusted and investigate the signer",
+              true,
+              "Only the release workflow at a release tag should sign releases. Any other identity means something outside your release process produced the signature."
+            ],
+            [
+              "Update the release notes to name build-test.yml",
+              false,
+              "That teaches users to trust whatever signed the file, which defeats identity verification."
+            ],
+            [
+              "Tell users to rely on sha256sum --check instead",
+              false,
+              "The manifest's signer is the problem, so checking files against that manifest proves nothing."
+            ],
+            [
+              "Rerun the release workflow and say nothing more",
+              false,
+              "A replacement does not explain how a different workflow signed a release, and users who already downloaded it need to know."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Security Policy That Announces Flaws Before They Are Fixed",
+      "context": "A confirmed flaw appears in a published advisory three weeks before any fixed release exists, and every deployment is exposed in the gap.",
+      "lines": [
+        "# Security policy",
+        "",
+        "## Reporting a vulnerability",
+        "",
+        "Do not open a public issue. Use private vulnerability reporting.",
+        "",
+        "## What to expect",
+        "",
+        "| Step                | Target                         |",
+        "|---------------------|--------------------------------|",
+        "| Acknowledgement     | 3 working days                 |",
+        "| Triage and severity | 7 working days                 |",
+        "| Fix                 | 30 days, on a coordinated date |",
+        "| Public advisory     | When the report is confirmed   |"
+      ],
+      "bad": 13,
+      "why": "Coordinated disclosure publishes on an agreed date after the fix is released. Publishing at confirmation hands every reader a working attack while users have nothing to upgrade to.",
+      "fix": "| Public advisory     | When the fix ships             |"
+    },
+    {
+      "title": "A Workflow Step Pinned to a Tag That Can Move",
+      "context": "A repository check reports that one step in this workflow can run different code tomorrow without any change to this file.",
+      "lines": [
+        "name: ci",
+        "on: [push, pull_request]",
+        "permissions:",
+        "  contents: read",
+        "jobs:",
+        "  test:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - uses: actions/checkout@<40-character-sha> # v5",
+        "      - uses: actions/setup-go@v6",
+        "      - run: go test ./..."
+      ],
+      "bad": 9,
+      "why": "A tag such as v6 can be moved to different code after you reviewed it, and the next run pulls whatever the tag points at. A full commit SHA names one exact version, so pin every outside action by SHA and keep the version in a comment.",
+      "fix": "      - uses: actions/setup-go@<40-character-sha> # v6"
+    },
+    {
+      "title": "A Test Job That Can Push to the Repository",
+      "context": "The test job only runs the test suite, yet its token can push commits, so a compromised test dependency could rewrite the repository.",
+      "lines": [
+        "name: ci",
+        "on: [push]",
+        "permissions:",
+        "  contents: write",
+        "jobs:",
+        "  test:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - uses: actions/checkout@<40-character-sha> # v5",
+        "  release:",
+        "    runs-on: ubuntu-latest",
+        "    permissions:",
+        "      contents: write",
+        "      id-token: write"
+      ],
+      "bad": 3,
+      "why": "The top-level permissions block applies to every job that declares none, so test inherits write access. Read-only at the top, with write scopes only on the release job that needs them, limits what a compromised job can do.",
+      "fix": "  contents: read"
+    },
+    {
+      "title": "A Ruleset That One Team Can Walk Past",
+      "context": "Every rule on main is active, yet members of one team merge their own pull requests with no approval.",
+      "lines": [
+        "{",
+        "  \"name\": \"protect-main\",",
+        "  \"target\": \"branch\",",
+        "  \"enforcement\": \"active\",",
+        "  \"bypass_actors\": [{\"actor_id\": 7, \"actor_type\": \"Team\"}],",
+        "  \"conditions\": {\"ref_name\": {\"include\": [\"~DEFAULT_BRANCH\"], \"exclude\": []}},",
+        "  \"rules\": [",
+        "    {\"type\": \"pull_request\"},",
+        "    {\"type\": \"required_signatures\"},",
+        "    {\"type\": \"non_fast_forward\"}",
+        "  ]",
+        "}"
+      ],
+      "bad": 4,
+      "why": "Anyone on the bypass list can merge without following the rules. A team entry lets every member of that team skip review and every other rule here, so keep the list empty.",
+      "fix": "  \"bypass_actors\": [],"
+    },
+    {
+      "title": "A Crypto Change That Never Reaches the Security Reviewers",
+      "context": "A change to src/crypto/aes.rs merges with approval from core-team alone. GitHub never requested a review from the security reviewers. All crypto code lives under src/crypto/.",
+      "lines": [
+        "# Code owners for this repository",
+        "*               @example-org/maintainers",
+        "/src/           @example-org/core-team",
+        "/crypto/        @example-org/security-reviewers",
+        "/docs/          @example-org/docs-team",
+        "/ci/            @example-org/platform-team"
+      ],
+      "bad": 3,
+      "why": "A pattern that starts with a slash is anchored at the repository root, so /crypto/ matches only a top-level crypto directory that does not exist. src/crypto/aes.rs matches /src/ alone, and core-team approval is enough.",
+      "fix": "/src/crypto/    @example-org/security-reviewers",
+      "level": "advanced"
+    },
+    {
+      "title": "A Label Workflow That Checks Out a Fork's Code",
+      "context": "Scorecard's Dangerous-Workflow check fails on this workflow. It only needs to add a label to each pull request.",
+      "lines": [
+        "name: label-pr",
+        "on:",
+        "  pull_request_target:",
+        "permissions:",
+        "  contents: read",
+        "  pull-requests: write",
+        "jobs:",
+        "  label:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - uses: actions/checkout@<40-character-sha> # v4",
+        "        with:",
+        "          ref: ${{ github.event.pull_request.head.sha }}"
+      ],
+      "bad": 12,
+      "why": "pull_request_target runs with the base repository's token and secrets. head.sha is the fork's commit, so this puts code an outsider wrote into a privileged job; never check out a ref taken from the pull request event.",
+      "fix": "          ref: ${{ github.sha }}",
+      "level": "advanced"
+    }
+  ]
+}

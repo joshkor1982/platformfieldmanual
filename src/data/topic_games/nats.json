@@ -1,0 +1,753 @@
+{
+  "order": [
+    {
+      "title": "A Reading's Path to the Archiver Through JetStream",
+      "steps": [
+        "A sensor publishes a reading on site-a.sensor-1.readings with a JetStream publish",
+        "The READINGS stream captures the subject and writes the message to disk",
+        "The stream sends a PubAck back to the sensor with the stored sequence number",
+        "Later, the archiver's durable consumer delivers the stored message to the archiver",
+        "The archiver commits the reading to its database, then acknowledges the delivery",
+        "The consumer records the new position, so a restarted archiver resumes after it"
+      ],
+      "why": "Each confirmation answers a different question: the PubAck says the stream stored the message, and the consumer acknowledgement says the reader finished it. The archiver acknowledges only after its own commit, so a crash before that point means redelivery, not loss."
+    },
+    {
+      "title": "Proving a Stream Survives a Restart",
+      "steps": [
+        "Publish events with --jetstream and note the sequence number in each PubAck",
+        "Record the stream and consumer state with stream info and consumer info",
+        "Stop the server with Ctrl-C",
+        "Start it again from the same directory with the same command",
+        "Read stream info and consumer info again",
+        "Compare sequence numbers and payloads with your records, not only the count"
+      ],
+      "why": "You can call data lost or kept only if you wrote down what the stream stored before the restart. Starting from the same directory matters because a relative store_dir would point at a new, empty store and fake a data loss."
+    },
+    {
+      "title": "Storing a Retried Publish Only Once",
+      "steps": [
+        "The application gives the event a stable ID, evt-0001, before the first attempt",
+        "It publishes with the header Nats-Msg-Id: evt-0001",
+        "The stream stores the message, but the PubAck is lost and the client times out",
+        "Within two minutes, the application retries with the same ID",
+        "The stream recognizes the ID inside its duplicate window and reports a duplicate instead of storing a second copy"
+      ],
+      "why": "A timeout does not mean the stream failed to store the message; only the reply may be lost. Reusing the same ID on the retry lets the stream spot the repeat, but only inside the duplicate window, which is two minutes by default."
+    },
+    {
+      "title": "Restoring a Backup Without Risking the Original",
+      "steps": [
+        "Back up the stream with nats backup stream",
+        "Validate the backup with nats backup validate",
+        "Start a separate restore server with its own ports and store directory",
+        "Restore the backup into that server by pointing --server at its port",
+        "Compare the restored payloads, configuration and consumer positions with your records"
+      ],
+      "why": "A backup you have not validated and restored is a hope. Restoring into a separate server, never over the original, means a bad backup costs you a test server and not the only good copy.",
+      "level": "advanced"
+    },
+    {
+      "title": "Publishing From a Database Change Through an Outbox",
+      "steps": [
+        "The application writes the business change and an outbox row in one transaction",
+        "The transaction commits, so the change and the pending message exist together",
+        "A separate publisher process reads the unsent outbox row",
+        "The publisher sends the message with a JetStream publish",
+        "The stream stores the message and returns a PubAck",
+        "The publisher marks the outbox row as sent"
+      ],
+      "why": "One transaction means the change never exists without its message, or the reverse. The publisher marks the row sent only after the PubAck, so a crash in between leads to a retry, which the consumer must absorb as a duplicate.",
+      "level": "advanced"
+    },
+    {
+      "title": "Testing a Disconnected Site's Recovery",
+      "steps": [
+        "Publish a baseline batch and prove it arrives upstream",
+        "Cut the link and confirm the cut with the hub's /leafz endpoint",
+        "Publish a second batch to the site's local stream and record each PubAck",
+        "Restart the local application, leaving the site's storage intact",
+        "Restore the link and wait for the transfer to finish",
+        "Compare the accepted ID sets, duplicate counts and transfer delay"
+      ],
+      "why": "The baseline proves the path works, so a later gap belongs to the outage. Confirming the cut independently proves the link was down, and recording PubAcks during the outage gives the exact set that must arrive once it returns.",
+      "level": "advanced"
+    }
+  ],
+  "triage": [
+    {
+      "title": "The Server Exits at Startup",
+      "stages": [
+        {
+          "evidence": "$ nats-server -c server.conf\n[FTL] Error listening on port: 127.0.0.1:4222,\n... address already in use\n(the process exits)",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Find which process already holds port 4222",
+              true,
+              "address already in use comes from binding the port, which means something else is listening there. Naming that process tells you whether to stop it or move."
+            ],
+            [
+              "Test the config file with nats-server -t",
+              false,
+              "The server got as far as binding the port from the file, so the file parsed. A syntax error stops it earlier with a different message."
+            ],
+            [
+              "Check the server can write to its store_dir",
+              false,
+              "A storage problem prints an error that starts with Can't start JetStream, not a port error."
+            ],
+            [
+              "Wait a minute, then run the same start again",
+              false,
+              "Whatever holds the port still holds it, so a second try fails the same way and tells you nothing about the cause."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ sudo ss -ltnp 'sport = :4222'\nLISTEN 0 4096 127.0.0.1:4222\nusers:((\"nats-server\",pid=4821))",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "Another nats-server, process 4821, holds the port",
+              true,
+              "ss names the program and PID bound to 4222. A second server cannot bind the same address and port."
+            ],
+            [
+              "The new server started and is now running fine",
+              false,
+              "The new server exited; this is a different, older process."
+            ],
+            [
+              "The port is free and the error was temporary",
+              false,
+              "A LISTEN line means another process holds the port."
+            ],
+            [
+              "A host firewall is blocking client port 4222",
+              false,
+              "A firewall drops traffic to a port; it does not make bind report address already in use."
+            ]
+          ]
+        },
+        {
+          "evidence": "The cause is confirmed: process 4821 is a lab server\nleft running from an earlier exercise.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Stop the leftover server or use another port",
+              true,
+              "Either frees the address the new server needs. Check first that the old one holds no data you still want."
+            ],
+            [
+              "Give the server's user write access to store_dir",
+              false,
+              "Storage permissions were never the problem."
+            ],
+            [
+              "Fix the listen line in the configuration file",
+              false,
+              "The file parsed; nothing in it is wrong."
+            ],
+            [
+              "Run the new server with sudo so it can bind",
+              false,
+              "Root does not let two processes bind the same address and port."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The Archiver Processes the Same Message Again and Again",
+      "stages": [
+        {
+          "evidence": "The archiver logs stream sequence 1042 seven times.\n$ nats consumer info READINGS ARCHIVER\nAck Wait: 30s  Outstanding Acks: 1\nRedelivered Messages: 6",
+          "ask": "Choose what to check next.",
+          "options": [
+            [
+              "Read the archiver's log for sequence 1042",
+              true,
+              "The three usual causes are slow work, a path that never acknowledges and a message that always fails. The log of one delivery shows how long the work takes and whether it ends in an ack, an error or nothing."
+            ],
+            [
+              "Purge the READINGS stream to clear the loop",
+              false,
+              "Purging destroys every retained message and tells you nothing about why this one keeps returning."
+            ],
+            [
+              "Delete and recreate the ARCHIVER consumer",
+              false,
+              "The new consumer has the same ack wait and the archiver the same code, so the loop returns."
+            ],
+            [
+              "Stop and start the NATS server process",
+              false,
+              "The server is doing what the consumer's settings tell it to; a fresh start changes nothing."
+            ]
+          ]
+        },
+        {
+          "evidence": "archiver: seq=1042 received\narchiver: seq=1042 db write committed after 45s\narchiver: seq=1042 ack sent",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The work outlasts the 30-second ack wait",
+              true,
+              "The work takes 45 seconds. At 30 seconds the server treats the work as failed and delivers the message again, so each attempt overlaps the next."
+            ],
+            [
+              "The archiver never sends its acknowledgement",
+              false,
+              "The log shows an ack; it arrives after the ack wait has expired."
+            ],
+            [
+              "The database write fails on every attempt",
+              false,
+              "The log shows the write committing."
+            ],
+            [
+              "The 30-second ack wait is set too long",
+              false,
+              "45 seconds of real work against a 30-second wait means the wait is too short."
+            ]
+          ]
+        },
+        {
+          "evidence": "The cause is confirmed: the worst real processing time\nis longer than the ack wait.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Raise the ack wait above the worst processing time",
+              true,
+              "The server stops redelivering work that is still running. Add --max-deliver too, so the server caps a message that always fails and you can alert on it."
+            ],
+            [
+              "Lower the ack wait so retries happen sooner",
+              false,
+              "A shorter wait makes the overlap worse."
+            ],
+            [
+              "Acknowledge on receipt, before the database write",
+              false,
+              "That ends the loop, but a crash mid-write now loses the reading, because the server believes the archiver handled it."
+            ],
+            [
+              "Switch the READINGS stream to discard old",
+              false,
+              "Discard policy decides what a full stream does with new messages, not how long a consumer waits."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A Client Connects but the Server Refuses Every Operation",
+      "stages": [
+        {
+          "evidence": "A new sensor client connects without error. Its first\npublish fails:\nPermissions Violation for Publish to\n\"site-a.sensor-02.readings\"",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Compare the subject with the allow list",
+              true,
+              "The server checks permissions on each publish and subscribe, after the connection opens. Reproduce the publish with the same credentials; the error names the subject, so the question is what the user's rules allow."
+            ],
+            [
+              "Check the TLS settings on the client side",
+              false,
+              "The client connected, so TLS and authentication worked. This is authorization."
+            ],
+            [
+              "Reconnect the client with the same settings",
+              false,
+              "The same credentials hit the same rules and fail the same way."
+            ],
+            [
+              "Check whether the NATS server is up at all",
+              false,
+              "The server answered with a specific refusal, so it is up."
+            ]
+          ]
+        },
+        {
+          "evidence": "The client's credentials are for user sensor-01:\npermissions: {\n  publish: { allow: [\"site-a.sensor-01.>\"] }\n  subscribe: { allow: [\"_INBOX_sensor-01.>\"] }\n}",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "sensor-01's rules cover only its own subjects",
+              true,
+              "site-a.sensor-01.> matches subjects that start with those two tokens. An allow list denies everything else, so the server refuses a publish to site-a.sensor-02.readings."
+            ],
+            [
+              "A deny entry in the rules blocks the publish",
+              false,
+              "There is no deny entry; the subject falls outside the allow list."
+            ],
+            [
+              "The > wildcard matches only a single token",
+              false,
+              "> matches one or more tokens at the end; * is the one that matches exactly one."
+            ],
+            [
+              "With no permissions block, everything is refused",
+              false,
+              "A user with no permissions block may publish and subscribe to anything."
+            ]
+          ]
+        },
+        {
+          "evidence": "The cause is confirmed: the new sensor was given\nsensor-01's credentials instead of its own user.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Give the sensor its own sensor-02 user and test it",
+              true,
+              "Each sensor keeps its own identity, with the narrowest allow entries for its own subjects and inbox. Testing an allowed and a forbidden publish and subscription proves the rules work both ways."
+            ],
+            [
+              "Add site-a.> to the allow list of sensor-01",
+              false,
+              "That makes the publish pass but lets one credential publish as every sensor at the site."
+            ],
+            [
+              "Remove the permissions block from sensor-01",
+              false,
+              "A user with no permissions block may use every subject on the server."
+            ],
+            [
+              "Move sensor-01 into a separate account of its own",
+              false,
+              "Accounts separate subject namespaces between groups; they do not give this sensor the right to publish on sensor-02's subjects."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    },
+    {
+      "title": "A Leaf Node Shows Healthy but the Hub Sees Nothing",
+      "stages": [
+        {
+          "evidence": "The site server is up. Local clients publish and\nsubscribe fine. Nothing published at the site\nreaches the hub.",
+          "ask": "Choose what to check first.",
+          "options": [
+            [
+              "Ask the site server if its leaf remote is connected",
+              true,
+              "Working local clients prove the site server runs; they say nothing about the outbound leaf connection, which is the only path to the hub."
+            ],
+            [
+              "Change the hub's permissions for the site's subjects",
+              false,
+              "Permissions matter only once the connection exists, and you have not confirmed that yet."
+            ],
+            [
+              "Stop and start the site's NATS server process",
+              false,
+              "If the connection fails for a network reason, it fails again after a fresh start."
+            ],
+            [
+              "Check the subject spelling in the site's publishers",
+              false,
+              "Local subscribers receive the messages, so the subjects work at the site."
+            ]
+          ]
+        },
+        {
+          "evidence": "$ curl --fail \\\n  'http://127.0.0.1:8222/healthz?leaf-remotes-connected=true'\ncurl: (22) The requested URL returned error: 503",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "A configured leaf remote is not connected",
+              true,
+              "With this parameter, /healthz returns an error until every configured leaf remote is connected."
+            ],
+            [
+              "The site server itself is unhealthy now",
+              false,
+              "This query adds the leaf check; local clients already show the server works."
+            ],
+            [
+              "The hub server on the far side is down",
+              false,
+              "This asks the site server about its own outbound connection. It cannot tell a down hub from a blocked path."
+            ],
+            [
+              "It is connected but bound to the wrong account",
+              false,
+              "That case passes this check, because the connection exists. Here the connection itself is missing."
+            ]
+          ]
+        },
+        {
+          "evidence": "Site server log:\n[ERR] Error trying to connect as leafnode to remote\nserver \"hub.example.com:7422\" (attempt 12):\ndial tcp 203.0.113.10:7422: i/o timeout",
+          "ask": "Read what this shows.",
+          "options": [
+            [
+              "The TCP dial to port 7422 never completes",
+              true,
+              "The name resolved to an address and the TCP dial timed out, so a firewall or route drops the outbound connection before TLS or credentials are ever tried."
+            ],
+            [
+              "The site's leaf credentials are wrong",
+              false,
+              "The hub checks credentials after the TCP connection opens; this dial never completed."
+            ],
+            [
+              "DNS lookup for hub.example.com fails",
+              false,
+              "The log shows the resolved address 203.0.113.10, so the lookup worked."
+            ],
+            [
+              "The hub rejects the site's TLS certificate",
+              false,
+              "TLS starts after TCP connects; a timeout at dial means it never got that far."
+            ]
+          ]
+        },
+        {
+          "evidence": "The cause is confirmed: the site firewall blocks\noutbound TCP 7422 to the hub.",
+          "ask": "Choose the fix.",
+          "options": [
+            [
+              "Allow outbound TCP 7422 from the site to the hub",
+              true,
+              "The site dials out, so an outbound rule is all it needs. Confirm with the health query on the site and the hub's /leafz, which prove the connection from both ends."
+            ],
+            [
+              "Open inbound port 7422 on the site server",
+              false,
+              "The leaf connection is outbound from the site; the hub never dials in, so an inbound rule changes nothing."
+            ],
+            [
+              "Widen the hub's permissions for site subjects",
+              false,
+              "No connection exists yet for permissions to apply to."
+            ],
+            [
+              "Change the site's JetStream domain name",
+              false,
+              "The domain separates JetStream APIs; it has no effect on whether TCP reaches the hub."
+            ]
+          ]
+        }
+      ],
+      "level": "advanced"
+    }
+  ],
+  "fault": [
+    {
+      "title": "A Stream Subject That Misses Every Reading",
+      "context": "Sensors publish with --jetstream to subjects like site-a.sensor-1.readings, and every publish fails with no responders, though the READINGS stream exists.",
+      "lines": [
+        "{",
+        "  \"name\": \"READINGS\",",
+        "  \"subjects\": [\"site-a.*\"],",
+        "  \"retention\": \"limits\",",
+        "  \"max_bytes\": 268435456,",
+        "  \"storage\": \"file\",",
+        "  \"discard\": \"new\",",
+        "  \"num_replicas\": 1",
+        "}"
+      ],
+      "bad": 2,
+      "why": "The wildcard * matches exactly one token, so site-a.* matches site-a.sensor-1 but not the three-token site-a.sensor-1.readings. No stream captures the subject, so no PubAck comes back.",
+      "fix": "  \"subjects\": [\"site-a.*.readings\"],"
+    },
+    {
+      "title": "A Site Stream That Deletes Readings to Make Room",
+      "context": "During a six-hour uplink outage the site stream filled. The hub is missing the oldest readings from the outage, and no publisher ever saw an error. Readings must never vanish silently.",
+      "lines": [
+        "{",
+        "  \"name\": \"READINGS\",",
+        "  \"subjects\": [\"site-a.*.readings\"],",
+        "  \"retention\": \"limits\",",
+        "  \"max_bytes\": 268435456,",
+        "  \"storage\": \"file\",",
+        "  \"discard\": \"old\",",
+        "  \"num_replicas\": 1",
+        "}"
+      ],
+      "bad": 6,
+      "why": "With discard old, a full stream deletes its oldest message to make room and still returns a PubAck, so the loss is invisible. Discard new refuses the publish with maximum bytes exceeded, so the publisher knows and can hold, alert or slow down.",
+      "fix": "  \"discard\": \"new\","
+    },
+    {
+      "title": "A Store Directory That Depends on Where You Start",
+      "context": "After a reboot, systemd starts nats-server from / and nats stream ls shows no streams. The old stream files still sit in /opt/nats/data.",
+      "lines": [
+        "server_name: gateway-1",
+        "host: 0.0.0.0",
+        "port: 4222",
+        "http: 127.0.0.1:8222",
+        "jetstream {",
+        "  store_dir: \"./data\"",
+        "  max_memory_store: 64MB",
+        "  max_file_store: 2GB",
+        "}"
+      ],
+      "bad": 5,
+      "why": "The server resolves a relative store_dir from the directory it starts in. Started from /, the server opens a new, empty store at /data, which looks like data loss though the old files are untouched.",
+      "fix": "  store_dir: \"/opt/nats/data\""
+    },
+    {
+      "title": "A Site Server Left on the Default Sync Interval",
+      "context": "This single-replica site server must keep every acknowledged message through power cuts. After an outage, the last minute of acknowledged readings is missing.",
+      "lines": [
+        "server_name: site-a-1",
+        "host: 0.0.0.0",
+        "port: 4222",
+        "http: 0.0.0.0:8222",
+        "jetstream {",
+        "  store_dir: \"/var/lib/nats\"",
+        "  max_memory_store: 64MB",
+        "  max_file_store: 256MB",
+        "  sync_interval: 2m",
+        "}"
+      ],
+      "bad": 8,
+      "why": "JetStream leaves writes to the operating system and forces a disk sync only every sync_interval. With 2m, the default, a PubAck can arrive for a message still in memory, and a power cut loses it; always syncs every write at a cost in throughput.",
+      "fix": "  sync_interval: always",
+      "level": "advanced"
+    },
+    {
+      "title": "An Inbox Permission That Reaches Every User",
+      "context": "In the four-operation test, sensor-01 can subscribe to another user's reply inbox, a subscription the server must refuse.",
+      "lines": [
+        "authorization {",
+        "  users: [",
+        "    {",
+        "      user: sensor-01",
+        "      password: \"$2a$11$<bcrypt-hash>\"",
+        "      permissions: {",
+        "        publish: { allow: [\"site-a.sensor-01.>\"] }",
+        "        subscribe: { allow: [\"_INBOX.>\"] }",
+        "      }",
+        "    }",
+        "  ]",
+        "}"
+      ],
+      "bad": 7,
+      "why": "Every client uses the _INBOX. prefix by default, so _INBOX.> covers every user's replies in the account. A per-user prefix, with the client set to use it, limits sensor-01 to its own replies.",
+      "fix": "        subscribe: { allow: [\"_INBOX_sensor-01.>\"] }",
+      "level": "advanced"
+    },
+    {
+      "title": "A Liveness Probe That Restarts a Recovering Server",
+      "context": "After a slow disk event, the NATS pod restarts every few minutes and never finishes recovering its streams.",
+      "lines": [
+        "          startupProbe:",
+        "            httpGet:",
+        "              path: /healthz",
+        "              port: 8222",
+        "            periodSeconds: 10",
+        "            failureThreshold: 90",
+        "          readinessProbe:",
+        "            httpGet:",
+        "              path: /healthz?js-server-only=true",
+        "              port: 8222",
+        "            periodSeconds: 10",
+        "          livenessProbe:",
+        "            httpGet:",
+        "              path: /healthz",
+        "              port: 8222",
+        "            periodSeconds: 30"
+      ],
+      "bad": 13,
+      "why": "The full /healthz fails while any stream or consumer is not current, so as a liveness probe it kills a server that is still recovering, and each restart starts recovery over. Use the narrower js-enabled-only check for liveness.",
+      "fix": "              path: /healthz?js-enabled-only=true",
+      "level": "advanced"
+    }
+  ],
+  "builder": [
+    {
+      "prompt": "You edited server.conf. Check that it parses before you restart the server.",
+      "base": [
+        "nats-server"
+      ],
+      "flags": [
+        "-t",
+        "-c server.conf"
+      ],
+      "extras": [
+        "-js",
+        "-m 8222",
+        "--version"
+      ],
+      "why": "-t tests the file and exits without starting the server, so a typo shows up now instead of as a server that does not come back after the restart."
+    },
+    {
+      "prompt": "Watch the live readings of every sensor at site-a, whose subjects look like site-a.sensor-1.readings.",
+      "base": [
+        "nats",
+        "sub",
+        "'site-a.*.readings'"
+      ],
+      "flags": [],
+      "extras": [
+        "pub",
+        "'site-a.sensor-1.readings'",
+        "stream"
+      ],
+      "why": "* matches exactly one token, so one subscription covers every sensor's readings subject. The quotes stop the shell from treating * as a file name pattern."
+    },
+    {
+      "prompt": "Inspect the READINGS stream to see its limits and how many messages it holds.",
+      "base": [
+        "nats",
+        "stream",
+        "info",
+        "READINGS"
+      ],
+      "flags": [],
+      "extras": [
+        "consumer",
+        "add",
+        "rm"
+      ],
+      "why": "stream info prints the stream's configuration, including its limits, and its current state, such as the message count and first and last sequence."
+    },
+    {
+      "prompt": "Publish event-001 to lab.events and wait for proof that the stream stored it.",
+      "base": [
+        "nats",
+        "pub",
+        "lab.events",
+        "event-001"
+      ],
+      "flags": [
+        "--jetstream"
+      ],
+      "extras": [
+        "sub",
+        "--count 1",
+        "--reply lab.ack"
+      ],
+      "why": "A plain publish reports success even when no stream captures the subject. --jetstream waits for the PubAck, which names the stream and sequence that stored it."
+    },
+    {
+      "prompt": "Back up stream LAB, with its durable consumer state, into ./backups/lab.",
+      "base": [
+        "nats",
+        "backup",
+        "stream",
+        "LAB",
+        "./backups/lab"
+      ],
+      "flags": [],
+      "extras": [
+        "restore",
+        "validate",
+        "purge"
+      ],
+      "why": "The backup includes durable consumer state by default, so a restore brings back readers' positions as well as the messages."
+    },
+    {
+      "prompt": "Your publish to lab.events timed out. Retry event-004 safely, reusing the event's ID evt-0004 so the stream cannot store it twice.",
+      "base": [
+        "nats",
+        "pub",
+        "lab.events",
+        "event-004"
+      ],
+      "flags": [
+        "--jetstream",
+        "--header Nats-Msg-Id:evt-0004"
+      ],
+      "extras": [
+        "--header Nats-Msg-Id:evt-0002",
+        "sub",
+        "--count 2"
+      ],
+      "why": "The stream may have stored the first attempt and lost only the PubAck. The same Nats-Msg-Id inside the duplicate window makes the stream report a duplicate instead of a second copy.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Fetch one message from WORKER and leave it unacknowledged, so you can watch it come back.",
+      "base": [
+        "nats",
+        "consumer",
+        "next",
+        "LAB",
+        "WORKER"
+      ],
+      "flags": [
+        "--no-ack"
+      ],
+      "extras": [
+        "--ack",
+        "info",
+        "--pull"
+      ],
+      "why": "consumer next acknowledges on receipt by default. --no-ack leaves the delivery outstanding, so after the ack wait the same stream sequence returns with tries one higher.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Create pull consumer WORKER on LAB that needs an explicit ack and redelivers after 30 seconds without one.",
+      "base": [
+        "nats",
+        "consumer",
+        "add",
+        "LAB",
+        "WORKER"
+      ],
+      "flags": [
+        "--pull",
+        "--ack explicit",
+        "--wait 30s",
+        "--defaults"
+      ],
+      "extras": [
+        "--ack none",
+        "--max-age 30s",
+        "--discard new"
+      ],
+      "why": "--wait sets the ack wait, how long the server waits for an acknowledgement before it delivers the same message again. Set it from the real worst processing time.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Restore ./backups/lab into the isolated restore server on port 4223, never into the original on 4222.",
+      "base": [
+        "nats",
+        "backup",
+        "restore",
+        "stream",
+        "./backups/lab"
+      ],
+      "flags": [
+        "--server nats://127.0.0.1:4223"
+      ],
+      "extras": [
+        "--server nats://127.0.0.1:4222",
+        "validate",
+        "purge"
+      ],
+      "why": "--server picks which server receives the restore. Pointing it at the separate server means a bad backup cannot overwrite the data you are trying to protect.",
+      "level": "advanced"
+    },
+    {
+      "prompt": "Create a file-backed stream LAB for lab.events, capped at 64 MiB, that refuses new messages when full instead of deleting old ones.",
+      "base": [
+        "nats",
+        "stream",
+        "add",
+        "LAB"
+      ],
+      "flags": [
+        "--subjects lab.events",
+        "--storage file",
+        "--discard new",
+        "--max-bytes 64MiB",
+        "--defaults"
+      ],
+      "extras": [
+        "--discard old",
+        "--storage memory",
+        "--retention interest"
+      ],
+      "why": "--discard new makes a full stream refuse publishes with maximum bytes exceeded, so publishers see the problem. Discard old, the default, deletes the oldest message and reports success.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,198 @@
+{
+  "title": "Multi-Tenancy",
+  "cards": [
+    {
+      "name": "Tenant",
+      "group": "core concepts",
+      "answer": "One team or customer that uses its own part of a shared cluster.",
+      "note": "A tenant can be a product team, a department, or one paying customer of a service. Multi-tenancy means several tenants share one cluster, trading lower cost for the risk that one tenant affects another."
+    },
+    {
+      "name": "Who must not affect whom",
+      "group": "core concepts",
+      "answer": "The first question to answer before you pick any tenancy model or tool.",
+      "note": "Write the answer down for each pair of tenants before you choose any tool. Two teams in one company need protection from mistakes, while two paying customers need protection from each other on purpose."
+    },
+    {
+      "name": "Soft multi-tenancy",
+      "group": "core concepts",
+      "answer": "Protects teams that trust each other from mistakes, not from attacks.",
+      "note": "Soft multi-tenancy suits teams inside one organization, where namespaces, RBAC, quotas and NetworkPolicy are normally enough on their own. The goal is fairness and accident prevention, not defense against a tenant that deliberately attacks another."
+    },
+    {
+      "name": "Hard multi-tenancy",
+      "group": "core concepts",
+      "answer": "Protects paying customers from each other on purpose, with separate machines or sandboxes.",
+      "note": "Hard multi-tenancy fits paying customers of a service, and needs dedicated worker nodes or a sandboxed runtime on top of everything soft tenancy requires. A separate control plane alone does not isolate workloads that still share one worker node."
+    },
+    {
+      "name": "ResourceQuota",
+      "group": "isolation building blocks",
+      "answer": "Caps the total CPU, memory and pods that one namespace may use.",
+      "note": "A ResourceQuota limits CPU, memory, storage and counts of objects such as pods and Services, but applies per namespace unless a tool caps several together. A tenant with many namespaces gets many separate caps unless Capsule's GlobalResourceQuota merges them."
+    },
+    {
+      "name": "LimitRange",
+      "group": "isolation building blocks",
+      "answer": "Fills in default CPU and memory sizes for containers that state none.",
+      "note": "A container that sets no request or limit gets these defaults instead of running unbounded. A quota without such defaults refuses every pod that sets none, and generous defaults can use up the quota long before the pod cap."
+    },
+    {
+      "name": "Default deny NetworkPolicy",
+      "group": "isolation building blocks",
+      "answer": "Blocks all traffic to and from pods in a namespace until a rule allows some.",
+      "note": "A tenant baseline pairs default deny with rules that allow same-namespace traffic and DNS lookups. The network plugin enforces these rules, not the API server, so a plugin without support stores them and blocks nothing."
+    },
+    {
+      "name": "Pod Security Admission",
+      "group": "isolation building blocks",
+      "answer": "Refuses containers that ask for dangerous settings, such as running privileged.",
+      "note": "Give tenant namespaces the restricted profile, because a pod that escapes its container reaches the node and every tenant's pods on it. For hard tenancy a strict profile is not enough, since all containers on a node share one kernel."
+    },
+    {
+      "name": "Overcommit",
+      "group": "isolation building blocks",
+      "answer": "Setting tenant quotas that add up to more than the cluster can hold.",
+      "note": "It works because tenants rarely use their full quota at the same moment. Every overcommit is a bet that they will not all peak together, and when they do, pods across tenants stay Pending."
+    },
+    {
+      "name": "Namespace per tenant",
+      "group": "tenancy tools",
+      "answer": "The cheapest model: each team gets its own named areas of one shared cluster.",
+      "note": "Access rules, a quota, a default deny network policy and pod security attach to each namespace and stop at its edge. It suits teams inside one company, and you move to a stronger model only when a tenant needs more."
+    },
+    {
+      "name": "Capsule",
+      "group": "tenancy tools",
+      "answer": "Groups many namespaces into one tenant with shared rules and quota.",
+      "note": "A controller and admission webhooks let tenant owners create their own namespaces inside a limit, instead of waiting on the platform team for each namespace. Capsule still leaves every cluster-scoped object, such as CRDs, shared across every tenant."
+    },
+    {
+      "name": "vCluster",
+      "group": "tenancy tools",
+      "answer": "Gives a tenant its own API server and custom types, hosted inside one namespace.",
+      "note": "The tenant gets its own API server and data store and can install its own custom types (CRDs), while the syncer copies real workloads onto the host's nodes. vCluster isolates the control plane only, so the data plane still depends on the host baseline."
+    },
+    {
+      "name": "Cluster per tenant",
+      "group": "tenancy tools",
+      "answer": "Isolates fully because nothing is shared, but leaves spare capacity idle everywhere.",
+      "note": "Nothing is shared but the network and the platform team, which isolates both the control plane and the data plane. Cluster per tenant costs the most, since every cluster needs its own idle capacity and its own upgrades."
+    },
+    {
+      "name": "Deployment stuck at 8 of 25 with no error",
+      "group": "failure modes",
+      "answer": "The namespace quota refuses each extra pod, so the apply itself succeeds.",
+      "note": "Quota rejects individual pods, not the Deployment itself, so the ReplicaSet records each refusal as an event instead of failing the apply. Reading the FailedCreate events and the quota's used against hard numbers shows which cap ran out."
+    },
+    {
+      "name": "NetworkPolicy has no effect",
+      "group": "failure modes",
+      "answer": "The network plugin, Flannel alone for example, stores the rules but enforces none.",
+      "note": "A plugin without network policy support keeps every rule in the API server and acts on none of them, which looks the same as a working deny from the outside. Confirm the plugin, then test a real connection that should fail."
+    },
+    {
+      "name": "One tenant consumes the whole cluster",
+      "group": "failure modes",
+      "answer": "No quota caps its namespace, so its pods reserve every machine's spare CPU.",
+      "note": "The cause is usually a namespace with no ResourceQuota, quotas that add up to more than the cluster holds, or pods with no requests. Apply the baseline quota and LimitRange, then scale the tenant down to fit."
+    },
+    {
+      "name": "CRDs leak across tenants",
+      "group": "failure modes",
+      "answer": "A custom type exists once per cluster, so one tenant's upgrade changes it for all.",
+      "note": "The symptom is a Helm install that fails because a CRD already belongs to another tenant's release, or custom resources that break after someone else's upgrade. Make the platform team the only installer of CRDs, at one version for the cluster."
+    },
+    {
+      "name": "Control plane isolation",
+      "group": "core concepts",
+      "answer": "Stops tenants from reading or changing each other's API objects.",
+      "note": "RBAC, admission policy and separate control planes work at the control plane isolation layer, which the Kubernetes documentation treats as distinct from data plane isolation. A soft design isolates the control plane well without isolating the data plane underneath it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Data plane isolation",
+      "group": "core concepts",
+      "answer": "Stops tenants from affecting each other's containers, traffic, storage and nodes.",
+      "note": "Dedicated nodes, sandboxed runtimes and NetworkPolicy enforce data plane isolation, which a shared Linux kernel can quietly defeat. A hard multi-tenancy design needs the data plane fully isolated, not only the control plane above it.",
+      "level": "advanced"
+    },
+    {
+      "name": "Fair tenant chargeback",
+      "group": "core concepts",
+      "answer": "Charge each pod the larger of its request and its measured usage.",
+      "note": "A request is capacity nobody else could use even while it sat idle, and usage is what the pod burned. Join both to a tenant label that the platform sets and the tenant cannot edit, or nobody can trust the report.",
+      "level": "advanced"
+    },
+    {
+      "name": "Taint and toleration",
+      "group": "isolation building blocks",
+      "answer": "Repels pods from a node unless they carry a matching marker.",
+      "note": "A taint alone keeps other tenants off a node, and a nodeSelector pulls the owner's pods onto it. Any tenant can copy the same toleration or set spec.nodeName directly, so an admission policy must still block both paths.",
+      "level": "advanced"
+    },
+    {
+      "name": "PriorityClass",
+      "group": "isolation building blocks",
+      "answer": "A number that lets the scheduler evict lower ranked pods when the cluster is full.",
+      "note": "A pod with a higher value can preempt lower priority pods when the cluster is full, so an unrestricted tenant could name the top class and evict everyone else. A quota scoped to the class, or a preemption policy of never, stops a tenant workload from doing that.",
+      "level": "advanced"
+    },
+    {
+      "name": "Tenant storage classes",
+      "group": "isolation building blocks",
+      "answer": "Cluster-wide objects anyone could name in a claim, so give each team a prefix.",
+      "note": "Give each tenant classes with its own prefix, such as team-a-fast, and enforce the prefix with an admission policy. Check each reclaim policy too: Delete destroys data with the claim, while Retain leaves volumes to clean up.",
+      "level": "advanced"
+    },
+    {
+      "name": "Kamaji",
+      "group": "tenancy tools",
+      "answer": "Hosts a dedicated control plane per tenant in a management cluster.",
+      "note": "Each tenant brings its own worker nodes, so unlike a virtual cluster the data plane is isolated along with the control plane. Kamaji suits a provider selling whole clusters, at the cost of running many control planes and data stores.",
+      "level": "advanced"
+    },
+    {
+      "name": "GlobalResourceQuota",
+      "group": "vCluster and Capsule terms",
+      "answer": "One cap on CPU, memory and pods across all namespaces of a Capsule tenant.",
+      "note": "Capsule creates one GlobalResourceQuota per tenant rule, named after the tenant and the rule, instead of leaving each namespace with its own separate cap. A tenant with several namespaces therefore shares one limit rather than multiplying the cap by namespace count.",
+      "level": "advanced"
+    },
+    {
+      "name": "Syncer",
+      "group": "vCluster and Capsule terms",
+      "answer": "Copies objects that must run for real onto the host cluster.",
+      "note": "The syncer mainly copies pods, Services, PersistentVolumeClaims, ConfigMaps and Secrets, renaming each one so it lands in the host namespace. If the host refuses an object, such as one that fails Pod Security, the pod stays pending with no further detail shown.",
+      "level": "advanced"
+    },
+    {
+      "name": "Containing a vCluster tenant",
+      "group": "vCluster and Capsule terms",
+      "answer": "Put the quota, Pod Security and NetworkPolicy baseline on its one host namespace.",
+      "note": "Everything the virtual cluster runs lands in that host namespace, however many namespaces the tenant creates inside. Rules inside the virtual cluster bind nothing on the host unless the syncer copies them there.",
+      "level": "advanced"
+    },
+    {
+      "name": "Capsule owners cannot list namespaces",
+      "group": "vCluster and Capsule terms",
+      "answer": "Seeing every namespace is a cluster-wide right, so plain kubectl answers Forbidden.",
+      "note": "Capsule lets an owner create namespaces in a tenant, but it does not grant the cluster-wide list right. The separate Capsule Proxy sits in front of the API server and filters such lists down to the tenant's own objects.",
+      "level": "advanced"
+    },
+    {
+      "name": "Pods in a vCluster stay Pending",
+      "group": "failure modes",
+      "answer": "The host cluster refused the copied workload, and the virtual cluster shows no reason.",
+      "note": "The syncer copies each pod to the host, where Pod Security, quota and PriorityClass admission still apply. Read the syncer container's log for lines that start with error syncing Pod to see which host rule refused it.",
+      "level": "advanced"
+    },
+    {
+      "name": "NetworkPolicy written inside a vCluster",
+      "group": "failure modes",
+      "answer": "Restricts nothing on the host until you turn on sync.toHost.networkPolicies.",
+      "note": "The syncer copies only the kinds enabled in sync.toHost, and pods, Services, PVCs and the ConfigMaps and Secrets pods use are the defaults. Read the running values with helm get values before you trust a policy a tenant wrote inside its virtual cluster.",
+      "level": "advanced"
+    }
+  ]
+}

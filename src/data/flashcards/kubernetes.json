@@ -1,0 +1,226 @@
+{
+  "title": "Kubernetes",
+  "cards": [
+    {
+      "name": "Pod",
+      "group": "core objects",
+      "answer": "One or more containers sharing a network address, run together on one node.",
+      "note": "A Pod is the smallest thing the cluster runs, and nothing watches a Pod created by hand. A Deployment or other controller is what notices a missing pod and creates a replacement."
+    },
+    {
+      "name": "Deployment",
+      "group": "core objects",
+      "answer": "Keeps a set number of identical pods running and replaces them gradually on change.",
+      "note": "A Deployment manages its pods through a ReplicaSet it creates for each version of the pod template. Deleting one of its pods proves reconciliation, since the ReplicaSet creates a replacement within seconds."
+    },
+    {
+      "name": "Reconciliation",
+      "group": "core objects",
+      "answer": "The continuous loop of comparing what you asked for against what exists.",
+      "note": "A controller notices a gap between desired and actual state and closes it, over and over. Delete one pod under a Deployment and a replacement appears within seconds, which proves the loop."
+    },
+    {
+      "name": "Service",
+      "group": "core objects",
+      "answer": "A stable virtual address and name in front of a changing set of pods.",
+      "note": "Pods come and go during a rollout, but a Service keeps one address, so callers never track pod addresses. A selector that matches no pod's labels leaves it with no endpoints and reaches nothing."
+    },
+    {
+      "name": "API server",
+      "group": "cluster parts",
+      "answer": "The single entry point every kubectl and cluster request goes through, on port 6443.",
+      "note": "kubectl, the scheduler and every controller talk to it rather than to each other. It is the only part that reads and writes etcd."
+    },
+    {
+      "name": "Scheduler",
+      "group": "cluster parts",
+      "answer": "Picks a node, one worker machine, for each new pod.",
+      "note": "It weighs each pod's requests and rules against every node. A pod it cannot place stays Pending, and kubectl describe shows FailedScheduling."
+    },
+    {
+      "name": "etcd",
+      "group": "cluster parts",
+      "answer": "The key and value database that stores every object in the cluster.",
+      "note": "Every Deployment, Service and Secret you apply ends up stored there. Losing it without a backup loses the cluster's whole declared state."
+    },
+    {
+      "name": "kubelet",
+      "group": "cluster parts",
+      "answer": "The agent on each node that starts pods' containers through a container runtime.",
+      "note": "It watches the API server for pods assigned to its node and reports their status back. A kubelet that stops reporting makes its node show NotReady."
+    },
+    {
+      "name": "Namespace",
+      "group": "kubectl connection concepts",
+      "answer": "A named group of objects used to separate one team's or app's resources from another's.",
+      "note": "Many clusters give each namespace its own RBAC rules and its own ResourceQuota cap on total resource use. Deleting a namespace removes every object inside it at once, with no separate confirmation step."
+    },
+    {
+      "name": "Kubeconfig",
+      "group": "kubectl connection concepts",
+      "answer": "A file that holds cluster addresses, credentials and the named bindings between them.",
+      "note": "It can run a credential program or point at local certificate files, so use only one you trust. A flattened copy embeds live credentials, so treat the file as a secret."
+    },
+    {
+      "name": "Context",
+      "group": "kubectl connection concepts",
+      "answer": "Binds one cluster, one user and one default namespace together under a single name.",
+      "note": "The same command against the wrong context changes the wrong cluster. Check the active one before anything destructive, and switch contexts instead of juggling kubeconfig files."
+    },
+    {
+      "name": "RBAC",
+      "group": "kubectl connection concepts",
+      "answer": "Role-based access control: the rules for who may do what in the cluster.",
+      "note": "A Role lists allowed actions, and a RoleBinding gives that Role to a user, group or service account. Grant the least access that does the job."
+    },
+    {
+      "name": "kubectl describe",
+      "group": "when to reach for a command",
+      "answer": "The first look at a failing object, since its events usually name the reason.",
+      "note": "The Events list often says what the object's own fields do not, such as FailedScheduling or a pull error. Run it on the worst looking object before you change anything."
+    },
+    {
+      "name": "kubectl apply",
+      "group": "when to reach for a command",
+      "answer": "To create or update objects from a file you keep, safe to rerun on an unchanged file.",
+      "note": "Running kubectl diff on the same file first shows exactly what apply would change on the live cluster. A rerun on an unchanged file reports each object as unchanged."
+    },
+    {
+      "name": "rollout undo",
+      "group": "when to reach for a command",
+      "answer": "To restore service fast while you work out why a rollout failed.",
+      "note": "It returns the Deployment to the previous revision of its pod template. The failing revision stays in rollout history, so you can study it after service is back."
+    },
+    {
+      "name": "rollout status",
+      "group": "when to reach for a command",
+      "answer": "In a script, to block until a change finishes or report that it stalled.",
+      "note": "It exits with an error once the Deployment passes its progress deadline, 600 seconds by default. The Deployment keeps retrying after that and does not roll back on its own."
+    },
+    {
+      "name": "port-forward",
+      "group": "when to reach for a command",
+      "answer": "To test one pod directly, bypassing the Service's selector and endpoints.",
+      "note": "If the pod answers through port-forward but not through the Service, the fault is in the selector, targetPort or readiness. Closing the terminal running it ends the tunnel."
+    },
+    {
+      "name": "StatefulSet",
+      "group": "core objects",
+      "answer": "Runs pods that each keep a stable name and their own storage.",
+      "note": "Choose a StatefulSet for databases and other stateful apps where each copy's identity and data matter and must not interchange. Its controller creates and removes the pods in order rather than all at once."
+    },
+    {
+      "name": "DaemonSet",
+      "group": "core objects",
+      "answer": "Runs one pod on every node, or every matching node, automatically.",
+      "note": "A DaemonSet suits log shippers and node agents that need exactly one copy per machine rather than a fixed total count. Its controller adds or removes pods as nodes join or leave."
+    },
+    {
+      "name": "Pod Stuck Pending",
+      "group": "first move for a symptom",
+      "answer": "Read the scheduler's reason in describe pod, then compare requests with node capacity.",
+      "note": "Pending means no node fits the pod's requests, taints, node selector or volume claim. A pod that is not placed has no container and no logs to read."
+    },
+    {
+      "name": "CrashLoopBackOff",
+      "group": "first move for a symptom",
+      "answer": "Read the log of the instance that crashed with kubectl logs --previous.",
+      "note": "The current instance has just started and may not have failed yet. Read the exit code and reason too, since 137 often means a memory limit or a failing liveness probe."
+    },
+    {
+      "name": "ImagePullBackOff",
+      "group": "first move for a symptom",
+      "answer": "Read the pull error in the events, then check the reference, registry access and pull secret.",
+      "note": "manifest unknown points at a wrong name or tag, pull access denied at credentials, and a timeout at the network path to the registry. Each needs a different fix."
+    },
+    {
+      "name": "OOMKilled",
+      "group": "first move for a symptom",
+      "answer": "Compare the container's memory limit with what the app uses before raising it.",
+      "note": "OOMKilled means the container went over its memory limit and the kernel stopped it. A growing cache or larger input can cause it as well as a leak, so raise the limit only when measurements show the app needs more."
+    },
+    {
+      "name": "Service Unreachable",
+      "group": "first move for a symptom",
+      "answer": "Check that the Service's selector matches the pods' labels and that they are ready.",
+      "note": "A Service finds pods by label and sends traffic only to ready ones. If the pod answers through port-forward and is ready, compare targetPort with the container port."
+    },
+    {
+      "name": "Readiness probe",
+      "group": "probes and controllers",
+      "answer": "A check that decides whether a pod receives traffic from a stable address right now.",
+      "note": "A pod that fails it keeps running but gets no traffic from the Service. It runs separately from the liveness probe, which decides whether to restart the container.",
+      "level": "advanced"
+    },
+    {
+      "name": "Liveness probe",
+      "group": "probes and controllers",
+      "answer": "A check that decides whether the kubelet restarts a container.",
+      "note": "When it keeps failing, the kubelet stops the container and starts a fresh one, which shows as restarts and often exit code 137. Pointing it at a dependency makes a restart that cannot help.",
+      "level": "advanced"
+    },
+    {
+      "name": "Startup probe",
+      "group": "probes and controllers",
+      "answer": "Holds off the restart check until a slow starting application has started.",
+      "note": "Without it, the liveness probe can kill a container with a slow or variable start before it finishes starting. A readiness probe does not postpone the liveness probe; this one does.",
+      "level": "advanced"
+    },
+    {
+      "name": "ResourceQuota",
+      "group": "kubectl connection concepts",
+      "answer": "Caps the total CPU, memory and object count one namespace may request.",
+      "note": "Once a quota covers CPU or memory, the API server rejects any new pod there that sets no requests for them, unless a LimitRange supplies defaults. A rejected pod shows as FailedCreate on the ReplicaSet, not as a Pending pod.",
+      "level": "advanced"
+    },
+    {
+      "name": "EndpointSlice",
+      "group": "core objects",
+      "answer": "Lists the pod addresses behind a stable address, each with its own readiness condition.",
+      "note": "A controller fills it from the Service's selector, and one Service can have several. Empty or unready addresses there are the fastest proof of why traffic reaches nothing.",
+      "level": "advanced"
+    },
+    {
+      "name": "kubectl patch",
+      "group": "when to reach for a command",
+      "answer": "To change a few fields of a live object without rewriting its whole manifest.",
+      "note": "A strategic merge patch changes only the named container's fields and keeps the rest of the pod template. Run it with --dry-run=server first to see that only the intended fields change.",
+      "level": "advanced"
+    },
+    {
+      "name": "LimitRange",
+      "group": "kubectl connection concepts",
+      "answer": "Sets default and maximum resource values for containers in one namespace.",
+      "note": "A LimitRange explains why a container shows resource values that nobody wrote into its own manifest. It only applies to objects created after the LimitRange exists, never to pods already running.",
+      "level": "advanced"
+    },
+    {
+      "name": "Rollout never finishes",
+      "group": "first move for a symptom",
+      "answer": "Read the new pods' status, which names the cause, and undo to restore service.",
+      "note": "The cause is usually a failing readiness probe, a pull error or pods that do not fit. If no new pods appear at all, a quota or LimitRange is usually rejecting them.",
+      "level": "advanced"
+    },
+    {
+      "name": "Node NotReady",
+      "group": "first move for a symptom",
+      "answer": "Read the node's conditions, then check the kubelet and its log on the machine.",
+      "note": "The kubelet may be stopped or unable to reach the API server, the runtime may be down, or its certificate expired. After about five minutes the cluster marks its pods for eviction and replaces them elsewhere.",
+      "level": "advanced"
+    },
+    {
+      "name": "Finalizer",
+      "group": "probes and controllers",
+      "answer": "A marker telling the control plane to wait for cleanup before removing an object.",
+      "note": "An object whose cleanup controller is missing or failing stays stuck until the finalizer clears. Removing one by hand skips that cleanup and can leave real resources behind.",
+      "level": "advanced"
+    },
+    {
+      "name": "Pod Stuck Terminating",
+      "group": "first move for a symptom",
+      "answer": "Check whether its node is Ready and whether a finalizer is holding it.",
+      "note": "A dead node cannot confirm the containers stopped, and a finalizer waits for its controller. Force delete only when you know the old pod is gone, or two copies can share one identity.",
+      "level": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "title": "Cosign",
+  "one_line": "Cosign puts a digital signature on a container image so anyone deploying it can check who built it and that nobody changed it since.",
+  "panels": [
+    {
+      "title": "Purpose and Scope",
+      "diagram": { "kind": "flow", "nodes": ["Build image", "Sign it", "Store signature", "Check at deploy"] },
+      "bullets": [
+        "A container image is a packaged app you pull from a registry server.",
+        "Anyone with registry access could swap the image you meant to run.",
+        "Cosign signs the image, and deploy tools refuse anything unsigned."
+      ]
+    },
+    {
+      "title": "Sign the Digest",
+      "diagram": { "kind": "set", "nodes": ["Tag: app:1.4", "Digest: sha256:..."] },
+      "bullets": [
+        "A tag is a friendly name that can move to another image.",
+        "A digest is a fingerprint of the exact bytes and never moves.",
+        "Cosign always signs the digest, so a moved tag fails the check."
+      ]
+    },
+    {
+      "title": "Two Ways to Sign",
+      "diagram": { "kind": "set", "nodes": ["Key pair", "Keyless identity"] },
+      "bullets": [
+        "With a key pair, you keep one key secret and share the other.",
+        "Key pairs work fully offline, but a leaked key signs anything.",
+        "Keyless signing proves who you are instead, so you store no key."
+      ]
+    },
+    {
+      "title": "Keyless Signing Flow",
+      "diagram": { "kind": "flow", "nodes": ["Log in", "10-minute cert", "Sign and record", "Key thrown away"] },
+      "bullets": [
+        "You prove your identity through a login such as GitHub or Google.",
+        "Fulcio, a public certificate service, ties a temporary key to that identity.",
+        "Rekor, a public log, records the signature with a timestamp."
+      ]
+    },
+    {
+      "title": "Verify by Identity",
+      "diagram": { "kind": "flow", "nodes": ["Fetch signature", "Check signer", "Check log", "Allow or refuse"] },
+      "bullets": [
+        "The verifier checks that the expected person or workflow signed it.",
+        "Example identity: example-org/app's release.yml workflow, run on tag v1.4.0.",
+        "A pattern that accepts any signer proves nothing at all."
+      ]
+    },
+    {
+      "title": "Attach More Facts",
+      "diagram": { "kind": "flow", "nodes": ["Package list", "Signed attestation", "Stored with image"] },
+      "bullets": [
+        "An attestation is a signed statement about one digest.",
+        "Common attestations record the package list or how the image was built.",
+        "cosign tree lists every signature and attestation on an image."
+      ]
+    },
+    {
+      "title": "Enforce in the Cluster",
+      "diagram": { "kind": "flow", "nodes": ["Pod requested", "Signature checked", "Run or reject"] },
+      "bullets": [
+        "Kubernetes runs apps as pods, and a policy checks each one.",
+        "The cluster refuses a pod before it starts if its image fails verification.",
+        "Namespaces opt in by label; run at least two checker replicas."
+      ]
+    },
+    {
+      "title": "Failure Modes",
+      "diagram": { "kind": "set", "nodes": ["No signatures", "Wrong digest", "Identity mismatch", "Webhook down"] },
+      "bullets": [
+        "no signatures found after copying: run cosign tree on the destination.",
+        "none of the expected identities matched: print the certificate's real identity.",
+        "Every pod fails calling webhook: the checking service is down; check its pods."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "crane digest <image>:<tag>", "does": "Find the digest to sign" },
+    { "code": "cosign generate-key-pair", "does": "Create a key pair" },
+    { "code": "cosign sign --key <ref> <digest>", "does": "Sign with a key" },
+    { "code": "cosign sign <digest>", "does": "Sign keylessly" },
+    { "code": "cosign verify --key <pub> <digest>", "does": "Verify by key" },
+    { "code": "cosign attest --predicate <file> <digest>", "does": "Attach a signed fact" },
+    { "code": "cosign tree <digest>", "does": "List what is attached" },
+    { "code": "cosign initialize", "does": "Refresh trusted keys" }
+  ],
+  "nuggets": [
+    "For v3 signatures, set signatureFormat: bundle in the cluster policy.",
+    "Keyless certificates last ten minutes; the log keeps them valid.",
+    "refs/heads/main and refs/tags/v1.4.0 are different signer identities.",
+    "Removing a namespace's label switches off enforcement there; record it.",
+    "A valid signature can still come from a stolen account.",
+    "cosign clean breaks verification everywhere until you sign again."
+  ],
+  "remember": "A signature proves who signed these exact bytes, not that they are safe."
+}

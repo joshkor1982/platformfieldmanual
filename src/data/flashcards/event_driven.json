@@ -1,0 +1,167 @@
+{
+  "title": "Event-Driven Architecture",
+  "cards": [
+    {
+      "name": "Queue",
+      "group": "Messaging models",
+      "answer": "Use it when exactly one worker must do each job",
+      "note": "The broker removes a message once that consumer acknowledges it, so it cannot be replayed afterward. The broker retries a message that fails every time forever, unless you configure a dead-letter queue."
+    },
+    {
+      "name": "Pub/sub",
+      "group": "Messaging models",
+      "answer": "Use it to copy each message to whoever is listening at that moment, such as live telemetry",
+      "note": "In a volatile setup only subscribers connected at that moment receive a message. A subscriber that joins late or drops offline misses everything sent in the gap."
+    },
+    {
+      "name": "Log",
+      "group": "Messaging models",
+      "answer": "Use it when consumers need replay, audit or history from before they connected",
+      "note": "Each consumer tracks its own offset per partition and can rewind to read again. Order holds only within one partition, and retention uses disk you must size and watch."
+    },
+    {
+      "name": "Key-value with watch",
+      "group": "Messaging models",
+      "answer": "Use it for configuration, desired state and the current value of something",
+      "note": "It answers what a value is right now, not what happened to it, so it makes a poor audit trail. An etcd watcher that falls behind compaction must read the current state again."
+    },
+    {
+      "name": "At most once",
+      "group": "Delivery guarantees",
+      "answer": "Never duplicates but can lose a message, which suits high-rate telemetry",
+      "note": "The sender sends once and never retries. A lost sample is acceptable when the next one replaces it a moment later."
+    },
+    {
+      "name": "At least once",
+      "group": "Delivery guarantees",
+      "answer": "Never loses across a hop but can duplicate, the default for data that matters",
+      "note": "The sender retries until the receiver acknowledges the message, so a lost acknowledgment produces a second copy. Pair it with idempotent consumers so duplicates do no harm."
+    },
+    {
+      "name": "Exactly once",
+      "group": "Delivery guarantees",
+      "answer": "Holds only inside one system's own boundary, such as a Kafka transaction",
+      "note": "A Kafka transaction can read one topic and write another as one atomic step. The moment a side effect leaves that boundary, such as a database write or an HTTP call, you are back to at least once."
+    },
+    {
+      "name": "Idempotent consumer",
+      "group": "Delivery guarantees",
+      "answer": "Records each event ID in the same transaction as its change, so repeats do no harm",
+      "note": "A duplicate then fails the insert, the transaction rolls back, and the side effect does not run twice. The producer must assign the ID once and keep it on every retry."
+    },
+    {
+      "name": "Dead-letter queue",
+      "group": "Patterns",
+      "answer": "Parks a message that failed too many times, together with its error",
+      "note": "That keeps one poison message from blocking everything behind it. Alert on its depth and assign someone to read and clear it."
+    },
+    {
+      "name": "Event used as a remote call",
+      "group": "Production pitfalls",
+      "answer": "Request and response with worse failure behavior; ask the service directly instead",
+      "note": "Publishing a command and waiting for its completion event puts a broker in every failure path. If you need the answer now, make a direct call."
+    },
+    {
+      "name": "Successful publish call",
+      "group": "Production pitfalls",
+      "answer": "Proves the client sent it, not that any consumer processed it",
+      "note": "A dead session, a policy denial or an unroutable message can arrive nowhere. Build expected-versus-actual counters per topic at the subscriber before you depend on the transport."
+    },
+    {
+      "name": "Unbounded queue",
+      "group": "Production pitfalls",
+      "answer": "Fails later instead of now, with a full disk or a killed process",
+      "note": "Every queue needs a size or age limit and an explicit drop policy. On Kafka, set retention.bytes as well as a time limit, and alert well before the volume is full."
+    },
+    {
+      "name": "Schema change by adding",
+      "group": "Order and contracts",
+      "answer": "Only bring in optional fields; never rename or remove a field in place",
+      "note": "Consumers you have never met read your events, and a log can replay them years later. For a breaking change, publish a new event type beside the old one and retire it after every consumer moves."
+    },
+    {
+      "name": "Freshness versus completeness",
+      "group": "Order and contracts",
+      "answer": "A ledger needs every event, while a live dashboard needs only the newest",
+      "note": "After a reconnect, a replayed backlog of old state can show a situation that already changed. Set retention, time-to-live and replay for each stream to match what it needs."
+    },
+    {
+      "name": "Partition key",
+      "group": "Order and contracts",
+      "answer": "Keeps every event for one item, such as one order, in one ordered lane of the log",
+      "note": "Key by the entity ID, such as the order or the device. Events keyed differently land in different partitions, and nothing orders them against each other."
+    },
+    {
+      "name": "CloudEvents source plus id",
+      "group": "Order and contracts",
+      "answer": "A pair that is unique per event and ready to use as an idempotency key",
+      "note": "The specification lets consumers treat two events with the same pair as duplicates. Every CloudEvent also carries specversion and type as required attributes."
+    },
+    {
+      "name": "Claim check",
+      "group": "Patterns",
+      "answer": "Puts a large payload in object storage and publishes a reference to it",
+      "note": "Brokers are built for small messages. Large events also tie every consumer to one schema, so keep the event itself small and factual."
+    },
+    {
+      "name": "Transactional outbox",
+      "group": "Patterns",
+      "answer": "Writes the event into the same local database commit as the state change",
+      "note": "A relay then publishes each row and marks it sent, so a crash between write and publish loses nothing. The relay delivers at least once, so consumers deduplicate on the event ID."
+    },
+    {
+      "name": "CPU as a consumer scaling signal",
+      "group": "Production pitfalls",
+      "answer": "Misses a worker that falls behind on the backlog while its processor sits idle",
+      "note": "Scale on the backlog itself, such as Kafka lag or JetStream pending messages, which KEDA reads for you. Replicas beyond the partition count get no partition and sit idle."
+    },
+    {
+      "name": "Event sourcing",
+      "group": "Patterns",
+      "answer": "Use it where the history itself is the product, such as a ledger",
+      "note": "Current state is a projection computed by replaying events, and a snapshot lets a rebuild skip early events. The cost is evolving years-old schemas and projections that can drift apart."
+    },
+    {
+      "name": "Broker deduplication",
+      "group": "Delivery guarantees",
+      "answer": "Protects one hop, so consumers still need their own idempotency check",
+      "note": "Kafka's idempotent producer, the JetStream duplicate window and MQTT QoS 2 each stop duplicates on one connection. A consumer that crashes before acknowledging still receives a redelivery.",
+      "level": "advanced"
+    },
+    {
+      "name": "Adding partitions to a keyed topic",
+      "group": "Order and contracts",
+      "answer": "Moves some entities to a new lane, so one entity's events can split and lose order",
+      "note": "Existing records stay where they are while new ones follow the new partition count. Plan the expansion, or migrate to a new topic, before you add consumers.",
+      "level": "advanced"
+    },
+    {
+      "name": "Rebalance",
+      "group": "Production pitfalls",
+      "answer": "The broker reassigning partitions, which pauses throughput each time",
+      "note": "Every scale event causes one, and so does a member that exceeds max.poll.interval.ms on a batch. Add a scale-down stabilization window and move slow work off the polling thread.",
+      "level": "advanced"
+    },
+    {
+      "name": "Saga",
+      "group": "Patterns",
+      "answer": "Runs one business operation as a chain of local transactions",
+      "note": "Steps before the pivot need a compensating action such as a refund, and steps after it must be idempotent and retried. Prefer an orchestrator that records each saga's current step.",
+      "level": "advanced"
+    },
+    {
+      "name": "Change data capture",
+      "group": "Patterns",
+      "answer": "Turns a database's replication log into events without changing the code",
+      "note": "On PostgreSQL a stopped connector's replication slot keeps write-ahead log until the volume fills. Bound it with max_slot_wal_keep_size and alert on slot progress.",
+      "level": "advanced"
+    },
+    {
+      "name": "Per-broker advertised address",
+      "group": "Production pitfalls",
+      "answer": "Each Kafka server needs one that clients can reach, not only the bootstrap",
+      "note": "A Kafka client connects to the bootstrap, reads metadata, then connects to each partition's broker directly. On bare metal, MetalLB gives each broker's LoadBalancer Service a reachable address.",
+      "level": "advanced"
+    }
+  ]
+}

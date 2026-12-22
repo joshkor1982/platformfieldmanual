@@ -1,0 +1,258 @@
+{
+  "title": "Rust",
+  "cards": [
+    {
+      "name": "cargo new",
+      "group": "Cargo and Projects",
+      "answer": "Creates a project folder holding Cargo.toml and a starting src/main.rs",
+      "note": "Run it once to start a project, then change into the folder it made. Every later cargo command runs from inside that folder, where Cargo.toml sits."
+    },
+    {
+      "name": "cargo run",
+      "group": "Cargo and Projects",
+      "answer": "Compiles the program if needed, then starts it",
+      "note": "Words after a double dash go to your program rather than to Cargo, as in cargo run -- 127.0.0.1:17070. It is the everyday way to try a change."
+    },
+    {
+      "name": "cargo build",
+      "group": "Cargo and Projects",
+      "answer": "Compiles the project into a binary under the target folder",
+      "note": "Add --release for an optimized binary that runs faster but takes longer to compile. When you only want to know whether the code compiles, cargo check is quicker."
+    },
+    {
+      "name": "cargo test",
+      "group": "Cargo and Projects",
+      "answer": "Runs the project's unit and doc checks and lists any that fail",
+      "note": "A function marked #[test] fails when it panics, so a failed assertion or an unwrap on an Err fails it. Tests may use unwrap freely, because a panic is the right way for a test to fail."
+    },
+    {
+      "name": "Cargo.toml",
+      "group": "Cargo and Projects",
+      "answer": "The project's manifest: its name, edition and the crates it depends on",
+      "note": "cargo add writes a dependency into it for you, and Cargo records the exact versions it chose in Cargo.lock. Commit Cargo.lock for programs so every rebuild uses the same versions."
+    },
+    {
+      "name": "let",
+      "group": "Variables and Data",
+      "answer": "Binds a name to a value that cannot change afterward",
+      "note": "Rust variables are immutable unless you say otherwise, so let total = 0 followed by total += 1 fails to compile. The compiler's help line suggests adding mut when you meant to change it."
+    },
+    {
+      "name": "let mut",
+      "group": "Variables and Data",
+      "answer": "Declares a variable whose value the code may change later",
+      "note": "Mutability is opt-in, so a reader sees at a glance which variables change. let mut tracks = vec![1, 2, 3] lets you call tracks.push(4) later."
+    },
+    {
+      "name": "String",
+      "group": "Variables and Data",
+      "answer": "Owned, growable text that lives on the heap",
+      "note": "Store owned text in your structs so the data outlives the call that made it. String::from(\"T1\") or \"T1\".to_string() turns a literal into one."
+    },
+    {
+      "name": "&str",
+      "group": "Variables and Data",
+      "answer": "A borrowed, read-only view of text owned somewhere else",
+      "note": "Accept it in function parameters so callers can pass a literal or a String without allocating. A string literal such as \"T1\" is already one."
+    },
+    {
+      "name": "Vec",
+      "group": "Variables and Data",
+      "answer": "A growable list of values of one type, stored on the heap",
+      "note": "The macro vec![1, 2, 3] builds one with starting values, and push adds to the end. Passing one into a function moves it, so lend &v when you still need it."
+    },
+    {
+      "name": "struct",
+      "group": "Variables and Data",
+      "answer": "A named type that groups related fields, such as id, lat and lon",
+      "note": "A track type might hold an id as a String and lat and lon as f64 numbers. Give it owned fields such as String and Vec, so its data lives as long as it does."
+    },
+    {
+      "name": "enum",
+      "group": "Option, Result and match",
+      "answer": "A type that is exactly one of a fixed list of variants",
+      "note": "Each variant can carry its own data, such as Status(String) or Heartbeat with none. Add a variant and every match that misses it stops compiling, so the compiler lists what to update."
+    },
+    {
+      "name": "Option",
+      "group": "Option, Result and match",
+      "answer": "Either holds a value or holds nothing",
+      "note": "It replaces null: Some holds a value and None means there is none. A match must handle None, so forgetting the missing case is a compile error, not a crash."
+    },
+    {
+      "name": "Result",
+      "group": "Option, Result and match",
+      "answer": "Either holds a success value or holds a specific error",
+      "note": "Rust has no exceptions, so a function that can fail returns Ok with the value or Err with the error. The caller must handle the Err case before it can use the value."
+    },
+    {
+      "name": "match",
+      "group": "Option, Result and match",
+      "answer": "Runs the branch whose pattern fits the value, and must cover every case",
+      "note": "Leave out a variant of an enum, or the None of an Option, and the code does not compile. if let Some(x) = opt handles only one case when you do not care about the rest."
+    },
+    {
+      "name": "cargo check",
+      "group": "Cargo and Projects",
+      "answer": "Confirms the code compiles without generating a final binary",
+      "note": "It runs the full type and borrow check and stops before code generation, the slow part. Use it while writing code, and build a binary only when you need to run it."
+    },
+    {
+      "name": "cargo clippy",
+      "group": "Cargo and Projects",
+      "answer": "Flags code that compiles cleanly but is probably wrong or unidiomatic",
+      "note": "CI usually runs it with --all-targets and -D warnings, which turns every lint into an error. Code can compile cleanly and still fail this check."
+    },
+    {
+      "name": "Ownership",
+      "group": "Ownership and Borrowing",
+      "answer": "Each value belongs to one variable and is freed when that variable's block ends",
+      "note": "With no garbage collector there is no pause, and you can see in the code where memory is released. Memory, file handles and locks are all freed the same way."
+    },
+    {
+      "name": "Move",
+      "group": "Ownership and Borrowing",
+      "answer": "Assigning or passing a value hands it over, so the old name is unusable",
+      "note": "Passing a Vec or String into a function hands it to that function for good. Lend a reference instead, or call .clone() on purpose when you need two copies."
+    },
+    {
+      "name": "Shared borrow &T",
+      "group": "Ownership and Borrowing",
+      "answer": "A read-only reference; any number of them may exist at once",
+      "note": "Use it to let a function look at a value without taking it from the caller. While any of these exist, nothing may change the value."
+    },
+    {
+      "name": "Exclusive borrow &mut T",
+      "group": "Ownership and Borrowing",
+      "answer": "A reference that may change the value, with no other references alive",
+      "note": "It is the one writer half of the rule many readers or one writer, never both. The compiler checks it at build time, which is why safe Rust has no data races."
+    },
+    {
+      "name": "unwrap",
+      "group": "Option, Result and match",
+      "answer": "Takes the value out, or panics and stops the program when it is absent",
+      "note": "It is fine in tests and for true invariants, where a panic means a real bug. On input, files or network data, return the error with the question mark operator instead."
+    },
+    {
+      "name": "? operator",
+      "group": "Option, Result and match",
+      "answer": "Returns the error to the caller early, or hands back the success value",
+      "note": "It replaces several lines of matching on Ok and Err with one character. It only works inside a function that itself returns a Result or Option."
+    },
+    {
+      "name": "error[E0382]: borrow of moved value",
+      "group": "Reading Compiler Errors",
+      "answer": "The code used a value after handing it to another variable or function",
+      "note": "Assigning or passing a String or Vec moves it, so the old name holds nothing. Pass a reference such as &ids, or call .clone() when you need two copies."
+    },
+    {
+      "name": "error[E0502]: cannot borrow as mutable",
+      "group": "Reading Compiler Errors",
+      "answer": "Code tries to change a value while a read-only reference to it is alive",
+      "note": "Pushing to a Vec while holding &v[0] is the classic case, because the push may move the list in memory. Finish using the reference first, or copy the value out before you change the list."
+    },
+    {
+      "name": "Panic: called unwrap on an Err value",
+      "group": "Reading Compiler Errors",
+      "answer": "Code took the success value out of a failed call and crashed",
+      "note": "The message names the file and line of the call that crashed. Return the error with the question mark operator instead, and keep that call for tests and true invariants."
+    },
+    {
+      "name": "error: linker cc not found",
+      "group": "Reading Compiler Errors",
+      "answer": "The system C toolchain Rust needs for the last build step is missing",
+      "note": "Rust hands the last build step to the system linker, so fresh Linux hosts and minimal images hit this. Install build-essential on Debian or Ubuntu, or the Xcode command-line tools on macOS."
+    },
+    {
+      "name": "cargo audit",
+      "group": "CI and Dependency Checks",
+      "answer": "Checks Cargo.lock against the RustSec advisory database",
+      "note": "It downloads the current database and exits non-zero when it finds an advisory, so it can gate CI. You can accept a reviewed advisory by ID in .cargo/audit.toml with a comment saying why.",
+      "level": "advanced"
+    },
+    {
+      "name": "--locked",
+      "group": "CI and Dependency Checks",
+      "answer": "Fails the build instead of silently updating the lock file",
+      "note": "CI builds with it, so a stale Cargo.lock that passes locally can fail there. Running your local commands with --locked before you push catches that mismatch first.",
+      "level": "advanced"
+    },
+    {
+      "name": "cargo tree -i",
+      "group": "CI and Dependency Checks",
+      "answer": "Shows every path in the dependency graph that leads to one crate",
+      "note": "Use it when an advisory or license question names a crate nobody added directly. It shows every path from your packages down to that crate, so you know which dependency to change.",
+      "level": "advanced"
+    },
+    {
+      "name": "cargo deny check",
+      "group": "CI and Dependency Checks",
+      "answer": "Checks licenses, bans, advisories and crate sources together",
+      "note": "Beyond advisories, it enforces the license list and crate sources set in deny.toml. That catches a disallowed license or an unapproved registry that cargo audit never looks at.",
+      "level": "advanced"
+    },
+    {
+      "name": "Trait",
+      "group": "Traits, Lifetimes and Threads",
+      "answer": "A set of methods a type implements, checked by the compiler",
+      "note": "Unlike a Go interface, a type opts in with its own impl block, and the compiler checks every required method. Generics use traits as bounds, such as T: Display.",
+      "level": "advanced"
+    },
+    {
+      "name": "Lifetime",
+      "group": "Traits, Lifetimes and Threads",
+      "answer": "The region of code over which a reference stays valid",
+      "note": "The compiler infers almost all of them. You write one only when a function returns a reference and the compiler cannot tell which input it borrowed from, which is error E0106.",
+      "level": "advanced"
+    },
+    {
+      "name": "Arc<T>",
+      "group": "Traits, Lifetimes and Threads",
+      "answer": "Shares ownership of one value across several threads",
+      "note": "Cloning it only bumps an atomic counter, so sharing it between tasks is cheap. Arc<Mutex<T>> is the standard recipe for mutable state shared across threads.",
+      "level": "advanced"
+    },
+    {
+      "name": "Mutex<T>",
+      "group": "Traits, Lifetimes and Threads",
+      "answer": "Owns the data itself, reachable only through its lock guard",
+      "note": "Because the data lives inside the lock, forgetting to lock is a compile error rather than a data race. The guard releases the lock when it is dropped at the end of its scope.",
+      "level": "advanced"
+    },
+    {
+      "name": "Send and Sync",
+      "group": "Traits, Lifetimes and Threads",
+      "answer": "Two traits marking whether a type is safe to share across threads",
+      "note": "Send means ownership can move to another thread; Sync means a shared reference can be used from several threads at once. tokio::spawn rejects a future that holds a non-Send value across an await.",
+      "level": "advanced"
+    },
+    {
+      "name": "Future",
+      "group": "Async Concepts",
+      "answer": "A value representing work that finishes later, polled by Tokio",
+      "note": "Futures are lazy: nothing runs until something awaits or spawns them. A future that cannot progress returns Pending, and Tokio sets it aside until its socket or timer is ready.",
+      "level": "advanced"
+    },
+    {
+      "name": "tokio::spawn",
+      "group": "Async Concepts",
+      "answer": "Runs a future as an independent task on the runtime",
+      "note": "The task may outlive the code that started it and may move between worker threads. That is why it needs owned data and nothing non-Send held across an await.",
+      "level": "advanced"
+    },
+    {
+      "name": "Cooperative scheduling",
+      "group": "Async Concepts",
+      "answer": "A task keeps its worker thread until it yields control",
+      "note": "A blocking call such as std::fs or std::thread::sleep holds the worker thread, so every task queued on it stalls. Move such work to spawn_blocking or a dedicated thread.",
+      "level": "advanced"
+    },
+    {
+      "name": "Backpressure",
+      "group": "Async Concepts",
+      "answer": "A full channel makes senders wait instead of growing memory forever",
+      "note": "A bounded mpsc channel slows producers to the speed of the consumer, because send().await waits when the channel is full. An unbounded channel lets memory grow without limit under load.",
+      "level": "advanced"
+    }
+  ]
+}

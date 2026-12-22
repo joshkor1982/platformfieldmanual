@@ -1,0 +1,95 @@
+{
+  "title": "Perl",
+  "one_line": "Perl is a scripting language built for processing text, used on servers for short programs that find, reshape and rewrite logs and config files.",
+  "panels": [
+    {
+      "title": "Perl Defined",
+      "diagram": { "kind": "flow", "nodes": ["Read text", "Match a pattern", "Write new text"] },
+      "bullets": [
+        "Perl is a scripting language from 1987, built for processing text.",
+        "Many Linux systems ship it, and older automation is often Perl.",
+        "Best for one-liners and old scripts; new large programs usually use Python."
+      ]
+    },
+    {
+      "title": "Three Kinds of Variable",
+      "diagram": { "kind": "set", "nodes": ["$ one value", "@ ordered list", "% key-value pairs"] },
+      "bullets": [
+        "A symbol before each name, called a sigil, shows its kind.",
+        "One item from a list takes $, because the result is one value.",
+        "Add use strict and use warnings to catch typos early."
+      ]
+    },
+    {
+      "title": "Context Changes Answers",
+      "diagram": { "kind": "set", "nodes": ["$n = @list gives 3", "@b = @list copies"] },
+      "bullets": [
+        "Perl reads each expression as wanting one value or a list.",
+        "The same code returns different results in each case.",
+        "An array asked for one value returns its length, not its items."
+      ]
+    },
+    {
+      "title": "Patterns Find Text",
+      "diagram": { "kind": "flow", "nodes": ["Pattern", "Match with =~", "Captured part $1"] },
+      "bullets": [
+        "A regular expression is a pattern that describes text to find.",
+        "Parentheses in the pattern capture parts, read back as $1, $2.",
+        "s/old/new/ replaces matched text; add g to replace every match."
+      ]
+    },
+    {
+      "title": "One-Line Programs",
+      "diagram": { "kind": "flow", "nodes": ["perl -ne or -pe", "Runs on each line", "Prints result"] },
+      "bullets": [
+        "A one-liner is a whole program typed on the command line.",
+        "-n runs your code on each input line; -p also prints it.",
+        "One tool replaces grep, sed and awk, the classic text tools."
+      ]
+    },
+    {
+      "title": "Edit Files in Place",
+      "diagram": { "kind": "flow", "nodes": ["Add -i.bak", "File rewritten", "Original kept"] },
+      "bullets": [
+        "The -i flag rewrites every file the one-liner reads.",
+        "A suffix such as -i.bak keeps a copy of the original.",
+        "Run the edit without -i first and read the output."
+      ]
+    },
+    {
+      "title": "Add-On Modules",
+      "diagram": { "kind": "set", "nodes": ["Core modules", "CPAN library", "cpanm installer"] },
+      "bullets": [
+        "Modules are reusable code; core ones ship with Perl itself.",
+        "CPAN is the public library of extra modules; cpanm installs them.",
+        "Install into a local folder, never over the system's own Perl."
+      ]
+    },
+    {
+      "title": "Common Mistakes",
+      "diagram": { "kind": "set", "nodes": ["Stale capture", "Greedy pattern", "Text vs number"] },
+      "bullets": [
+        "After a failed match, $1 still holds an earlier line's value.",
+        "A greedy .* grabs too much; write .*? to take the least.",
+        "eq and lt compare text; use == and < for numbers."
+      ]
+    }
+  ],
+  "commands": [
+    { "code": "perl -v", "does": "Show the version" },
+    { "code": "perl -c <script.pl>", "does": "Check syntax only" },
+    { "code": "perl -ne 'print if /ERROR/' app.log", "does": "Print matching lines" },
+    { "code": "perl -pe 's/<old>/<new>/g' <file>", "does": "Replace on every line" },
+    { "code": "perl -i.bak -pe '<edit>' <file>", "does": "Edit in place, keep backup" },
+    { "code": "perl -M<Module> -e 1", "does": "Check a module loads" }
+  ],
+  "nuggets": [
+    "Read $1 only inside a test that the match succeeded.",
+    "Plain -i with no suffix leaves no copy to recover.",
+    "Double-quoted one-liners let the shell eat $1; use single quotes.",
+    "Perl's @F counts from zero, so awk's $3 is $F[2].",
+    "Can't locate Foo/Bar.pm in @INC: module missing or path unset.",
+    "Raku, once called Perl 6, is a separate language."
+  ],
+  "remember": "Perl finds, reshapes and rewrites text in one pass, so test before -i."
+}
